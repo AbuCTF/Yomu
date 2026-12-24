@@ -29,8 +29,8 @@ sealed interface Reply {
     /** One piece of a file, which is [size] bytes long in all. [fresh] is how much of it came with this answer. */
     class Piece(val bytes: ByteArray, val size: Long, val tag: String?, val fresh: Int = bytes.size) : Reply
 
-    /** All of a file. The bytes have been handed over already. */
-    class Whole(val size: Long, val sha256: String) : Reply
+    /** All of a file. The bytes have been handed over already. If the server promised no length, [sure] is false: a cut looks like the end then. */
+    class Whole(val size: Long, val sha256: String, val sure: Boolean = true) : Reply
 
     /** All of a file would have come, and it is longer than was allowed. Nothing, or not much, was read. */
     class TooBig(val size: Long) : Reply
@@ -116,7 +116,7 @@ class HttpFetcher(
                     if (r.body.contentLength() > most) return@ask Reply.TooBig(r.body.contentLength())
                     val sha = MessageDigest.getInstance("SHA-256"); var n = 0L
                     val short = drain(r, most, arrived, packed) { b, count -> write(n, b, count); sha.update(b, 0, count); n += count }
-                    if (short is Reply.No) Reply.TooBig(most + 1) else short ?: Reply.Whole(n, hex(sha.digest()))
+                    if (short is Reply.No) Reply.TooBig(most + 1) else short ?: Reply.Whole(n, hex(sha.digest()), sure = packed || r.body.contentLength() >= 0)
                 }
                 416 -> Reply.Changed
                 else -> no(r)

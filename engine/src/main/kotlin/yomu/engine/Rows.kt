@@ -55,6 +55,8 @@ data class Page(
     val height: Int = 0,
     val name: String? = null,
     val flaw: Flaw? = null,
+    /** It came in a file whose own checksum was right, so there is nothing better to be had. */
+    val sure: Boolean = false,
 )
 
 /** The source's names for the things in a chapter, and the words to show for them. */
@@ -108,6 +110,9 @@ data class Packed(
     val damaged: Int = 0,
     /** Length and mark of a file that is of no use, so that it is not fetched again only to find that out. */
     val useless: String? = null,
+    /** Checksum over all pieces of this file, and of the one before it that was damaged. */
+    val sum: String? = null,
+    val before: String? = null,
 ) {
     val whole get() = changes >= 2
 }
@@ -203,6 +208,9 @@ class Book(private val ledger: Ledger) {
 
     /** Writes what is held, before something is done that cannot be done again. */
     fun release() { if (held.isNotEmpty()) write(emptyMap()) }
+
+    /** Writes what [jot] has put aside, before the app may be stopped for good. */
+    fun flush() { if (waiting.isNotEmpty()) write(emptyMap()) }
 
     fun forget(ids: Collection<String>) { if (ids.isNotEmpty()) { write(ids.associate { CHAPTER + it to null }); rows = rows - ids.toSet() } }
 

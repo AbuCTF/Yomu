@@ -60,7 +60,7 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
                     gone[id] = row.copy(state = if (id in inStaging) State.WANTED else State.MISSING, fix = emptySet(), renew = false, suspect = emptyMap(), settled = false)
             }
         }
-        attempt { book.put(gone) }; attempt { book.forget(deleted) }
+        attempt { book.put(gone) }; if (deleted.isNotEmpty()) attempt { syncDir("library"); book.forget(deleted) } // the move out of the library may not be safe yet
         for (id in inStaging) attempt {
             val row = book.rows[id]
             if (row == null || row.state != State.WANTED && !row.busy) drop(id)
@@ -89,12 +89,12 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
     private fun bringBack(id: String, row: Row, m: Manifest): Boolean {
         val files = row.staged.filterValues { it.file != null }
         val moved = files.filterValues { !disk.exists("${staging(id)}/${it.file}") }.ifEmpty { return false }
-        val new = moved.filter { (i, p) -> m.pages.getOrNull(i)?.let { it.file != null && it.sha256 == p.sha256 } == true }
-        if (new.size == files.size && (!row.renew || m.pages.size == row.list.size)) { repaired(id, row, m, boot = -1); return true } // read back at once, because the power may have gone in the middle
+        val new = moved.filter { (i, p) -> m.pages.getOrNull(i)?.let { it.file != null && it.sha256 == p.sha256 && good(library(id), it, deep = true) } == true } // the old manifest may name the same picture, and its file be the damaged one
+        if (new.size == files.size && (!row.renew || m.pages.size == row.list.size)) { syncDir(library(id)); repaired(id, row, m, boot = -1); return true } // the new manifest itself may not be safe yet, and the power may have gone in the middle, so read it back at once
         val named = m.pages.mapNotNullTo(HashSet()) { it.file }; val there = disk.list(library(id)).filter { it !in named }
         for (p in moved.values) {
             val f = there.firstOrNull { it.startsWith(p.file!!.take(4) + "-") && it.endsWith(p.file.substringAfterLast('.')) && good(library(id), p.copy(file = it), deep = true) } ?: continue
-            if (!disk.exists(staging(id))) disk.mkdir(staging(id))
+            makeStaging(id)
             disk.rename("${library(id)}/$f", "${staging(id)}/${p.file}")
         }
         return false
@@ -110,8 +110,8 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         val row = book.rows[id]?.takeIf { it.state == State.READY } ?: return
         val m = manifest(id) ?: return unreadable(id, row)
         val bad = bad(id, m, deep = true)
-        if (gapsToo) m.pages.forEachIndexed { i, p -> if (p.flaw == Flaw.GONE || p.flaw == Flaw.DAMAGED) bad += i }
-        book.put(id, row.copy(fix = row.fix + bad, trouble = if (gapsToo) emptyMap() else row.trouble, settled = row.savedOnBoot != boot || row.settled).holding(m))
+        if (gapsToo) m.pages.forEachIndexed { i, p -> if (p.file == null || p.flaw == Flaw.DAMAGED && !p.sure) bad += i }
+        book.put(id, row.copy(fix = row.fix + bad, trouble = if (gapsToo) emptyMap() else row.trouble, settled = row.savedOnBoot >= 0 && row.savedOnBoot != boot || row.settled, savedOnBoot = if (row.savedOnBoot < 0) boot else row.savedOnBoot).holding(m)) // read before a restart, it may have come from memory
         if (!row.busy) sweep(id, m)
     }
 
@@ -131,13 +131,25 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         disk.rename(library(id), staging(id)); syncDir("library"); syncDir("staging") // out of the way
     }
 
-    private fun bad(id: String, m: Manifest, deep: Boolean) = m.pages.indices.filterTo(HashSet()) { !good(library(id), m.pages[it], deep) }
+    private fun bad(id: String, m: Manifest, deep: Boolean) = look(id) { m.pages.indices.filterTo(HashSet()) { !good(library(id), m.pages[it], deep) } }
+
+    /** Reads that failed since [look] began. One is a bad spot. Many at once are trouble with the disk or with the app, which says nothing about the pages unless it is the same at the next look. */
+    private var failedReads = 0
+    private val doubtful = HashSet<String>()
+    private fun <T> look(id: String, block: () -> T): T {
+        failedReads = 0; val found = block()
+        if (failedReads > 3 && doubtful.add(id)) throw IOException("$failedReads pages cannot be read")
+        doubtful -= id; return found
+    }
 
     private fun good(dir: String, p: Page, deep: Boolean): Boolean {
         val file = p.file ?: return true
         if (disk.size("$dir/$file") != p.bytes.toLong()) return false
-        return !deep || try { disk.read("$dir/$file")?.let { sha256(it) == p.sha256 } == true } catch (_: IOException) { false } // a worn-out spot on the disk
+        return !deep || try { disk.read("$dir/$file")?.let { sha256(it) == p.sha256 } == true } catch (_: IOException) { failedReads++; false } // a worn-out spot on the disk
     }
+
+    /** For a save that failed: if the chapter is in the library already, it is whole. */
+    fun moved(id: String) { if (disk.exists(library(id))) checkStaged(id) }
 
     /** Pages kept from before this start count only if their checksum still matches: a power cut can leave zeros behind. */
     fun checkStaged(id: String) {
@@ -148,12 +160,15 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
             row = book.rows.getValue(id)
         }
         val packed = row.packed
-        val kept = if (packed == null || packed.here) row.staged.filterValues { good(staging(id), it, deep = !off.stagedCheck) }
-            else row.staged.filter { (i, p) -> hash(zip(id), i.toLong() * piece, p.bytes) == p.sha256 }
+        val kept = look(id) { if (packed == null || packed.here) row.staged.filterValues { good(staging(id), it, deep = !off.stagedCheck) }
+            else row.staged.filter { (i, p) -> hash(zip(id), i.toLong() * piece, p.bytes) == p.sha256 } }
         if (kept.size != row.staged.size) book.put(id, row.copy(staged = kept))
     }
 
-    private fun makeStaging(id: String) { if (!disk.exists(staging(id))) { disk.mkdir(staging(id)); syncDir("staging") } }
+    /** New names whose folder has been flushed since. If that failed, or the app was killed before it, it is made up for with the next page. */
+    private val named = HashSet<String>()
+    private fun safeName(path: String, dir: String) { if (path !in named) { syncDir(dir); named += path } }
+    private fun makeStaging(id: String) { if (!disk.exists(staging(id))) { named -= staging(id); named -= zip(id); disk.mkdir(staging(id)) }; safeName(staging(id), "staging") }
 
     /** Puts one good page aside for its chapter. [again] means that it can be had again for nothing, so it need not be recorded at once. */
     fun stage(id: String, index: Int, format: String, bytes: ByteArray, page: Page, again: Boolean = false) {
@@ -173,7 +188,7 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
     /** Makes an empty file, or keeps the one that is there. */
     fun startZip(id: String) {
         makeStaging(id)
-        if (!disk.exists(zip(id))) { disk.write(zip(id), ByteArray(0)); syncDir(staging(id)) }
+        if (!disk.exists(zip(id))) { named -= zip(id); disk.write(zip(id), ByteArray(0)) }; safeName(zip(id), staging(id))
     }
 
     fun stagePiece(id: String, index: Int, bytes: ByteArray) {
@@ -185,12 +200,14 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
     fun unpackFrom(id: String, names: List<String>) {
         sync(zip(id)); syncDir(staging(id)); syncDir("staging")
         val row = book.rows.getValue(id)
-        book.put(id, row.copy(packed = row.packed!!.copy(here = true), list = names.map { Want(it) }, staged = emptyMap(), trouble = emptyMap()))
+        book.put(id, row.copy(packed = row.packed!!.copy(here = true, sum = sum(row)), list = names.map { Want(it) }, staged = emptyMap(), trouble = emptyMap()))
     }
+
+    fun sum(row: Row) = sha256(row.staged.entries.sortedBy { it.key }.joinToString { it.value.sha256 }.toByteArray())
 
     private fun hash(path: String, at: Long, count: Int): String? {
         val d = MessageDigest.getInstance("SHA-256"); var n = 0
-        while (n < count) { val b = try { disk.readAt(path, at + n, minOf(1 shl 20, count - n)) } catch (_: IOException) { null } ?: return null; d.update(b); n += b.size }
+        while (n < count) { val b = try { disk.readAt(path, at + n, minOf(1 shl 20, count - n)) } catch (_: IOException) { failedReads++; null } ?: return null; d.update(b); n += b.size }
         return hex(d.digest())
     }
 
@@ -209,8 +226,9 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         val keep = m.pages.mapNotNullTo(HashSet()) { it.file }
         for (p in m.pages) if (!good(dir, p, deep = false)) throw IOException("${p.file} has gone since it was put aside")
         syncDir(dir) // the pages are flushed already. Before the file they were unpacked from goes
-        for (f in disk.list(dir)) if (f !in keep) disk.delete("$dir/$f") // and half-written files from an earlier stop
-        disk.write("$dir/$MANIFEST", json.encodeToString(m).toByteArray()); sync("$dir/$MANIFEST"); syncDir(dir)
+        disk.write("$dir/$MANIFEST", json.encodeToString(m).toByteArray()); sync("$dir/$MANIFEST")
+        for (f in disk.list(dir)) if (f !in keep && f != MANIFEST) disk.delete("$dir/$f") // half-written files from an earlier stop. The file they were unpacked from goes last, because the pages can be had from it again
+        syncDir(dir)
         disk.rename(dir, library(id)) // the step that counts
         syncMove()
         book.put(id, saved(row).holding(m))
@@ -221,15 +239,15 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         book.release(); val row = book.rows.getValue(id); val old = manifest(id) ?: return unreadable(id, row)
         val lib = library(id)
         // A changed page list: every page is new, and the old version stays readable until this point. An old page is better than none.
-        fun kept(i: Int, w: Want) = old.pages.getOrNull(i)?.takeIf { w.name != null && it.name == w.name && row.staged[i]?.file == null && good(lib, it, deep = true) }
+        fun kept(i: Int, w: Want) = old.pages.getOrNull(i)?.takeIf { w.name != null && it.name == w.name && row.staged[i].let { n -> n?.file == null || n.flaw == Flaw.DAMAGED && it.flaw == null && book.note("repeat/${it.sha256}") != STAND_IN } && good(lib, it, deep = true) }
         val pages = (if (row.renew) row.list.mapIndexed { i, w -> kept(i, w) ?: Page(null, name = w.name, flaw = Flaw.GONE) } else old.pages).toMutableList()
         for ((i, p) in row.staged) {
-            if (i !in pages.indices) continue
+            if (i !in pages.indices || row.renew && pages[i].file != null) continue
             // Nothing better came, and what is here is as good as when it was saved.
             if (!row.renew && (p.file == null || p.flaw == Flaw.DAMAGED) && book.note("repeat/${pages[i].sha256}") != STAND_IN && pages[i].file != null && good(lib, pages[i], deep = true)) continue
             if (p.file == null) { // The source has lost it. A damaged file is better than none.
                 if (row.renew) continue
-                if (pages[i].file != null) pages[i] = (try { disk.read("$lib/${pages[i].file}") } catch (_: IOException) { null })?.let { pages[i].copy(bytes = it.size, sha256 = sha256(it), flaw = Flaw.DAMAGED) } ?: Page(null, name = pages[i].name, flaw = Flaw.GONE)
+                if (pages[i].file != null) pages[i] = (try { disk.read("$lib/${pages[i].file}") } catch (_: IOException) { null })?.let { pages[i].copy(bytes = it.size, sha256 = sha256(it), flaw = Flaw.DAMAGED, sure = false) } ?: Page(null, name = pages[i].name, flaw = Flaw.GONE)
                 continue
             }
             val (stem, ext) = p.file.substringBefore('.').take(4) to p.file.substringAfterLast('.')

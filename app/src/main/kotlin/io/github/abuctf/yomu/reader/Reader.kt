@@ -301,8 +301,13 @@ class Reader(private val library: Library, private val downloads: () -> Download
         fun row() = rows.firstOrNull { it.chapter.id == chapter.id }?.chapter
         val before = row()?.notes ?: return
         scope.launch {
-            downloads().repair(chapter)
-            downloads().retry(listOf(key))
+            // If the phone is full, [keep] says so. This scope would close the app.
+            val asked = keep.launch {
+                downloads().repair(chapter)
+                downloads().retry(listOf(key))
+            }
+            asked.join()
+            if (asked.isCancelled) return@launch
             // Every page was looked at again, and something about them is different now.
             snapshotFlow { row() }.first { it != null && it.state != State.NEW && it.state != State.AWAY && it.notes != before }
             if (current === page.chapter) read(chapter.id, comesBack = true)

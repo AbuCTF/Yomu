@@ -361,7 +361,7 @@ class ArrivingTest {
         phone.waitFor("Page 2 is missing")
         source.refused.clear()
         until {
-            if (phone.sees("Try again")) phone.tap("Try again")
+            phone.tapIfSeen("Try again")
             phone.settle(2)
             state("The Lantern Courier", 1) == State.READY
         }
@@ -370,6 +370,33 @@ class ArrivingTest {
             !phone.sees("Page 2 is missing")
         }
         assertThat(phone.sees("Try again")).isFalse()
+    }
+
+    @Test
+    fun `asking for a lost page on a full phone says so and leaves the reader open`() = test {
+        val lost = source.series.getValue("The Lantern Courier")[0].id + "/2"
+        source.refused[lost] = 404
+        phone.hardware.second = 1_000
+        phone.start()
+        take("lantern")
+        until { state("The Lantern Courier", 1) == State.FLAWED }
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Read chapter 1")
+        until {
+            down()
+            phone.sees("Page 2 is missing")
+        }
+        until { phone.chapters("The Lantern Courier").drop(1).all { it.state == State.READY } }
+        phone.isFull(true)
+        phone.tap("Try again")
+        phone.waitFor("Your phone is full")
+        assertThat(phone.sees("Page 2 is missing")).isTrue()
+        phone.isFull(false)
+        source.refused.clear()
+        until {
+            phone.tapIfSeen("Try again")
+            state("The Lantern Courier", 1) == State.READY
+        }
     }
 
     @Test

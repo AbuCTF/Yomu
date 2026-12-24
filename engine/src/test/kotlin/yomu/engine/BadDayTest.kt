@@ -290,4 +290,67 @@ class BadDayTest {
         r.source.before = { if (from >= 0 && r.now - from < 90 * SECOND) throw SourceException(Problem.BROKEN, "502") else null }
         e.add(listOf(c)); delay(2 * DAY); out = r.wrong(e, c) }; out }
         assertEquals(listOf<String?>(null, null), t, "without and with a bad line earlier") }
+
+    @Test fun `silent chapters in front of a good one cost minutes each, not twice as long with every one`() { val t = listOf(2, 4, 6, 8).map { n -> var out = 0L; rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val dead = (1..n).map { w.chapter("$it", 5) }; val good = w.chapter("good", 5); val e = r.engine(); host(e)
+        r.line = { if (it.chapter != "good") { delay(MINUTE); Reply.Line("timeout") } else null } // their pictures are on a server that accepts the connection and says nothing, HttpFetcher gives up after 60 s
+        e.add(dead + good); while (e.state(good) != State.READY && r.now < 5 * DAY) delay(MINUTE); out = r.now / MINUTE }; out }
+        assertTrue(t[3] < 8 * 60, "a good chapter behind 2, 4, 6 and 8 silent ones was whole after $t minutes") }
+
+    @Test fun `a line that is gone for half a minute does not send the host away`() = rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val bad = w.chapter("bad", 5); val all = (1..60).map { w.chapter("$it", 20) }; val e = r.engine(); e.add(listOf(bad) + all); fun gone() = r.now in 9 * MINUTE until 9 * MINUTE + 30 * SECOND
+        w.before = { if (gone()) { delay(5000); throw IOException("no route") } else null }; r.line = { if (gone()) { delay(5000); Reply.Line("no route") } else if (it.chapter == "bad" && it.page == 3) Reply.No(500) else null }
+        val rest = e.work(MINUTE); assertEquals(60, all.count { e.state(it) == State.READY }, "work(patience one minute) came back ${r.now / 1000 - 540} s after the line went, and wants to be called again in ${rest.until?.let { (it - r.clock.wall()) / MINUTE }} min; chapters done") }
+    @Test fun `a server that hangs is looked at again without anything from outside`() = rig { r ->
+        val home = r.add("home", Limits(1.0, 2, local = true)); val c = home.chapter("1", 6); val e = r.engine(); e.add(listOf(c)); home.before = { delay(61_000); throw IOException("timeout") }
+        val rest = e.work(MINUTE); assertNotNull(rest.until, "after ${r.now / 1000} s: $rest"); assertTrue(r.now >= 10 * MINUTE, "work came back after ${r.now / 1000} s") }
+
+    @Test fun `the first two of the queue do not wait for 300 chapters of another server after five bad minutes`() = rig { r ->
+        val a = r.add("a", Limits(1.0, 2)); val b = r.add("b", Limits(1.0, 2)); val mine = (1..2).map { a.chapter("$it", 20) }; val bulk = (1..300).map { b.chapter("$it", 20) }; r.bytesPerSecond = 250; val e = r.engine(); host(e)
+        r.line = { if (it.source == "a" && r.now < 5 * MINUTE) Reply.No(502) else null }; e.add(mine + bulk); r.until { mine.all { e.state(it) == State.READY } }
+        assertTrue(r.now < 30 * MINUTE, "whole ${r.now / MINUTE - 5} min after server a was back, after ${bulk.count { e.state(it) == State.READY }} chapters of server b") }
+    @Test fun `first and retry bring a chapter to the front although it has failed before`() { val t = listOf<suspend (Engine, Label) -> Unit>({ e, c -> e.first(listOf(c.key)) }, { e, c -> e.retry(listOf(c.key)) }).map { call -> var out = 0L; rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..200).map { w.chapter("$it", 20) }; val e = r.engine(); host(e); r.line = { if (r.now < 5 * MINUTE) Reply.No(502) else null }
+        e.add(all); delay(20 * MINUTE); val from = r.now; call(e, all[0]); r.until { e.state(all[0]) == State.READY }; out = (r.now - from) / MINUTE }; out }
+        assertTrue(t.all { it < 3 }, "a chapter of 20 seconds was whole $t min after first() and after retry()") }
+
+    @Test fun `three bad pages in front do not keep the other pages away`() = rig { r ->
+        val c = r.source.chapter("1", 20); val e = r.engine(); host(e); r.line = { if (r.now < 5 * MINUTE || it.page < 3) Reply.No(500) else null }
+        e.add(listOf(c)); delay(2 * DAY); assertEquals(17, e.chapters.value[c.key]!!.done, "pages after two days, pages asked for: ${r.fetched.filter { it.at > 5 * MINUTE }.map { it.page }.distinct()}") }
+
+    @Test fun `two files in one go that are always cut cost less and less, like one`() { val t = listOf(1, 2).map { n -> var out = ""; rig(rules = Rules(piece = 1000, cutWeighs = 16_000)) { r ->
+        val s = r.shelf("shelf"); s.ranges = false; val all = (1..n).map { s.chapter("$it", 300, size = 860) }; val used = LongArray(8); val zip = s.zip("1").size
+        r.line = { g -> for (i in 1..10) { delay(MINUTE); g.arrived(i * 6000L) }; used[(r.now / DAY).toInt()] += 60_000L; Reply.Line("cut", 60_000) } // a fifth of the file each time
+        val e = r.engine(); host(e); e.add(all); delay(7 * DAY); out = used.take(7).map { it / n / zip }.joinToString("+") }; out }
+        assertTrue(t[1].split("+").sumOf { it.toInt() } <= 3 * t[0].split("+").sumOf { it.toInt() }, "used for nothing on seven days, in times the length of the file, for each: one file ${t[0]}, two files ${t[1]}") }
+    @Test fun `a chapter with all its pages is saved although its source is gone and others wait for it too`() { for (others in listOf(0, 1, 5)) rig { r ->
+        val c = r.source.chapter("1", 5); val more = (1..others).map { r.source.chapter("m$it", 8) }; val e = r.engine(); host(e); r.source.before = { if (r.fetched.size >= 5) throw SourceException(Problem.BROKEN, "502") else null }
+        e.add(listOf(c) + more); delay(10 * DAY); assertEquals(State.READY, e.state(c), "after ten days, ${e.chapters.value[c.key]!!.done} of 5 pages here, $others others of that source waiting") } }
+
+    @Test fun `seventy minutes of 404 do not cost a day`() = rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..12).map { w.chapter("$it", 20) }; val e = r.engine(); host(e); r.line = { if (r.now in 30 * SECOND until 70 * MINUTE) Reply.No(404) else null }
+        e.add(all); r.until { all.all { e.state(it) == State.READY } }; assertTrue(r.now < 5 * HOUR, "the last of 12 chapters was whole ${r.now / HOUR} h after the start") }
+    @Test fun `one minute without page lists does not cost a day`() = rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..100).map { w.chapter("$it", 10) }; val e = r.engine(); host(e); w.before = { if (r.now in 10 * MINUTE until 11 * MINUTE) throw SourceException(Problem.GONE, "404") else null }
+        e.add(all); delay(12 * MINUTE); val hit = all.count { e.why(it) == Why.PAGES_GONE }; r.until { all.all { e.state(it) == State.READY } }; assertTrue(r.now < 5 * HOUR, "$hit chapters were set aside in that minute, the last one was whole ${r.now / HOUR} h after the start") }
+
+    @Test fun `two chapters with a few pages that are always cut do not close their source, and cost no more than each alone`() { val n = ArrayList<Int>(); val t = listOf(1, 2).map { many -> val out = ArrayList<Long>(); rig { r ->
+        val bad = (1..many).map { r.source.chapter("$it", 20) }; val e = r.engine(); host(e); val rnd = Random(4); r.line = { if (!it.chapter.startsWith("new") && it.page < 2) { delay(30_000); Reply.Line("closed", 500_000) } else null }; e.add(bad)
+        repeat(20) { i -> delay(6 * HOUR + rnd.nextLong(2 * HOUR)); val x = r.source.chapter("new$i", 5); val at = r.now; e.nextUp(listOf(x)); r.until(DAY) { e.state(x) == State.READY }; out += (r.now - at) / MINUTE }; n += r.fetched.count { !it.chapter.startsWith("new") } / many }; out.sorted() }
+        assertTrue(t[1].all { it < 3 } && n[1] < n[0] * 3 / 2, "minutes until a good chapter was whole, with one bad one ${t[0]}, with two ${t[1]}; requests for each bad one in six days: $n") }
+
+    @Test fun `a host does not stay for hours for a server that hands out lists and no pages`() { val t = listOf(5, 100).map { n -> var out = 0L; rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..n).map { w.chapter("$it", 10) }; val e = r.engine(); r.line = { delay(30_000); Reply.Line("no answer") }; e.add(all); e.work(MINUTE); out = r.now / MINUTE }; out }
+        assertTrue(t.all { it < 60 }, "work(patience one minute) came back after $t minutes with 5 and with 100 chapters, not one page had come") }
+
+    // more
+    @Test fun `the clock is set back while the source is left alone`() = rig { r ->
+        val all = (1..2).map { r.source.chapter("$it", 10) }; val e = r.engine(); host(e); var bad = true; r.line = { if (bad) Reply.No(502) else null }; e.add(all); r.until(HOUR) { all.all { e.why(it) != null } }
+        r.clockError -= DAY; bad = false; val back = r.now; r.until { all.all { e.state(it) == State.READY } }; assertTrue(r.now - back < 2 * HOUR, "${(r.now - back) / HOUR} h for a pause of five minutes") }
+    @Test fun `a chapter that waits for its turn does not name a time that is over`() = rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..400).map { w.chapter("$it", 20) }; val e = r.engine(); host(e); r.line = { if (r.now < 5 * MINUTE) Reply.No(502) else null }; e.add(all); delay(100 * MINUTE)
+        assertEquals(emptyList(), e.chapters.value.values.filter { it.until != null && it.until!! < r.clock.wall() }.map { "${it.label.chapter}: ${it.why} until ${(r.clock.wall() - it.until!!) / MINUTE} min ago" }) }
+    @Test fun `a worker that comes when it is told to finds something to do`() = rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..30).map { w.chapter("$it", 10) }; val e = r.engine(); r.line = { Reply.No(502) }; e.add(all); var runs = 0; var idle = 0
+        while (r.now < 5 * DAY) { val n = r.fetched.size + w.asked.size; val x = e.work(MINUTE); runs++; if (r.fetched.size + w.asked.size == n) idle++; delay((x.until!! - r.clock.wall()).coerceAtLeast(0)) }; assertTrue(idle < runs / 10, "$idle of $runs runs without a request") }
 }

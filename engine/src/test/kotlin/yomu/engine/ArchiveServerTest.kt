@@ -63,13 +63,13 @@ class ArchiveServerTest {
     fun part(from: Int, to: Int, tag: String?, size: Int = zip.size): MockResponse { val end = minOf(to, zip.size - 1); sent.addAndGet(end - from + 1L); return MockResponse.Builder().code(206).setHeader("Content-Range", "bytes $from-$end/$size").apply { if (tag != null) addHeaderLenient("ETag", tag) }.body(Buffer().write(zip, from, end - from + 1)).build() }
     fun all(tag: String?): MockResponse { sent.addAndGet(zip.size.toLong()); return MockResponse.Builder().apply { if (tag != null) addHeaderLenient("ETag", tag) }.body(Buffer().write(zip)).build() }
 
-    private fun run(seconds: Int = 12, limits: Limits = Limits(1000.0, 1)): Status = runBlocking {
+    private fun run(seconds: Int = 12, limits: Limits = Limits(1000.0, 1), asideFirst: Long = 500): Status = runBlocking {
         val source = object : PageSource, ArchiveSource { override val id = "s"; override val limits = limits; override suspend fun pages(chapter: ChapterKey): List<PageRef> = error("no"); override suspend fun archive(chapter: ChapterKey) = ArchiveRef(server.url("/1.cbz").toString()) }
         val clock = object : Clock { override fun running() = System.nanoTime() / 1_000_000; override fun wall() = System.currentTimeMillis() }
         val disk = FileDisk(root)
         // Everything the engine waits for goes a hundred times faster, or so.
         val e = Engine(disk, ledger, HttpFetcher(client, patience = Duration.ofSeconds(5)), { source }, MutableStateFlow(Net(true)), MutableStateFlow(Settings()), clock, 1, openArchive = { TestArchive(disk.read(it)!!) },
-            rules = Rules(piece = 1000, firstWait = 1, longestWait = 5, busyFirst = 100, asideFirst = 500, asideLongest = 1000, pauseFirst = 50, pauseLongest = 100, look = 50, beat = 50), onError = { it.printStackTrace() })
+            rules = Rules(piece = 1000, firstWait = 1, longestWait = 5, busyFirst = 100, asideFirst = asideFirst, asideLongest = maxOf(asideFirst, 1000), pauseFirst = 50, pauseLongest = 100, look = 50, beat = 50), onError = { it.printStackTrace() })
         scope.launch { e.work() }; e.add(listOf(label)); val end = System.nanoTime() + seconds * 1_000_000_000L
         while (System.nanoTime() < end && e.chapters.value[label.key]?.state != State.READY) delay(20)
         e.chapters.value.getValue(label.key)
@@ -121,6 +121,12 @@ class ArchiveServerTest {
     @Test fun `a server that answers 416 when the end is past the file`() {
         val small = zip.size; serve { _, from, to, q -> if (q.headers["Range"] != null && to >= small) MockResponse(416) else null }
         assertEquals(State.READY, run().state)
+    }
+
+    @Test fun `a file without a length that was cut once is a cut and not a damaged file`() {
+        server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse { val n = asked.incrementAndGet(); val count = if (n == 1) zip.size * 6 / 10 else zip.size
+            return MockResponse.Builder().body(Buffer().write(zip, 0, count)).removeHeader("Content-Length").setHeader("Connection", "close").onResponseEnd(SocketEffect.CloseSocket()).build() } }
+        assertEquals(State.READY, run(asideFirst = 3_600_000).state)
     }
 
     @Test fun `more than two gigabytes in one go are refused before they come`() {

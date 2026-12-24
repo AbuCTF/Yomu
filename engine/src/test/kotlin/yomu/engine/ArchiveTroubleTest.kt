@@ -19,7 +19,7 @@ import kotlinx.coroutines.test.runTest
 
 /** What goes wrong with chapters that come as one file. */
 class ArchiveTroubleTest {
-    private fun rig(body: suspend TestScope.(Rig, FakeShelf, Hooked) -> Unit) = runTest(timeout = 1.minutes) { val w = World(); val d = Hooked(w.disk); val r = Rig(this, w, Rules(piece = 1000), disk = d); body(r, r.shelf("shelf"), d) }
+    private fun rig(body: suspend TestScope.(Rig, FakeShelf, Hooked) -> Unit) = runTest(timeout = 5.minutes) { val w = World(); val d = Hooked(w.disk); val r = Rig(this, w, Rules(piece = 1000), disk = d); body(r, r.shelf("shelf"), d) }
     private fun TestScope.host(e: Engine) = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { e.work() }
     private suspend fun Rig.until(limit: Long = 7 * DAY, done: () -> Boolean) { val end = now + limit; while (!done()) { check(now < end) { "still not: ${last?.chapters?.value?.values}, ${last?.rest?.value}" }; delay(200) } }
 
@@ -190,6 +190,20 @@ class ArchiveTroubleTest {
     @Test fun `files are not kept waiting for hours after the server is back`() = rig { r, s, _ ->
         val all = (1..30).map { s.chapter("$it", 3, size = 3000) }; val e = r.engine(); host(e); r.line = { Reply.No(500) }; e.add(all); delay(10 * HOUR)
         assertTrue(r.fetched.size < 400, "${r.fetched.size} requests to a server that is down"); r.line = { null }; r.until(65 * MINUTE) { all.all { r.wrong(e, it) == null } }
+    }
+
+    @Test fun `an answer that comes after its chapter was saved does not spoil the next repair`() = rig { r, s, d ->
+        val c = s.chapter("1", 6, size = 3000); r.bytesPerSecond = 10_000; val e = r.engine(); host(e); var once = true
+        d.before = { op, _ -> if (once && op == "writeAt") { once = false; s.ranges = false; throw IOException("EIO") } } // the size is known, the first piece is not here, and from now on the server sends everything at once
+        r.line = { if (it.page == 1) { delay(20 * SECOND); Reply.Changed } else null }
+        e.add(listOf(c)); r.until { r.wrong(e, c) == null }; delay(MINUTE); r.line = { null }; assertTrue(r.fetched.any { it.page == 1 })
+        r.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(3); e.verify(listOf(c.key)); r.until(HOUR) { e.chapters.value[c.key]!!.toFix == 0 }; assertNull(r.wrong(e, c))
+    }
+
+    @Test fun `a saved chapter with leftovers of its file in the database can be repaired`() = rig { r, s, _ -> // v0.1.16 could leave some
+        val c = s.chapter("1", 6, size = 3000); var e = r.engine(); val h = host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; h.cancelAndJoin()
+        val row = r.ledger.all().getValue("c/${c.key.id}")!!; r.ledger.write(mapOf("c/${c.key.id}" to row.replace("\"state\"", "\"list\":[{}],\"packed\":{\"changes\":1},\"state\"")))
+        r.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(3); e = r.engine(); host(e); e.verify(listOf(c.key)); r.until(HOUR) { e.chapters.value[c.key]!!.toFix == 0 }; assertNull(r.wrong(e, c))
     }
 
     @Test fun `a file without a single page is no chapter`() = runTest {

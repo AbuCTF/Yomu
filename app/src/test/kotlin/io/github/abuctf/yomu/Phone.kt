@@ -165,6 +165,16 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         settle()
     }
 
+    /** For a button that can go away by itself at any moment. */
+    fun tapIfSeen(text: String) {
+        try {
+            compose.onNodeWithText(text).performClick()
+        } catch (_: AssertionError) {
+            // It has just gone.
+        }
+        settle()
+    }
+
     /** The second tap comes before the screen had time to change. */
     fun tapTwice(text: String) {
         val node = compose.onAllNodesWithText(text, substring = true)[0]
@@ -193,6 +203,9 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
 
     /** As if somebody had added [source] as a server of their own. */
     fun connect(source: TestSource) = runBlocking { db.downloads().save(Server(source.id, ServerKind.KOMGA, source.name, "192.168.1.20", "", 0)) }
+
+    /** The downloader can't write anything down while this is so. */
+    fun isFull(yes: Boolean) = db.openHelper.writableDatabase.execSQL(if (yes) "CREATE TRIGGER isFull BEFORE INSERT ON Note BEGIN SELECT RAISE(ABORT, 'full'); END" else "DROP TRIGGER isFull")
 
     /** For what is further down in the list. */
     fun scrollTo(text: String) {
