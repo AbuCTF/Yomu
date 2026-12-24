@@ -1,0 +1,146 @@
+package yomu.engine
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import yomu.source.ArchiveRef
+import yomu.source.ArchiveSource
+import yomu.source.ChapterKey
+import yomu.source.Limits
+import yomu.source.PageRef
+import yomu.source.PageSource
+import yomu.source.Problem
+import yomu.source.SourceException
+import kotlin.random.Random
+
+const val SECOND = 1000L
+const val MINUTE = 60 * SECOND
+const val HOUR = 60 * MINUTE
+const val DAY = 24 * HOUR
+
+class FakePage(val name: String?, var bytes: ByteArray, val listed: PageRef.() -> PageRef = { this })
+
+/** A source with chapters that can be changed at any time. An address says which chapter and page it is for, and when it was handed out. */
+open class FakeSource(override val id: String, private val rig: Rig, override val limits: Limits = Limits(100.0, 2)) : PageSource {
+    val chapters = HashMap<String, MutableList<FakePage>>()
+    var asked = ArrayList<Pair<Long, String>>()
+    var before: suspend (chapter: String) -> List<PageRef>? = { null }
+
+    fun chapter(name: String, pages: Int, size: Int = 1000, named: Boolean = true): Label {
+        chapters[name] = MutableList(pages) { FakePage(if (named) "$name-p$it" else null, Pictures.png("$id/$name/$it".hashCode(), size)) }
+        return label(name)
+    }
+    fun label(name: String) = Label(ChapterKey(id, "series", name), "Series", "Chapter $name")
+
+    override suspend fun pages(chapter: ChapterKey): List<PageRef> {
+        asked += rig.now to chapter.chapter
+        before(chapter.chapter)?.let { return it }
+        delay(50)
+        return chapters[chapter.chapter].orEmpty().mapIndexed { i, p -> p.listed(PageRef("$id|${chapter.chapter}|$i|${rig.now}", p.name)) }
+    }
+}
+
+/** A source that hands out each chapter as one ZIP file. */
+class FakeShelf(id: String, private val rig: Rig, limits: Limits = Limits(100.0, 2)) : FakeSource(id, rig, limits), ArchiveSource {
+    /** What the server does with a request for a piece. */
+    var ranges = true
+    var mark: () -> String? = { "v1" }
+    private val zips = HashMap<List<ByteArray>, ByteArray>()
+
+    override suspend fun archive(chapter: ChapterKey): ArchiveRef? {
+        asked += rig.now to chapter.chapter
+        before(chapter.chapter); delay(50)
+        return if (chapter.chapter in chapters) ArchiveRef("$id|${chapter.chapter}|0|${rig.now}") else throw SourceException(Problem.GONE, "no such chapter")
+    }
+    override suspend fun pages(chapter: ChapterKey): List<PageRef> = throw SourceException(Problem.NOT_ALLOWED, "only to read online")
+    fun zip(chapter: String): ByteArray = zips.getOrPut(chapters.getValue(chapter).map { it.bytes }) {
+        ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { z -> z.setLevel(0); chapters.getValue(chapter).forEachIndexed { i, p -> z.putNextEntry(ZipEntry("page $i.png").apply { time = 0 }); z.write(p.bytes); z.closeEntry() } } }.toByteArray()
+    }
+}
+
+/** Stands in for openComic of the sources module, which has tests of its own. */
+class TestArchive(bytes: ByteArray) : Archive {
+    private val found = ArrayList<Pair<String, ByteArray?>>()
+    init {
+        val z = ZipInputStream(ByteArrayInputStream(bytes))
+        while (true) { val e = try { z.nextEntry } catch (_: IOException) { found += "?" to null; null } ?: break; val page = try { z.readBytes() } catch (_: IOException) { null }; found += e.name to page; if (page == null) break }
+        check(found.isNotEmpty()) { "not a ZIP file" }
+    }
+    override val pages get() = found.map { it.first }
+    override fun read(index: Int) = found[index].second
+    override fun close() {}
+}
+
+/** Everything around the engine: a clock that can jump, a line with a speed, a disk that can lose power. Hours pass in milliseconds. */
+class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Rules(), var boot: Int = 1, val off: Store.Off = Store.Off(), val disk: Disk = world.disk, val ledger: Ledger = world.ledger) {
+    var asleep = 0L
+    var clockError = 0L
+    val now get() = test.currentTime + asleep
+    val net = MutableStateFlow(Net(true)); val settings = MutableStateFlow(Settings())
+    val sources = HashMap<String, FakeSource>()
+    val source = add("s")
+    var bytesPerSecond = 1_000_000L
+    val errors = ArrayList<Exception>()
+
+    class Got(val at: Long, val source: String, val chapter: String, val page: Int, val listedAt: Long, val arrived: (Long) -> Unit = {}) { val what get() = "$chapter/$page" }
+    val fetched = ArrayList<Got>()
+    /** Answers instead of the line, if it returns something. */
+    var line: suspend (Got) -> Reply? = { null }
+    var canShow: (ByteArray) -> Boolean = { true }
+
+    fun shelf(id: String, limits: Limits = Limits(100.0, 2)) = FakeShelf(id, this, limits).also { sources[id] = it }
+    fun add(id: String, limits: Limits = Limits(100.0, 2)) = FakeSource(id, this, limits).also { sources[id] = it }
+
+    private val fetcher = object : Fetcher {
+        override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply {
+            val (source, chapter, index, at) = page.url.split("|")
+            val got = Got(now, source, chapter, index.toInt(), at.toLong(), arrived); fetched += got
+            line(got)?.let { return it }
+            val p = sources.getValue(source).chapters[chapter]?.getOrNull(got.page) ?: return Reply.No(404)
+            delay(p.bytes.size * 1000L / bytesPerSecond)
+            return Reply.Body(p.bytes)
+        }
+
+        override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, write: (Long, ByteArray, Int) -> Unit): Reply {
+            val (source, chapter, _, listed) = file.url.split("|"); val shelf = sources.getValue(source) as FakeShelf
+            val got = Got(now, source, chapter, (at / rules.piece).toInt(), listed.toLong()); fetched += got
+            line(got)?.let { return it }
+            val zip = shelf.zip(chapter); val mark = shelf.mark()
+            if (count == null || !shelf.ranges || tag != null && tag != mark) {
+                if (at > 0) return Reply.Changed
+                for (i in zip.indices step 700) { val n = minOf(700, zip.size - i); delay(n * 1000L / bytesPerSecond); write(i.toLong(), zip.copyOfRange(i, i + n), n) }
+                return Reply.Whole(zip.size.toLong(), sha256(zip))
+            }
+            val bytes = zip.copyOfRange(at.toInt(), minOf(zip.size, at.toInt() + count)); delay(bytes.size * 1000L / bytesPerSecond)
+            return Reply.Piece(bytes, zip.size.toLong(), mark)
+        }
+    }
+
+    val clock = object : Clock { override fun running() = now; override fun wall() = 1_800_000_000_000 + now + clockError; override fun zone(): ZoneId = ZoneOffset.UTC }
+
+    fun engine() = Engine(
+        disk, ledger, fetcher, { sources[it] }, net, settings, clock, boot, StandardTestDispatcher(test.testScheduler),
+        { canShow(it) }, { TestArchive(disk.read(it)!!) }, rules, Random(3), { if (it !is Killed && it.cause !is Killed) errors += it }, off,
+    ).also { last = it }
+    var last: Engine? = null
+
+    /** What is wrong with a saved chapter, compared with what the source has. Null if nothing is. */
+    fun wrong(e: Engine, label: Label): String? {
+        val s = e.chapters.value[label.key] ?: return "no such chapter"
+        if (s.state != State.READY) return "${s.state}, ${s.done} of ${s.total}, ${s.why}"
+        val truth = sources.getValue(label.source).chapters.getValue(label.chapter); val pages = e.pages(label.key)
+        if (pages.size != truth.size) return "${pages.size} pages instead of ${truth.size}"
+        for ((i, p) in pages.withIndex()) if (p.path == null || !disk.read(p.path!!).contentEquals(truth[i].bytes)) return "page $i is not what the source has"
+        return if (s.toFix > 0) "pages to fix" else null
+    }
+}

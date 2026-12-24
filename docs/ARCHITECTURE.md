@@ -2,7 +2,7 @@
 
 ## Modules
 
-`comic/` knows comics and nothing of Android: what a file name says, what is in a ZIP file, how large a picture is and whether it is whole. `app/` has the library, the reader and everything on the screen. `source-api/` says what a place to get comics from has to offer, and `sources/` has those places. Both are for the versions that will download, the app doesn't use them yet.
+`comic/` knows comics and nothing of Android: what a file name says, what is in a ZIP file, how large a picture is and whether it is whole. `app/` has the library, the reader and everything on the screen. `source-api/` says what a place to get comics from has to offer, and `sources/` has those places. `engine/` downloads chapters from them and keeps them whole. These three are for the versions that will download, the app doesn't use them yet. [sources](../sources/README.md) and [engine](../engine/README.md) say what they promise and what the app has to do.
 
 ## From a folder to Ready
 

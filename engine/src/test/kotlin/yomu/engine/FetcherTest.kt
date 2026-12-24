@@ -1,0 +1,183 @@
+package yomu.engine
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okio.Buffer
+import yomu.source.ArchiveRef
+import yomu.source.PageRef
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class FetcherTest {
+    private val server = MockWebServer().apply { start() }
+    private val client = OkHttpClient()
+    private val fetcher = HttpFetcher(client, patience = Duration.ofMillis(700))
+    private val picture = Pictures.png(1, 20_000)
+
+    @AfterTest fun close() { server.close(); client.dispatcher.executorService.shutdown() }
+
+    private fun get(answer: MockResponse, f: Fetcher = fetcher, headers: Map<String, String> = emptyMap()): Reply { server.enqueue(answer); return runBlocking { f.get(PageRef(server.url("/1.png").toString(), headers = headers)) } }
+    private fun half() = Buffer().write(picture, 0, picture.size / 2)
+
+    @Test fun `a page arrives whole`() {
+        assertContentEquals(picture, assertIs<Reply.Body>(get(MockResponse.Builder().body(Buffer().write(picture)).build(), headers = mapOf("Referer" to "http://x/"))).bytes)
+        val r = server.takeRequest()
+        assertEquals("identity", r.headers["Accept-Encoding"]); assertEquals("http://x/", r.headers["Referer"]); assertEquals("Yomu", r.headers["User-Agent"])
+    }
+
+    @Test fun `a short body is the line's fault, on http 1`() {
+        val r = assertIs<Reply.Line>(get(MockResponse.Builder().body(half()).setHeader("Content-Length", picture.size).onResponseEnd(SocketEffect.CloseSocket()).build()))
+        assertTrue(r.bytes > 0, "$r")
+    }
+
+    @Test fun `a short body is the line's fault, on http 2`() {
+        MockWebServer().use { s ->
+            s.protocols = listOf(Protocol.H2_PRIOR_KNOWLEDGE); s.start()
+            val f = HttpFetcher(client.newBuilder().protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build())
+            s.enqueue(MockResponse.Builder().body(half()).setHeader("Content-Length", picture.size).build()) // ends politely, only too early
+            assertIs<Reply.Line>(runBlocking { f.get(PageRef(s.url("/1.png").toString())) })
+        }
+    }
+
+    @Test fun `a stalled page is given up, a slow one is not`() {
+        val stalled = assertIs<Reply.Line>(get(MockResponse.Builder().body(half()).setHeader("Content-Length", picture.size).onResponseEnd(SocketEffect.Stall).build()))
+        assertTrue(stalled.bytes > 0)
+        val slow = MockResponse.Builder().body(Buffer().write(picture)).throttleBody(2_000, 150, TimeUnit.MILLISECONDS).build() // takes twice as long as the patience
+        assertContentEquals(picture, assertIs<Reply.Body>(get(slow)).bytes)
+    }
+
+    @Test fun `a page that only drips is given up`() {
+        val f = HttpFetcher(client, slowest = 50_000, patience = Duration.ofMillis(500))
+        assertTrue("slower" in assertIs<Reply.Line>(get(MockResponse.Builder().body(Buffer().write(picture)).throttleBody(500, 100, TimeUnit.MILLISECONDS).build(), f)).why)
+    }
+
+    @Test fun `no server at all is the line's fault, with nothing received`() {
+        val gone = MockWebServer().run { start(); url("/1.png").toString().also { close() } }
+        assertEquals(0, assertIs<Reply.Line>(runBlocking { fetcher.get(PageRef(gone)) }).bytes)
+    }
+
+    @Test fun `refusals carry the wait the server asks for`() {
+        assertEquals(Reply.No(429, 120_000), get(MockResponse.Builder().code(429).setHeader("Retry-After", "120").build()))
+        assertEquals(Reply.No(404), get(MockResponse(404)))
+        assertEquals(Reply.No(503, 0), get(MockResponse.Builder().code(503).setHeader("Retry-After", "Wed, 21 Oct 2015 07:28:00 GMT").build()))
+        assertNull(assertIs<Reply.No>(get(MockResponse.Builder().code(503).setHeader("Retry-After", "soon").build())).retryAfterMs)
+    }
+
+    @Test fun `a page too big for memory is refused`() {
+        val f = HttpFetcher(client, maxBytes = 10_000)
+        assertIs<Reply.No>(get(MockResponse.Builder().body(Buffer().write(picture)).build(), f))
+        assertIs<Reply.No>(get(MockResponse.Builder().chunkedBody(Buffer().write(picture), 1000).build(), f))
+    }
+
+    @Test fun `a bad address says so without repeating it`() {
+        val r = runBlocking { fetcher.get(PageRef("nonsense?apiKey=secret")) }
+        assertIs<Reply.No>(r); assertTrue("secret" !in r.toString())
+    }
+
+    @Test fun `the user's key does not follow a redirect to another server`() {
+        MockWebServer().use { other ->
+            other.start(); other.enqueue(MockResponse.Builder().body(Buffer().write(picture)).build())
+            val key = mapOf("X-API-Key" to "secret", "Cookie" to "session=secret")
+            assertIs<Reply.Body>(get(MockResponse.Builder().code(302).setHeader("Location", other.url("/elsewhere.png")).build(), headers = key))
+            assertEquals("secret", server.takeRequest().headers["X-API-Key"])
+            val there = other.takeRequest(); assertNull(there.headers["X-API-Key"]); assertNull(there.headers["Cookie"])
+        }
+        server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "/moved.png").build()) // the same server may have it
+        assertIs<Reply.Body>(get(MockResponse.Builder().body(Buffer().write(picture)).build(), headers = mapOf("X-API-Key" to "secret")))
+        server.takeRequest(); assertEquals("secret", server.takeRequest().headers["X-API-Key"])
+    }
+
+    private fun piece(at: Long, count: Int?, tag: String?, answer: MockResponse.Builder.() -> Unit): Pair<Reply, ByteArray> {
+        server.enqueue(MockResponse.Builder().apply(answer).build()); val file = Buffer()
+        return runBlocking { fetcher.piece(ArchiveRef(server.url("/1.cbz").toString()), at, count, tag) { from, b, n -> assertEquals(file.size, from); file.write(b, 0, n) } } to file.readByteArray()
+    }
+    private fun part(from: Int, to: Int) = Buffer().write(picture, from, to - from)
+
+    @Test fun `a large file comes in pieces`() {
+        val (r, _) = piece(5000, 1000, "\"v1\"") { code(206); setHeader("Content-Range", "bytes 5000-5999/${picture.size}"); setHeader("ETag", "\"v1\""); body(part(5000, 6000)) }
+        assertIs<Reply.Piece>(r); assertContentEquals(picture.copyOfRange(5000, 6000), r.bytes); assertEquals(picture.size.toLong(), r.size); assertEquals("\"v1\"", r.tag)
+        val q = server.takeRequest(); assertEquals("bytes=5000-5999", q.headers["Range"]); assertEquals("\"v1\"", q.headers["If-Range"])
+        val (last, _) = piece(20_000, 1000, null) { code(206); setHeader("Content-Range", "bytes 20000-${picture.size - 1}/${picture.size}"); setHeader("ETag", "W/\"weak\""); body(part(20_000, picture.size)) }
+        assertIs<Reply.Piece>(last); assertNull(last.tag); assertEquals(picture.size - 20_000, last.bytes.size)
+    }
+
+    @Test fun `a server without pieces sends all of it, once`() {
+        val (r, file) = piece(0, 1000, null) { body(Buffer().write(picture)) }
+        assertIs<Reply.Whole>(r); assertContentEquals(picture, file); assertEquals(sha256(picture), r.sha256)
+        assertIs<Reply.Line>(piece(0, null, null) { body(half()); setHeader("Content-Length", picture.size); onResponseEnd(SocketEffect.CloseSocket()) }.first)
+        assertIs<Reply.No>(piece(0, 1000, null) { body("<html>Sign in"); setHeader("Content-Type", "text/html") }.first)
+    }
+
+    @Test fun `another file, or another piece than asked for, is not mixed in`() {
+        val (r, file) = piece(5000, 1000, "\"v1\"") { body(Buffer().write(picture)) }; assertEquals(Reply.Changed, r); assertEquals(0, file.size)
+        assertEquals(Reply.Changed, piece(5000, 1000, null) { code(206); setHeader("Content-Range", "bytes 0-999/${picture.size}"); body(part(0, 1000)) }.first)
+        assertEquals(Reply.Changed, piece(50_000, 1000, null) { code(416) }.first)
+        assertIs<Reply.Line>(piece(5000, 1000, null) { code(206); setHeader("Content-Range", "bytes 5000-5999/${picture.size}"); body(part(5000, 5500)) }.first)
+    }
+
+    @Test fun `calling a page back cuts the connection`() = runBlocking {
+        server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse.Builder().body(Buffer().write(picture)).throttleBody(100, 200, TimeUnit.MILLISECONDS).build() }
+        val job = async(Dispatchers.Default) { HttpFetcher(client, slowest = 0).get(PageRef(server.url("/1.png").toString())) }
+        delay(600); job.cancelAndJoin()
+        val end = System.nanoTime() + 3_000_000_000
+        while (client.dispatcher.runningCallsCount() > 0 && System.nanoTime() < end) delay(20)
+        assertEquals(0, client.dispatcher.runningCallsCount())
+    }
+
+    // ---- Servers that do odd things
+
+    private fun always(answer: () -> MockResponse) { server.dispatcher = object : mockwebserver3.Dispatcher() { override fun dispatch(request: mockwebserver3.RecordedRequest) = answer() } }
+    private fun whole(r: Reply) = assertContentEquals(picture, assertIs<Reply.Body>(r).bytes)
+
+    @Test fun `redirects in a circle are an answer, not a dead line`() { always { MockResponse.Builder().code(302).setHeader("Location", "/1.png").build() }; assertIs<Reply.No>(runBlocking { fetcher.get(PageRef(server.url("/1.png").toString())) }) }
+
+    @Test fun `the app's own cache is not used`() {
+        val dir = java.nio.file.Files.createTempDirectory("cache").toFile(); val c = OkHttpClient.Builder().cache(okhttp3.Cache(dir, 50L shl 20)).build(); val f = HttpFetcher(c); var n = 0
+        always { MockResponse.Builder().body(Buffer().write(if (n++ == 0) picture.copyOf(9000) else picture)).setHeader("Cache-Control", "public, max-age=31536000").build() }; val page = PageRef(server.url("/1.png?apiKey=SECRET123").toString())
+        runBlocking { f.get(page); whole(f.get(page)) }; c.cache!!.flush(); assertTrue(dir.listFiles()!!.none { "SECRET123" in it.readText(Charsets.ISO_8859_1) })
+    }
+
+    @Test fun `a page that comes compressed although nobody asked is unpacked`() {
+        val z = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(picture) } }.toByteArray(); whole(get(MockResponse.Builder().body(Buffer().write(z)).setHeader("Content-Encoding", "gzip").build()))
+        assertIs<Reply.No>(get(MockResponse.Builder().body(Buffer().write(z.copyOf(500))).setHeader("Content-Encoding", "gzip").build()))
+    }
+
+    @Test fun `without a promised length nobody is sure that it was the end`() {
+        val r = get(MockResponse.Builder().body(Buffer().write(picture, 0, 9000)).removeHeader("Content-Length").setHeader("Connection", "close").onResponseEnd(SocketEffect.ShutdownConnection).build()); assertEquals(false, assertIs<Reply.Body>(r).sure)
+    }
+
+    @Test fun `a whole picture is taken although the server promised more`() = whole(get(MockResponse.Builder().body(Buffer().write(picture)).setHeader("Content-Length", picture.size + 100).onResponseEnd(SocketEffect.CloseSocket()).build()))
+
+    @Test fun `a date to come back at is measured by the server's clock`() {
+        fun at(s: Long) = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.of(2020, 1, 1, 0, 0, 0, 0, java.time.ZoneOffset.UTC).plusSeconds(s))
+        assertEquals(120_000L, assertIs<Reply.No>(get(MockResponse.Builder().code(503).setHeader("Date", at(0)).setHeader("Retry-After", at(120)).build())).retryAfterMs)
+    }
+
+    @Test fun `the key follows a server from http to https, and nowhere else`() {
+        fun same(a: String, b: String) = sameServer(a.toHttpUrl(), b.toHttpUrl())
+        assertTrue(same("http://k.example/a", "https://k.example/b")); assertTrue(same("http://k.example:8080/a", "http://k.example:8080/b"))
+        for (b in listOf("https://other.example/a", "https://k.example:8443/a", "http://k.example:81/a", "https://cdn.k.example/a")) assertTrue(!same("http://k.example/a", b), b); assertTrue(!same("https://k.example/a", "http://k.example/a"))
+    }
+
+    @Test fun `it says how much has arrived`() {
+        server.enqueue(MockResponse.Builder().body(Buffer().write(picture)).build()); var n = 0L; runBlocking { fetcher.get(PageRef(server.url("/1.png").toString())) { n = it } }; assertEquals(picture.size.toLong(), n)
+    }
+}
