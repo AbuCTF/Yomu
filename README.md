@@ -35,7 +35,8 @@ Pages are cut into tiles and only what is near the screen is in memory, so a str
 | --- | --- |
 | `app/` | The Android app: library, reader and settings |
 | `comic/` | Reading names, ZIP files and pictures, and finding what is broken. Plain Kotlin, no Android |
-| `source-api/` | What a place to get comics from has to offer. Nothing uses it yet |
+| `source-api/` | What a place to get comics from has to offer |
+| `sources/` | Those places: your own Komga, Kavita or OPDS server, and comics that may be copied. The app doesn't use it yet |
 | `samples/` | Comics for tests and pictures |
 
 ## Build it
