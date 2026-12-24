@@ -74,6 +74,7 @@ class Library(
     val shelf: Flow<List<SeriesRow>> = dao.shelf()
     val roots: Flow<List<Root>> = dao.rootsFlow()
     val unchecked: Flow<Int> = dao.uncheckedCount()
+    val stored: Flow<List<Stored>> = db.downloads().stored()
 
     fun series(id: Long): Flow<Series?> = dao.seriesFlow(id)
     fun chapters(seriesId: Long): Flow<List<ChapterRow>> = dao.chapterRows(seriesId)
@@ -550,6 +551,9 @@ class Library(
 
     suspend fun chooseShape(seriesId: Long, shape: Shape) = dao.chooseShape(seriesId, shape)
     suspend fun chooseDirection(seriesId: Long, rightToLeft: Boolean) = dao.chooseDirection(seriesId, rightToLeft)
+
+    /** Where it comes from, or null for a series that only has files. */
+    fun origin(seriesId: Long): Flow<Origin?> = db.downloads().originFlow(seriesId)
 
     suspend fun lookAt(chapterId: Long) {
         dao.checkAgain(chapterId)

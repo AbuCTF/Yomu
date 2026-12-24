@@ -20,7 +20,7 @@ import yomu.sources.newServerId
 import yomu.sources.open
 
 /** The places Yomu can get comics from: servers that the user added, and comics whose makers let everybody copy them. */
-class Sources(private val dao: DownloadDao, private val vault: Vault, private val http: OkHttpClient, private val everybodys: List<ChapterSource>, private val now: () -> Long = System::currentTimeMillis) {
+class Sources(private val dao: DownloadDao, private val vault: Vault, private val http: OkHttpClient, val everybodys: List<ChapterSource>, private val now: () -> Long = System::currentTimeMillis) {
     // The downloader looks into it from its own thread.
     private val open = ConcurrentHashMap<String, ChapterSource>().apply { everybodys.associateByTo(this) { it.id } }
 
@@ -51,10 +51,6 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
         server to check
     }
 
-    /** With a new key or password. The address stays if none is given. */
-    suspend fun signIn(server: Server, address: String?, credential: Credential): Pair<Server, SourceCheck> =
-        add(server.kind, server.name, address ?: withContext(Dispatchers.IO) { secretOf(server) }?.address ?: throw NoAddress(), credential, server.id)
-
     /** The address of a server that the user added, to show it to them again. Null if this phone can't open it. */
     suspend fun addressOf(server: Server): String? = withContext(Dispatchers.IO) { secretOf(server)?.address }
 
@@ -63,11 +59,14 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
         dao.forgetServer(id)
     }
 
+    suspend fun putBack(server: Server) {
+        dao.save(server)
+        load()
+    }
+
     private fun secretOf(server: Server): Secret? = vault.open(server.secret)?.let { runCatching { Json.decodeFromString<Secret>(it) }.getOrNull() }
 
     private fun connect(id: String, kind: ServerKind, name: String, secret: Secret): ChapterSource = SavedServer(id, kind, name, secret.address).open(http, secret.credential())
-
-    class NoAddress : Exception("type the address again")
 
     /** An address can hold a key too. So all of it is sealed. */
     @Serializable
@@ -91,7 +90,6 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
 /** What to tell someone about a source that didn't do what it was asked. */
 fun Throwable.sourceWords(): String = when (this) {
     is SourceException -> message ?: "It could not answer"
-    is Sources.NoAddress -> "Type its address again"
     is java.net.UnknownHostException -> "There is no server at this address, or this phone is offline"
     is java.net.SocketTimeoutException -> "It didn’t answer in time"
     is javax.net.ssl.SSLException -> "It has no safe connection. If it is at home, start the address with http://"

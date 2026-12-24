@@ -11,6 +11,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -22,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,22 +46,47 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import io.github.abuctf.yomu.downloads.DownloadsScreen
+import io.github.abuctf.yomu.downloads.StorageScreen
 import io.github.abuctf.yomu.library.LibraryScreen
 import io.github.abuctf.yomu.library.SeriesScreen
+import io.github.abuctf.yomu.look.BAR
 import io.github.abuctf.yomu.look.Look
+import io.github.abuctf.yomu.look.Tab
+import io.github.abuctf.yomu.look.TabFrame
 import io.github.abuctf.yomu.look.Toast
 import io.github.abuctf.yomu.look.YomuTheme
+import io.github.abuctf.yomu.look.hasRail
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
+import io.github.abuctf.yomu.search.Pick
+import io.github.abuctf.yomu.search.SearchScreen
+import io.github.abuctf.yomu.search.ServerScreen
+import io.github.abuctf.yomu.search.SourceScreen
 import io.github.abuctf.yomu.settings.SettingsScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable data object ToLibrary : NavKey
+@Serializable data object ToSearch : NavKey
+@Serializable data object ToDownloads : NavKey
 @Serializable data object ToSettings : NavKey
+@Serializable data object ToStorage : NavKey
 @Serializable data class ToSeries(val id: Long) : NavKey
+
+/** All the series of one source. */
+@Serializable data class ToSource(val id: String) : NavKey
+
+/** A new server, or signing in to one again. */
+@Serializable data class ToServer(val id: String? = null) : NavKey
+
+/** Which chapters to download: of a series in the library, or of the one that was just found if there is no [seriesId]. */
+@Serializable data class ToPick(val seriesId: Long? = null) : NavKey
 
 /** [handedOver] is when another app handed the file over. So the same file once more is a new reader. */
 @Serializable data class ToReader(val seriesId: Long, val chapterId: Long, val handedOver: Long = 0) : NavKey
@@ -87,14 +119,25 @@ class MainActivity : ComponentActivity() {
         keys.press(event, graph.settings.prefs.value.volumeKeys) || super.dispatchKeyEvent(event)
 }
 
-/** A line at the bottom of the screen for a few seconds. */
-data class Notice(val text: String, val action: String? = null, val onAction: () -> Unit = {})
+/** A line at the bottom of the screen for a few seconds. [onGone] comes when it has left without its action. */
+class Notice(val text: String, val action: String? = null, val onGone: () -> Unit = {}, val onAction: () -> Unit = {})
+
+private val NavKey?.tab get() = when (this) {
+    ToLibrary -> Tab.LIBRARY
+    ToSearch -> Tab.SEARCH
+    ToDownloads -> Tab.DOWNLOADS
+    else -> null
+}
 
 @Composable
 fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val stack = rememberNavBackStack(ToLibrary)
     var notice by remember { mutableStateOf<Notice?>(null) }
+    fun show(new: Notice) {
+        notice?.onGone?.invoke()
+        notice = new
+    }
     // Each time someone comes back to the app, there may be new chapters in the folders. Not more than once in a minute.
     var lookedAt by remember { mutableLongStateOf(0L) }
     LifecycleStartEffect(graph) {
@@ -103,12 +146,27 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
             lookedAt = now
             graph.scope.launch { graph.library.lookAgain() }
         }
-        onStopOrDispose {}
+        // Downloads run for as long as the app is on the screen. A short look at another app doesn't cut off a page.
+        val work = graph.scope.launch {
+            graph.hasDownloads.first { it }
+            launch { graph.downloads.lookForNew() }
+            graph.downloads.work()
+        }
+        onStopOrDispose {
+            graph.scope.launch {
+                delay(20_000)
+                work.cancel()
+            }
+        }
+    }
+    val busy by produceState(false, graph) {
+        graph.hasDownloads.first { it }
+        graph.downloads.status.map { all -> all.values.any { it.active } }.distinctUntilChanged().collect { value = it }
     }
     LaunchedEffect(handedOver) {
         val file = handedOver ?: return@LaunchedEffect
         val chapter = graph.library.openFile(file)?.let { graph.library.chapterNow(it) }
-        if (chapter == null) notice = Notice("That file can’t be opened. Yomu reads CBZ and ZIP.") else {
+        if (chapter == null) show(Notice("That file can’t be opened. Yomu reads CBZ and ZIP.")) else {
             // On top of the library, not of the comic that was open before.
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             stack += ToSeries(chapter.seriesId)
@@ -120,35 +178,69 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
     YomuTheme(prefs.look) {
         SystemBarColors(prefs.look, reading = stack.lastOrNull() is ToReader)
         Box(Modifier.fillMaxSize().background(ink.ground)) {
+            val barHeight = if (stack.lastOrNull().tab != null && !hasRail()) BAR else 0.dp
             val back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             // A quick second tap still reaches the screen below.
             fun go(to: NavKey) {
                 if (stack.last() != to) stack += to
             }
+            // The library is below the other two. So "back" leads there first, and then out of the app.
+            fun choose(tab: Tab) {
+                while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                if (tab == Tab.SEARCH) stack += ToSearch
+                if (tab == Tab.DOWNLOADS) stack += ToDownloads
+            }
+            val toSeries = { id: Long -> go(ToSeries(id)) }
+            val toRead = { series: Long, chapter: Long -> go(ToReader(series, chapter)) }
+            val toServer = { id: String? -> go(ToServer(id)) }
+            // The three tabs lie side by side and not on top of each other, so nothing moves between them.
+            val tabs = setOf(ToLibrary, ToSearch, ToDownloads).mapTo(HashSet()) { it.toString() }
             NavDisplay(
                 backStack = stack,
                 onBack = { back() },
+                transitionSpec = {
+                    if (initialState.key in tabs && targetState.key in tabs) EnterTransition.None togetherWith ExitTransition.None else fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                },
+                popTransitionSpec = {
+                    if (initialState.key in tabs && targetState.key in tabs) EnterTransition.None togetherWith ExitTransition.None else fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                },
                 entryProvider = entryProvider {
                     entry<ToLibrary> {
-                        LibraryScreen(
-                            graph,
-                            onSeries = { go(ToSeries(it)) },
-                            onRead = { series, chapter -> go(ToReader(series, chapter)) },
-                            onSettings = { go(ToSettings) },
-                            onNotice = { notice = it },
-                        )
+                        TabFrame(Tab.LIBRARY, busy, ::choose) {
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show)
+                        }
+                    }
+                    entry<ToSearch> {
+                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onPick = { go(ToPick()) }, onNotice = ::show) }
+                    }
+                    entry<ToDownloads> {
+                        TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onNotice = ::show) }
                     }
                     entry<ToSeries> { key ->
-                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = { notice = it })
+                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onPick = { go(ToPick(key.id)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show)
                     }
+                    entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onPick = { go(ToPick()) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToServer> { key ->
+                        ServerScreen(
+                            graph, key.id,
+                            onDone = { id ->
+                                stack.remove(key)
+                                go(ToSource(id))
+                            },
+                            onBack = { back() }, onNotice = ::show,
+                        )
+                    }
+                    entry<ToPick> { key -> Pick(graph, key.seriesId, toSeries, onBack = { if (stack.lastOrNull() == key) back() }, onNotice = ::show) }
                     entry<ToReader> { key -> ReaderScreen(graph, key.seriesId, key.chapterId, keys, onBack = { back() }) }
-                    entry<ToSettings> { SettingsScreen(graph, onBack = { back() }, onNotice = { notice = it }) }
+                    entry<ToSettings> { SettingsScreen(graph, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = ::show) }
                 },
             )
             notice?.let { now ->
                 LaunchedEffect(now) {
                     delay(if (now.action == null) 5000 else 8000)
                     notice = null
+                    now.onGone()
                 }
                 Toast(
                     now.text, now.action,
@@ -156,7 +248,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
                         notice = null
                         now.onAction()
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = barHeight).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }

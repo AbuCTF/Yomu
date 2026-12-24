@@ -28,6 +28,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +44,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,6 +60,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -309,6 +315,19 @@ fun NeedsYouMark(modifier: Modifier = Modifier, description: String? = "Needs yo
     }
 }
 
+/** A ring that fills while the pages arrive. */
+@Composable
+fun ArrivingMark(part: Float, modifier: Modifier = Modifier, description: String? = "Downloading") {
+    val (line, fill) = ink.line to ink.ready
+    Mark(modifier, description) {
+        val thick = 2.5f * size.width / 24
+        val edge = 3 * size.width / 24
+        val box = Size(size.width - 2 * edge, size.height - 2 * edge)
+        drawArc(line, 0f, 360f, false, Offset(edge, edge), box, style = Stroke(thick))
+        drawArc(fill, -90f, 360f * part.coerceIn(0f, 1f), false, Offset(edge, edge), box, style = Stroke(thick))
+    }
+}
+
 /** A hollow ring: still being looked at. */
 @Composable
 fun WaitingMark(modifier: Modifier = Modifier, description: String? = "Being checked") {
@@ -319,6 +338,27 @@ fun WaitingMark(modifier: Modifier = Modifier, description: String? = "Being che
 @Composable
 private fun Mark(modifier: Modifier, description: String?, draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
     Canvas(modifier.size(24.dp).clearAndSetSemantics { if (description != null) contentDescription = description }) { draw() }
+}
+
+/** A box to type into. [label] stays above it, so that nobody has to remember what belongs there. */
+@Composable
+fun Field(
+    value: String, onValue: (String) -> Unit, label: String, modifier: Modifier = Modifier, hint: String = "", secret: Boolean = false,
+    keys: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {}, ground: Color = ink.raised,
+) {
+    BasicTextField(
+        value, onValue, modifier.fillMaxWidth().semantics { contentDescription = label }, textStyle = Type.body.copy(color = ink.ink), singleLine = true, cursorBrush = SolidColor(ink.ink),
+        keyboardOptions = keys, keyboardActions = KeyboardActions(onDone = { onDone() }, onGo = { onDone() }, onSearch = { onDone() }),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+    ) { field ->
+        Column(Modifier.clip(RoundedCornerShape(12.dp)).background(ground).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(label, Type.tiny, ink.second, Modifier.clearAndSetSemantics {})
+            Box {
+                if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = ink.third, modifier = Modifier.clearAndSetSemantics {}, lines = 1)
+                field()
+            }
+        }
+    }
 }
 
 /** The title row of a screen, below the status bar. */

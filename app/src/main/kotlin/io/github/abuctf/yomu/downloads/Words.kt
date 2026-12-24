@@ -1,0 +1,53 @@
+package io.github.abuctf.yomu.downloads
+
+import java.text.DateFormat
+import java.util.Date
+import yomu.engine.Status
+import yomu.engine.Why
+
+/** "5 h 45 min". Always a guess, so say "about" before it. */
+fun timeWords(ms: Long): String {
+    val minutes = (ms + 30_000) / 60_000
+    return when {
+        minutes < 1 -> "less than a minute"
+        minutes < 60 -> "$minutes min"
+        // Nobody can know the minutes of a day.
+        minutes >= 10 * 60 -> "${Math.round(minutes / 60.0)} h"
+        minutes % 60 == 0L -> "${minutes / 60} h"
+        else -> "${minutes / 60} h ${minutes % 60} min"
+    }
+}
+
+fun countWords(count: Int, one: String, many: String = "${one}s"): String = if (count == 1) "1 $one" else "$count $many"
+
+/** "31 of 48 pages", or nothing as long as nobody knows how many there are. */
+fun Status.pageWords(): String? = when {
+    total == 0 -> null
+    inMegabytes -> "$done of $total MB"
+    else -> "$done of $total pages"
+}
+
+/** Why it waits. Waiting is not a failure, and most of it ends by itself. */
+fun Why.words(sourceName: String, until: Long? = null): String {
+    val time = until?.takeIf { it > System.currentTimeMillis() + 60_000 }?.let { ", again at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }.orEmpty()
+    return when (this) {
+        Why.NO_CONNECTION -> "Waiting for internet"
+        Why.NEEDS_WIFI -> "Waiting for Wi-Fi"
+        Why.DISK_FULL -> "Your phone is full"
+        Why.DISK_ERROR -> "Your phone couldn’t save a page. Trying again"
+        Why.SERVER_BUSY -> "$sourceName asked for a break$time"
+        Why.SERVER_NOT_REACHABLE -> "$sourceName doesn’t answer$time"
+        Why.PAGE_REFUSED -> "$sourceName doesn’t hand out some pages$time"
+        Why.PAGES_GONE -> "$sourceName has lost some pages$time"
+        Why.FILE_DAMAGED -> "The file is damaged at $sourceName$time"
+        Why.LINE_TOO_BAD -> "The connection is too bad$time"
+        Why.SIGN_IN -> "Sign in to $sourceName again"
+        Why.NOT_ALLOWED -> "$sourceName doesn’t allow this download"
+        Why.SOURCE_MISSING -> "$sourceName isn’t connected any more"
+        Why.PAUSED -> "Paused"
+        Why.DAILY_LIMIT -> "Goes on tomorrow, or on Wi-Fi"
+    }
+}
+
+/** Only these need somebody to do something. */
+val Why.needsYou: Boolean get() = this == Why.DISK_FULL || this == Why.SIGN_IN || this == Why.NOT_ALLOWED || this == Why.SOURCE_MISSING || this == Why.PAGES_GONE || this == Why.FILE_DAMAGED || this == Why.PAGE_REFUSED

@@ -2,7 +2,7 @@
 
 ## Modules
 
-`comic/` knows comics and nothing of Android: what a file name says, what is in a ZIP file, how large a picture is and whether it is whole. `app/` has the library, the reader and everything on the screen. `source-api/` says what a place to get comics from has to offer, and `sources/` has those places. `engine/` downloads chapters from them and keeps them whole. These three are for the versions that will download, the app doesn't use them yet. [sources](../sources/README.md) and [engine](../engine/README.md) say what they promise and what the app has to do.
+`comic/` knows comics and nothing of Android: what a file name says, what is in a ZIP file, how large a picture is and whether it is whole. `app/` has the library, the reader and everything on the screen. `source-api/` says what a place to get comics from has to offer, and `sources/` has those places. `engine/` downloads chapters from them and keeps them whole. [sources](../sources/README.md) and [engine](../engine/README.md) say what they promise and what the app has to do.
 
 ## From a folder to Ready
 
@@ -10,6 +10,20 @@
 2. Every chapter is checked in the background, two at a time. `check` reads each page to its last byte: checksum, the end mark of the picture, a real decode at a small size. A hole in the page numbers counts as a missing page. A page that couldn't be read gets a second try before it is called damaged.
 3. The result is one of four: ready, some pages missing or damaged, can't be opened, or the file is gone. A card or server that stops answering in the middle counts as gone, not as damage, and is looked at again later. What is wrong with which page is stored, so the reader can show a note at that place at once and at the right height.
 4. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added.
+
+## From a source to Ready
+
+A chapter from a source is a row in the library like any other. Its state is AWAY until all of it is on the phone. `Downloads` brings the two sides together: the engine knows which page of which chapter is here, and the library knows the series and what was read.
+
+1. `Finder` asks every source at once, 600 ms after the last letter. One that is slow or off says so on its own line and holds up nobody.
+2. `Downloads.look` asks for the chapters of one series, and the sheet shows what they are and how large. A source that doesn't say its comics may be downloaded gets no button.
+3. `Downloads.take` writes the series and all its chapters into the library, and hands the chosen ones to the engine. A series of the same title that so far only had files goes on with the source: a chapter that is here as a file isn't fetched again.
+4. The engine gets the chapters page by page and checks each one. When the last page is here, the row is NEW, and Yomu looks at every page of it the same way as at a file. Only then it is ready.
+5. A chapter that somebody removes goes back to AWAY. It is off the screen at once, and off the phone when the line with "Undo" has left. What was read of it stays.
+
+New chapters are looked for when someone opens the app, for each series at most every six hours. A source that suddenly has none is not believed, and nothing is removed because of it.
+
+The address of a server and its key are encrypted with a key that never leaves the phone's own key store. They are in no log and in no backup. Plain http is allowed, because most servers at home have nothing else.
 
 ## Which file is which
 
@@ -40,4 +54,4 @@ It goes along when Android moves the apps from one phone straight to the next, f
 
 ## Tests
 
-`comic/` has plain tests, among them thousands of files broken at random: each must give a result, never a crash. `app/` runs the real app on the PC with Robolectric, on a stand-in for the phone's storage. `ShotsTest` takes a picture of every screen for a person to look at.
+`comic/` has plain tests, among them thousands of files broken at random: each must give a result, never a crash. `app/` runs the real app on the PC with Robolectric, on a stand-in for the phone's storage. Downloads come from a small server in the test, over a real connection that the test can slow down, cut and refuse. `ShotsTest` and `NewScreensTest` take a picture of every screen for a person to look at.

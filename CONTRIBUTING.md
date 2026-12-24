@@ -2,7 +2,7 @@
 
 ## Before you start
 
-- `./gradlew testDebugUnitTest :comic:test` takes about a minute and needs no phone.
+- `./gradlew testDebugUnitTest test` takes a few minutes and needs no phone.
 - After a change to a screen, look at it. `ShotsTest` puts every screen in `app/build/shots`, on a small phone, a large one and a tablet, with large text, by day and by night.
 - `java scripts/DrawSamples.java samples` draws the sample comics again.
 

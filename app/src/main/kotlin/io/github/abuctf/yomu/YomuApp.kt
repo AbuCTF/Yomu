@@ -16,16 +16,23 @@ import io.github.abuctf.yomu.downloads.Line
 import io.github.abuctf.yomu.downloads.PhoneVault
 import io.github.abuctf.yomu.downloads.Sources
 import io.github.abuctf.yomu.downloads.Vault
+import io.github.abuctf.yomu.search.Finder
+import io.github.abuctf.yomu.search.SourcePictures
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
 import yomu.engine.Clock
 import yomu.engine.FileDisk
 import yomu.engine.HttpFetcher
 import yomu.source.ChapterSource
 import yomu.sources.open.PepperCarrotSource
+import yomu.sources.search.MangaBakaLookup
+import yomu.sources.search.TitleLookup
 
 /** Everything that lives as long as the app does. */
 class Graph(
@@ -38,6 +45,7 @@ class Graph(
     hardware: (OkHttpClient) -> Hardware = { phone(context, it) },
     vault: Vault = PhoneVault(),
     everybodys: (OkHttpClient) -> List<ChapterSource> = { listOf(PepperCarrotSource(it)) },
+    lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
 ) {
     val settings = Settings(context)
     private val files = ComicFiles(context)
@@ -46,6 +54,12 @@ class Graph(
     val downloads: Downloads by lazy {
         Downloads(db, library, Sources(db.downloads(), vault, http, everybodys(http)), settings.prefs, scope, hardware(http))
     }
+
+    val finder by lazy { Finder(downloads, settings, scope, lookup(http)) }
+    val pictures by lazy { SourcePictures(File(context.cacheDir, "covers")) { downloads.picture(it) } }
+
+    /** True as soon as there is something that the downloader has to know of. Without that it isn't even made. */
+    val hasDownloads: Flow<Boolean> = db.downloads().count().map { it > 0 }.distinctUntilChanged()
 
     init {
         files.downloads = { downloads.pages(it) }

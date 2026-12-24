@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -195,6 +197,14 @@ class Downloads(
         DownloadedPage(page.path?.let { File(hardware.folder, it) }, if (page.width > 0 && page.height > 0) ImageSize(page.width, page.height) else null)
     }
 
+    /** Bytes that are left on the phone. Not on the main thread. */
+    fun free(): Long = hardware.disk.free()
+
+    suspend fun signedIn(sourceId: String) {
+        ready()
+        engine.signedIn(sourceId)
+    }
+
     // Choosing
 
     /** Asks the source what there is. Throws what a source throws. */
@@ -345,6 +355,7 @@ class Downloads(
         var count = 0
         for (origin in dao.origins()) {
             if (only != null && origin.seriesId != only || !rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
+            if (rows.series(origin.seriesId)?.hidden != false) continue
             count += try {
                 lookForNew(origin)
             } catch (e: CancellationException) {
@@ -391,10 +402,60 @@ class Downloads(
         engine.delete(downloads.mapNotNull { it.download })
     }
 
-    /** Nothing more of this series is downloaded. What is here stays. */
-    suspend fun stop(seriesId: Long) {
+    private val _leaving = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Chapters that are gone for whoever looks, and really gone once nobody can take that back any more. */
+    val leaving: StateFlow<Set<Long>> = _leaving
+
+    inner class Leaving(private val chapters: List<Chapter>) {
+        private val ids = chapters.map { it.id }
+        private var isOver = false
+
+        init {
+            _leaving.update { it + ids }
+        }
+
+        fun undo() = end {}
+        fun finish() = end { scope.launch { quietly { remove(chapters) } } }
+
+        private fun end(what: () -> Unit) {
+            if (isOver) return
+            isOver = true
+            what()
+            // The rows say so themselves a moment later.
+            scope.launch {
+                delay(1000)
+                _leaving.update { it - ids.toSet() }
+            }
+        }
+    }
+
+    /** Takes them away as soon as [Leaving.finish] is called. If the app is closed before that, they stay. */
+    fun removeSoon(chapters: List<Chapter>) = Leaving(chapters)
+
+    /** Nothing more of this series is downloaded. What is here stays. Returns what was on its way. */
+    suspend fun stop(seriesId: Long): List<Chapter> {
         ready()
-        engine.delete(rows.chapters(seriesId).mapNotNull { it.download }.filter { engine.chapters.value[it]?.state == Stage.WANTED })
+        val waiting = rows.chapters(seriesId).filter { engine.chapters.value[it.download]?.state == Stage.WANTED }
+        engine.delete(waiting.mapNotNull { it.download })
+        return waiting
+    }
+
+    /** These come first, before everything that somebody isn't reading right now. */
+    suspend fun first(seriesId: Long, chapters: List<Chapter>) {
+        get(seriesId, chapters)
+        engine.first(chapters.mapNotNull { it.download })
+    }
+
+    /** Somebody pressed Retry, and doesn't want to hear of any wait. */
+    suspend fun retry(chapters: Collection<ChapterKey>) {
+        ready()
+        engine.retry(chapters)
+    }
+
+    suspend fun pause(yes: Boolean) {
+        ready()
+        engine.pause(yes)
     }
 
     /** Reads every page of it again, and gets what is damaged or missing. */

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Most servers at home have no certificate, so http is allowed. Yomu's own addresses all start with https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <!-- For a server with a certificate of its own that the user has added to the phone. -->
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

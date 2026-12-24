@@ -2,6 +2,7 @@ package io.github.abuctf.yomu.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -39,9 +41,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,6 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.Series
@@ -57,6 +64,16 @@ import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.DownloadSheet
+import io.github.abuctf.yomu.downloads.Downloads
+import io.github.abuctf.yomu.downloads.Plan
+import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.downloads.needsYou
+import io.github.abuctf.yomu.downloads.pageWords
+import io.github.abuctf.yomu.downloads.removeWithUndo
+import io.github.abuctf.yomu.downloads.words
+import io.github.abuctf.yomu.look.ArrivingMark
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Cover
@@ -67,19 +84,24 @@ import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
 import io.github.abuctf.yomu.look.NeedsYouMark
+import io.github.abuctf.yomu.look.PickRow
 import io.github.abuctf.yomu.look.ReadingBar
 import io.github.abuctf.yomu.look.ReadyMark
+import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.WaitingMark
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Sheet
+import io.github.abuctf.yomu.search.roomNow
+import java.io.IOException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import yomu.engine.Status
 
 @Composable
-fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(null)
     // Its files can be moved into another series while it is open here, or while a chapter of it is being read.
@@ -89,11 +111,16 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> U
     }
     val loaded by produceState<List<ChapterRow>?>(null, id) { library.chapters(id).collect { value = it } }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    var menu by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<ChapterRow?>(null) }
+    val origin by remember(id) { library.origin(id) }.collectAsStateWithLifecycle(null)
+    var ask by remember { mutableStateOf(More.NOTHING) }
+    var chosen by remember { mutableStateOf<Long?>(null) }
     val now = series
-    val rows = loaded
-    if (now == null || rows == null) return Box(Modifier.fillMaxSize().background(ink.ground))
+    if (now == null || loaded == null) return Box(Modifier.fillMaxSize().background(ink.ground))
+    // Nothing of the downloader is made for a series that only has files.
+    val status = if (origin != null) graph.downloads.status.collectAsStateWithLifecycle().value else emptyMap()
+    val leaving = if (origin != null) graph.downloads.leaving.collectAsStateWithLifecycle().value else emptySet()
+    val rows = remember(loaded, leaving) { loaded.orEmpty().map { if (it.chapter.id in leaving) it.copy(chapter = it.chapter.copy(state = State.AWAY)) else it } }
+    fun statusOf(row: ChapterRow): Status? = row.chapter.download?.let(status::get)?.takeIf { row.chapter.state == State.AWAY && it.state == yomu.engine.State.WANTED }
     val next = rows.next()
     val shown = remember(rows, prefs.newestFirst) { if (prefs.newestFirst) rows.asReversed() else rows }
     val list = rememberLazyListState()
@@ -110,9 +137,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> U
     BoxWithConstraints(Modifier.fillMaxSize().background(ink.ground)) {
         // Not on a phone that lies on its side: the head needs the height.
         val wide = maxWidth >= 840.dp && maxHeight >= 480.dp
-        val head = @Composable { Head(graph, now, rows, next, onRead) }
+        val open = { row: ChapterRow -> if (row.chapter.state != State.AWAY) onRead(row.chapter.id) else graph.scope.launch { graph.downloads.first(id, listOf(row.chapter)) } }
+        val head = @Composable { Head(graph, now, origin, rows, next, next?.let(::statusOf), onOpen = { open(it) }, onDownload = { ask = More.DOWNLOAD }, onKeep = { ask = More.KEEP }) }
         Column(edges) {
-            TopBar(null, onBack, Modifier.padding(top = safe.calculateTopPadding())) { IconButton(Icons.more, "More", onClick = { menu = true }) }
+            TopBar(null, onBack, Modifier.padding(top = safe.calculateTopPadding())) { IconButton(Icons.more, "More", onClick = { ask = More.MORE }) }
             Row {
                 if (wide) Column(Modifier.width(360.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { head() }
                 LazyColumn(Modifier.weight(1f).widthIn(max = 720.dp), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
@@ -130,61 +158,173 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> U
                         }
                     }
                     items(shown, key = { it.chapter.id }) { row ->
-                        ChapterLine(row, isHere = row.chapter.id == next?.chapter?.id, Modifier.animateItem(), onMore = { chosen = row }) { onRead(row.chapter.id) }
+                        ChapterLine(row, isHere = row.chapter.id == next?.chapter?.id, Modifier.animateItem(), statusOf(row), origin?.sourceName.orEmpty(), onMore = { chosen = row.chapter.id }) { open(row) }
                     }
                 }
             }
         }
     }
 
-    if (menu) Sheet({ menu = false }) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Heading(now.title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-            LinkRow("Mark all chapters as read") {
-                menu = false
-                graph.scope.launch { library.setRead(now, rows.filter { !it.isRead }.map { it.chapter }, true) }
-            }
-            LinkRow("Mark all chapters as not read", more = "Yomu forgets how far you were") {
-                menu = false
-                graph.scope.launch { library.setRead(now, rows.map { it.chapter }, false) }
-            }
-            LinkRow("Take it out of the library", more = "The files and your place in them stay") {
-                menu = false
-                graph.scope.launch { library.remove(id) }
-                onBack()
-                onNotice(Notice("${now.title} is out of the library", "Undo") { graph.scope.launch { library.putBack(id) } })
+    val downloads = rows.filter { it.chapter.kind == Kind.DOWNLOAD }
+    /** Away at once, and off the phone when the line at the bottom is gone. */
+    fun remove(some: List<ChapterRow>) = removeWithUndo(graph, some.map { it.chapter }, onNotice)
+    when (ask) {
+        More.NOTHING -> {}
+        More.MORE -> Sheet({ ask = More.NOTHING }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                Heading(now.title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                val from = origin
+                if (from != null) {
+                    LinkRow("Look for new chapters") {
+                        ask = More.NOTHING
+                        graph.scope.launch {
+                            onNotice(
+                                Notice(
+                                    try {
+                                        when (val count = graph.downloads.lookForNew(only = id, rightNow = true)) {
+                                            0 -> "No new chapters"
+                                            else -> countWords(count, "new chapter")
+                                        }
+                                    } catch (e: IOException) {
+                                        "${from.sourceName} didn’t answer"
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                    val done = downloads.filter { it.isRead && it.chapter.state != State.AWAY }
+                    if (done.isNotEmpty()) LinkRow("Remove what you have read", more = "${countWords(done.size, "chapter")}, frees ${sizeWords(done.sumOf { it.chapter.bytes })}") {
+                        ask = More.NOTHING
+                        remove(done)
+                    }
+                    if (rows.any { statusOf(it) != null }) LinkRow("Stop its downloads", more = "What is here stays") {
+                        ask = More.NOTHING
+                        graph.scope.launch {
+                            val waiting = graph.downloads.stop(id)
+                            onNotice(Notice("Nothing more of ${now.title} is downloaded", "Undo") { graph.scope.launch { graph.downloads.get(id, waiting) } })
+                        }
+                    }
+                }
+                LinkRow("Mark all chapters as read") {
+                    ask = More.NOTHING
+                    graph.scope.launch { library.setRead(now, rows.filter { !it.isRead }.map { it.chapter }, true) }
+                }
+                LinkRow("Mark all chapters as not read", more = "Yomu forgets how far you were") {
+                    ask = More.NOTHING
+                    graph.scope.launch { library.setRead(now, rows.map { it.chapter }, false) }
+                }
+                val here = downloads.filter { it.chapter.state != State.AWAY }
+                LinkRow("Take it out of the library", more = if (here.isEmpty()) "The files and your place in them stay" else "Its downloads go, ${sizeWords(here.sumOf { it.chapter.bytes })}. Your place stays") {
+                    ask = More.NOTHING
+                    graph.scope.launch {
+                        val waiting = if (from != null) graph.downloads.stop(id) else emptyList()
+                        val going = if (here.isEmpty()) null else graph.downloads.removeSoon(here.map { it.chapter })
+                        library.remove(id)
+                        onNotice(
+                            Notice("${now.title} is out of the library", "Undo", onGone = { going?.finish() }) {
+                                going?.undo()
+                                graph.scope.launch {
+                                    library.putBack(id)
+                                    if (waiting.isNotEmpty()) graph.downloads.get(id, waiting)
+                                }
+                            },
+                        )
+                    }
+                    onBack()
+                }
             }
         }
+        More.KEEP -> origin?.let { from ->
+            Sheet({ ask = More.NOTHING }) {
+                Column(Modifier.selectableGroup().padding(bottom = 24.dp)) {
+                    Heading("Keep ready", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                    for (keep in Keep.entries) PickRow(keep.label, from.keep == keep, more = keep.about) {
+                        ask = More.NOTHING
+                        graph.scope.launch { graph.downloads.choose(id, keep, from.newToo) }
+                    }
+                    if (from.finished != true && from.keep != Keep.PICKED) SwitchRow("Get new chapters too", from.newToo) { on -> graph.scope.launch { graph.downloads.choose(id, from.keep, on) } }
+                }
+            }
+        }
+        More.DOWNLOAD -> origin?.let { from ->
+            val plan = remember(rows, from) { Plan.of(now, from, rows, rows.filterTo(HashSet()) { statusOf(it) != null }) }
+            DownloadSheet(
+                now.title, library.covers.picture(library.covers.cover(id), now.cover), from.sourceName, plan, null, roomNow(graph), prefs.onlyWifi,
+                onOnlyWifi = { on -> graph.settings.change { it.copy(onlyWifi = on) } }, onTrouble = {},
+                onPick = {
+                    ask = More.NOTHING
+                    onPick()
+                },
+                onTake = { keep, newToo ->
+                    ask = More.NOTHING
+                    graph.scope.launch { graph.downloads.choose(id, keep, newToo) }
+                },
+                onClose = { ask = More.NOTHING },
+            )
+        }
     }
-    chosen?.let { row ->
+    rows.firstOrNull { it.chapter.id == chosen }?.let { row ->
         Sheet({ chosen = null }) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                Heading(row.chapter.label(), modifier = Modifier.padding(horizontal = 16.dp))
-                Text(row.chapter.fileName, Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                val chapter = row.chapter
+                val waits = statusOf(row)
+                fun act(what: suspend () -> Unit) {
+                    chosen = null
+                    graph.scope.launch { what() }
+                }
+                Heading(chapter.label(), modifier = Modifier.padding(horizontal = 16.dp))
+                Text(if (chapter.kind == Kind.DOWNLOAD) listOfNotNull(chapter.title, origin?.sourceName).joinToString(", ") else chapter.fileName, Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 row.troubles().forEach { Text(it, Type.small, ink.needsYou, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                if (chapter.kind == Kind.DOWNLOAD) {
+                    val size = chapter.bytes.takeIf { it > 0 }?.let(::sizeWords)
+                    if (waits != null) {
+                        LinkRow("Download it next") { act { graph.downloads.first(id, listOf(chapter)) } }
+                        LinkRow("Don’t download it") { act { graph.downloads.remove(listOf(chapter)) } }
+                    } else if (chapter.state == State.AWAY) LinkRow("Download it", more = size) { act { graph.downloads.get(id, listOf(chapter)) } }
+                    else {
+                        if (chapter.state != State.READY && chapter.state != State.NEW) LinkRow("Get the missing pages again") {
+                            act {
+                                graph.downloads.repair(chapter)
+                                chapter.download?.let { graph.downloads.retry(listOf(it)) }
+                            }
+                        }
+                        LinkRow("Remove it from this phone", more = size?.let { "Frees $it" }) {
+                            chosen = null
+                            remove(listOf(row))
+                        }
+                    }
+                }
                 val before = rows.take(rows.indexOf(row) + 1).filter { !it.isRead }
-                LinkRow(if (row.isRead) "Mark as not read" else "Mark as read") {
-                    chosen = null
-                    graph.scope.launch { library.setRead(now, listOf(row.chapter), !row.isRead) }
-                }
-                if (before.size > 1) LinkRow("Mark everything up to here as read", more = "${before.size} chapters") {
-                    chosen = null
-                    graph.scope.launch { library.setRead(now, before.map { it.chapter }, true) }
-                }
-                if (row.chapter.state != State.READY) LinkRow("Look at its pages again") {
-                    chosen = null
-                    graph.scope.launch { library.lookAt(row.chapter.id) }
-                }
+                LinkRow(if (row.isRead) "Mark as not read" else "Mark as read") { act { library.setRead(now, listOf(chapter), !row.isRead) } }
+                if (before.size > 1) LinkRow("Mark everything up to here as read", more = "${before.size} chapters") { act { library.setRead(now, before.map { it.chapter }, true) } }
+                if (chapter.state != State.READY && chapter.state != State.AWAY) LinkRow("Look at its pages again") { act { library.lookAt(chapter.id) } }
             }
         }
     }
+}
+
+private enum class More { NOTHING, MORE, KEEP, DOWNLOAD }
+
+val Keep.label get() = when (this) {
+    Keep.ALL -> "All chapters"
+    Keep.NEXT -> "Next ${Downloads.AHEAD}"
+    Keep.PICKED -> "Only what I pick"
+}
+
+private val Keep.about get() = when (this) {
+    Keep.ALL -> "In order, the unread ones first"
+    Keep.NEXT -> "More arrive as you read"
+    Keep.PICKED -> null
 }
 
 /** The head and the bar above the first chapter. */
 private const val HEAD_ITEMS = 2
 
 @Composable
-private fun Head(graph: Graph, series: Series, rows: List<ChapterRow>, next: ChapterRow?, onRead: (Long) -> Unit) {
+private fun Head(
+    graph: Graph, series: Series, origin: Origin?, rows: List<ChapterRow>, next: ChapterRow?, waits: Status?,
+    onOpen: (ChapterRow) -> Unit, onDownload: () -> Unit, onKeep: () -> Unit,
+) {
     val covers = graph.library.covers
     val read = rows.count { it.isRead }
     val ready = rows.count { !it.isRead && it.chapter.state == State.READY }
@@ -194,8 +334,12 @@ private fun Head(graph: Graph, series: Series, rows: List<ChapterRow>, next: Cha
             Cover(covers.picture(covers.cover(series.id), series.cover), "", Modifier.width(104.dp).aspectRatio(2 / 3f))
             Column(Modifier.weight(1f)) {
                 Heading(series.title, Type.screen, lines = 5)
-                val bytes = rows.sumOf { it.chapter.bytes }
-                if (bytes > 0) Text("${sizeWords(bytes)} on this phone", Type.small, ink.second, Modifier.padding(top = 8.dp))
+                val bytes = rows.sumOf { if (it.chapter.state == State.AWAY) 0 else it.chapter.bytes }
+                Column(Modifier.padding(top = 8.dp)) {
+                    if (!origin?.authors.isNullOrEmpty()) Text(origin.authors, Type.small, ink.second, lines = 2)
+                    if (origin != null) Text(listOfNotNull(origin.finished?.let { if (it) "Finished" else "Ongoing" }, origin.sourceName).joinToString(", "), Type.small, ink.second, lines = 2)
+                    if (bytes > 0) Text("${sizeWords(bytes)} on this phone", Type.small, ink.second)
+                }
             }
         }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp), Arrangement.spacedBy(12.dp)) {
@@ -203,14 +347,30 @@ private fun Head(graph: Graph, series: Series, rows: List<ChapterRow>, next: Cha
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                 Count(read, "read", ink.read, Modifier.weight(1f))
                 Count(ready, "ready", ink.ready, Modifier.weight(1f))
-                if (other > 0) Count(other, if (rows.any { it.chapter.state == State.NEW }) "being checked" else "not complete", null, Modifier.weight(1.4f))
+                val away = rows.count { !it.isRead && it.chapter.state == State.AWAY }
+                if (other > 0) Count(other, if (away == other) "not on this phone" else if (rows.any { it.chapter.state == State.NEW }) "being checked" else "not complete", null, Modifier.weight(1.4f))
             }
         }
+        val more = origin != null && rows.any { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state == State.AWAY }
         if (next != null) {
-            val verb = if (next.isStarted) "Continue" else "Read"
-            Button("$verb ${next.chapter.lowLabel()}", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp), Icons.play, height = 56.dp) { onRead(next.chapter.id) }
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                val chapter = next.chapter
+                val away = chapter.state == State.AWAY
+                val label = if (waits != null) "${chapter.label()} is on its way" else if (away) "Download ${chapter.lowLabel()}" else "${if (next.isStarted) "Continue" else "Read"} ${chapter.lowLabel()}"
+                Button(label, Modifier.weight(1f), if (away) Icons.download else Icons.play, if (waits != null) ButtonKind.QUIET else ButtonKind.MAIN, 56.dp) { onOpen(next) }
+                if (more) Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button, onClick = onDownload), Alignment.Center) { Icon(Icons.download, "Download more of it") }
+            }
         } else if (rows.isNotEmpty()) {
             Text("You have read every chapter you have", color = ink.second, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp))
+        }
+        if (origin != null) {
+            LinkRow("Keep ready", value = origin.keep.label, onClick = onKeep)
+            // The license of an open comic asks for this line, and for the way to its text.
+            val browser = LocalUriHandler.current
+            origin.credit?.let { credit ->
+                val page = origin.licenseUrl
+                Text(credit, Type.tiny, ink.third, Modifier.fillMaxWidth().then(if (page != null) Modifier.clickable(role = Role.Button) { runCatching { browser.openUri(page) } } else Modifier).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
+            }
         }
     }
 }
@@ -229,7 +389,7 @@ private fun Count(count: Int, label: String, fill: Color?, modifier: Modifier) {
 
 /** "The number, the name, and what about it." The same line in the series and in the reader. */
 @Composable
-fun ChapterLine(row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null, onClick: () -> Unit) {
+fun ChapterLine(row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier, waits: Status? = null, sourceName: String = "", onMore: (() -> Unit)? = null, onClick: () -> Unit) {
     val chapter = row.chapter
     val color = if (row.isRead) ink.third else ink.ink
     Row(
@@ -242,17 +402,35 @@ fun ChapterLine(row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier,
         if (chapter.number != null) Text(chapter.number, Type.strong, color, Modifier.widthIn(min = 32.dp))
         Column(Modifier.weight(1f)) {
             Text(chapter.title ?: chapter.label(), if (isHere) Type.strong else Type.body, color, lines = 2)
-            val (words, wordColor) = row.words()
+            val (words, wordColor) = waits?.waitWords(sourceName) ?: row.words()
             Text(words, Type.small, wordColor ?: if (row.isRead) ink.third else ink.second, lines = 2)
         }
         Box(Modifier.size(48.dp), Alignment.Center) {
             when (chapter.state) {
                 State.READY -> ReadyMark()
                 State.NEW -> WaitingMark()
-                State.AWAY -> Icon(Icons.download, "Not on this phone", ink.second)
+                State.AWAY -> when {
+                    waits == null -> Icon(Icons.download, "Not on this phone", ink.second)
+                    waits.why?.needsYou == true -> NeedsYouMark()
+                    waits.done > 0 && waits.total > 0 -> ArrivingMark(waits.done.toFloat() / waits.total)
+                    else -> WaitingMark(description = if (waits.active) "Downloading" else "In the queue")
+                }
                 else -> NeedsYouMark()
             }
         }
+    }
+}
+
+/** How far it is and what it waits for. */
+@Composable
+private fun Status.waitWords(sourceName: String): Pair<String, Color?> {
+    val pages = pageWords()
+    val why = why
+    return when {
+        active -> (pages ?: "Starting") to null
+        why != null -> listOfNotNull(why.words(sourceName, until), pages.takeIf { done > 0 }).joinToString(", ") to ink.needsYou.takeIf { why.needsYou }
+        done > 0 -> "$pages, in the queue" to null
+        else -> "In the queue" to null
     }
 }
 

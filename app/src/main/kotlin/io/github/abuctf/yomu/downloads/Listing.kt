@@ -107,7 +107,7 @@ internal fun merge(order: List<Chapter>, others: List<Chapter>): List<Chapter> {
 }
 
 /** Sources often write the number into the title as well: "Chapter 12 - Rain". */
-private fun nameOf(item: Offered): ChapterName {
+internal fun nameOf(item: Offered): ChapterName {
     val read = readChapterName(item.title)
     val number = item.number?.trim()?.ifEmpty { null }?.let(::numberLabel)
     val volume = item.volume?.trim()?.ifEmpty { null }?.let(::numberLabel)

@@ -36,6 +36,8 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.search.KnownTitle
+import yomu.sources.search.TitleLookup
 
 /** A comic server on this computer. Its pages come over a real connection, and a test can spoil that connection. */
 class TestSource(override val id: String = "open-shelf", override val name: String = "Open Shelf", private val local: Boolean = false) : ChapterSource, Closeable {
@@ -144,5 +146,18 @@ class TestHardware(val folder: File, val http: OkHttpClient = OkHttpClient()) {
     )
 }
 
-fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource): Graph =
-    Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), everybodys = { sources.toList() })
+/** Knows only what a test tells it. The real one is on the internet, where no test goes. */
+class TestLookup : TitleLookup {
+    override val name = "MangaBaka"
+    override val credit = "Titles and links from MangaBaka"
+    val titles = CopyOnWriteArrayList<KnownTitle>()
+    val asked = CopyOnWriteArrayList<String>()
+
+    override suspend fun find(words: String): List<KnownTitle> {
+        asked += words
+        return titles.filter { title -> (title.otherTitles + title.title).any { it.contains(words, ignoreCase = true) } }
+    }
+}
+
+fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup()): Graph =
+    Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), everybodys = { sources.toList() }, lookup = { lookup })

@@ -1,0 +1,95 @@
+package io.github.abuctf.yomu.library
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.data.Added
+import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icon
+import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.reader.Sheet
+import kotlinx.coroutines.launch
+
+class AddActions(val folder: () -> Unit, val files: () -> Unit)
+
+private val NO_PICKER = Notice("This phone has no app to pick files with. Install a file manager first.")
+
+/** Android's own pickers, and what came of it as a line at the bottom. */
+@Composable
+fun rememberAdd(graph: Graph, onSeries: (Long) -> Unit, onNotice: (Notice) -> Unit): AddActions {
+    val library = graph.library
+    fun tell(added: Added) = onNotice(
+        when (added) {
+            is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 }) { onSeries(added.firstSeries) }
+            is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of pictures.")
+            Added.TooMany -> Notice("Too many files for Android to keep open for one app. Pick the folder they are in instead.")
+            Added.NoAccess -> Notice("Android didn’t give Yomu access to that. Try picking it again.")
+        },
+    )
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) graph.scope.launch { tell(library.addFolder(uri)) } }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) graph.scope.launch { tell(library.addFiles(uris)) } }
+    // File managers don't agree on a type for CBZ. Some know none, so anything can be picked, and Yomu says so if it can't be read.
+    return AddActions(folder = { runCatching { pickFolder.launch(null) }.onFailure { onNotice(NO_PICKER) } }, files = { runCatching { pickFiles.launch(arrayOf("*/*")) }.onFailure { onNotice(NO_PICKER) } })
+}
+
+private fun Added.Done.words(): String {
+    val chapters = if (newChapters == 1) "1 new chapter" else "$newChapters new chapters"
+    val name = if (series.size == 1) series.first() else "${series.size} series"
+    val more = if (whole) "" else ". The folder is still loading, and Yomu looks again the next time you open it"
+    return (if (newChapters == 0) "$name ${if (series.size == 1) "was" else "were"} already in your library" else "$name, $chapters") + more
+}
+
+@Composable
+fun AddSheet(add: AddActions, onClose: () -> Unit) = Sheet(onClose) {
+    Column(Modifier.padding(bottom = 24.dp)) {
+        Heading("Add comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+        IconRow(Icons.folder, "Pick a folder", "One series or a whole shelf. New chapters in it show up by themselves", ground = ink.pressed) {
+            onClose()
+            add.folder()
+        }
+        IconRow(Icons.file, "Pick single files", "CBZ or ZIP", ground = ink.pressed) {
+            onClose()
+            add.files()
+        }
+    }
+}
+
+/** A way to somewhere, with a picture of what is there. */
+@Composable
+fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ink.raised, moreColor: Color = ink.second, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ground), Alignment.Center) { Icon(icon) }
+        Column(Modifier.weight(1f)) {
+            Text(title, Type.strong)
+            Text(more, Type.small, moreColor)
+        }
+        Icon(Icons.right, color = ink.third)
+    }
+}

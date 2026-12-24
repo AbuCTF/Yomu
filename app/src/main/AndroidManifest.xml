@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No permission is asked for. Comics are opened through Android's own file picker, which gives Yomu the picked files and nothing else. -->
+<!-- Files on the phone need no permission. They are opened through Android's own file picker, which gives Yomu the picked files and nothing else. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- To download comics, and to know when to wait for Wi-Fi. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- For a server at home. Android 17 asks the user, and Yomu lets it do that when such a server is added and not before. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application
         android:name=".YomuApp"
@@ -10,6 +17,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network"
         android:supportsRtl="true"
         android:theme="@style/Theme.Yomu">
 

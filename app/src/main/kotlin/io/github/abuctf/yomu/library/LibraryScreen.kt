@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,6 +78,7 @@ import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.reader.Sheet
 import kotlinx.coroutines.launch
 import yomu.comic.NaturalOrder
@@ -87,7 +88,7 @@ private enum class Filter { ALL, READY, STARTED, FINISHED }
 private enum class Ask { NOTHING, SORT, ADD }
 
 @Composable
-fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onNotice: (Notice) -> Unit) {
+fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val scope = rememberCoroutineScope()
     val loaded by produceState<List<SeriesRow>?>(null) { library.shelf.collect { value = it } }
@@ -96,23 +97,13 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var ask by remember { mutableStateOf(Ask.NOTHING) }
 
-    fun tell(added: Added) = onNotice(
-        when (added) {
-            is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 }) { onSeries(added.firstSeries) }
-            is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of pictures.")
-            Added.TooMany -> Notice("Too many files for Android to keep open for one app. Pick the folder they are in instead.")
-            Added.NoAccess -> Notice("Android didn’t give Yomu access to that. Try picking it again.")
-        },
-    )
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) graph.scope.launch { tell(library.addFolder(uri)) } }
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) graph.scope.launch { tell(library.addFiles(uris)) } }
-    // File managers don't agree on a type for CBZ. Some know none, so anything can be picked, and Yomu says so if it can't be read.
-    val add = AddActions(folder = { runCatching { pickFolder.launch(null) }.onFailure { onNotice(NO_PICKER) } }, files = { runCatching { pickFiles.launch(arrayOf("*/*")) }.onFailure { onNotice(NO_PICKER) } })
+    val add = rememberAdd(graph, onSeries, onNotice)
 
     val shelf = loaded ?: return Box(Modifier.fillMaxSize().background(ink.ground))
-    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val safe = safeArea()
     if (shelf.isEmpty()) {
-        EmptyLibrary(looking, safe, add, onSettings)
+        EmptyLibrary(looking, safe, onSearch, onServer, onFiles = { ask = Ask.ADD }, onSettings)
+        if (ask == Ask.ADD) AddSheet(add) { ask = Ask.NOTHING }
         return
     }
 
@@ -158,31 +149,15 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                 }
             }
         }
-        Ask.ADD -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                Heading("Add comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-                AddRows(add) { ask = Ask.NOTHING }
-            }
-        }
+        Ask.ADD -> AddSheet(add) { ask = Ask.NOTHING }
     }
 }
-
-private val NO_PICKER = Notice("This phone has no app to pick files with. Install a file manager first.")
 
 /** Two covers across on a small phone, three on a usual one, five or more on a tablet. Large text needs wider ones. */
 @Composable
 private fun coverWidth(): Dp {
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     return (if (window >= 600.dp) 136.dp else 104.dp) * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
-}
-
-private class AddActions(val folder: () -> Unit, val files: () -> Unit)
-
-private fun Added.Done.words(): String {
-    val chapters = if (newChapters == 1) "1 new chapter" else "$newChapters new chapters"
-    val name = if (series.size == 1) series.first() else "${series.size} series"
-    val more = if (whole) "" else ". The folder is still loading, and Yomu looks again the next time you open it"
-    return (if (newChapters == 0) "$name ${if (series.size == 1) "was" else "were"} already in your library" else "$name, $chapters") + more
 }
 
 private val Filter.label get() = when (this) {
@@ -287,7 +262,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, modifier: Modifier, onClick
 }
 
 @Composable
-private fun EmptyLibrary(looking: Int?, safe: PaddingValues, add: AddActions, onSettings: () -> Unit) {
+private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onSearch: () -> Unit, onServer: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
     val side = LocalLayoutDirection.current
     Column(
         Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState())
@@ -311,40 +286,15 @@ private fun EmptyLibrary(looking: Int?, safe: PaddingValues, add: AddActions, on
             }
             Heading("Find something to read", Type.screen, modifier = Modifier.padding(top = 32.dp), lines = 3)
             Text(
-                if (looking == null) "Pick the comics that are on this phone. Yomu checks every page, so when it says Ready, nothing is missing."
+                if (looking == null) "It downloads while you do other things. When it says Ready, every page is on your phone and it opens without internet."
                 else if (looking == 0) "Looking through the folder" else "Looking through the folder, $looking files so far",
                 color = ink.second, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
             )
-            Button("Pick a folder", Modifier.fillMaxWidth(), Icons.folder, height = 56.dp, onClick = add.folder)
+            Button("Search for a title", Modifier.fillMaxWidth(), Icons.search, height = 56.dp, onClick = onSearch)
         }
-        Column(Modifier.widthIn(max = 560.dp)) { AddRow(Icons.file, "Pick single files", "CBZ or ZIP", add.files) }
-    }
-}
-
-@Composable
-private fun AddRows(add: AddActions, onDone: () -> Unit) {
-    AddRow(Icons.folder, "Pick a folder", "One series or a whole shelf. New chapters in it show up by themselves") {
-        onDone()
-        add.folder()
-    }
-    AddRow(Icons.file, "Pick single files", "CBZ or ZIP") {
-        onDone()
-        add.files()
-    }
-}
-
-@Composable
-private fun AddRow(icon: ImageVector, title: String, more: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-        Arrangement.spacedBy(16.dp),
-        Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed), Alignment.Center) { Icon(icon) }
-        Column(Modifier.weight(1f)) {
-            Text(title, Type.strong)
-            Text(more, Type.small, ink.second)
+        Column(Modifier.widthIn(max = 560.dp)) {
+            IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of pictures", onClick = onFiles)
+            IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address", onClick = onServer)
         }
-        Icon(Icons.right, color = ink.third)
     }
 }

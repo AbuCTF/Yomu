@@ -174,6 +174,9 @@ data class KnownFile(
     val isCopy: Boolean get() = place.startsWith("file:")
 }
 
+/** A downloaded chapter that takes up room. */
+data class Stored(@ColumnInfo(name = "chapterId") val id: Long, val bytes: Long, val finished: Boolean?, @Embedded val series: Series)
+
 data class SeriesRow(@Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int, val away: Int = 0)
 
 data class ChapterRow(
@@ -386,6 +389,17 @@ interface DownloadDao {
 
     @Query("SELECT COUNT(*) FROM Chapter WHERE kind = 'DOWNLOAD'")
     fun count(): Flow<Int>
+
+    /** Also those of a series that isn't in the library any more, so that nothing takes up room where nobody sees it. */
+    @Query(
+        """
+        SELECT c.id AS chapterId, c.bytes AS bytes, p.finished AS finished, s.*
+        FROM Chapter c JOIN Series s ON s.id = c.seriesId
+        LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        WHERE c.kind = 'DOWNLOAD' AND c.state != 'AWAY'
+        """,
+    )
+    fun stored(): Flow<List<Stored>>
 
     @Query("SELECT * FROM Chapter WHERE place IN (:places)")
     suspend fun chaptersAt(places: List<String>): List<Chapter>

@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 private enum class Ask { NOTHING, END, BACKDROP, CREDITS }
 
 @Composable
-fun SettingsScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val roots by graph.library.roots.collectAsStateWithLifecycle(emptyList())
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
@@ -66,6 +66,12 @@ fun SettingsScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit)
             SwitchRow("Keep the screen on", prefs.keepScreenOn) { on -> change { it.copy(keepScreenOn = on) } }
             SwitchRow("Stay upright", prefs.stayUpright) { on -> change { it.copy(stayUpright = on) } }
 
+            Section("Downloads")
+            SwitchRow("Only on Wi-Fi", prefs.onlyWifi) { on -> change { it.copy(onlyWifi = on) } }
+            SwitchRow("Get new chapters too", prefs.newToo, more = "For the next series you download. Each series has its own switch") { on -> change { it.copy(newToo = on) } }
+            SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
+            LinkRow("Storage", more = "What the downloads take up", onClick = onStorage)
+
             Section("Your library")
             for (root in roots) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -84,7 +90,7 @@ fun SettingsScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit)
 
             Section("About")
             LinkRow("Made with", value = "Fonts and libraries") { ask = Ask.CREDITS }
-            Text("Yomu ${BuildConfig.VERSION_NAME}. It has no account and no ads, and it doesn’t use the internet.", Type.small, ink.second, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Text("Yomu ${BuildConfig.VERSION_NAME}. It has no account, no ads and no tracking. It only uses the internet to search and to download.", Type.small, ink.second, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
     }
 
@@ -122,6 +128,8 @@ fun SettingsScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit)
                 Credit("Archivo", "The typeface, by Omnibus-Type. SIL Open Font License 1.1")
                 Credit("AndroidX and Jetpack Compose", "The Android Open Source Project. Apache License 2.0")
                 Credit("Kotlin, coroutines and serialization", "JetBrains. Apache License 2.0")
+                Credit("OkHttp and Okio", "Square. Apache License 2.0")
+                Credit("MangaBaka", "The titles and official links in the search come from mangabaka.org")
                 Credit("Yomu itself", "MIT License. The code is at github.com/AbuCTF/Yomu")
             }
         }
