@@ -26,6 +26,14 @@ data class Prefs(
     val light: Float = 1f,
     /** 0 is off. */
     val warmth: Float = 0f,
+    val onlyWifi: Boolean = true,
+    /** What a new series starts with. */
+    val keep: Keep = Keep.ALL,
+    val newToo: Boolean = true,
+    /** Ask MangaBaka as well when searching. It gets the typed words. */
+    val lookup: Boolean = true,
+    /** What was searched for, the last one first. */
+    val searches: List<String> = emptyList(),
 )
 
 /** What the user chose, on this phone. Read once at the start, so the first frame already has the right colors. */
@@ -49,6 +57,11 @@ class Settings(context: Context) {
             putBoolean("stayUpright", new.stayUpright)
             putFloat("light", new.light)
             putFloat("warmth", new.warmth)
+            putBoolean("onlyWifi", new.onlyWifi)
+            putString("keep", new.keep.name)
+            putBoolean("newToo", new.newToo)
+            putBoolean("lookup", new.lookup)
+            putString("searches", new.searches.joinToString("\n"))
         }
     }
 
@@ -66,6 +79,11 @@ class Settings(context: Context) {
             stayUpright = store.getBoolean("stayUpright", base.stayUpright),
             light = store.getFloat("light", base.light).coerceIn(0f, 1f),
             warmth = store.getFloat("warmth", base.warmth).coerceIn(0f, 1f),
+            onlyWifi = store.getBoolean("onlyWifi", base.onlyWifi),
+            keep = pick("keep", base.keep),
+            newToo = store.getBoolean("newToo", base.newToo),
+            lookup = store.getBoolean("lookup", base.lookup),
+            searches = store.getString("searches", null).orEmpty().split('\n').filter { it.isNotEmpty() },
         )
     }
 

@@ -1,0 +1,331 @@
+package io.github.abuctf.yomu
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.Offer
+import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.downloads.downloadAt
+import io.github.abuctf.yomu.downloads.listing
+import io.github.abuctf.yomu.downloads.place
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import yomu.comic.Shape
+import yomu.engine.Net
+import yomu.engine.Why
+import yomu.engine.State as Stage
+import yomu.source.ChapterKey
+import yomu.source.Chapter as Offered
+
+@RunWith(AndroidJUnit4::class)
+class DownloadsTest {
+    @get:Rule val temporary = TemporaryFolder()
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val source = TestSource()
+    private val strip = samplePages("The last letter")
+    private lateinit var scope: CoroutineScope
+    private lateinit var db: Db
+    private lateinit var phone: TestHardware
+    private lateinit var graph: Graph
+    private val downloads get() = graph.downloads
+    private val library get() = graph.library
+
+    private fun start(name: String = "test.db") {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        db = Db.open(context, name)
+        phone = TestHardware(temporary.root.resolve("chapters").apply { mkdirs() })
+        graph = testGraph(context, db, scope, phone, source)
+        scope.launch { downloads.work() }
+    }
+
+    private fun shutDown() {
+        scope.stop()
+        db.close()
+    }
+
+    @After
+    fun close() {
+        if (::db.isInitialized) shutDown()
+        source.close()
+    }
+
+    private suspend fun offer(title: String): Offer = downloads.look(source.search(title).items.single())
+    private suspend fun rows(id: Long): List<ChapterRow> = library.chapters(id).first()
+    private suspend fun until(id: Long, what: (List<ChapterRow>) -> Boolean): List<ChapterRow> = withTimeout(30_000) { library.chapters(id).first(what) }
+    private suspend fun allReady(id: Long) = until(id) { rows -> rows.isNotEmpty() && rows.all { it.chapter.state == State.READY } }
+    private fun chapters(count: Int, from: Int = 1) = List(count) { day -> "${from + day}. Day ${from + day}" to strip.take(2).map { it.named("day ${from + day}") } }.toTypedArray()
+
+    @Test
+    fun `a whole series arrives in order, and every page is looked at before it counts as ready`() = test {
+        start()
+        source.put("The Lantern Courier", "1. The last letter" to strip, "2. The bridge is out" to samplePages("The bridge is out"), "3. The wrong address" to samplePages("The wrong address"))
+        val offer = offer("lantern")
+        assertThat(offer.here).isEmpty()
+        val id = downloads.take(offer, Keep.ALL, newToo = true)
+        val rows = allReady(id)
+        assertThat(rows.map { it.chapter.number }).containsExactly("1", "2", "3").inOrder()
+        assertThat(rows.map { it.chapter.title }).containsExactly("The last letter", "The bridge is out", "The wrong address").inOrder()
+        assertThat(rows.map { it.chapter.pages }).containsExactly(6, 6, 6)
+        assertThat(source.asked.map { it.substringBefore('/') }.distinct()).containsExactlyElementsIn(source.series.values.single().map { it.id }).inOrder()
+
+        val series = library.seriesNow(id)!!
+        assertThat(series.shape).isEqualTo(Shape.STRIP)
+        withTimeout(5000) { library.series(id).first { it!!.coverOf == 0L } }
+        assertThat(downloads.origin(id).first()!!.credit).contains("Hana Seo")
+        library.openWhole(rows[1].chapter).use { opened ->
+            val (_, page) = opened.slots[3] as yomu.comic.Slot.File
+            assertThat(page.read()).isEqualTo(samplePages("The bridge is out")[3])
+        }
+        // Now all of it is here, and the source has nothing more to offer.
+        assertThat(offer("lantern").here).hasSize(3)
+    }
+
+    @Test
+    fun `cut and refused pages are asked for again, and nothing is ready before they are here`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        source.cut += "salt-tower-1.-day-1/2"
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        withTimeout(10_000) { while (source.asked.count { it == "salt-tower-1.-day-1/2" } < 3) delay(20) }
+        assertThat(rows(id)[0].chapter.state).isEqualTo(State.AWAY)
+        val status = downloads.status.value.getValue(rows(id)[0].chapter.download!!)
+        assertThat(status.state).isEqualTo(Stage.WANTED)
+        source.cut.clear()
+        allReady(id)
+    }
+
+    @Test
+    fun `without internet it waits, and it goes on by itself`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        phone.net.value = Net(online = false, wifi = false)
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        withTimeout(5000) { downloads.status.first { all -> all.size == 3 && all.values.all { it.why == Why.NO_CONNECTION } } }
+        phone.net.value = Net(online = true, metered = true, wifi = false)
+        withTimeout(5000) { downloads.status.first { all -> all.values.all { it.why == Why.NEEDS_WIFI } } }
+        assertThat(source.asked).isEmpty()
+        downloads.mobileOnce.value = true
+        allReady(id)
+    }
+
+    @Test
+    fun `only what was picked is downloaded, and the rest can be fetched later`() = test {
+        start()
+        source.put("Salt Tower", *chapters(4))
+        val offer = offer("salt")
+        val id = downloads.take(offer, Keep.PICKED, newToo = true, picked = offer.list.chapters.slice(1..2).mapTo(HashSet()) { it.key })
+        val rows = until(id) { rows -> rows.count { it.chapter.state == State.READY } == 2 }
+        assertThat(rows.map { it.chapter.state }).containsExactly(State.AWAY, State.READY, State.READY, State.AWAY).inOrder()
+        assertThat(rows[0].chapter.bytes).isEqualTo(strip.take(2).sumOf { it.named("day 1").size })
+        assertThat(offer("salt").here).hasSize(2)
+        // Reading doesn't bring others by itself, because the user picks.
+        downloads.reading(id, rows[2].chapter.id)
+        delay(300)
+        assertThat(rows(id)[3].chapter.state).isEqualTo(State.AWAY)
+        downloads.get(id, listOf(rows[3].chapter))
+        until(id) { it[3].chapter.state == State.READY }
+    }
+
+    @Test
+    fun `the next twenty stay ready while someone reads`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(30).map { (name, pages) -> name to pages.take(1) }.toTypedArray())
+        val id = downloads.take(offer("moss"), Keep.NEXT, newToo = true)
+        val rows = until(id) { rows -> rows.count { it.chapter.state == State.READY } == 20 }
+        assertThat(rows.map { it.chapter.state == State.READY }).isEqualTo(List(30) { it < 20 })
+        library.setRead(library.seriesNow(id)!!, rows.take(3).map { it.chapter }, true)
+        downloads.reading(id, rows[3].chapter.id)
+        until(id) { now -> now.count { it.chapter.state == State.READY } == 23 }
+        delay(300)
+        assertThat(rows(id).count { it.chapter.state == State.READY }).isEqualTo(23)
+    }
+
+    @Test
+    fun `chapters that are here as files are not downloaded a second time`() = test {
+        start()
+        val card = temporary.newFolder("Comics")
+        card.putCbz("Salt Tower/Salt Tower 002.cbz", *numbered(strip))
+        card.putCbz("Salt Tower/Salt Tower 004.cbz", *numbered(strip))
+        library.addFolder(TestStorage.show(card))
+        val files = library.shelf.first().single().series.id
+        source.put("Salt Tower", *chapters(3))
+        val offer = offer("salt")
+        assertThat(offer.here.map { it.chapter }).containsExactly("salt-tower-2.-day-2")
+        assertThat(downloads.take(offer, Keep.ALL, newToo = true)).isEqualTo(files)
+        val rows = allReady(files)
+        assertThat(rows.map { it.chapter.number to it.chapter.kind }).containsExactly("1" to Kind.DOWNLOAD, "2" to Kind.ZIP, "3" to Kind.DOWNLOAD, "4" to Kind.ZIP).inOrder()
+        assertThat(source.asked.map { it.substringBefore('/') }.toSet()).containsExactly("salt-tower-1.-day-1", "salt-tower-3.-day-3")
+
+        // Yomu looks at its folders again and again. The downloads aren't in any of them, and stay all the same.
+        library.lookAgain()
+        assertThat(allReady(files)).hasSize(4)
+    }
+
+    @Test
+    fun `a file takes the place of a chapter that is still in the queue`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        source.most = 0
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        library.keepPlace(library.seriesNow(id)!!, rows(id)[1].chapter, 1, 0.5, 0.7, finished = false)
+        val card = temporary.newFolder("Comics")
+        card.putCbz("Salt Tower/Salt Tower 002.cbz", *numbered(strip))
+        library.addFolder(TestStorage.show(card))
+        val rows = until(id) { it[1].chapter.state == State.READY }
+        assertThat(rows.map { it.chapter.kind }).containsExactly(Kind.DOWNLOAD, Kind.ZIP, Kind.DOWNLOAD).inOrder()
+        assertThat(rows[1].part).isEqualTo(0.7)
+        withTimeout(5000) { downloads.status.first { it.size == 2 } }
+    }
+
+    @Test
+    fun `what was taken off the phone stays away until someone asks for it, and what was read of it stays`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val rows = allReady(id)
+        library.setRead(library.seriesNow(id)!!, listOf(rows[0].chapter), true)
+        downloads.remove(listOf(rows[0].chapter, rows[1].chapter))
+        val after = until(id) { now -> now.count { it.chapter.state == State.AWAY } == 2 }
+        assertThat(after[0].isRead).isTrue()
+        assertThat(phone.folder.walk().count { it.extension == "jpg" }).isEqualTo(2)
+        source.put("Salt Tower", *chapters(4))
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(1)
+        until(id) { it.size == 4 && it[3].chapter.state == State.READY }
+        assertThat(rows(id).map { it.chapter.state }).containsExactly(State.AWAY, State.AWAY, State.READY, State.READY).inOrder()
+        downloads.get(id, listOf(rows(id)[1].chapter))
+        until(id) { it[1].chapter.state == State.READY }
+    }
+
+    @Test
+    fun `an empty list or a server that is off takes nothing away`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = true)
+        source.series["Salt Tower"] = emptyList()
+        downloads.lookForNew(rightNow = true)
+        assertThat(rows(id)).hasSize(2)
+        source.trouble = IOException("off")
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+        assertThat(rows(id)).hasSize(2)
+        // It has them again, and the list is the same as before the trouble.
+        source.trouble = null
+        source.put("Salt Tower", *chapters(2))
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+    }
+
+    @Test
+    fun `it goes on where it was after the app was closed`() = test {
+        start()
+        source.put("Salt Tower", *chapters(4))
+        source.most = 3
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        until(id) { it[0].chapter.state == State.READY }
+        withTimeout(5000) { while (source.asked.size < 6) delay(20) }
+        shutDown()
+        val before = source.asked.size
+        source.most = Int.MAX_VALUE
+        start()
+        allReady(id)
+        // The page of the second chapter that had arrived isn't fetched again.
+        assertThat(source.asked.drop(before)).doesNotContain("salt-tower-1.-day-1/1")
+        assertThat(source.asked.drop(before)).hasSize(5)
+    }
+
+    @Test
+    fun `files that disappeared are noticed at the start`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        allReady(id)
+        shutDown()
+        phone.folder.resolve("library").listFiles()!!.first().deleteRecursively()
+        start()
+        val rows = until(id) { now -> now.count { it.chapter.state == State.AWAY } == 1 }
+        // Nobody asked for it again, so it isn't fetched.
+        delay(300)
+        assertThat(rows(id).map { it.chapter.state }).isEqualTo(rows.map { it.chapter.state })
+        downloads.get(id, rows.map { it.chapter }.filter { it.state == State.AWAY })
+        allReady(id)
+    }
+
+    @Test
+    fun `a page that the server only has damaged is named, and the others can be read`() = test {
+        start()
+        source.put("Salt Tower", *chapters(1))
+        source.swapped["salt-tower-1.-day-1/2"] = "<html>Not found</html>".toByteArray()
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        withTimeout(10_000) { downloads.status.first { all -> all.values.single().let { it.done == 1 && it.why != null } } }
+        assertThat(rows(id).single().chapter.state).isEqualTo(State.AWAY)
+        val opened = library.files.open(rows(id).single().chapter)
+        assertThat(opened.slots.map { it is yomu.comic.Slot.File }).containsExactly(true, false).inOrder()
+        source.swapped.clear()
+        downloads.engine.retry(listOf(rows(id).single().chapter.download!!))
+        allReady(id)
+    }
+
+    @Test
+    fun `two sources with the same title don't mix`() = test {
+        val other = TestSource("attic", "Attic")
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        db = Db.open(context, "two.db")
+        phone = TestHardware(temporary.root.resolve("chapters").apply { mkdirs() })
+        graph = testGraph(context, db, scope, phone, source, other)
+        scope.launch { downloads.work() }
+        source.put("Salt Tower", *chapters(1))
+        other.put("Salt Tower", *chapters(2))
+        val first = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val second = downloads.take(downloads.look(other.search("salt").items.single()), Keep.ALL, newToo = true)
+        assertThat(allReady(first)).hasSize(1)
+        assertThat(allReady(second)).hasSize(2)
+        assertThat(library.seriesNow(second)!!.title).isEqualTo("Salt Tower (Attic)")
+        other.close()
+    }
+
+    @Test
+    fun `the names of a chapter come back out of its place`() {
+        val key = ChapterKey("a/b", "나 혼자만 레벨업?x=1", "10%/ä b+c")
+        assertThat(downloadAt(key.place)).isEqualTo(key)
+        assertThat(downloadAt("content://com.android/yomu:a/b/c")).isNull()
+    }
+
+    private var ids = 0L
+    private fun offered(id: String, number: String?, title: String = "Chapter $number") = Offered(ChapterKey("s", "x", id), title, number)
+    private fun List<Chapter>.saved() = map { it.copy(id = ++ids) }
+
+    @Test
+    fun `a list that changes keeps what was read under the same chapters`() {
+        val first = listing(1, emptyList(), listOf(offered("a", "1", "Chapter 1 - Rain"), offered("b", "02"), offered("c", "2", "Other version"), offered("d", null, "Epilogue")), 0).insert.saved()
+        assertThat(first.map { it.key }).containsExactly("1", "2", "2 other version", "epilogue").inOrder()
+        assertThat(first.map { it.title }).containsExactly("Rain", null, "Other version", "Epilogue").inOrder()
+
+        // Uploaded again under new names, with another title and a chapter in between.
+        val again = listing(1, first, listOf(offered("a", "1", "Chapter 1 - The rain"), offered("z", "1.5"), offered("b2", "2"), offered("d", null, "Epilogue")), 0)
+        assertThat(again.delete.map { it.key }).containsExactly("2", "2 other version")
+        assertThat(again.insert.map { it.key to it.position }).containsExactly("1.5" to 1, "2" to 2)
+        assertThat(again.update.map { it.key to it.title }).containsExactly("1" to "The rain")
+
+        // The old one is still on the phone. One of it is enough.
+        val ready = first.map { if (it.key == "2") it.copy(state = State.READY) else it }
+        val kept = listing(1, ready, listOf(offered("a", "1", "Chapter 1 - Rain"), offered("b2", "2"), offered("d", null, "Epilogue")), 0)
+        assertThat(kept.insert).isEmpty()
+        assertThat(kept.delete.map { it.key }).containsExactly("2 other version")
+    }
+}

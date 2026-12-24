@@ -788,28 +788,39 @@ class LibraryTest {
 
     @Test
     fun `a phone with an older Yomu keeps its library`() = test {
-        val file = context.getDatabasePath("yomu.db").apply { parentFile!!.mkdirs(); delete() }
-        val schema = org.json.JSONObject(File("schemas/io.github.abuctf.yomu.data.Db/1.json").readText()).getJSONObject("database")
-        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
-            val tables = schema.getJSONArray("entities")
-            for (i in 0 until tables.length()) tables.getJSONObject(i).let { table ->
-                val name = table.getString("tableName")
-                old.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", name))
-                table.optJSONArray("indices")?.let { all -> for (j in 0 until all.length()) old.execSQL(all.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", name)) }
+        val file = context.getDatabasePath("yomu.db").apply { parentFile!!.mkdirs() }
+        fun make(version: Int, more: (android.database.sqlite.SQLiteDatabase) -> Unit = {}) {
+            context.deleteDatabase("yomu.db")
+            val schema = org.json.JSONObject(File("schemas/io.github.abuctf.yomu.data.Db/$version.json").readText()).getJSONObject("database")
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
+                val tables = schema.getJSONArray("entities")
+                for (i in 0 until tables.length()) tables.getJSONObject(i).let { table ->
+                    val name = table.getString("tableName")
+                    old.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", name))
+                    table.optJSONArray("indices")?.let { all -> for (j in 0 until all.length()) old.execSQL(all.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", name)) }
+                }
+                for (query in listOf("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)", "INSERT INTO room_master_table VALUES(42, '${schema.getString("identityHash")}')")) old.execSQL(query)
+                old.execSQL("INSERT INTO Root (uri, name, addedAt) VALUES ('content://card', 'Comics', 5)")
+                old.execSQL("INSERT INTO Progress (seriesKey, chapterKey, page, inPage, part, finished, at) VALUES ('salt tower', '1', 3, 0.5, 0.6, 0, 7)")
+                old.version = version
+                more(old)
             }
-            for (query in listOf("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)", "INSERT INTO room_master_table VALUES(42, '${schema.getString("identityHash")}')")) old.execSQL(query)
-            old.execSQL("INSERT INTO Root (uri, name, addedAt) VALUES ('content://card', 'Comics', 5)")
-            old.execSQL("INSERT INTO Progress (seriesKey, chapterKey, page, inPage, part, finished, at) VALUES ('salt tower', '1', 3, 0.5, 0.6, 0, 7)")
-            old.version = 1
         }
-        repeat(2) {
+        suspend fun look() {
             val now = Db.open(context)
             assertThat(now.library().progress("salt tower", "1")!!.page).isEqualTo(3)
             assertThat(now.library().roots().single().name).isEqualTo("Comics")
             assertThat(now.library().allFiles()).isEmpty()
+            assertThat(now.downloads().origins()).isEmpty()
             now.close()
-            // v0.1.4 had the new column under the old number.
-            android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { old -> old.version = 1 }
         }
+        make(1)
+        look()
+        look()
+        // v0.1.4 had the new column under the old number.
+        make(1) { old -> old.execSQL("ALTER TABLE Chapter ADD COLUMN tries INTEGER NOT NULL DEFAULT 0") }
+        look()
+        make(2)
+        look()
     }
 }

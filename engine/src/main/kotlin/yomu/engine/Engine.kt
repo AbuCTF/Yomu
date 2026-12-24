@@ -123,6 +123,9 @@ data class Status(
     val gaps: Int = 0,
     val flawed: Int = 0,
     val toFix: Int = 0,
+    /** What comes first: by lane, and then by place. */
+    val lane: Lane = Lane.BULK,
+    val place: Long = 0,
 )
 
 /** A page as the reader needs it. [path] is relative to the engine's folder; null means there is nothing to show yet, or ever if [flaw] is GONE. */
@@ -913,7 +916,7 @@ class Engine(
                 total = if (whole) r.pages else r.list.size, inMegabytes = !whole && r.packed?.here == false,
                 active = id in active, why = w?.first ?: r.why, until = if (w != null) w.second else r.asideUntil.takeIf { it > 0 },
                 bytes = if (whole) r.bytes else r.staged.values.sumOf { it.bytes.toLong() },
-                gaps = r.gaps, flawed = r.flawed, toFix = r.fix.size,
+                gaps = r.gaps, flawed = r.flawed, toFix = r.fix.size, lane = r.lane, place = r.place,
             )
         }
         val wanted = book.rows.values.filter { it.state == State.WANTED }

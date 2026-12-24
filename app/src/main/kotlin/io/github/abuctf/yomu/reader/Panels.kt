@@ -129,6 +129,7 @@ fun EndPanel(
                     Text(if (readyAfter == 0) "Ready" else "Ready, and $readyAfter more after it", color = ink.second)
                 }
                 State.NEW -> Text("Its pages are still being checked", color = ink.second)
+                State.AWAY -> Text("Not on this phone", color = ink.second)
                 State.FLAWED -> {
                     NeedsYouMark(description = null)
                     Text("Some of its pages are missing or damaged", color = ink.second)

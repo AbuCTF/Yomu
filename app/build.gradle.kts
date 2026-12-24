@@ -9,7 +9,7 @@ plugins {
 }
 
 // The only place with the version. The code is the same three numbers: 0.1.28 is 100028.
-val version = "0.1.6"
+val version = "0.1.7"
 val code = version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1 }
 
 android {
@@ -61,7 +61,8 @@ android {
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("roborazzi.test.record", "true")
             it.testLogging {
-                events("failed")
+                // On GitHub every test says that it starts. If the whole program ends, the last ones are who did it.
+                if (System.getenv("CI") != null) events("failed", "started") else events("failed")
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             }
         }
@@ -88,6 +89,8 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     implementation(project(":comic"))
+    implementation(project(":engine"))
+    implementation(project(":sources"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
@@ -100,9 +103,11 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
+    implementation(libs.okhttp)
     implementation(libs.profileinstaller)
     implementation(libs.room.runtime)
     implementation(libs.serialization.json)
+    implementation(libs.work.runtime)
     ksp(libs.room.compiler)
 
     testImplementation(platform(libs.compose.bom))
@@ -115,4 +120,6 @@ dependencies {
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.test.ext.junit)
     testImplementation(libs.truth)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.work.testing)
 }

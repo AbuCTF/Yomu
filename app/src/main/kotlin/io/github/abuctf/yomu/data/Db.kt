@@ -13,12 +13,14 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import yomu.comic.Shape
+import yomu.sources.ServerKind
 
 @Entity(indices = [Index("key", unique = true)])
 data class Series(
@@ -41,7 +43,12 @@ data class Series(
     val hidden: Boolean = false,
 )
 
-enum class Kind { ZIP, FOLDER }
+enum class Kind {
+    ZIP, FOLDER,
+
+    /** Downloaded, or to be downloaded, page by page. */
+    DOWNLOAD,
+}
 
 enum class State {
     /** Not looked at yet. */
@@ -58,10 +65,13 @@ enum class State {
 
     /** The file is gone from where it was. */
     GONE,
+
+    /** It can be downloaded, and isn't on this phone. */
+    AWAY,
 }
 
 @Entity(
-    indices = [Index("seriesId", "key", unique = true)],
+    indices = [Index("seriesId", "key", unique = true), Index("place")],
     foreignKeys = [ForeignKey(Series::class, ["id"], ["seriesId"], onDelete = ForeignKey.CASCADE)],
 )
 data class Chapter(
@@ -75,7 +85,7 @@ data class Chapter(
     val title: String? = null,
     val fileName: String,
     val kind: Kind,
-    /** Where it is, as an address that Android gave out. */
+    /** Where it is, as an address that Android gave out. For a download it is made of the names its source has for it. */
     val place: String,
     val bytes: Long = 0,
     val state: State = State.NEW,
@@ -85,6 +95,8 @@ data class Chapter(
     val addedAt: Long,
     /** How often a look at it was started and not finished. A damaged picture can end the whole app, and must not do so at every start. */
     @ColumnInfo(defaultValue = "0") val tries: Int = 0,
+    /** Taken off the phone by hand. So it isn't downloaded again until someone asks for it. */
+    @ColumnInfo(defaultValue = "0") val dropped: Boolean = false,
 )
 
 /** Kept apart from the files, and never deleted with them. */
@@ -98,6 +110,48 @@ data class Progress(
     val finished: Boolean = false,
     val at: Long,
 )
+
+/** Which chapters of a series are downloaded without asking for each of them. */
+enum class Keep { ALL, NEXT, PICKED }
+
+/** Where a series can be downloaded from. One that is only in files has none. */
+@Entity(
+    indices = [Index("source", "series", unique = true)],
+    foreignKeys = [ForeignKey(Series::class, ["id"], ["seriesId"], onDelete = ForeignKey.CASCADE)],
+)
+data class Origin(
+    @PrimaryKey val seriesId: Long,
+    val source: String,
+    /** The name its source has for it. */
+    val series: String,
+    val sourceName: String,
+    val authors: String = "",
+    val finished: Boolean? = null,
+    /** The line that the license of an open comic asks for. */
+    val credit: String? = null,
+    val licenseUrl: String? = null,
+    val keep: Keep = Keep.ALL,
+    val newToo: Boolean = true,
+    /** Makes the next look for new chapters cheap. */
+    val marker: String? = null,
+    val lookedAt: Long = 0,
+)
+
+/** A server the user added. What is needed to sign in is in [secret], sealed with a key that never leaves this phone. */
+@Entity
+data class Server(
+    @PrimaryKey val id: String,
+    val kind: ServerKind,
+    val name: String,
+    /** To tell two servers apart. Not the whole address, because that can hold a key. */
+    val host: String,
+    val secret: String,
+    val addedAt: Long,
+)
+
+/** What the downloader writes down for itself. */
+@Entity
+data class Note(@PrimaryKey val key: String, val value: String)
 
 /** A folder the user picked. Yomu looks into it again for new chapters. */
 @Entity
@@ -120,7 +174,7 @@ data class KnownFile(
     val isCopy: Boolean get() = place.startsWith("file:")
 }
 
-data class SeriesRow(@Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int)
+data class SeriesRow(@Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int, val away: Int = 0)
 
 data class ChapterRow(
     @Embedded val chapter: Chapter,
@@ -143,7 +197,8 @@ interface LibraryDao {
             IFNULL(SUM(c.state = 'READY' AND NOT IFNULL(p.finished, 0)), 0) AS ready,
             IFNULL(SUM(c.state = 'FLAWED' AND NOT IFNULL(p.finished, 0)), 0) AS flawed,
             IFNULL(SUM(c.state IN ('BROKEN', 'GONE') AND NOT IFNULL(p.finished, 0)), 0) AS broken,
-            IFNULL(SUM(c.state = 'NEW'), 0) AS unchecked
+            IFNULL(SUM(c.state = 'NEW'), 0) AS unchecked,
+            IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -181,7 +236,8 @@ interface LibraryDao {
     @Query("SELECT * FROM Chapter WHERE place = :place")
     suspend fun chapterAt(place: String): Chapter?
 
-    @Query("SELECT c.id, c.seriesId, s.`key` AS seriesKey, c.place, c.state, c.number, c.fileName, c.bytes, c.kind, s.hidden FROM Chapter c JOIN Series s ON s.id = c.seriesId")
+    /** Not what Yomu downloaded, because the downloader looks after that. */
+    @Query("SELECT c.id, c.seriesId, s.`key` AS seriesKey, c.place, c.state, c.number, c.fileName, c.bytes, c.kind, s.hidden FROM Chapter c JOIN Series s ON s.id = c.seriesId WHERE c.kind != 'DOWNLOAD'")
     suspend fun allFiles(): List<KnownFile>
 
     /**
@@ -295,19 +351,120 @@ interface LibraryDao {
     suspend fun forgetRoot(uri: String)
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class], version = 2)
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM Origin WHERE seriesId = :seriesId")
+    fun originFlow(seriesId: Long): Flow<Origin?>
+
+    @Query("SELECT * FROM Origin WHERE seriesId = :seriesId")
+    suspend fun origin(seriesId: Long): Origin?
+
+    @Query("SELECT * FROM Origin WHERE source = :source AND series = :series")
+    suspend fun origin(source: String, series: String): Origin?
+
+    @Query("SELECT o.* FROM Origin o JOIN Series s ON s.id = o.seriesId WHERE NOT s.hidden ORDER BY s.openedAt DESC, s.addedAt DESC")
+    suspend fun origins(): List<Origin>
+
+    @Query("SELECT o.* FROM Origin o JOIN Series s ON s.id = o.seriesId WHERE NOT s.hidden")
+    fun originsFlow(): Flow<List<Origin>>
+
+    @Upsert
+    suspend fun save(origin: Origin)
+
+    @Query("UPDATE Origin SET keep = :keep, newToo = :newToo WHERE seriesId = :seriesId")
+    suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean)
+
+    /** So that the next look brings the whole list again. */
+    @Query("UPDATE Origin SET marker = NULL WHERE seriesId = :seriesId")
+    suspend fun forgetMarker(seriesId: Long)
+
+    @Query("SELECT * FROM Chapter WHERE kind = 'DOWNLOAD'")
+    suspend fun chapters(): List<Chapter>
+
+    @Query("SELECT place FROM Chapter WHERE kind = 'DOWNLOAD'")
+    suspend fun places(): List<String>
+
+    @Query("SELECT COUNT(*) FROM Chapter WHERE kind = 'DOWNLOAD'")
+    fun count(): Flow<Int>
+
+    @Query("SELECT * FROM Chapter WHERE place IN (:places)")
+    suspend fun chaptersAt(places: List<String>): List<Chapter>
+
+    /** Every page of it is on the phone. Now Yomu looks at them the same way as at any other file. */
+    @Query("UPDATE Chapter SET state = 'NEW', bytes = :bytes, tries = 0, dropped = 0 WHERE place = :place AND kind = 'DOWNLOAD'")
+    suspend fun arrived(place: String, bytes: Long)
+
+    @Query("UPDATE Chapter SET state = 'AWAY', tries = 0 WHERE place IN (:places) AND kind = 'DOWNLOAD'")
+    suspend fun left(places: List<String>)
+
+    @Query("UPDATE Chapter SET dropped = :dropped WHERE id IN (:ids)")
+    suspend fun drop(ids: List<Long>, dropped: Boolean)
+
+    @Query("SELECT * FROM Server ORDER BY addedAt")
+    fun serversFlow(): Flow<List<Server>>
+
+    @Query("SELECT * FROM Server ORDER BY addedAt")
+    suspend fun servers(): List<Server>
+
+    @Upsert
+    suspend fun save(server: Server)
+
+    @Query("DELETE FROM Server WHERE id = :id")
+    suspend fun forgetServer(id: String)
+
+    @Query("SELECT * FROM Note")
+    fun notes(): List<Note>
+
+    @Upsert
+    fun write(notes: List<Note>)
+
+    @Query("DELETE FROM Note WHERE `key` = :key")
+    fun erase(key: String)
+
+    /** All of it or none of it. */
+    @Transaction
+    fun change(changes: Map<String, String?>) {
+        write(changes.mapNotNull { (key, value) -> value?.let { Note(key, it) } })
+        for ((key, value) in changes) if (value == null) erase(key)
+    }
+}
+
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 3)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
+    abstract fun downloads(): DownloadDao
 
     companion object {
-        fun open(context: Context): Db = Room.databaseBuilder(context, Db::class.java, "yomu.db").addMigrations(addTries).build()
+        fun open(context: Context, name: String = "yomu.db"): Db =
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads).addCallback(careful).build()
+
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
+
+        /** What the downloader writes down has to be on the disk before it goes on, or a power cut leaves it with half a chapter. */
+        private val careful = object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) = db.execSQL("PRAGMA synchronous=FULL")
+        }
 
         /** v0.1.4 had the column already, under the old number. */
         private val addTries = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val names = db.query("PRAGMA table_info(Chapter)").use { rows -> List(rows.count) { rows.moveToPosition(it); rows.getString(1) } }
                 if ("tries" !in names) db.execSQL("ALTER TABLE Chapter ADD COLUMN tries INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val addDownloads = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Chapter ADD COLUMN dropped INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_Chapter_place ON Chapter (place)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS Origin (seriesId INTEGER NOT NULL, source TEXT NOT NULL, series TEXT NOT NULL, sourceName TEXT NOT NULL, " +
+                        "authors TEXT NOT NULL, finished INTEGER, credit TEXT, licenseUrl TEXT, keep TEXT NOT NULL, newToo INTEGER NOT NULL, marker TEXT, lookedAt INTEGER NOT NULL, " +
+                        "PRIMARY KEY(seriesId), FOREIGN KEY(seriesId) REFERENCES Series(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_Origin_source_series ON Origin (source, series)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS Server (id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, secret TEXT NOT NULL, addedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS Note (`key` TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(`key`))")
             }
         }
     }

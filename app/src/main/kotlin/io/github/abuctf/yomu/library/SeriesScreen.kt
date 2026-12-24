@@ -62,6 +62,7 @@ import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Cover
 import io.github.abuctf.yomu.look.Divider
 import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
@@ -248,6 +249,7 @@ fun ChapterLine(row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier,
             when (chapter.state) {
                 State.READY -> ReadyMark()
                 State.NEW -> WaitingMark()
+                State.AWAY -> Icon(Icons.download, "Not on this phone", ink.second)
                 else -> NeedsYouMark()
             }
         }
@@ -264,6 +266,7 @@ private fun ChapterRow.words(): Pair<String, Color?> {
         State.FLAWED -> listOfNotNull(place, troubles().firstOrNull()).joinToString(", ") to ink.needsYou
         State.BROKEN -> (if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown") to ink.needsYou
         State.GONE -> "The file isn’t there any more" to ink.needsYou
+        State.AWAY -> listOfNotNull(place, chapter.bytes.takeIf { it > 0 }?.let(::sizeWords)).joinToString(", ").ifEmpty { "Not on this phone" } to null
     }
 }
 

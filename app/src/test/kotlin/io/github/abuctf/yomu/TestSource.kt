@@ -1,0 +1,148 @@
+package io.github.abuctf.yomu
+
+import android.content.Context
+import io.github.abuctf.yomu.downloads.Hardware
+import io.github.abuctf.yomu.downloads.Vault
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okhttp3.OkHttpClient
+import okio.Buffer
+import yomu.engine.Clock
+import yomu.engine.FileDisk
+import yomu.engine.HttpFetcher
+import yomu.engine.Net
+import yomu.engine.Rules
+import yomu.source.Chapter
+import yomu.source.ChapterKey
+import yomu.source.ChapterList
+import yomu.source.ChapterSource
+import yomu.source.Limits
+import yomu.source.PageRef
+import yomu.source.Paged
+import yomu.source.Permission
+import yomu.source.Problem
+import yomu.source.Rights
+import yomu.source.Series
+import yomu.source.SeriesCard
+import yomu.source.SeriesKey
+import yomu.source.SourceException
+
+/** A comic server on this computer. Its pages come over a real connection, and a test can spoil that connection. */
+class TestSource(override val id: String = "open-shelf", override val name: String = "Open Shelf", private val local: Boolean = false) : ChapterSource, Closeable {
+    class Item(val id: String, val number: String?, val title: String, val pages: List<ByteArray>)
+
+    val series = ConcurrentHashMap<String, List<Item>>()
+    val finished = HashSet<String>()
+    val otherTitles = HashMap<String, List<String>>()
+
+    /** Pages that come with an error, or only the first half of them, by "chapter/number". */
+    val refused = ConcurrentHashMap<String, Int>()
+    val cut: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Other bytes than the page had, as when a server hands out a damaged file. */
+    val swapped = ConcurrentHashMap<String, ByteArray>()
+
+    /** Nothing more is sent after so many pages, until a test raises it. */
+    @Volatile var most = Int.MAX_VALUE
+
+    /** Bytes in a second, for each connection. 0 is as fast as it goes. */
+    @Volatile var speed = 0L
+
+    /** What the source says instead of an answer. */
+    @Volatile var trouble: Exception? = null
+
+    /** Every page that was asked for, in that order. */
+    val asked = CopyOnWriteArrayList<String>()
+    private val server = MockWebServer()
+
+    override val limits get() = Limits(Double.POSITIVE_INFINITY, atOnce = 2, local = local)
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.pathSegments.drop(1).joinToString("/")
+                val (chapter, page) = request.url.pathSegments.takeLast(2)
+                val bytes = swapped[path] ?: (if (chapter == "cover") series[page] else null)?.first()?.pages?.first()
+                    ?: series.values.flatten().firstOrNull { it.id == chapter }?.pages?.getOrNull(page.toInt() - 1) ?: return MockResponse(404)
+                if (chapter != "cover") asked += path
+                refused[path]?.let { return MockResponse(it) }
+                if (asked.size > most) return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+                return MockResponse.Builder().addHeader("Content-Type", "image/jpeg").body(Buffer().write(bytes))
+                    .apply { if (speed > 0) throttleBody(speed / 20, 50, TimeUnit.MILLISECONDS) }
+                    .apply { if (path in cut) onResponseBody(SocketEffect.CloseSocket()) }.build()
+            }
+        }
+        server.start()
+    }
+
+    fun put(title: String, vararg chapters: Pair<String, List<ByteArray>>) {
+        series[title] = chapters.map { (name, pages) -> Item("$title $name".replace(' ', '-').lowercase(), name.substringBefore(". ").takeIf { it.toDoubleOrNull() != null }, name.substringAfter(". "), pages) }
+    }
+
+    private fun card(title: String) = SeriesCard(SeriesKey(id, title), title, otherTitles[title].orEmpty(), PageRef(server.url("/covers/cover/$title").toString()), series[title]?.size)
+
+    override suspend fun series(key: SeriesKey): Series {
+        trouble?.let { throw it }
+        if (key.series !in series.keys) throw SourceException(Problem.GONE, "No longer on the server")
+        return Series(card(key.series), Rights(Permission.OPEN_LICENSE, credit = "${key.series} by Hana Seo, CC BY 4.0"), listOf("Hana Seo"), finished = key.series in finished)
+    }
+
+    override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
+        trouble?.let { throw it }
+        val items = series[key.series].orEmpty()
+        val now = items.joinToString { it.id }
+        return if (now == marker) null else ChapterList(items.map { Chapter(key.chapter(it.id), it.title, it.number, pageCount = it.pages.size, bytes = it.pages.sumOf { page -> page.size.toLong() }) }, now)
+    }
+
+    override suspend fun browse(cursor: String?) = Paged(series.keys.sorted().map(::card))
+
+    override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
+        trouble?.let { throw it }
+        return Paged(series.keys.sorted().filter { title -> (otherTitles[title].orEmpty() + title).any { it.contains(query, ignoreCase = true) } }.map(::card))
+    }
+
+    override suspend fun pages(chapter: ChapterKey): List<PageRef> {
+        trouble?.let { throw it }
+        val item = series[chapter.series]?.firstOrNull { it.id == chapter.chapter } ?: throw SourceException(Problem.GONE, "No longer on the server")
+        return item.pages.indices.map { PageRef(server.url("/pages/${item.id}/${it + 1}").toString()) }
+    }
+
+    override fun close() = server.close()
+}
+
+/** The same picture as a file of its own. A server that sends one file for many pages looks to the downloader as if it had only an error picture left. */
+fun ByteArray.named(name: String): ByteArray = copyOf(2) + byteArrayOf(-1, -2, 0, (name.length + 2).toByte()) + name.toByteArray() + copyOfRange(2, size)
+
+/** Seals nothing. The real one needs a chip that only phones have. */
+class TestVault : Vault {
+    var isLost = false
+    override fun seal(text: String) = text.reversed()
+    override fun open(sealed: String) = if (isLost) null else sealed.reversed()
+}
+
+/** A phone's connection, disk and clock, with nothing in it that has to be waited for longer than a test wants to. */
+class TestHardware(val folder: File, val http: OkHttpClient = OkHttpClient()) {
+    val net = MutableStateFlow(Net(online = true))
+    val hardware = Hardware(
+        net,
+        object : Clock {
+            override fun running() = System.nanoTime() / 1_000_000
+            override fun wall() = System.currentTimeMillis()
+        },
+        FileDisk(folder.toPath()), folder, 1, HttpFetcher(http),
+        Rules(firstWait = 50, longestWait = 200, pauseFirst = 300, busyFirst = 100, beat = 200, look = 300, spareDisk = 0),
+    )
+}
+
+fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource): Graph =
+    Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), everybodys = { sources.toList() })

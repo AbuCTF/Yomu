@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import androidx.room.withTransaction
+import io.github.abuctf.yomu.downloads.merge
 import io.github.abuctf.yomu.reader.canShow
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -62,6 +63,9 @@ class Library(
 ) {
     private val dao = db.library()
     private val adding = Mutex()
+
+    /** Hears of a download that had all its pages, and then one of them couldn't be opened after all. */
+    var onBadDownload: (Chapter) -> Unit = {}
 
     /** How many files were found so far, while a folder is being looked through. Null otherwise. */
     val looking: StateFlow<Int?> get() = lookingState.asStateFlow()
@@ -306,7 +310,7 @@ class Library(
             return (sequenceOf(chapterKey, ownKey) + generateSequence(2) { it + 1 }.map { "$ownKey $it" }).firstNotNullOf { tryKey ->
                 val there = byKey[tryKey]
                 if (there == null) tryKey to null
-                else if (there.id !in round.claimed && (there.state == State.GONE || there.state == State.BROKEN)) tryKey to there
+                else if (there.id !in round.claimed && (there.state == State.GONE || there.state == State.BROKEN || there.state == State.AWAY)) tryKey to there
                 else null
             }
         }
@@ -406,13 +410,20 @@ class Library(
         // With an address of its own, it can still be opened when the folder around it is forgotten.
         val address = round.ownAddress[document] ?: file.uri
         val moved = if (sameFile && fileName == found.fileName) copy(place = address, bytes = size, volume = volume ?: name.volume)
-        else copy(place = address, bytes = size, fileName = found.fileName, kind = kindOf(found), volume = name.volume, number = name.number, title = name.title)
+        else copy(place = address, bytes = size, fileName = found.fileName, kind = kindOf(found), volume = name.volume, number = name.number, title = name.title, dropped = false)
         // The same file with another size is another file.
         return if (sameFile && bytes == size && state != State.GONE) moved else moved.copy(state = State.NEW, notes = "", tries = 0)
     }
 
     private suspend fun putInOrder(seriesId: Long) {
         val rows = dao.chapters(seriesId)
+        if (rows.any { it.kind == Kind.DOWNLOAD }) {
+            // Its source knows the order. Only what came in as a file has to find its place.
+            val (new, old) = rows.partition { it.position == Int.MAX_VALUE }
+            val moved = merge(old, new).mapIndexedNotNull { i, chapter -> if (chapter.position == i) null else chapter.copy(position = i) }
+            if (moved.isNotEmpty()) dao.update(moved)
+            return
+        }
         val sorted = inOrder(rows.map { FoundChapter(ChapterName(null, it.volume, it.number, it.title), it.fileName, it, it.kind == Kind.FOLDER) }).map { it.ref }
         val moved = sorted.mapIndexedNotNull { i, chapter -> if (chapter.position == i) null else chapter.copy(position = i) }
         if (moved.isNotEmpty()) dao.update(moved)
@@ -504,6 +515,7 @@ class Library(
         // Without this line the same chapter would come again and again. So whatever happens above ends here.
         if (state == State.GONE) dao.lost(chapter.id, chapter.place, chapter.bytes)
         else dao.checked(chapter.id, chapter.place, chapter.bytes, state, notes.size, PageNotes.write(notes))
+        if (chapter.kind == Kind.DOWNLOAD && state != State.READY) onBadDownload(chapter)
     }
 
     /** A folder on a server can still be loading, and half of its pages would look like a whole chapter. */
@@ -570,7 +582,7 @@ class Library(
     }
 }
 
-private fun keyOf(name: ChapterName, fileName: String): String = when {
+internal fun keyOf(name: ChapterName, fileName: String): String = when {
     name.number != null && name.volume != null -> "v${name.volume} ${name.number}"
     name.number != null -> name.number!!
     name.volume != null -> "v${name.volume}"

@@ -39,6 +39,13 @@ import java.io.File
 /** The app with a graph that a test gives it. */
 class TestApp : YomuApp() {
     override lateinit var graph: Graph
+
+    override fun onCreate() {
+        super.onCreate()
+        // Robolectric's drawing code looks up a few classes when it is first used. On Linux it ends the whole test program if two
+        // threads do that at once, so it happens here, before there are any.
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocate(4))
+    }
 }
 
 /** The whole app on a phone of any size, with the comics that are in [card]. */

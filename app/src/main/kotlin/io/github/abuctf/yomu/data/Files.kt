@@ -21,6 +21,7 @@ import yomu.comic.COMIC_INFO
 import yomu.comic.ChannelBytes
 import yomu.comic.ComicInfo
 import yomu.comic.Folder
+import yomu.comic.ImageSize
 import yomu.comic.Item
 import yomu.comic.NaturalOrder
 import yomu.comic.PageCheck
@@ -63,15 +64,25 @@ class OpenChapter(val slots: List<Slot<PageFile>>, val cut: Boolean, val info: C
 /** Where a file or folder is, before it is known what it is. [bytes] is -1 if the storage app doesn't know its size (yet). */
 data class Doc(val uri: String, val bytes: Long)
 
+/** One page of a chapter that Yomu downloads. Without a [file] it isn't here yet, or its source has lost it. */
+class DownloadedPage(val file: File?, val size: ImageSize?)
+
 /** Everything that touches the files of the user. Yomu only ever reads them. */
 class ComicFiles(private val context: Context) {
     private val resolver get() = context.contentResolver
+
+    /** The pages of a download, by the chapter's place. The downloader says where they are, because they can move. */
+    var downloads: (place: String) -> List<DownloadedPage> = { emptyList() }
 
     fun open(chapter: Chapter): OpenChapter = open(chapter.kind, chapter.place, chapter.bytes)
 
     /** [bytes] is how large the file should be, or not above 0 if nobody knows. */
     fun open(kind: Kind, place: String, bytes: Long = 0): OpenChapter = try {
-        if (kind == Kind.ZIP) openZip(Uri.parse(place), bytes) else openFolder(Uri.parse(place))
+        when (kind) {
+            Kind.ZIP -> openZip(Uri.parse(place), bytes)
+            Kind.FOLDER -> openFolder(Uri.parse(place))
+            Kind.DOWNLOAD -> openDownload(place)
+        }
     } catch (e: ZipException) {
         val trouble = when (e.trouble) {
             ZipTrouble.NOT_A_ZIP -> OpenTrouble.NOT_A_COMIC
@@ -145,6 +156,25 @@ class ComicFiles(private val context: Context) {
         } catch (e: Throwable) {
             close()
             throw e
+        }
+    }
+
+    private fun openDownload(place: String): OpenChapter {
+        val pages = downloads(place)
+        if (pages.none { it.file != null }) throw FileNotFoundException(place)
+        return OpenChapter(pages.mapIndexed { i, page -> if (page.file == null) Slot.Missing(i + 1) else Slot.File(i + 1, pageOf(place, i, page.file)) }, cut = false, info = null, owner = {})
+    }
+
+    /** A page moves once, when its chapter becomes whole. Then the file is somewhere else, and the page is the same. */
+    fun pageOf(place: String, index: Int, file: File): PageFile = object : PageFile {
+        override val name = file.name
+        override fun read() = stream { it.whole(it.available().toLong(), LARGEST_PAGE) }
+        override fun head(count: Int) = stream { it.upTo(count) }
+        private fun <T> stream(read: (InputStream) -> T): T = try {
+            FileInputStream(file).use(read)
+        } catch (e: FileNotFoundException) {
+            val now = downloads(place).getOrNull(index)?.file?.takeIf { it != file } ?: throw e
+            FileInputStream(now).use(read)
         }
     }
 
