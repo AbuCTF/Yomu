@@ -16,6 +16,7 @@ import io.github.abuctf.yomu.downloads.Line
 import io.github.abuctf.yomu.downloads.PhoneVault
 import io.github.abuctf.yomu.downloads.Sources
 import io.github.abuctf.yomu.downloads.Vault
+import io.github.abuctf.yomu.background.Background
 import io.github.abuctf.yomu.search.Finder
 import io.github.abuctf.yomu.search.SourcePictures
 import java.io.File
@@ -23,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
@@ -60,6 +62,10 @@ class Graph(
 
     /** True as soon as there is something that the downloader has to know of. Without that it isn't even made. */
     val hasDownloads: Flow<Boolean> = db.downloads().count().map { it > 0 }.distinctUntilChanged()
+
+    /** Somebody has the app open. Then nothing needs to be said outside of it. */
+    val isSeen = MutableStateFlow(false)
+    val background by lazy { Background(context, this) }
 
     init {
         files.downloads = { downloads.pages(it) }

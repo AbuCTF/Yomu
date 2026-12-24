@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 private enum class Ask { NOTHING, END, BACKDROP, CREDITS }
 
 @Composable
-fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val roots by graph.library.roots.collectAsStateWithLifecycle(emptyList())
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
@@ -71,6 +71,7 @@ fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onBack: () -> Unit, onNo
             SwitchRow("Get new chapters too", prefs.newToo, more = "For the next series you download. Each series has its own switch") { on -> change { it.copy(newToo = on) } }
             SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
             LinkRow("Storage", more = "What the downloads take up", onClick = onStorage)
+            LinkRow("Background downloads", more = "What to do if your phone stops them", onClick = onKeepGoing)
 
             Section("Your library")
             for (root in roots) {

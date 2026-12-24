@@ -27,9 +27,12 @@ fun Status.pageWords(): String? = when {
     else -> "$done of $total pages"
 }
 
+/** The time of day, as this phone writes it. */
+fun clockWords(at: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
+
 /** Why it waits. Waiting is not a failure, and most of it ends by itself. */
 fun Why.words(sourceName: String, until: Long? = null): String {
-    val time = until?.takeIf { it > System.currentTimeMillis() + 60_000 }?.let { ", again at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" }.orEmpty()
+    val time = until?.takeIf { it > System.currentTimeMillis() + 60_000 }?.let { ", again at ${clockWords(it)}" }.orEmpty()
     return when (this) {
         Why.NO_CONNECTION -> "Waiting for internet"
         Why.NEEDS_WIFI -> "Waiting for Wi-Fi"

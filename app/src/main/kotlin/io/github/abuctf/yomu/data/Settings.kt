@@ -34,6 +34,8 @@ data class Prefs(
     val lookup: Boolean = true,
     /** What was searched for, the last one first. */
     val searches: List<String> = emptyList(),
+    /** Whether Android has asked once if Yomu may show notes. */
+    val askedForNotes: Boolean = false,
 )
 
 /** What the user chose, on this phone. Read once at the start, so the first frame already has the right colors. */
@@ -62,6 +64,7 @@ class Settings(context: Context) {
             putBoolean("newToo", new.newToo)
             putBoolean("lookup", new.lookup)
             putString("searches", new.searches.joinToString("\n"))
+            putBoolean("askedForNotes", new.askedForNotes)
         }
     }
 
@@ -84,6 +87,7 @@ class Settings(context: Context) {
             newToo = store.getBoolean("newToo", base.newToo),
             lookup = store.getBoolean("lookup", base.lookup),
             searches = store.getString("searches", null).orEmpty().split('\n').filter { it.isNotEmpty() },
+            askedForNotes = store.getBoolean("askedForNotes", false),
         )
     }
 

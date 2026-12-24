@@ -3,7 +3,7 @@
 **Offline comics.** Webtoons and manga that are on your phone, page for page, before you sit down to read. No connection needed then.
 
 - **Ready means ready.** Yomu opens every page of a chapter before it says Ready. A missing page, a cut download or an error page saved as a picture is found before you read, and named.
-- **Whole series at once.** Search for a title, take all of it or the next 20 chapters, and it comes one chapter after the other. A slow or broken line costs no page that was already here.
+- **Whole series at once.** Search for a title, take all of it or the next 20 chapters, and it comes one chapter after the other, also while you do something else. A slow or broken line costs no page that was already here.
 - **Long strips, one smooth scroll.** Webtoon pages join without a gap, however many files they were cut into, and the next chapter follows with one pull.
 - **Pages too.** Manga opens page by page, from right to left if that is how it was drawn. Yomu sees which kind a series is, and you can change it.
 - **It keeps your place.** To the line, not to the page, also when you turn the phone or change how you read. Only you mark a chapter as not read.
@@ -11,7 +11,7 @@
 - **Only you remove something.** Storage says what takes up room. Nothing goes because it is old or read.
 - **What you read stays on the phone.** No account, no ads, no tracking, and nothing of it in Google's backup. The words you search for go to your servers, to the open comics below and to [MangaBaka](https://mangabaka.org), which knows other names and official links. One switch turns that last one off.
 
-Early version, Android 8 and newer, phones and tablets, in English. It doesn't read CBR or PDF, and it only downloads while it is open.
+Early version, Android 8 and newer, phones and tablets, in English. It doesn't read CBR or PDF.
 
 | | | |
 | --- | --- | --- |

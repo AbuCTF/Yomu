@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Files on the phone need no permission. They are opened through Android's own file picker, which gives Yomu the picked files and nothing else. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- To download comics, and to know when to wait for Wi-Fi. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -8,6 +9,11 @@
 
     <!-- For a server at home. Android 17 asks the user, and Yomu lets it do that when such a server is added and not before. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- To go on while the app isn't on the screen, and to say so. From Android 14 on the first one does it, before that the second. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".YomuApp"
@@ -47,5 +53,20 @@
                 <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".background.TransferJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
+        <!-- Only runs up to Android 13, and the permission that lint misses came with 14. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:ignore="ForegroundServicePermission"
+            tools:node="merge" />
+        <receiver
+            android:name=".background.Press"
+            android:exported="false" />
     </application>
 </manifest>

@@ -1,16 +1,20 @@
 package io.github.abuctf.yomu
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -46,6 +50,9 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import io.github.abuctf.yomu.background.KeepGoingScreen
+import io.github.abuctf.yomu.background.NightScreen
+import io.github.abuctf.yomu.background.Notes
 import io.github.abuctf.yomu.downloads.DownloadsScreen
 import io.github.abuctf.yomu.downloads.StorageScreen
 import io.github.abuctf.yomu.library.LibraryScreen
@@ -77,6 +84,12 @@ import kotlinx.serialization.Serializable
 @Serializable data object ToDownloads : NavKey
 @Serializable data object ToSettings : NavKey
 @Serializable data object ToStorage : NavKey
+
+/** What to do about a phone that stops downloads. */
+@Serializable data object ToKeepGoing : NavKey
+
+/** A dark screen that stays on until everything is here. */
+@Serializable data object ToNight : NavKey
 @Serializable data class ToSeries(val id: Long) : NavKey
 
 /** All the series of one source. */
@@ -95,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private val keys = Keys()
     private val graph get() = (application as YomuApp).graph
     private var handedOver by mutableStateOf<Uri?>(null)
+    private var sentTo by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -102,16 +116,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         // From the recent apps Android sends the last file again, and nobody asked for that.
-        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handedOver = intent.fileToOpen()
-        setContent { Yomu(graph, keys, handedOver) { handedOver = null } }
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
+        setContent { Yomu(graph, keys, handedOver, { handedOver = null }, sentTo) { sentTo = null } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.fileToOpen()?.let { handedOver = it }
+        take(intent)
     }
 
-    private fun Intent.fileToOpen(): Uri? = if (action == Intent.ACTION_VIEW) data else null
+    private fun take(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { handedOver = it }
+        // From one of our own notes.
+        if (intent.hasExtra(Notes.TO) || intent.hasExtra(Notes.SERIES)) sentTo = intent
+    }
 
     // Before Compose sees them, or the arrow keys would move its focus instead of the page. Lint takes the method for androidx's own.
     @SuppressLint("RestrictedApi")
@@ -130,7 +148,7 @@ private val NavKey?.tab get() = when (this) {
 }
 
 @Composable
-fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
+fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentTo: Intent?, onArrived: () -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val stack = rememberNavBackStack(ToLibrary)
     var notice by remember { mutableStateOf<Notice?>(null) }
@@ -149,10 +167,14 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
         // Downloads run for as long as the app is on the screen. A short look at another app doesn't cut off a page.
         val work = graph.scope.launch {
             graph.hasDownloads.first { it }
+            graph.background.notes.clear()
             launch { graph.downloads.lookForNew() }
+            launch { graph.background.watch() }
             graph.downloads.work()
         }
+        graph.isSeen.value = true
         onStopOrDispose {
+            graph.isSeen.value = false
             graph.scope.launch {
                 delay(20_000)
                 work.cancel()
@@ -162,6 +184,27 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
     val busy by produceState(false, graph) {
         graph.hasDownloads.first { it }
         graph.downloads.status.map { all -> all.values.any { it.active } }.distinctUntilChanged().collect { value = it }
+    }
+    // Asked when the first download has begun, because then it is clear what for. No is an answer, and nobody asks again.
+    val askForNotes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(busy) {
+        if (busy && Build.VERSION.SDK_INT >= 33 && !prefs.askedForNotes && !graph.background.notes.areAllowed) {
+            graph.settings.change { it.copy(askedForNotes = true) }
+            askForNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    LaunchedEffect(sentTo) {
+        val intent = sentTo ?: return@LaunchedEffect
+        val series = intent.getLongExtra(Notes.SERIES, 0)
+        val chapter = intent.getLongExtra(Notes.CHAPTER, 0)
+        // The series may be gone since the note was written.
+        val there = series != 0L && graph.library.seriesNow(series)?.hidden == false
+        if (there || series == 0L) {
+            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+            if (there) stack += ToSeries(series) else stack += ToDownloads
+            if (there && chapter != 0L) stack += ToReader(series, chapter, SystemClock.elapsedRealtime())
+        }
+        onArrived()
     }
     LaunchedEffect(handedOver) {
         val file = handedOver ?: return@LaunchedEffect
@@ -176,7 +219,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
     }
 
     YomuTheme(prefs.look) {
-        SystemBarColors(prefs.look, reading = stack.lastOrNull() is ToReader)
+        SystemBarColors(prefs.look, reading = stack.lastOrNull() is ToReader || stack.lastOrNull() == ToNight)
         Box(Modifier.fillMaxSize().background(ink.ground)) {
             val barHeight = if (stack.lastOrNull().tab != null && !hasRail()) BAR else 0.dp
             val back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -214,7 +257,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
                         TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onPick = { go(ToPick()) }, onNotice = ::show) }
                     }
                     entry<ToDownloads> {
-                        TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onNotice = ::show) }
+                        TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
                     }
                     entry<ToSeries> { key ->
                         SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onPick = { go(ToPick(key.id)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show)
@@ -232,7 +275,9 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
                     }
                     entry<ToPick> { key -> Pick(graph, key.seriesId, toSeries, onBack = { if (stack.lastOrNull() == key) back() }, onNotice = ::show) }
                     entry<ToReader> { key -> ReaderScreen(graph, key.seriesId, key.chapterId, keys, onBack = { back() }) }
-                    entry<ToSettings> { SettingsScreen(graph, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToSettings> { SettingsScreen(graph, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
+                    entry<ToNight> { NightScreen(graph, onBack = { back() }) }
                     entry<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = ::show) }
                 },
             )

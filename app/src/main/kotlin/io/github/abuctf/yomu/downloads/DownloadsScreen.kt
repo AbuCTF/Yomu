@@ -98,7 +98,7 @@ class Waiting(val chapters: List<Status>) {
     private fun isOneRun(numbers: List<String>): Boolean = numbers.zipWithNext { a, b -> (b.toBigDecimalOrNull() ?: return false) - (a.toBigDecimalOrNull() ?: return false) }.all { it.signum() > 0 && it <= java.math.BigDecimal.ONE }
 }
 
-private fun Status.words() = label.number?.let { "Chapter $it" } ?: label.chapterTitle.ifEmpty { "Chapter" }
+internal fun Status.words() = label.number?.let { "Chapter $it" } ?: label.chapterTitle.ifEmpty { "Chapter" }
 
 /** The queue as someone reads it: what runs now, then a line for each series, and what is stuck at its end. */
 class Queue(all: Collection<Status>) {
@@ -111,7 +111,7 @@ class Queue(all: Collection<Status>) {
 }
 
 @Composable
-fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit) {
+fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onNight: () -> Unit, onNotice: (Notice) -> Unit) {
     val has by graph.hasDownloads.collectAsStateWithLifecycle(null)
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
     val safe = safeArea()
@@ -134,6 +134,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     val origins by remember { downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val once by downloads.mobileOnce.collectAsStateWithLifecycle()
+    val stoppedAt by graph.background.beat.stoppedAt.collectAsStateWithLifecycle()
     val queue = remember(status) { Queue(status.values) }
     val byKey = remember(origins, shelf) { origins.associate { "${it.source}\n${it.series}" to (it to shelf.firstOrNull { row -> row.series.id == it.seriesId }) } }
     var menu by remember { mutableStateOf(false) }
@@ -142,6 +143,11 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     LazyColumn(Modifier.fillMaxSize().background(ink.ground), contentPadding = edges) {
         item(key = "top") { TopBar("Downloads", null) { IconButton(Icons.more, "More") { menu = true } } }
         val now = queue.now
+        stoppedAt?.let { at ->
+            item(key = "stopped") {
+                Stopped(at, isGoingOn = now?.active == true, onHelp = onKeepGoing, onNight = onNight) { graph.background.beat.stoppedAt.value = null }
+            }
+        }
         item(key = "now") {
             Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp)) {
                 if (now == null) Text(if (queue.isEmpty) "Everything you asked for is here." else "The rest needs you.", color = ink.second, modifier = Modifier.padding(vertical = 8.dp))
@@ -204,6 +210,24 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
 
 @Composable
 private fun Section(title: String) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp))
+
+/** Some phones end what Android allows. Then it says what helps, and only then. */
+@Composable
+private fun Stopped(at: Long, isGoingOn: Boolean, onHelp: () -> Unit, onNight: () -> Unit, onClose: () -> Unit) {
+    Column(Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(start = 16.dp, bottom = 16.dp)) {
+        Row {
+            Column(Modifier.weight(1f).padding(top = 16.dp), Arrangement.spacedBy(4.dp)) {
+                Heading("Your phone stopped this at ${clockWords(at)}", lines = 3)
+                Text(if (isGoingOn) "Nothing was lost. It’s downloading again now." else "Nothing was lost.", Type.small, ink.second)
+            }
+            IconButton(Icons.close, "Close", color = ink.third, onClick = onClose)
+        }
+        Column(Modifier.padding(top = 16.dp, end = 16.dp), Arrangement.spacedBy(8.dp)) {
+            Button("Stop this happening", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onHelp)
+            if (isGoingOn) Button("Finish with the screen on", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onNight)
+        }
+    }
+}
 
 /** The chapter that is arriving, with every one of its pages. */
 @Composable

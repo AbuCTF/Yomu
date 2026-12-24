@@ -128,6 +128,12 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         settle(12)
     }
 
+    /** What Android does with the intent of a note that is tapped. */
+    fun send(intent: Intent) {
+        scenario!!.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
+        settle(12)
+    }
+
     fun <T> ask(block: (MainActivity) -> T): T {
         var answer: T? = null
         scenario!!.onActivity { answer = block(it) }
