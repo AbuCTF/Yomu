@@ -1,0 +1,4528 @@
+{
+ "places": [
+  {
+   "id": "peppercarrot",
+   "name": "Pepper&Carrot",
+   "perSecond": 2,
+   "atOnce": 2
+  },
+  {
+   "id": "minifantasytheater",
+   "name": "MiniFantasyTheater",
+   "perSecond": 2,
+   "atOnce": 2
+  },
+  {
+   "id": "sandraandwoo",
+   "name": "Sandra and Woo",
+   "perSecond": 1.5,
+   "atOnce": 2
+  },
+  {
+   "id": "twokinds",
+   "name": "Twokinds",
+   "perSecond": 2,
+   "atOnce": 2
+  },
+  {
+   "id": "rice-boy",
+   "name": "Rice Boy",
+   "perSecond": 1.5,
+   "atOnce": 2
+  },
+  {
+   "id": "archive",
+   "name": "Internet Archive",
+   "perSecond": 2,
+   "atOnce": 2
+  },
+  {
+   "id": "xkcd",
+   "name": "xkcd",
+   "perSecond": 2,
+   "atOnce": 2
+  },
+  {
+   "id": "turnoff",
+   "name": "turnoff.us",
+   "perSecond": 1,
+   "atOnce": 1
+  },
+  {
+   "id": "eff",
+   "name": "EFF",
+   "perSecond": 2,
+   "atOnce": 2
+  },
+  {
+   "id": "duke",
+   "name": "Duke Law",
+   "perSecond": 1,
+   "atOnce": 2
+  },
+  {
+   "id": "positivenegatives",
+   "name": "PositiveNegatives",
+   "perSecond": 1,
+   "atOnce": 1
+  },
+  {
+   "id": "bonkers",
+   "name": "Bonkers World",
+   "perSecond": 1,
+   "atOnce": 2
+  },
+  {
+   "id": "google",
+   "name": "Google AI",
+   "perSecond": 2,
+   "atOnce": 2
+  }
+ ],
+ "series": [
+  {
+   "id": "peppercarrot",
+   "title": "Pepper&Carrot",
+   "place": "peppercarrot",
+   "at": "en",
+   "also": [
+    "Pepper and Carrot"
+   ],
+   "authors": [
+    "David Revoy"
+   ],
+   "line": "A young witch, her cat, and potions that never do what they should.",
+   "about": "Pepper is the last witch of Chaosah, a school of magic that nobody takes seriously. With her cat Carrot she brews, races, fails and tries again, in a painted world of flying creatures, rival schools and three very strict godmothers.",
+   "genres": [
+    "Fantasy",
+    "Comedy",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "credit": "Pepper&Carrot by David Revoy, CC BY 4.0",
+   "statedAt": "https://www.peppercarrot.com/en/license/index.html",
+   "web": "https://www.peppercarrot.com/",
+   "cover": {
+    "url": "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01.jpg"
+   },
+   "how": {
+    "recipe": "pepper_and_carrot",
+    "language": "en",
+    "live": true
+   }
+  },
+  {
+   "id": "gaia",
+   "title": "Gaia",
+   "place": "sandraandwoo",
+   "also": [],
+   "authors": [
+    "Oliver Knörzer",
+    "Puri Andini"
+   ],
+   "line": "Four friends pass their exams, and somebody starts a war around them.",
+   "about": "Ilias Oter and his friends finish their training at an academy for magic and the sword. Their first task goes wrong, and they learn that someone moves kings and cities like pieces in a game. A long fantasy story in full color, told to its end.",
+   "genres": [
+    "Fantasy",
+    "Adventure",
+    "Action"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-ND 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+   "credit": "Gaia by Oliver Knörzer and Puri Andini, www.sandraandwoo.com/gaia, CC BY-NC-ND 3.0",
+   "statedAt": "https://www.sandraandwoo.com/gaia/about/",
+   "web": "https://www.sandraandwoo.com/gaia/",
+   "cover": {
+    "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
+   },
+   "how": {
+    "recipe": "posts",
+    "index": "https://www.sandraandwoo.com/gaia/archive/",
+    "post": "https?://(?:www\\.)?sandraandwoo\\.com/gaia/(?P<year>\\d{4})/(?P<month>\\d\\d)/(?P<day>\\d\\d)/(?P<slug>(?P<chapter>[a-z-]+?)-(?:cover|\\d{3}(?:-\\d{3})?))(?:-2)?/",
+    "guess": "https://www.sandraandwoo.com/gaia/comics/{year}-{month}-{day}-{slug}.jpg",
+    "picture": "/gaia/comics/",
+    "split": 45,
+    "endings": [
+     "png"
+    ],
+    "blind": [
+     {
+      "slug": "the-red-hall",
+      "from": "2023-04-02",
+      "first": 1,
+      "last": 48,
+      "until": "2023-05-20"
+     },
+     {
+      "slug": "shadowdancers",
+      "from": "2023-05-20",
+      "last": 92,
+      "until": "2023-08-21"
+     },
+     {
+      "slug": "the-tower-in-the-sky",
+      "from": "2023-08-21",
+      "last": 51,
+      "until": "2023-10-12"
+     },
+     {
+      "slug": "the-letter-of-jael-bara",
+      "from": "2023-10-12",
+      "last": 81,
+      "until": "2024-01-02"
+     },
+     {
+      "slug": "breaking-all-barriers",
+      "from": "2024-01-02",
+      "last": 162,
+      "until": "2024-06-13"
+     },
+     {
+      "slug": "monster",
+      "from": "2024-06-13",
+      "last": 86,
+      "until": "2024-09-08"
+     },
+     {
+      "slug": "the-way-back-home",
+      "from": "2024-09-08",
+      "last": 203,
+      "until": "2025-03-31"
+     },
+     {
+      "slug": "the-last-queen-of-gaia",
+      "from": "2025-03-31",
+      "last": 72,
+      "until": "2025-06-12"
+     },
+     {
+      "slug": "the-door",
+      "from": "2025-06-12",
+      "last": 62,
+      "until": "2025-08-14"
+     },
+     {
+      "slug": "the-bipartite-mind",
+      "from": "2025-08-14",
+      "last": 56,
+      "until": "2025-10-09",
+      "odd": {
+       "43": "043-044"
+      }
+     },
+     {
+      "slug": "the-third-age",
+      "from": "2025-10-09",
+      "last": 25,
+      "until": "2025-11-03",
+      "odd": {
+       "24": "024-025"
+      }
+     }
+    ],
+    "titles": {
+     "the-red-hall": "The Red Hall",
+     "the-tower-in-the-sky": "The Tower in the Sky",
+     "the-letter-of-jael-bara": "The Letter of Jael Bara",
+     "breaking-all-barriers": "Breaking All Barriers",
+     "the-way-back-home": "The Way Back Home",
+     "the-last-queen-of-gaia": "The Last Queen of Gaia",
+     "the-door": "The Door",
+     "the-bipartite-mind": "The Bipartite Mind",
+     "the-third-age": "The Third Age"
+    }
+   }
+  },
+  {
+   "id": "scarlet",
+   "title": "The Adventurous Scarlet Carolus",
+   "place": "sandraandwoo",
+   "also": [
+    "The Adventurous Scarlet Carolus and the Machine of Eternal Summer"
+   ],
+   "authors": [
+    "Oliver Knörzer",
+    "Elli Puukangas"
+   ],
+   "line": "A freezing planet, and a girl who believes in a machine that makes summer.",
+   "about": "The planet Lavarel gets colder every year, and its harvests die. Scarlet Carolus, who has lost her home in a war, sets out to find an old machine deep under the ground. She is sure that it can bring the warmth back.",
+   "genres": [
+    "Science fiction",
+    "Fantasy",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-ND 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "credit": "The Adventurous Scarlet Carolus by Oliver Knörzer and Elli Puukangas, www.scarletcomic.com, CC BY-NC-ND 4.0",
+   "statedAt": "https://www.sandraandwoo.com/scarlet/about/",
+   "web": "https://www.scarletcomic.com/",
+   "cover": {
+    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/06/2024-06-27-a-sky-full-of-stars-cover.jpg"
+   },
+   "how": {
+    "recipe": "posts",
+    "index": "https://www.sandraandwoo.com/scarlet/?comics_paged={n}",
+    "post": "https?://(?:www\\.)?sandraandwoo\\.com/scarlet/comic/(?P<slug>(?P<chapter>[a-z-]+?)-(?:cover|\\d{3}(?:-\\d+)*))/",
+    "picture": "/scarlet/(?:wp-content/uploads|comics)/(?!.*logo)",
+    "guess": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/{year}/{month}/{year}-{month}-{day}-{slug}.jpg",
+    "endings": [
+     "png"
+    ],
+    "blind": [
+     {
+      "slug": "the-machine-of-eternal-summer",
+      "days": [
+       "2024-01-29 001",
+       "2024-02-01 002",
+       "2024-02-08 003",
+       "2024-02-12 004",
+       "2024-02-19 005",
+       "2024-02-22 006",
+       "2024-02-26 007",
+       "2024-03-04 008",
+       "2024-03-07 009",
+       "2024-03-11 010",
+       "2024-03-18 011",
+       "2024-03-21 012",
+       "2024-03-25 013",
+       "2024-03-28 014",
+       "2024-04-01 015",
+       "2024-04-04 016",
+       "2024-04-08 017",
+       "2024-04-11 018",
+       "2024-04-15 019",
+       "2024-04-18 020",
+       "2024-04-22 021",
+       "2024-04-25 022",
+       "2024-04-29 023",
+       "2024-05-02 024",
+       "2024-05-06 025",
+       "2024-05-09 026",
+       "2024-05-13 027",
+       "2024-05-16 028",
+       "2024-05-23 029",
+       "2024-05-27 030",
+       "2024-05-30 031",
+       "2024-06-03 032",
+       "2024-06-06 033",
+       "2024-06-10 034",
+       "2024-06-13 035",
+       "2024-06-17 036",
+       "2024-06-20 037",
+       "2024-06-24 038"
+      ]
+     },
+     {
+      "slug": "a-sky-full-of-stars",
+      "days": [
+       "2024-06-27 cover",
+       "2024-07-01 001",
+       "2024-07-04 002",
+       "2024-07-08 003",
+       "2024-07-11 004",
+       "2024-07-15 005",
+       "2024-07-18 006",
+       "2024-07-22 007",
+       "2024-07-25 008",
+       "2024-07-29 009",
+       "2024-08-01 010",
+       "2024-08-05 011",
+       "2024-08-08 012",
+       "2024-08-12 013",
+       "2024-08-15 014",
+       "2024-08-19 015",
+       "2024-08-22 016",
+       "2024-08-26 017",
+       "2024-08-29 018",
+       "2024-09-02 019",
+       "2024-09-05 020",
+       "2024-09-09 021",
+       "2024-09-12 022",
+       "2024-09-16 023",
+       "2024-09-19 024",
+       "2024-09-23 025",
+       "2024-09-26 026",
+       "2024-09-30 027",
+       "2024-10-03 028",
+       "2024-10-07 029",
+       "2024-10-10 030",
+       "2024-10-14 031",
+       "2024-10-17 032",
+       "2024-10-21 033",
+       "2024-10-24 034",
+       "2024-10-28 035",
+       "2024-10-31 036",
+       "2024-11-04 037",
+       "2024-11-07 038",
+       "2024-11-11 039",
+       "2024-11-14 040",
+       "2024-11-18 041",
+       "2024-11-21 042",
+       "2024-11-25 043",
+       "2024-11-28 044",
+       "2024-12-02 045",
+       "2024-12-05 046",
+       "2024-12-09 047",
+       "2024-12-12 048",
+       "2024-12-16 049",
+       "2024-12-19 050",
+       "2024-12-23 051",
+       "2024-12-26 052",
+       "2025-01-02 053",
+       "2025-01-06 054",
+       "2025-01-09 055",
+       "2025-01-13 056",
+       "2025-01-16 057",
+       "2025-01-20 058",
+       "2025-01-23 059",
+       "2025-01-27 060",
+       "2025-01-30 061",
+       "2025-02-03 062",
+       "2025-02-06 063",
+       "2025-02-10 064",
+       "2025-02-13 065",
+       "2025-02-17 066",
+       "2025-02-20 067",
+       "2025-02-24 068",
+       "2025-02-27 069",
+       "2025-03-03 070",
+       "2025-03-06 071",
+       "2025-03-10 072",
+       "2025-03-13 073",
+       "2025-03-17 074",
+       "2025-03-20 075",
+       "2025-03-24 076",
+       "2025-03-27 077",
+       "2025-03-31 078",
+       "2025-04-03 079",
+       "2025-04-07 080",
+       "2025-04-10 081",
+       "2025-04-14 082",
+       "2025-04-17 083",
+       "2025-04-21 084",
+       "2025-04-24 085",
+       "2025-04-28 086",
+       "2025-05-01 087",
+       "2025-05-05 088",
+       "2025-05-08 089",
+       "2025-05-12 090",
+       "2025-05-15 091",
+       "2025-05-19 092",
+       "2025-05-22 093",
+       "2025-05-26 094",
+       "2025-05-29 095",
+       "2025-06-05 096",
+       "2025-06-09 097",
+       "2025-06-12 098",
+       "2025-06-16 099",
+       "2025-06-19 100",
+       "2025-06-23 101",
+       "2025-06-26 102",
+       "2025-06-30 103",
+       "2025-07-03 104",
+       "2025-07-07 105"
+      ]
+     },
+     {
+      "slug": "machine-girl",
+      "days": [
+       "2025-07-10 cover",
+       "2025-07-14 001",
+       "2025-07-17 002",
+       "2025-07-21 003",
+       "2025-07-24 004",
+       "2025-07-28 005",
+       "2025-07-31 006",
+       "2025-08-04 007",
+       "2025-08-07 008",
+       "2025-08-11 009",
+       "2025-08-14 010",
+       "2025-08-18 011",
+       "2025-08-21 012",
+       "2025-08-25 013",
+       "2025-08-28 014",
+       "2025-09-01 015",
+       "2025-09-04 016",
+       "2025-09-08 017",
+       "2025-09-11 018",
+       "2025-09-15 019",
+       "2025-09-18 020",
+       "2025-09-22 021",
+       "2025-10-08 022",
+       "2025-10-13 023",
+       "2025-10-16 024",
+       "2025-10-20 025",
+       "2025-10-23 026",
+       "2025-10-27 027",
+       "2025-10-30 028",
+       "2025-11-10 029",
+       "2025-11-13 030",
+       "2025-11-17 031",
+       "2025-11-20 032",
+       "2025-11-24 033",
+       "2025-11-27 034",
+       "2025-12-02 035",
+       "2025-12-05 036",
+       "2025-12-09 037",
+       "2025-12-11 038",
+       "2025-12-15 039",
+       "2025-12-18 040",
+       "2025-12-23 041",
+       "2025-12-28 042",
+       "2026-01-01 043",
+       "2026-01-06 044",
+       "2026-01-09 045",
+       "2026-01-13 046",
+       "2026-01-16 047",
+       "2026-01-20 048",
+       "2026-01-22 049",
+       "2026-01-27 050",
+       "2026-02-02 051",
+       "2026-02-07 052",
+       "2026-02-11 053",
+       "2026-02-15 054",
+       "2026-02-20 055",
+       "2026-02-25 056",
+       "2026-03-02 057",
+       "2026-03-09 058",
+       "2026-03-18 059",
+       "2026-03-23 060",
+       "2026-03-30 061",
+       "2026-04-09 062",
+       "2026-04-17 063",
+       "2026-04-29 064",
+       "2026-05-07 065",
+       "2026-05-16 066",
+       "2026-05-25 067",
+       "2026-05-29 068",
+       "2026-06-03 069",
+       "2026-06-12 070",
+       "2026-06-21 071",
+       "2026-06-25 072",
+       "2026-07-01 073",
+       "2026-07-12 074",
+       "2026-07-20 075",
+       "2026-07-29 076",
+       "2026-08-08 077"
+      ]
+     },
+     {
+      "slug": "wunderkind",
+      "days": [
+       "2026-08-21 cover",
+       "2026-08-31 001",
+       "2026-09-09 002",
+       "2026-09-14 003",
+       "2026-09-26 004",
+       "2026-10-02 005",
+       "2026-10-14 006",
+       "2026-10-19 007",
+       "2026-10-23 008",
+       "2026-10-29 009",
+       "2026-11-02 010",
+       "2026-11-07 011",
+       "2026-11-13 012",
+       "2026-11-24 013",
+       "2026-12-02 014",
+       "2026-12-08 015",
+       "2026-12-14 016",
+       "2026-12-21 017"
+      ]
+     }
+    ],
+    "split": 40,
+    "titles": {
+     "the-machine-of-eternal-summer": "The Machine of Eternal Summer",
+     "a-sky-full-of-stars": "A Sky Full of Stars",
+     "machine-girl": "Machine Girl"
+    }
+   }
+  },
+  {
+   "id": "twokinds",
+   "title": "Twokinds",
+   "place": "twokinds",
+   "also": [],
+   "authors": [
+    "Tom Fischbach"
+   ],
+   "line": "He wakes up without a memory, next to the people he used to hunt.",
+   "about": "Humans and Keidran, a people with fur and tails, are at war. Trace was the most feared mage in it, until he wakes in a forest and remembers nothing. Flora, a young tiger Keidran, has every reason to leave him there. It has been going on since 2003, and the drawing gets better with every chapter.",
+   "genres": [
+    "Fantasy",
+    "Romance",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "mature": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "Twokinds by Tom Fischbach, twokinds.keenspot.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://twokinds.keenspot.com/license/",
+   "web": "https://twokinds.keenspot.com/",
+   "how": {
+    "recipe": "twokinds",
+    "index": "https://twokinds.keenspot.com/archive/",
+    "picture": "cdn\\.twokinds\\.keenspot\\.com/comics/\\d+[^/]*$"
+   }
+  },
+  {
+   "id": "vattu",
+   "title": "Vattu",
+   "place": "rice-boy",
+   "also": [],
+   "authors": [
+    "Evan Dahm"
+   ],
+   "line": "A girl of the plains is given to an empire as a tax.",
+   "about": "Vattu belongs to a small people that follows its herds across the plains. When an empire arrives and demands tribute, she is part of it. In the great city she grows up between slaves, scholars and rebels. More than a thousand pages, finished.",
+   "genres": [
+    "Fantasy",
+    "Drama",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "Vattu by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/vattu/",
+   "how": {
+    "recipe": "numbered",
+    "last": 1279,
+    "guess": "https://www.rice-boy.com/vattu/{n:03}.png",
+    "page": "https://www.rice-boy.com/vattu/index.php?c={n:03}",
+    "picture": "/vattu/\\d+\\w*\\.(?:png|jpg|gif)$",
+    "chapters": [
+     [
+      1,
+      "The Name & the Mark"
+     ],
+     [
+      271,
+      "The Sword & the Sacrament"
+     ],
+     [
+      573,
+      "The Tower & the Shadow"
+     ],
+     [
+      959,
+      "The River"
+     ]
+    ],
+    "split": 45
+   }
+  },
+  {
+   "id": "rice-boy",
+   "title": "Rice Boy",
+   "place": "rice-boy",
+   "also": [],
+   "authors": [
+    "Evan Dahm"
+   ],
+   "line": "The smallest person in a strange world is told that he is the chosen one.",
+   "about": "Rice Boy would like to stay at home. A machine man has been looking for the one from the prophecy for three thousand years, and thinks that this could be him. So he goes, through one of the oddest and most colorful worlds in comics.",
+   "genres": [
+    "Fantasy",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "Rice Boy by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/rb/",
+   "cover": {
+    "url": "https://www.rice-boy.com/rb/site/index.rb1.png"
+   },
+   "how": {
+    "recipe": "numbered",
+    "last": 439,
+    "chapters": [
+     [
+      1,
+      "The First Book"
+     ],
+     [
+      85,
+      "The Second Book"
+     ],
+     [
+      171,
+      "The Third Book"
+     ],
+     [
+      258,
+      "The Fourth Book"
+     ],
+     [
+      355,
+      "The Fifth Book"
+     ]
+    ],
+    "guess": "https://www.rice-boy.com/rb/{n:03}.png",
+    "page": "https://www.rice-boy.com/rb/index.php?c={n:03}",
+    "picture": "/rb/\\d+\\w*\\.(?:png|jpg|gif)$",
+    "split": 45
+   }
+  },
+  {
+   "id": "order-of-tales",
+   "title": "Order of Tales",
+   "place": "rice-boy",
+   "also": [],
+   "authors": [
+    "Evan Dahm"
+   ],
+   "line": "The last keeper of stories looks for the one that nobody will tell him.",
+   "about": "Koark is the last of an order that collects tales. One is missing, and people have died for it. He goes to look for it with a lady in a bottle and a machine man, and somebody follows them. It plays long before Rice Boy and can be read first.",
+   "genres": [
+    "Fantasy",
+    "Adventure",
+    "Mystery"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "Order of Tales by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/oot/",
+   "how": {
+    "recipe": "numbered",
+    "last": 744,
+    "chapters": [
+     [
+      1,
+      "The City of Shells"
+     ],
+     [
+      205,
+      "The Hand of Stone"
+     ],
+     [
+      466,
+      "The Tower of Smoke"
+     ]
+    ],
+    "guess": "https://www.rice-boy.com/oot/{n:03}.png",
+    "page": "https://www.rice-boy.com/oot/index.php?c={n:03}",
+    "picture": "/oot/\\d+\\w*\\.(?:png|jpg|gif)$",
+    "split": 45
+   }
+  },
+  {
+   "id": "3rd-voice",
+   "title": "3rd Voice",
+   "place": "rice-boy",
+   "also": [],
+   "authors": [
+    "Evan Dahm"
+   ],
+   "line": "A new world by the author of Vattu, and it is still being told.",
+   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
+   "genres": [
+    "Fantasy",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/3rdvoice/",
+   "how": {
+    "recipe": "numbered",
+    "index": "https://www.rice-boy.com/3rdvoice/index.php",
+    "number": "[?&]c=(\\d+)",
+    "blind_last": 998,
+    "chapters": [
+     [
+      1,
+      "1st Passage"
+     ],
+     [
+      379,
+      "2nd Passage"
+     ],
+     [
+      815,
+      "Argument"
+     ],
+     [
+      823,
+      "3rd Passage"
+     ]
+    ],
+    "guess": "https://www.rice-boy.com/3rdvoice/{n:03}.png",
+    "page": "https://www.rice-boy.com/3rdvoice/index.php?c={n:03}",
+    "picture": "/3rdvoice/\\d+\\w*\\.(?:png|jpg|gif)$",
+    "split": 45
+   }
+  },
+  {
+   "id": "wolfs-head",
+   "title": "Wolf's Head",
+   "place": "archive",
+   "also": [],
+   "authors": [
+    "Von Allan"
+   ],
+   "line": "A former police officer, her mother, and a weapon that thinks.",
+   "about": "Lauren Greene has left the police in Detroit and wants a quiet life. Then a machine that was built for war gets loose, and it ends up with her and her mother. The company that made it wants it back.",
+   "genres": [
+    "Science fiction",
+    "Action",
+    "Drama"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "permission": "license",
+   "license": "CC BY-NC-ND 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "credit": "Wolf's Head by Von Allan, vonallan.com, CC BY-NC-ND 4.0",
+   "statedAt": "https://www.vonallan.com/p/pirate-von.html",
+   "web": "https://wolfs-head.vonallan.com/",
+   "how": {
+    "recipe": "archive_org",
+    "license": "by-nc-nd/4.0",
+    "items": [
+     "wolfs-head-issue-001-by-von-allan_202411",
+     "wolfs-head-002-by-von-allan",
+     "wolfs-head-003-by-von-allan",
+     "wolfs-head-004-by-von-allan",
+     "wolfs-head-005-by-von-allan",
+     "wolfs-head-006-by-von-allan",
+     "wolfs-head-007-by-von-allan",
+     "wolfs-head-008-by-von-allan",
+     "wolfs-head-009-by-von-allan",
+     "wolfs-head-010-by-von-allan",
+     "wolfs-head-011-by-von-allan",
+     "wolfs-head-012-by-von-allan",
+     "wolfs-head-013-by-von-allan",
+     "wolfs-head-014-by-von-allan",
+     "wolfs-head-015-by-von-allan",
+     "wolfs-head-016-by-von-allan",
+     "wolfs-head-017-by-von-allan",
+     "wolfs-head-018-by-von-allan",
+     "wolfs-head-019-by-von-allan",
+     "wolfs-head-020-by-von-allan"
+    ]
+   }
+  },
+  {
+   "id": "futuristic-tales",
+   "title": "Futuristic Tales of the Here and Now",
+   "place": "archive",
+   "also": [
+    "Cory Doctorow's Futuristic Tales of the Here and Now"
+   ],
+   "authors": [
+    "Cory Doctorow",
+    "Paul Pope",
+    "Sam Kieth",
+    "Ben Templesmith"
+   ],
+   "line": "Six stories from a future that is nearly here.",
+   "about": "A girl finds out who is really behind the enemies in her favorite online game. The people who keep the internet running are the last ones left. Six short stories by Cory Doctorow, each drawn by somebody else.",
+   "genres": [
+    "Science fiction",
+    "Short stories",
+    "Thriller"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "Futuristic Tales of the Here and Now by Cory Doctorow and others, craphound.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://craphound.com/futuristictales/2008/06/09/cory-doctorows-futuristic-tales-of-the-here-and-now",
+   "web": "https://craphound.com/futuristictales/",
+   "cover": {
+    "url": "https://archive.org/services/img/CoryDoctorowsFuturisticTalesOfTheHereAndNow/full/pct:300/0/default.jpg"
+   },
+   "how": {
+    "recipe": "archive_org",
+    "license": "by-nc-sa/3.0",
+    "items": [
+     {
+      "id": "CoryDoctorowsFuturisticTalesOfTheHereAndNow",
+      "title": "All six stories",
+      "cbz": "Cory_Doctorows_Futuristic_Tales_of_the_Here_and_Now_CBZ.cbz",
+      "bytes": 30981367,
+      "pages": "-"
+     }
+    ]
+   }
+  },
+  {
+   "id": "minifantasytheater",
+   "title": "MiniFantasyTheater",
+   "place": "minifantasytheater",
+   "also": [],
+   "authors": [
+    "David Revoy"
+   ],
+   "line": "Four pictures, one bad idea, and a dragon.",
+   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
+   "genres": [
+    "Comedy",
+    "Fantasy"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
+   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "how": {
+    "recipe": "folder",
+    "blind": [
+     "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_{n:03}{part}_miniFantasyTheater.jpg",
+     "abcd",
+     84
+    ],
+    "index": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/",
+    "file": "en_(?P<strip>\\d{3})[a-z]_miniFantasyTheater\\.jpg",
+    "together": 10
+   }
+  },
+  {
+   "id": "xkcd",
+   "title": "xkcd",
+   "place": "xkcd",
+   "also": [],
+   "authors": [
+    "Randall Munroe"
+   ],
+   "line": "Stick figures about computers, love, physics and passwords.",
+   "about": "A webcomic of romance, sarcasm, math and language, as it says about itself. It explains password strength and SQL injection better than most courses. More than three thousand strips.",
+   "genres": [
+    "Comedy",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC 2.5",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc/2.5/",
+   "credit": "xkcd by Randall Munroe, xkcd.com, CC BY-NC 2.5",
+   "statedAt": "https://xkcd.com/license.html",
+   "web": "https://xkcd.com/",
+   "how": {
+    "recipe": "xkcd"
+   }
+  },
+  {
+   "id": "turnoff-us",
+   "title": "turnoff.us",
+   "place": "turnoff",
+   "also": [],
+   "authors": [
+    "Daniel Stori"
+   ],
+   "line": "What Linux processes say to each other when nobody looks.",
+   "about": "Processes, daemons and programming languages have a life of their own here. Single strips about Linux, git and work with computers.",
+   "genres": [
+    "Comedy",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+   "credit": "turnoff.us by Daniel Stori, turnoff.us, CC BY-NC-SA 4.0",
+   "statedAt": "https://turnoff.us/",
+   "web": "https://turnoff.us/",
+   "how": {
+    "recipe": "posts",
+    "index": "https://turnoff.us/all",
+    "post": "https?://turnoff\\.us/geek/(?P<slug>[a-z0-9-]+)/",
+    "picture": "/image/en/",
+    "every": 25
+   }
+  },
+  {
+   "id": "coded-resistance",
+   "title": "Coded Resistance",
+   "place": "eff",
+   "also": [],
+   "authors": [
+    "Alexis Hancock",
+    "Chelsea Saunders"
+   ],
+   "line": "How people hid their messages when their lives depended on it.",
+   "about": "Quilts, songs, codes and phone tricks: how Black Americans got around the people who watched them, from the time of slavery to the protests of today.",
+   "genres": [
+    "Historical",
+    "True stories",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY",
+   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "credit": "Coded Resistance by Alexis Hancock and Chelsea Saunders, EFF and The Nib, CC BY",
+   "statedAt": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
+   "web": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
+   "how": {
+    "recipe": "numbered",
+    "last": 32,
+    "guess": "https://www.eff.org/files/2023/02/27/effcomic_p{n}.jpg",
+    "front": [
+     "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg"
+    ],
+    "odd": {
+     "17": "https://www.eff.org/files/2023/03/21/effcomic_p17_1.jpg"
+    },
+    "chapters": [
+     [
+      1,
+      "Coded Resistance"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "therefore-repent",
+   "title": "Therefore Repent!",
+   "place": "archive",
+   "also": [],
+   "authors": [
+    "Jim Munroe",
+    "Salgood Sam"
+   ],
+   "line": "The believers have gone to heaven. These are the others.",
+   "about": "It really happened: the faithful rose into the sky. Everybody else is still in Chicago, where magic has begun to work and angels patrol the streets.",
+   "genres": [
+    "Fantasy",
+    "Drama"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "mature": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
+   "credit": "Therefore Repent! by Jim Munroe and Salgood Sam, nomediakings.org, CC BY-NC-SA 3.0",
+   "statedAt": "https://archive.org/details/ThereforeRepent",
+   "web": "https://jimmunroe.net/",
+   "cover": {
+    "url": "https://archive.org/services/img/ThereforeRepent/full/pct:300/0/default.jpg"
+   },
+   "how": {
+    "recipe": "archive_org",
+    "license": "by-nc-sa/3.0",
+    "items": [
+     {
+      "id": "ThereforeRepent",
+      "title": "The whole book",
+      "cbz": "thereforerepent.cbz",
+      "bytes": 40408002,
+      "pages": 163
+     }
+    ]
+   }
+  },
+  {
+   "id": "theft",
+   "title": "Theft! A History of Music",
+   "place": "duke",
+   "also": [],
+   "authors": [
+    "James Boyle",
+    "Jennifer Jenkins",
+    "Keith Aoki"
+   ],
+   "line": "Two thousand years of musicians who copied, and of people who tried to stop them.",
+   "about": "From Plato to sampling: who borrowed which tune from whom, and who thought that this would end the world. A funny book about a serious question.",
+   "genres": [
+    "Historical",
+    "True stories",
+    "Comedy"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "Theft! A History of Music by James Boyle, Jennifer Jenkins and Keith Aoki, Duke Center for the Study of the Public Domain, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://cspd.law.duke.edu/musiccomic/download/",
+   "web": "https://cspd.law.duke.edu/musiccomic",
+   "how": {
+    "recipe": "numbered",
+    "last": 259,
+    "guess": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_{n:03}.jpg",
+    "front": [
+     "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg",
+     "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_000.jpg"
+    ],
+    "back": [
+     "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_back.jpg"
+    ],
+    "split": 44
+   }
+  },
+  {
+   "id": "fleeing-into-the-unknown",
+   "title": "Fleeing into the Unknown",
+   "place": "positivenegatives",
+   "also": [],
+   "authors": [
+    "PositiveNegatives"
+   ],
+   "line": "A true story of the way out of Eritrea.",
+   "about": "Leaving Eritrea without permission is a crime there. This is what one refugee told about the way through the desert and across the sea, drawn after the interview.",
+   "genres": [
+    "True stories",
+    "Drama"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "mature": true,
+   "permission": "license",
+   "license": "CC BY-NC-ND 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "credit": "Fleeing into the Unknown by PositiveNegatives, positivenegatives.org, CC BY-NC-ND 4.0",
+   "statedAt": "https://positivenegatives.org/story/fleeing-into-the-unknown/comic/",
+   "web": "https://positivenegatives.org/story/fleeing-into-the-unknown/",
+   "how": {
+    "recipe": "numbered",
+    "last": 26,
+    "guess": "https://positivenegatives.org/wp-content/uploads/2016/02/{n:02}.jpg",
+    "chapters": [
+     [
+      1,
+      "Fleeing into the Unknown"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "perilous-journey",
+   "title": "A Perilous Journey",
+   "place": "positivenegatives",
+   "also": [],
+   "authors": [
+    "Benjamin Dix",
+    "Lindsay Pollock"
+   ],
+   "line": "Syrians tell how they got to Europe. All of it happened.",
+   "about": "Khalid and Mohammad left Syria in 2015. Each of them told the way to Europe himself, and it was drawn after his words.",
+   "genres": [
+    "True stories",
+    "Drama"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "mature": true,
+   "permission": "license",
+   "license": "CC BY-NC-ND 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "credit": "A Perilous Journey by PositiveNegatives and Lindsay Pollock, positivenegatives.org, CC BY-NC-ND 4.0",
+   "statedAt": "https://positivenegatives.org/story/a-perilous-journey/a-perilous-journey-comics/mohammad/",
+   "web": "https://positivenegatives.org/story/a-perilous-journey/",
+   "how": {
+    "recipe": "listed",
+    "chapters": [
+     {
+      "id": "khalid",
+      "title": "Khalid",
+      "guess": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_{n:02}.jpg",
+      "last": 6
+     },
+     {
+      "id": "mohammad",
+      "title": "Mohammad",
+      "guess": "https://positivenegatives.org/wp-content/uploads/2015/11/Mohammad_{n}.jpg",
+      "last": 5
+     }
+    ]
+   }
+  },
+  {
+   "id": "bonkers-world",
+   "title": "Bonkers World",
+   "place": "bonkers",
+   "also": [],
+   "authors": [
+    "Manu Cornet"
+   ],
+   "line": "How a big company really works, drawn by somebody who sat in one.",
+   "about": "Two hundred cartoons about programmers, managers and the large firms that they work for. One of them, on how those firms are organized, has been around the world.",
+   "genres": [
+    "Comedy",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "permission": "license",
+   "license": "CC BY-NC-ND 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+   "credit": "Bonkers World by Manu Cornet, bonkersworld.net, CC BY-NC-ND 3.0",
+   "statedAt": "https://bonkersworld.net/about.html",
+   "web": "https://bonkersworld.net/",
+   "cover": {
+    "url": "https://bonkersworld.net/img/2011-06-27_organizational_charts.png"
+   },
+   "how": {
+    "recipe": "listed",
+    "base": "https://bonkersworld.net/img/",
+    "chapters": [
+     {
+      "id": "2010",
+      "title": "2007 to 2010",
+      "pages": [
+       "2007-02-08_hotmail_doesnt_work_with_linux_firefox_2_0.jpg",
+       "2008-01-25_you_used_perl_to_write_what.jpg",
+       "2008-01-30_amazon_patents_customized_404_pages.jpg",
+       "2008-03-15_what_you_dont_know_about_living_in_space.jpg",
+       "2008-03-27_must_a_cd_cost_15_99.jpg",
+       "2009-09-25_welcome.png",
+       "2010-07-06_new_interview_practices.png",
+       "2010-08-11_programmers_only_shaving_who.png",
+       "2010-08-22_the_ground_zero_mosque.png",
+       "2010-08-22_where_to_build_new_mosques.png",
+       "2010-08-24_julian_assange.png",
+       "2010-08-27_what_will_steve_jobs_announce.png",
+       "2010-09-02_about_yoghurts.png",
+       "2010-09-02_theres_an_app_for_that.png",
+       "2010-09-15_how_to_influence_and_convince.png",
+       "2010-10-11_user_friendliness.png",
+       "2010-11-05_clock_time.png"
+      ]
+     },
+     {
+      "id": "2011",
+      "title": "2011, part 1",
+      "pages": [
+       "2011-01-04_lessons_learned.png",
+       "2011-01-12_middle_east.png",
+       "2011-02-03_copying.png",
+       "2011-02-07_revolution.png",
+       "2011-02-16_tools_and_apis.png",
+       "2011-03-08_big_toy.png",
+       "2011-03-24_eating_fruit.png",
+       "2011-04-29_patents_office.png",
+       "2011-05-06_tailgator.png",
+       "2011-06-01_cost_of_motorola.png",
+       "2011-06-27_organizational_charts.png",
+       "2011-07-06_spoken_languages.png",
+       "2011-07-07_open_entry.png",
+       "2011-07-12_roles_in_the_it_world.png",
+       "2011-07-21_another_revolution.png",
+       "2011-07-26_who_sues_who.png",
+       "2011-08-03_taking_pictures.png",
+       "2011-08-30_customer_retention.png",
+       "2011-09-02_strange_new_animal.png",
+       "2011-09-06_marketing_styles.png",
+       "2011-09-07_object_world.png",
+       "2011-09-12_obvious_similarities.png",
+       "2011-09-14_careful_listening.png",
+       "2011-09-15_espionage_tv_series.png",
+       "2011-09-15_mobile_paradigms.png",
+       "2011-09-16_first_to_file.png",
+       "2011-09-18_code_reviews.png",
+       "2011-09-19_hitchhikers_guide_silicon_valley.png",
+       "2011-09-22_unexpected_guests.png",
+       "2011-09-23_well_timed_book_release.png",
+       "2011-09-26_adequate_response.png",
+       "2011-09-26_middle_eastern_pastry.png",
+       "2011-09-29_size_matters.png"
+      ]
+     },
+     {
+      "id": "2011b",
+      "title": "2011, part 2",
+      "pages": [
+       "2011-10-04_like.png",
+       "2011-10-05_laundry_day.png",
+       "2011-10-05_theatrical.png",
+       "2011-10-10_greek_austerity.png",
+       "2011-10-10_organizational_charts_update.png",
+       "2011-10-11_apple_product_presentation_school.png",
+       "2011-10-11_posthistory.png",
+       "2011-10-17_banker_and_trader.png",
+       "2011-10-17_pre_roll.png",
+       "2011-10-18_rotflmao.png",
+       "2011-10-24_card_game.png",
+       "2011-10-25_the_lord_of_the_euros.png",
+       "2011-10-26_ceos_and_articles.png",
+       "2011-10-28_social_concern.png",
+       "2011-10-31_ad_blindness.png",
+       "2011-11-01_casting.png",
+       "2011-11-02_flying_gourmet.png",
+       "2011-11-02_new_samsung_tablet.png",
+       "2011-11-07_usefulness.png",
+       "2011-11-08_referendum_how_to.png",
+       "2011-11-14_the_boat.png",
+       "2011-11-15_building_software.png",
+       "2011-11-18_imf_choices.png",
+       "2011-11-22_the_stream.png",
+       "2011-11-23_new_technology.png",
+       "2011-11-28_dangerous_items.png",
+       "2011-11-28_keynote_demos.png",
+       "2011-11-29_starry_chicken.png",
+       "2011-12-02_bucket_o_followers.png",
+       "2011-12-05_hardware_guidance.png",
+       "2011-12-07_invisible_hand.png",
+       "2011-12-09_backwards_compatibility.png",
+       "2011-12-12_more_botox.png",
+       "2011-12-14_priorities.png",
+       "2011-12-16_means_of_communication.png",
+       "2011-12-19_modern_cuisine.png",
+       "2011-12-21_addiction.png",
+       "2011-12-28_inspired_legacy.png",
+       "2011-12-30_iphone_killer.png"
+      ]
+     },
+     {
+      "id": "2012",
+      "title": "2012",
+      "pages": [
+       "2012-01-06_hotel_checkout.png",
+       "2012-01-09_coupled.png",
+       "2012-01-17_apologizing.png",
+       "2012-01-20_sopipa.png",
+       "2012-01-30_agreement.png",
+       "2012-02-01_device_production.png",
+       "2012-02-10_legacy_code.png",
+       "2012-02-21_meeting_accelerator.png",
+       "2012-02-22_the_new_game.png",
+       "2012-02-23_american_geography.png",
+       "2012-02-27_augmented.png",
+       "2012-03-01_millionnaire.png",
+       "2012-03-06_tracked.png",
+       "2012-03-09_new_ipad.png",
+       "2012-03-20_printing_press.png",
+       "2012-03-30_product_impressions.png",
+       "2012-04-01_fools_consequences.png",
+       "2012-04-06_choose_your_own_movie.png",
+       "2012-04-11_world_exploration.png",
+       "2012-04-13_the_solution_to_oversleeping.png",
+       "2012-04-17_only_possible_explanation.png",
+       "2012-04-19_growth_maker.png",
+       "2012-04-24_hugs.png",
+       "2012-05-02_seo.png",
+       "2012-05-25_five_minutes_of_tv.png",
+       "2012-05-30_the_power_of_default_settings.png",
+       "2012-05-31_clicking.png",
+       "2012-06-04_privacy_breach.png",
+       "2012-06-13_anticonformism.png",
+       "2012-06-18_best_social_network_ever.png",
+       "2012-07-07_sexiness.png",
+       "2012-07-12_great_artists_steal.png",
+       "2012-08-02_reading_standards.png",
+       "2012-08-15_all_engineers_are_the_same.png",
+       "2012-08-17_us_customs_form.png",
+       "2012-09-10_really_worth_it.png",
+       "2012-09-12_above_the_ceo.png",
+       "2012-09-12_playback_time.png",
+       "2012-09-14_stores_in_the_cloud.png",
+       "2012-09-26_chinese_guidance.png",
+       "2012-10-09_reasonable_price.png",
+       "2012-10-11_last_directions.png",
+       "2012-10-15_top_donors.png",
+       "2012-11-08_ipad_mini_strengths.png",
+       "2012-11-26_mobile_relationship.png",
+       "2012-12-07_puppet_show.png",
+       "2012-12-12_unsubscribing.png",
+       "2012-12-14_vacuum.png"
+      ]
+     },
+     {
+      "id": "2015",
+      "title": "2013 to 2015",
+      "pages": [
+       "2013-01-23_brain_transfer.png",
+       "2013-02-22_google_reads_your_email.png",
+       "2013-02-28_missing_out.png",
+       "2013-03-12_one_last_time.png",
+       "2013-03-14_usual_suspects.png",
+       "2013-05-21_long_absence.png",
+       "2013-11-19_pre_meal_ritual.png",
+       "2014-01-09_great_wall_visibility.png",
+       "2014-01-15_reading.png",
+       "2014-03-18_american_contrast.png",
+       "2014-04-29_baby_care.png",
+       "2014-05-08_app_updates.png",
+       "2014-05-21_forgetting.png",
+       "2014-06-26_keynote_comparison.png",
+       "2014-07-24_dependence.png",
+       "2014-11-11_german_scrabble.png",
+       "2015-11-14_usa_grocery_shopping.png"
+      ]
+     },
+     {
+      "id": "2019",
+      "title": "2016 to 2019",
+      "pages": [
+       "2016-01-12_asian_mom.png",
+       "2016-05-16_one_van_to_screw_them_all.png",
+       "2016-05-18_confusement.png",
+       "2016-06-29_robot_evolution.png",
+       "2016-09-05_adapters.png",
+       "2016-11-12_president_choice.png",
+       "2017-03-13_shortages.png",
+       "2017-03-15_uberscratch.png",
+       "2017-05-25_the_right_castle.png",
+       "2017-05-30_apparent_complexity.png",
+       "2017-05-31_dragged_out.png",
+       "2017-06-01_revised.png",
+       "2017-06-06_i_am_still_alive.png",
+       "2017-07-06_watches.png",
+       "2018-01-09_naming_dartboard.png",
+       "2018-01-19_boiling_ads.png",
+       "2018-07-25_outrageous_attack.png",
+       "2018-09-25_more_users.png",
+       "2018-10-26_smarts.png",
+       "2018-12-21_same_sex_and_children.png",
+       "2019-04-01_look_this_way.png",
+       "2019-06-20_open_space.png",
+       "2019-08-05_cash_on_hand.png",
+       "2019-08-22_cbp.png",
+       "2019-12-02_hammer.png"
+      ]
+     },
+     {
+      "id": "2020",
+      "title": "Since 2020",
+      "pages": [
+       "2020-04-13_guns_and_roses.png",
+       "2020-06-01_black_lives_matter.png",
+       "2020-06-03_presidential_knee.png",
+       "2020-08-14_handover.png",
+       "2020-09-15_change_of_plans.png",
+       "2020-09-16_requirements.png",
+       "2020-09-21_based.png",
+       "2020-09-28_expanding_cut.png",
+       "2020-10-09_domination.png",
+       "2020-11-23_fraud.png",
+       "2024-02-07_different.png",
+       "2024-02-18_northern_mystery.png",
+       "2025-02-05_hardcore_sam.png",
+       "2025-03-03_trumping_peace.png",
+       "2025-05-19_neo_deportation.png",
+       "2025-05-26_surviving_in_gaza.png",
+       "2026-01-11_clear_sight.png",
+       "2026-01-14_golden_marking.png",
+       "2026-01-16_inside_out.png",
+       "2026-01-27_safer_streets.png",
+       "2026-01-29_backfiring_reassignment.png"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "bound-by-law",
+   "title": "Bound by Law?",
+   "place": "duke",
+   "also": [],
+   "authors": [
+    "Keith Aoki",
+    "James Boyle",
+    "Jennifer Jenkins"
+   ],
+   "line": "She only wants to make a film about her city. Every poster in it belongs to somebody.",
+   "about": "Akiko films one day in New York. Then she learns that a ringtone, a song from a passing car and a poster on a wall can all cost money. Copyright, told as a pulp horror comic.",
+   "genres": [
+    "True stories",
+    "Comedy"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-SA 2.5",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/2.5/",
+   "credit": "Bound by Law? by Keith Aoki, James Boyle and Jennifer Jenkins, Duke Center for the Study of the Public Domain, CC BY-NC-SA 2.5",
+   "statedAt": "https://law.duke.edu/cspd/comics/digital/",
+   "web": "https://cspd.law.duke.edu/comics",
+   "cover": {
+    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg"
+   },
+   "how": {
+    "recipe": "listed",
+    "chapters": [
+     {
+      "id": "book",
+      "title": "The whole book",
+      "file": "https://law.duke.edu/centers/cspd/comics/digital/boundbylaw_jpgs.zip - -"
+     }
+    ]
+   }
+  },
+  {
+   "id": "federated-learning",
+   "title": "Federated Learning",
+   "place": "google",
+   "also": [],
+   "authors": [
+    "Lucy Bellwood",
+    "Scott McCloud"
+   ],
+   "line": "A boss, five interns, and an app that once told everybody everything.",
+   "about": "Martha has to show her boss how a program can learn from people without collecting what they do. He remembers too well how it went the last time. An office comedy that explains real technology.",
+   "genres": [
+    "Technology",
+    "Comedy"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": true,
+   "permission": "license",
+   "license": "CC BY-NC-ND 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+   "credit": "Federated Learning by Lucy Bellwood and Scott McCloud for Google AI, CC BY-NC-ND 3.0",
+   "statedAt": "https://federated.withgoogle.com/",
+   "web": "https://federated.withgoogle.com/",
+   "how": {
+    "recipe": "numbered",
+    "last": 65,
+    "guess": "https://federated.withgoogle.com/assets/comic/panel{n:03}.png",
+    "chapters": [
+     [
+      1,
+      "Federated Learning"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "sandra-and-woo",
+   "title": "Sandra and Woo",
+   "place": "sandraandwoo",
+   "also": [],
+   "authors": [
+    "Oliver Knörzer",
+    "Puri Andini"
+   ],
+   "line": "A girl, a raccoon that can talk, and nobody who believes her.",
+   "about": "Sandra is thirteen and shares her room with Woo, a raccoon with opinions. School, first love and food that isn't his, in more than a thousand strips and a few longer stories.",
+   "genres": [
+    "Comedy",
+    "Slice of life"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-ND 3.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+   "credit": "Sandra and Woo by Oliver Knörzer and Puri Andini, www.sandraandwoo.com, CC BY-NC-ND 3.0",
+   "statedAt": "https://www.sandraandwoo.com/about/",
+   "web": "https://www.sandraandwoo.com/",
+   "how": {
+    "recipe": "posts",
+    "index": "https://www.sandraandwoo.com/archive/",
+    "post": "https?://(?:www\\.)?sandraandwoo\\.com/(?P<year>\\d{4})/(?P<month>\\d\\d)/(?P<day>\\d\\d)/(?P<slug>(?P<number>\\d{4})-[^/]+)/",
+    "guess": "https://www.sandraandwoo.com/comics/{year}-{month}-{day}-{slug}.png",
+    "picture": "sandraandwoo\\.com/comics/",
+    "every": 50
+   }
+  }
+ ],
+ "elsewhere": [
+  {
+   "title": "Solo Leveling",
+   "also": [
+    "나 혼자만 레벨업",
+    "Na Honjaman Level Up",
+    "Only I Level Up",
+    "I Level Up Alone"
+   ],
+   "authors": [
+    "Chugong",
+    "DUBU (REDICE STUDIO)",
+    "h-goon"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "The weakest hunter wakes up with daily quests that nobody else can see.",
+   "about": "Gates to monster dungeons have opened all over the world, and people with powers clear them for a living. Sung Jinwoo is the lowest ranked hunter of all and keeps going only to support his family. After a raid in a hidden dungeon goes terribly wrong, a game-like window appears in front of him and starts giving him tasks.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://tapas.io/series/solo-leveling-comic/info",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Omniscient Reader",
+   "also": [
+    "전지적 독자 시점",
+    "Jeonjijeok Dokja Sijeom",
+    "Omniscient Reader's Viewpoint",
+    "ORV"
+   ],
+   "authors": [
+    "singNsong",
+    "UMI",
+    "Sleepy-C"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "The end of the world follows a novel, and only one man has read it to the end.",
+   "about": "Office worker Dokja Kim has spent ten years reading a web novel that everyone else gave up on. On the day it ends, his train home stops and the first deadly scene of the book begins for real. He knows what is coming next, but he was never one of the characters.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/omniscient-reader/list?title_no=2154",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Tower of God",
+   "also": [
+    "신의 탑",
+    "Sin-ui Tap",
+    "Kami no Tou"
+   ],
+   "authors": [
+    "SIU"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure",
+    "Mystery"
+   ],
+   "line": "A boy opens a door that should stay shut and climbs after his only friend.",
+   "about": "Bam has lived underground in the dark, and Rachel is the only person he has ever known. When she leaves to climb a huge tower where the top is said to grant any wish, he follows her inside. Every floor sets a new test, and the other climbers have wishes of their own.",
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/tower-of-god/list?title_no=95",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Beginning After the End",
+   "also": [
+    "TBATE",
+    "끝이 아닌 시작",
+    "Kkeuti Anin Sijak"
+   ],
+   "authors": [
+    "TurtleMe",
+    "Fuyuki23"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Fantasy",
+    "Action",
+    "Adventure"
+   ],
+   "line": "A lonely king dies and starts over as a baby in a world full of magic.",
+   "about": "King Grey was the strongest man in his world and had nobody close to him. He is reborn as Arthur, the son of two loving adventurers, with all his old memories intact. He starts training while still a toddler and tries to live this life differently.",
+   "places": [
+    {
+     "url": "https://tapas.io/series/tbate-comic/info",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Return of the Blossoming Blade",
+   "also": [
+    "화산귀환",
+    "Hwasan Gwihwan",
+    "Return of the Mount Hua Sect"
+   ],
+   "authors": [
+    "Biga",
+    "LICO"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Martial arts",
+    "Action",
+    "Comedy",
+    "Fantasy"
+   ],
+   "line": "A great swordsman returns after a century and finds his sect broke and forgotten.",
+   "about": "Chung Myung dies on a mountain top after helping to bring down the leader of a demonic cult. He opens his eyes a hundred years later in the body of a young beggar. His once famous sect is now poor and close to collapse, so he joins it again as its newest pupil and begins to drag it back up.",
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/return-of-the-blossoming-blade/list?title_no=2849",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Boxer",
+   "also": [
+    "더 복서",
+    "Deo Bokseo"
+   ],
+   "authors": [
+    "JH"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Sports",
+    "Drama",
+    "Action"
+   ],
+   "line": "A boy who seems to feel nothing turns out to be frighteningly good at boxing.",
+   "about": "A famous trainer known as K is looking for his next champion. At a school he notices Yu, a silent student who is bullied and does not seem to care about anything. Yu has reflexes that K has never seen before, and he agrees to step into the ring.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/sports/the-boxer/list?title_no=2027",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Eleceed",
+   "also": [
+    "일렉시드",
+    "Illeksideu"
+   ],
+   "authors": [
+    "Jeho Son",
+    "ZHENA"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Comedy",
+    "Supernatural",
+    "School"
+   ],
+   "line": "The fat stray cat he rescued is one of the most powerful fighters alive.",
+   "about": "Jiwoo is a kind student who loves cats and hides the fact that he can move at incredible speed. One day he takes home a wounded, bad-tempered cat. It is really Kayden, a wanted man with enormous powers, who decides that the boy needs proper training.",
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/eleceed/list?title_no=1571",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Noblesse",
+   "also": [
+    "노블레스",
+    "Nobeulleseu"
+   ],
+   "authors": [
+    "Jeho Son",
+    "Kwangsu Lee"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "School",
+    "Comedy"
+   ],
+   "line": "He slept for 820 years. Now he has to learn how phones and instant noodles work.",
+   "about": "Rai, an elegant and very old being, wakes up in an abandoned building in modern Korea. He finds his loyal servant Frankenstein, who now runs a high school, and is enrolled there as a student. His quiet days with new friends end when a secret organisation starts to take an interest in them.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/noblesse/list?title_no=87",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The God of High School",
+   "also": [
+    "갓 오브 하이스쿨",
+    "Gat Obeu Haiseukul",
+    "GOH"
+   ],
+   "authors": [
+    "Yongje Park"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Martial arts",
+    "Supernatural",
+    "Comedy"
+   ],
+   "line": "Win a fighting tournament for teenagers and any wish you have comes true.",
+   "about": "Mori Jin, a cheerful teenager who fights with taekwondo, is invited to a national tournament for high school students. There he meets Daewi Han, a karate fighter, and Mira Yu, who uses the sword. Some of their opponents call on powers that no sport can explain.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/the-god-of-high-school/list?title_no=66",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Nano Machine",
+   "also": [
+    "나노마신",
+    "Nano Masin"
+   ],
+   "authors": [
+    "Hanjung Wolya",
+    "Great H",
+    "GGBG"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Martial arts",
+    "Action",
+    "Science fiction",
+    "Fantasy"
+   ],
+   "line": "A visitor from the future hides a machine in the body of a hunted young prince.",
+   "about": "Yeowun Cheon is a son of the leader of a demonic cult, but his mother had no standing and his rivals want him dead. When killers corner him, a descendant from the far future appears and plants a tiny machine inside him. With it he enters the cult's academy, where the next heir is chosen.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/nano-machine/list?title_no=4344",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Tomb Raider King",
+   "also": [
+    "도굴왕",
+    "Dogulwang"
+   ],
+   "authors": [
+    "SAN.G",
+    "Yuns (REDICE STUDIO)",
+    "3B2S"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "Betrayed in a tomb, a relic hunter wakes up years earlier with a list of what to steal.",
+   "about": "Strange tombs have appeared around the world, and the relics inside give their owners the powers of legends. Jooheon Suh digs them up for a rich employer who finally leaves him to die. He wakes up in the past, before most tombs have opened, and plans to empty them first.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/tomb-raider-king/list?title_no=10204",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Overgeared",
+   "also": [
+    "템빨",
+    "Tempal"
+   ],
+   "authors": [
+    "Park Saenal",
+    "Monohumbug (Redice Studio)",
+    "Team Argo"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Fantasy",
+    "Action",
+    "Comedy",
+    "Adventure"
+   ],
+   "line": "The unluckiest player in the game becomes its best blacksmith.",
+   "about": "Youngwoo Shin is deep in debt and spends his time in a virtual reality game, where he fails at nearly everything as Grid. After a long and miserable quest he finds the book of a legendary craftsman. It costs him his progress as a warrior but lets him forge gear that other players can only dream of.",
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/overgeared/list?title_no=10941",
+     "language": "en"
+    },
+    {
+     "url": "https://tapas.io/series/overgeared",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Teenage Mercenary",
+   "also": [
+    "입학용병",
+    "Iphak Yongbyeong",
+    "Mercenary Enrollment"
+   ],
+   "authors": [
+    "YC",
+    "Rakyeon"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "School",
+    "Drama"
+   ],
+   "line": "After ten years as a child soldier, his hardest mission is high school.",
+   "about": "Ijin Yu survived a plane crash as a small boy and was raised by mercenaries on the battlefield. Ten years later he finally returns to Korea, to the grandfather and little sister who had almost given up on him. He wants to be a normal student, but trouble around his family keeps calling for his old skills.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/teenage-mercenary/list?title_no=2677",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Weak Hero",
+   "also": [
+    "약한영웅",
+    "Yakhan Yeongung"
+   ],
+   "authors": [
+    "SEOPASS",
+    "RAZEN"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "School",
+    "Drama"
+   ],
+   "line": "The smallest boy in a violent school has worked out exactly how to win.",
+   "about": "Gray Yeon is small, pale and top of his class when he arrives at a school run by bullies. They take him for an easy target. He answers with a cold head, fast calculation and whatever object is lying within reach.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/weakhero/list?title_no=1726",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Lookism",
+   "also": [
+    "외모지상주의",
+    "Oemojisangjuui"
+   ],
+   "authors": [
+    "Taejun Pak"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "Action",
+    "School",
+    "Supernatural"
+   ],
+   "line": "He falls asleep in one body and wakes up in another, better looking one.",
+   "about": "Daniel Park is short, overweight and bullied, so he changes schools to start again. One morning he finds that he has a second body, tall and handsome, and that he can use only one while the other sleeps. He goes to class as the new Daniel and sees how differently people treat him.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/lookism/list?title_no=1049",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Hardcore Leveling Warrior",
+   "also": [
+    "열렙전사",
+    "Yeollep Jeonsa"
+   ],
+   "authors": [
+    "Sehoon Kim"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Comedy",
+    "Adventure"
+   ],
+   "line": "The number one player loses everything and has to start again at level 1.",
+   "about": "Lucid Adventure is a game that people play in their sleep, and its best player makes good money by taking on dirty jobs. One night a mysterious opponent defeats him and he drops to the lowest level, with huge debts. He has to climb back up while pretending to be someone else.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/hardcore-leveling-warrior/list?title_no=1221",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "unOrdinary",
+   "authors": [
+    "uru-chan"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Drama",
+    "School",
+    "Supernatural"
+   ],
+   "line": "In a school ruled by superpowers, one student says he has none.",
+   "about": "Nearly everyone at Wellston has a special ability, and the strongest decide how the rest are treated. John claims to have no power at all, yet he refuses to bow to anyone. His best friend Seraphina is the top student in the school, and their friendship starts to unsettle the order there.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/super-hero/unordinary/list?title_no=679",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Pick Me Up",
+   "also": [
+    "픽 미 업!",
+    "Pik Mi Eop",
+    "Pick Me Up, Infinite Gacha"
+   ],
+   "authors": [
+    "Hermod",
+    "WASAK BASAK",
+    "nicesun"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Thriller"
+   ],
+   "line": "A top player ends up inside his own game, as the kind of hero he used to throw away.",
+   "about": "Seojin Han is an expert at a merciless mobile game in which players summon heroes and send them up a tower. He wakes up inside it as a hero with a single star, the cheapest kind. The player giving the orders is a beginner, so he has to keep himself and his squad alive.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://tapas.io/series/pick-me-up/info",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Absolute Regression",
+   "also": [
+    "절대회귀",
+    "Jeoldae Hoegwi"
+   ],
+   "authors": [
+    "Jang Yeonghun",
+    "JP",
+    "PARK JIN HWAN"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Martial arts",
+    "Action",
+    "Fantasy"
+   ],
+   "line": "He spent a lifetime preparing one spell: the one that takes him back.",
+   "about": "Mugeuk Geom is the second son of the leader of a demonic cult, and he has lost his whole family to a single enemy. Over many years he gathers everything needed for a ritual that turns back time. He returns to his youth, before the disaster, and sets out to become the next leader in his own way.",
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/absolute-regression/list?title_no=7004",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Viral Hit",
+   "also": [
+    "싸움독학",
+    "Ssaum Dokhak",
+    "How to Fight"
+   ],
+   "authors": [
+    "Taejun Pak",
+    "Kim Junghyun"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "School",
+    "Drama",
+    "Comedy"
+   ],
+   "line": "A bullied teenager films his fights to pay the bills, and has to learn how to win.",
+   "about": "Hobin Yu is poor, skinny and picked on, and his mother is in hospital. A clumsy fight with a classmate is streamed by accident and gets a huge number of views. He decides to earn money this way and studies strange online lessons that teach the weak how to beat the strong.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/viral-hit/list?title_no=2268",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Level Up with the Gods",
+   "also": [
+    "신과 함께 레벨업",
+    "Singwa Hamkke Rebeleop",
+    "Leveling with the Gods"
+   ],
+   "authors": [
+    "B.ain",
+    "Ohyeon"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "He lost the last war at the top of the tower. This time he knows every floor.",
+   "about": "Yuwon Kim climbed higher than almost anyone and fought beside the gods against a far greater enemy. The battle is lost, and his last companions use what they have left to send him into the past. He enters the tower again as a beginner, with a head full of everything that is going to happen.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://tapas.io/series/level-up-with-the-gods/info",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Greatest Estate Developer",
+   "also": [
+    "역대급 영지 설계사",
+    "Yeokdaegeup Yeongji Seolgyesa"
+   ],
+   "authors": [
+    "BK_Moon",
+    "Lee Hyun Min",
+    "Kim Hyunsoo"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Comedy",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "Trapped in a novel as a useless noble, an engineer gets out of debt by building.",
+   "about": "Civil engineering student Suho Kim falls asleep over a fantasy novel and wakes up as Lloyd, a lazy nobleman's son in the story. He knows that the family is about to be ruined by its debts. So he picks up a shovel and starts selling the locals heated floors, roads and other ideas from home.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/the-greatest-estate-developer/list?title_no=3596",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Doom Breaker",
+   "also": [
+    "투신전생기",
+    "Tusin Jeonsaenggi",
+    "Reincarnation of the Suicidal Battle God"
+   ],
+   "authors": [
+    "Blue-Deep"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "The last human alive loses to a god and is sent back for a second attempt.",
+   "about": "Zephyr is the only human left after a war against the god of destruction, and he falls in the final duel. The other gods enjoyed watching him so much that they return him to the past. He wakes up ten years earlier as a slave, with time to save the people he lost.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/doom-breaker/list?title_no=3197",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Kubera",
+   "also": [
+    "쿠베라",
+    "Kubera: One Last God"
+   ],
+   "authors": [
+    "Currygom"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Fantasy",
+    "Action",
+    "Adventure",
+    "Mystery"
+   ],
+   "line": "She shares her name with a god, and on her birthday her village is wiped out.",
+   "about": "Leez is a cheerful village girl who is very strong and not very good at studying. While she is out on the mountain, her home is destroyed in a single strike. A cold and brilliant magician named Asha takes her along, and Leez begins to wonder why her mother gave her the name of a god.",
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/kubera/list?title_no=83",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "GOSU",
+   "also": [
+    "고수",
+    "Gosu",
+    "The Master"
+   ],
+   "authors": [
+    "Giun Ryu",
+    "Mun Jeong Hoo"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Martial arts",
+    "Action",
+    "Comedy",
+    "Historical"
+   ],
+   "line": "He trained all his life for revenge. The world outside has moved on without him.",
+   "about": "Gang Ryong is the only pupil of a feared master who was betrayed by his own followers. After his teacher's death he leaves the mountains to settle the score. The trail is colder than he expected, and the strongest young fighter in the land ends up working for an inn.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/gosu/list?title_no=1099",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The World After the Fall",
+   "also": [
+    "멸망 이후의 세계",
+    "Myeolmang Ihuui Segye"
+   ],
+   "authors": [
+    "singNsong",
+    "Undead Ttalgi"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "Everyone else took the chance to go back in time. He stayed to finish the tower.",
+   "about": "People are called into a tower to fight monsters and save the world. Then they find a stone that sends its user into the past, and one after another they leave. Jaehwan refuses and climbs on alone, because he wants to know what is really waiting behind the last floor.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/action/the-world-after-the-fall/list?title_no=4011",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "SSS-Class Revival Hunter",
+   "also": [
+    "SSS급 죽어야 사는 헌터",
+    "SSS-geup Jugeoya Saneun Hunter",
+    "SSS-Class Suicide Hunter"
+   ],
+   "authors": [
+    "Sinnoa",
+    "Neida",
+    "Bill K"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Drama"
+   ],
+   "line": "His new skill copies any power, on one condition: its owner has to kill him first.",
+   "about": "Gongja Kim is a low ranked hunter who envies the famous man at the top of the tower. His envy earns him a rare skill that can copy the abilities of others, but only those of whoever kills him. The first person to do so happens to have the power to turn back time.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://tapas.io/series/sss-class-revival-hunter/info",
+     "language": "en"
+    },
+    {
+     "url": "https://yenpress.com/series/sss-class-revival-hunter",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Legend of the Northern Blade",
+   "also": [
+    "북검전기",
+    "Bukgeom Jeongi",
+    "Legend of the Northern Blade"
+   ],
+   "authors": [
+    "Woogack",
+    "HAE MIN"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Martial arts",
+    "Action",
+    "Drama",
+    "Historical"
+   ],
+   "line": "Guarded by his enemies, a boy finds his father's sword art hidden in the walls.",
+   "about": "The Northern Army protected the land from a dark enemy for generations, until its leader was accused of treason and died. His young son Mu-Won is left behind in the empty fortress, watched by the people who brought his family down. In secret he discovers what his father left for him and begins to practise.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.tappytoon.com/en/book/legend-of-northern-blade",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Second Life Ranker",
+   "also": [
+    "두 번 사는 랭커",
+    "Du Beon Saneun Raengkeo",
+    "Ranker Who Lives a Second Time"
+   ],
+   "authors": [
+    "Sadoyeon",
+    "NongNong"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "A dead brother's watch holds a diary, and with it a map for revenge.",
+   "about": "Yeon-woo is a soldier whose twin brother vanished years ago. A pocket watch reaches him with a recorded diary inside: his brother had climbed a tower in another world and was betrayed by his own friends. Yeon-woo takes the diary and goes in after them.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://tapas.io/series/second-life-ranker/info",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "After Ten Millennia in Hell",
+   "also": [
+    "만 년 만에 귀환한 플레이어",
+    "Man Nyeon Mane Gwihwanhan Peulleieo",
+    "Player Who Returned 10,000 Years Later"
+   ],
+   "authors": [
+    "4PLAYERS",
+    "Ju Kyung Maeng",
+    "ButterflyValley",
+    "Bean",
+    "MINSEOP",
+    "DPO"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Supernatural"
+   ],
+   "line": "Ten thousand years in hell made him strong. Coming home is the hard part.",
+   "about": "Kangwoo Oh is an ordinary young man until he suddenly falls into hell. He survives there for ten thousand years and becomes one of its most feared beings, but all he wants is to go home. When he makes it, far less time has passed on Earth, and monsters have arrived there too.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://tapas.io/series/after-ten-millennia-in-hell/info",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dungeon Reset",
+   "also": [
+    "던전 리셋",
+    "Deonjeon Riset"
+   ],
+   "authors": [
+    "Daul",
+    "Antstudio"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Fantasy",
+    "Adventure",
+    "Comedy",
+    "Action"
+   ],
+   "line": "The dungeon resets everything after each round. It has forgotten about him.",
+   "about": "Dawoon is pulled into a deadly dungeon game together with many other people and is caught in a trap early on. When the dungeon resets for the next group, he is healed but no longer counts as a player. Alone between the rounds, he starts to cook, build and take the place apart.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.tappytoon.com/en/book/dungeon-reset",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "True Beauty",
+   "also": [
+    "여신강림",
+    "Yeosin Gangnim"
+   ],
+   "authors": [
+    "Yaongyi"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Comedy",
+    "Drama",
+    "School"
+   ],
+   "line": "Nobody at her new school knows her real face, except one boy at the comic shop.",
+   "about": "Jugyeong was bullied for her looks for years, until she taught herself makeup from online videos. At a new school she is suddenly treated as a beauty. Then a classmate, Suho, meets her on a day when she is wearing none.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/truebeauty/list?title_no=1436",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Remarried Empress",
+   "also": [
+    "재혼 황후",
+    "Jaehon Hwanghu"
+   ],
+   "authors": [
+    "Alphatart",
+    "Sumpul",
+    "HereLee"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Fantasy",
+    "Drama",
+    "Historical"
+   ],
+   "line": "The emperor wants a divorce. The empress agrees, then makes a request of her own.",
+   "about": "Navier has been raised since childhood to rule the Eastern Empire beside her husband. When the emperor brings home a runaway slave and makes her his mistress, Navier's place at court begins to slip. She learns that he plans to replace her and starts to make plans too.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/the-remarried-empress/list?title_no=2135",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Sweet Home",
+   "also": [
+    "스위트홈",
+    "Seuwiteu Hom"
+   ],
+   "authors": [
+    "Carnby Kim",
+    "Youngchan Hwang"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Horror",
+    "Thriller",
+    "Drama",
+    "Supernatural"
+   ],
+   "line": "Outside, people are turning into monsters. Inside, the neighbours are locked in with him.",
+   "about": "Hyun is a teenager who rarely leaves his room. After losing his family he moves alone into a run-down apartment building. Soon people everywhere begin to change into monsters shaped by what they want most, and the residents have to hold the building together.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/sweethome/list?title_no=1285",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Bastard",
+   "also": [
+    "후레자식",
+    "Hurejasik"
+   ],
+   "authors": [
+    "Carnby Kim",
+    "Youngchan Hwang"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Thriller",
+    "Horror",
+    "Drama",
+    "School"
+   ],
+   "line": "His father is a killer, and Jin is the only one who knows.",
+   "about": "Jin is a frail, quiet student whose father is a respected businessman. At home the man is a serial killer, and he forces his son to help him. When a new girl in Jin's class catches his father's eye, Jin has to decide whether to stay silent.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/bastard/list?title_no=485",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Shotgun Boy",
+   "also": [
+    "엽총소년",
+    "Yeopchong Sonyeon"
+   ],
+   "authors": [
+    "Carnby Kim",
+    "Hongpil"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Horror",
+    "Thriller",
+    "Action",
+    "Supernatural"
+   ],
+   "line": "A bullied boy, a school trip in the woods, and a hunting gun when the monsters come.",
+   "about": "Gyuhwan is picked on by his classmates, and a school trip far out in the woods only makes it worse. Then creatures begin to attack the students and teachers. The story shares its world with Sweet Home.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/shotgun-boy/list?title_no=2534",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Your Letter",
+   "also": [
+    "연의 편지",
+    "Yeonui Pyeonji"
+   ],
+   "authors": [
+    "Hyeon A Cho"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "School",
+    "Mystery",
+    "Slice of life"
+   ],
+   "line": "A letter hidden in her new desk tells her where to find the next one.",
+   "about": "Sori stood up for a bullied classmate and became the next target, so she changes schools. Under her new desk she finds a letter from a student she has never met. It helps her to find her way around and leads her on to another letter.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/your-letter/list?title_no=1540",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Cheese in the Trap",
+   "also": [
+    "치즈인더트랩",
+    "Chijeu In Deo Teuraep"
+   ],
+   "authors": [
+    "Soonkki"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Drama",
+    "Mystery",
+    "Slice of life"
+   ],
+   "line": "The most charming man on campus is suddenly nice to her. She does not trust it.",
+   "about": "Sul works hard for her university scholarship and notices more about people than they would like. Jung is rich, polite and popular, but she is sure that he cannot stand her. When he starts to act like a friend, she tries to work out what he wants.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/cheese-in-the-trap/list?title_no=99",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Horizon",
+   "also": [
+    "수평선",
+    "Supyeongseon"
+   ],
+   "authors": [
+    "JH"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "Adventure"
+   ],
+   "line": "Two children, one long road, and a war behind them.",
+   "about": "A boy loses his mother in a war and starts to walk because there is nothing else left to do. On the way he meets a girl who is just as alone. The two decide to follow the road to its end.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/the-horizon/list?title_no=3141",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Sound of Magic: Annarasumanara",
+   "also": [
+    "안나라수마나라",
+    "Annarasumanara"
+   ],
+   "authors": [
+    "Ilkwon Ha"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "Fantasy",
+    "Mystery",
+    "School"
+   ],
+   "line": "Do you believe in magic? The man in the empty theme park really wants to know.",
+   "about": "Ah-ee is a schoolgirl who looks after her little sister alone and never has enough money. In a closed amusement park she meets a man who says that he is a real magician. He offers to teach her, and she cannot tell if he is kind, mad or dangerous.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/the-sound-of-magic-annarasumanara/list?title_no=77",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Hell Is Other People",
+   "also": [
+    "타인은 지옥이다",
+    "Taineun Jiogida",
+    "Strangers from Hell"
+   ],
+   "authors": [
+    "Yongki Kim"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Thriller",
+    "Horror",
+    "Mystery"
+   ],
+   "line": "The room is cheap for a reason, and the reason lives next door.",
+   "about": "Jongwoo moves to Seoul for a new job and can only pay for a tiny room in an old boarding house. The walls are thin and the other tenants behave oddly. The longer he stays, the less sure he is that he is only imagining the danger.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/hell-is-other-people/list?title_no=3176",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Operation: True Love",
+   "also": [
+    "작전명 순정",
+    "Jakjeonmyeong Sunjeong"
+   ],
+   "authors": [
+    "kkokkalee",
+    "Dledumb"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Drama",
+    "School"
+   ],
+   "line": "An old phone shows her how people really feel. The numbers are not kind.",
+   "about": "Su-ae has a boyfriend, but she suspects that he is seeing somebody else. Then she comes across a strange old phone that puts a number on people's affection. What it shows her changes how she looks at everyone around her.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/operation-true-love/list?title_no=4465",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Orange Marmalade",
+   "also": [
+    "오렌지 마말레이드",
+    "Orenji Mamalleideu"
+   ],
+   "authors": [
+    "Seokwoo"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Supernatural",
+    "School",
+    "Drama"
+   ],
+   "line": "She drinks blood from a carton and hopes that nobody in class will notice.",
+   "about": "Vampires live among humans and no longer hunt them, but most people still despise them. Mari hides what she is and keeps away from everybody at her new school. An awkward moment on a train with the most popular boy there makes that much harder.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/orange-marmalade/list?title_no=97",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Odd Girl Out",
+   "also": [
+    "소녀의 세계",
+    "Sonyeoui Segye"
+   ],
+   "authors": [
+    "Morangji"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "School",
+    "Slice of life",
+    "Comedy"
+   ],
+   "line": "Everyone admires her three new friends. Nobody can explain what she is doing with them.",
+   "about": "Nari wants a fresh start in high school and a few good friends. She ends up in a group with three girls who draw every eye in the corridor. Other students begin to ask why she belongs there, and rumours follow.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/odd-girl-out/list?title_no=1420",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dr. Frost",
+   "also": [
+    "닥터 프로스트",
+    "Dakteo Peuroseuteu"
+   ],
+   "authors": [
+    "Jongbeom Lee"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Mystery",
+    "Drama",
+    "Thriller"
+   ],
+   "line": "He reads everyone's mind like a book, but cannot feel what they feel.",
+   "about": "Frost is a brilliant, white-haired psychologist who has almost no emotions of his own. He takes over the counselling centre of a university, with a warm-hearted student as his assistant. Each visitor brings a problem that is not quite what it seems.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/mystery/dr-frost/list?title_no=371",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "All of Us Are Dead",
+   "also": [
+    "지금 우리 학교는",
+    "Jigeum Uri Hakgyoneun",
+    "Now at Our School"
+   ],
+   "authors": [
+    "Joo Dong-geun"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Horror",
+    "Thriller",
+    "Drama",
+    "School"
+   ],
+   "line": "The outbreak starts in the science lab, and the school gates stay shut.",
+   "about": "A student is bitten by an infected lab animal at her high school and turns on the people around her. Within hours most of the building is lost. A few classmates barricade themselves in and wait for a rescue that may not come.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/all-of-us-are-dead/list?title_no=2810",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Yumi's Cells",
+   "also": [
+    "유미의 세포들",
+    "Yumiui Sepodeul"
+   ],
+   "authors": [
+    "Donggeon Lee"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Slice of life",
+    "Romance",
+    "Comedy"
+   ],
+   "line": "Inside Yumi's head, a village of tiny workers argues about what she should do next.",
+   "about": "Yumi is an ordinary office worker in her thirties who has been single since a painful breakup. We also see the little cells in her head that run her reason, her hunger and her feelings. When she takes an interest in a colleague, the whole village gets busy.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/slice-of-life/yumi-cell/list?title_no=478",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Spirit Fingers",
+   "also": [
+    "스피릿핑거스",
+    "Seupirit Pinggeoseu"
+   ],
+   "authors": [
+    "Han Kyoung Chal"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Slice of life",
+    "Romance",
+    "Comedy",
+    "School"
+   ],
+   "line": "A shy girl joins a drawing club where everybody is named after a colour.",
+   "about": "A high school girl feels plain and overlooked, above all at home. By chance she meets a cheerful group that gets together to sketch one another in odd costumes. She joins them, gets a nickname and slowly finds out what she likes.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/spirit-fingers/list?title_no=1577",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Marry My Husband",
+   "also": [
+    "내 남편과 결혼해줘",
+    "Nae Nampyeongwa Gyeolhonhaejwo"
+   ],
+   "authors": [
+    "sungsojak",
+    "LICO"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Drama",
+    "Fantasy"
+   ],
+   "line": "She gets ten years back, and knows exactly who should have her husband.",
+   "about": "Jiwon is seriously ill when she discovers that her husband and her best friend are having an affair. The confrontation costs her her life, and she wakes up ten years earlier. This time she wants to pass her fate on to somebody else.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/marry-my-husband/list?title_no=4572",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "My ID is Gangnam Beauty!",
+   "also": [
+    "내 아이디는 강남미인!",
+    "Nae Aidineun Gangnam Miin"
+   ],
+   "authors": [
+    "Maenggi Ki"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "Romance",
+    "School"
+   ],
+   "line": "A new face was meant to end the staring. It only changed the reason for it.",
+   "about": "Mirae was mocked for her looks all through school and has plastic surgery before she starts university. Her new classmates notice it at once and talk about that instead. One of them, Kyeongseok, knew her before.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/drama/my-id-is-gangnam-beauty/list?title_no=3064",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "See You in My 19th Life",
+   "also": [
+    "이번 생도 잘 부탁해",
+    "Ibeon Saengdo Jal Butakhae"
+   ],
+   "authors": [
+    "Lee Hye"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Fantasy",
+    "Drama"
+   ],
+   "line": "She remembers all of her past lives, and one boy from the last of them.",
+   "about": "Jieum has been reborn again and again and has never forgotten anything. Her eighteenth life ended early and left behind a boy named Seoha. In her nineteenth she sets out to find him, although he has no idea who she is.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/see-you-in-my-19th-life/list?title_no=1266",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "A Good Day to Be a Dog",
+   "also": [
+    "오늘도 사랑스럽개",
+    "Oneuldo Sarangseureopgae"
+   ],
+   "authors": [
+    "Lee Hye"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Comedy",
+    "Fantasy"
+   ],
+   "line": "One wrong kiss, and every night she turns into a dog. He is terrified of dogs.",
+   "about": "The women and men in Hana's family carry a curse: after a kiss they become a dog at night. Hana, a teacher, kisses the wrong colleague by mistake. Only he can lift the curse, but he runs away from anything that barks.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/a-good-day-tobe-a-dog/list?title_no=1390",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Seasons of Blossom",
+   "also": [
+    "청춘 블라썸",
+    "Cheongchun Beullasseom"
+   ],
+   "authors": [
+    "HONGDUCK",
+    "NEMONE"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Drama",
+    "School",
+    "Slice of life"
+   ],
+   "line": "One school, several first loves, and something that nobody likes to talk about.",
+   "about": "Each part follows different students at the same high school through friendship and first love. Their stories touch one another in small ways. An event from a few years earlier still weighs on some of them.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/seasonsofblossom/list?title_no=2509",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Money Game (The 8 Show)",
+   "also": [
+    "머니게임",
+    "Meoni Geim",
+    "Money Game"
+   ],
+   "authors": [
+    "Bae Jin-soo"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Thriller",
+    "Drama",
+    "Mystery"
+   ],
+   "line": "Eight players share one fortune, and every bottle of water shrinks it.",
+   "about": "A man who is drowning in debt accepts an invitation to a game. Eight strangers must live in a closed studio for a hundred days and may split a huge prize at the end. Everything they buy inside costs a thousand times the normal price and comes out of the pot.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/money-game-the-8-show/list?title_no=3254",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Tales of the Unusual",
+   "also": [
+    "기기괴괴",
+    "Gigigoegoe"
+   ],
+   "authors": [
+    "Seongdae Oh"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Horror",
+    "Mystery",
+    "Supernatural"
+   ],
+   "line": "Short, strange nightmares that begin with an ordinary wish.",
+   "about": "This is a collection of separate horror stories, each with its own characters. One of them is about a lotion that lets people reshape their own flesh. You can start with any story.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/horror/tales-of-the-unusual/list?title_no=68",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Pigpen",
+   "also": [
+    "돼지우리",
+    "Dwaejiuri"
+   ],
+   "authors": [
+    "Carnby Kim",
+    "SICK"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Thriller",
+    "Horror",
+    "Mystery"
+   ],
+   "line": "He wakes up on an island without a memory. The family at the guesthouse is very kind.",
+   "about": "A man comes to on the beach of a remote island and does not know who he is. A family that runs a guesthouse takes him in. Small things about the house and its owners do not add up, and he begins to look around.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/pigpen/list?title_no=2275",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "A Killer Paradox",
+   "also": [
+    "살인자ㅇ난감",
+    "Sarinja O Nangam"
+   ],
+   "authors": [
+    "kkomabi"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Thriller",
+    "Mystery",
+    "Drama"
+   ],
+   "line": "He killed a stranger by chance. Then he found out who the stranger was.",
+   "about": "Tang is an aimless student with a night job in a convenience store. In a sudden fight he kills a man and waits to be arrested. Then he learns that the victim was a murderer himself, while a stubborn detective starts to ask questions.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/thriller/a-killer-paradox/list?title_no=5740",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Makeup Remover",
+   "also": [
+    "화장 지워주는 남자",
+    "Hwajang Jiwojuneun Namja"
+   ],
+   "authors": [
+    "Lee Yeon"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Drama",
+    "Romance",
+    "Slice of life"
+   ],
+   "line": "She never learned to do makeup. He is an artist who needs a face to work on.",
+   "about": "Yeseul studied hard to get into university and finds that people there now judge her by her looks. She meets Yuseong, a gifted makeup artist who asks her to be his model. Together they enter a makeup contest.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/romance/the-makeup-remover/list?title_no=2186",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Men of the Harem",
+   "also": [
+    "하렘의 남자들",
+    "Haremui Namjadeul"
+   ],
+   "authors": [
+    "Alphatart",
+    "Yeongbin",
+    "HereLee"
+   ],
+   "kind": "manhwa",
+   "genres": [
+    "Romance",
+    "Fantasy",
+    "Drama"
+   ],
+   "line": "The court asks its new ruler to choose a husband. She would like more than one.",
+   "about": "Latil's first love goes home to claim a throne and asks her to wait, then marries another woman. Not long after, Latil has to take the crown of her own country. When her court presses her to marry, she announces that she will keep a harem instead.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.webtoons.com/en/fantasy/men-of-the-harem/list?title_no=2443",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "One Piece",
+   "also": [
+    "ワンピース",
+    "Wan Pīsu"
+   ],
+   "authors": [
+    "Eiichiro Oda"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Adventure",
+    "Action",
+    "Fantasy",
+    "Comedy"
+   ],
+   "line": "A boy made of rubber sets out in a tiny boat to become king of the pirates.",
+   "about": "Luffy wants the treasure that the last pirate king hid somewhere on the most dangerous sea in the world. A strange fruit he ate as a boy gave him his elastic body, and since then he sinks like a stone in water. First he needs a proper ship and a crew willing to follow him.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/one-piece",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Jujutsu Kaisen",
+   "also": [
+    "呪術廻戦",
+    "Sorcery Fight"
+   ],
+   "authors": [
+    "Gege Akutami"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "Horror",
+    "School"
+   ],
+   "line": "He swallowed a cursed finger to save his friends. Now something lives inside him.",
+   "about": "Yuji Itadori is a very strong student who spends his afternoons in the school's occult club. When a cursed relic draws monsters to the building, he eats it to get the power to fight them. The sorcerers who hunt such monsters now have to decide what to do with him.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/jujutsu-kaisen",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Kagurabachi",
+   "also": [
+    "カグラバチ"
+   ],
+   "authors": [
+    "Takeru Hokazono"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Supernatural"
+   ],
+   "line": "The swordsmith is dead, his blades are stolen, and his son carries the last one.",
+   "about": "Chihiro grew up in the workshop of his father, a cheerful smith whose enchanted swords once decided a war. One day sorcerers attack and take the blades away. Three years later Chihiro follows their trail through the criminal underworld with a sword nobody knew about.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/kagurabachi",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dandadan",
+   "also": [
+    "ダンダダン",
+    "Dan Da Dan"
+   ],
+   "authors": [
+    "Yukinobu Tatsu"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "Comedy",
+    "Science fiction"
+   ],
+   "line": "She believes in ghosts, he believes in aliens. One night proves them both right.",
+   "about": "Momo comes from a family of spirit mediums and laughs at aliens. Her classmate is a UFO fan who laughs at ghosts. To settle the argument, each spends a night at a spot the other one picked, and both come home with far more trouble than they bargained for.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/dandadan",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Spy x Family",
+   "also": [
+    "SPY×FAMILY",
+    "スパイファミリー"
+   ],
+   "authors": [
+    "Tatsuya Endo"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Comedy",
+    "Action",
+    "Slice of life"
+   ],
+   "line": "The father is a spy, the mother an assassin, and only the little girl knows.",
+   "about": "A master spy must get close to a politician who appears only at events of an elite school. So he needs a child to enrol and a wife to show, and quickly. The girl he adopts can read minds, the woman he marries kills for a living, and nobody admits anything.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/spy-x-family",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Blue Lock",
+   "also": [
+    "ブルーロック",
+    "Burū Rokku"
+   ],
+   "authors": [
+    "Muneyuki Kaneshiro",
+    "Yusuke Nomura"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Sports",
+    "Drama",
+    "Thriller"
+   ],
+   "line": "300 young strikers are locked in. Only one will walk out as the best.",
+   "about": "Japan's football association wants a goalscorer who can win a World Cup, and hires a coach with extreme ideas. He shuts 300 teenage forwards in a training complex where losers go home for good. Yoichi Isagi, who once passed the ball when he should have shot, is one of them.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/blue-lock",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Hunter x Hunter",
+   "also": [
+    "HUNTER×HUNTER",
+    "ハンター×ハンター"
+   ],
+   "authors": [
+    "Yoshihiro Togashi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Adventure",
+    "Action",
+    "Fantasy"
+   ],
+   "line": "His father left him for the most dangerous job in the world. Gon wants to know why.",
+   "about": "Gon grew up on a quiet island and was told that his father was dead. In truth the man is a famous Hunter, licensed to seek out rare creatures, treasures and people. Gon signs up for the deadly Hunter exam and makes friends who have their own reasons to pass.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/hunter-x-hunter",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Naruto",
+   "also": [
+    "NARUTO -ナルト-",
+    "ナルト"
+   ],
+   "authors": [
+    "Masashi Kishimoto"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Martial arts",
+    "Fantasy"
+   ],
+   "line": "The loudest failure in ninja school plans to lead the whole village one day.",
+   "about": "A fox demon that once nearly destroyed a village was sealed inside a baby. Naruto, now twelve, only knows that people avoid him, so he plays pranks to be noticed. He joins a team with the best student of his year and the girl he likes, and the real missions begin.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/naruto",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Bleach",
+   "also": [
+    "BLEACH",
+    "ブリーチ"
+   ],
+   "authors": [
+    "Tite Kubo"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "Adventure"
+   ],
+   "line": "He could always see ghosts. Then a girl with a sword walked through his bedroom wall.",
+   "about": "Ichigo Kurosaki is a short-tempered student who sees the dead as clearly as the living. When a monster attacks his family, a wounded Soul Reaper lends him her power so that he can fight back. She cannot take it back, so her job is now his.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/bleach",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dragon Ball",
+   "also": [
+    "ドラゴンボール",
+    "Doragon Bōru"
+   ],
+   "authors": [
+    "Akira Toriyama"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Adventure",
+    "Action",
+    "Comedy",
+    "Martial arts"
+   ],
+   "line": "Seven orbs, one wish, and a boy with a tail who has never seen a city.",
+   "about": "Goku lives alone in the mountains and treasures an orange orb that belonged to his grandfather. Then Bulma, a city girl with a homemade radar, turns up looking for it. Whoever collects all seven orbs may make one wish, and the two set off to find the rest.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/dragon-ball",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Sakamoto Days",
+   "also": [
+    "サカモトデイズ",
+    "SAKAMOTO DAYS"
+   ],
+   "authors": [
+    "Yuto Suzuki"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Comedy"
+   ],
+   "line": "The deadliest hitman alive now runs a corner shop, and his wife has banned killing.",
+   "about": "Behind the counter of a small neighbourhood store stands a round man who hardly says a word. Few customers guess that Taro Sakamoto was once a legend among hired killers and gave it all up for love. Old colleagues and enemies keep turning up, and he has promised at home never to kill again.",
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/sakamoto-days",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Vinland Saga",
+   "also": [
+    "ヴィンランド・サガ",
+    "Vinrando Saga"
+   ],
+   "authors": [
+    "Makoto Yukimura"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Historical",
+    "Action",
+    "Adventure",
+    "Drama"
+   ],
+   "line": "A young Viking serves the man he hates most, and waits for a fair duel.",
+   "about": "At the start of the 11th century, Danes are fighting for control of England. Thorfinn, still a teenager, fights in a mercenary band led by the man who took his father from him. For every dangerous task he completes, he may ask for a duel with his own commander.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/vinland-saga",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Kingdom",
+   "also": [
+    "キングダム",
+    "Kingudamu"
+   ],
+   "authors": [
+    "Yasuhisa Hara"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Historical",
+    "Action",
+    "Drama"
+   ],
+   "line": "Two orphans with wooden swords swear to become the greatest generals under heaven.",
+   "about": "In ancient China, seven states have been at war for centuries. Two enslaved boys in the state of Qin train in secret every day, because only the battlefield can lift them out of poverty. Then a minister takes one of them to the palace, and the other is drawn into a fight for the throne.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/kingdom",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Fire Force",
+   "also": [
+    "炎炎ノ消防隊",
+    "En'en no Shōbōtai"
+   ],
+   "authors": [
+    "Atsushi Ohkubo"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "Science fiction"
+   ],
+   "line": "People burst into flames without warning. His feet burn too, and he fights with them.",
+   "about": "In Tokyo, ordinary people can suddenly ignite and turn into raging creatures of fire. Special fire brigades put them to rest and look for the cause. Shinra, who can shoot flames from his feet, joins the youngest brigade and wants the truth about the fire that took his family.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/fire-force",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Witch Hat Atelier",
+   "also": [
+    "とんがり帽子のアトリエ",
+    "Tongari Bōshi no Atelier"
+   ],
+   "authors": [
+    "Kamome Shirahama"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Fantasy",
+    "Adventure",
+    "Drama"
+   ],
+   "line": "Coco has always loved magic. Then she peeks at a witch at work and ruins everything.",
+   "about": "Coco helps in her mother's dressmaking shop and has been told all her life that magic is closed to ordinary people. When a witch stops by, she spies on him and sees that spells are drawn with ink. Her own first attempt goes terribly wrong, and to undo it she becomes his apprentice.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/witch-hat-atelier",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "One-Punch Man",
+   "also": [
+    "ワンパンマン",
+    "Wanpanman"
+   ],
+   "authors": [
+    "ONE",
+    "Yusuke Murata"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Comedy",
+    "Science fiction"
+   ],
+   "line": "He wins every fight with a single punch, and he is bored to tears.",
+   "about": "Saitama trained so hard to become a hero that his hair fell out and no enemy can stand up to him. Monsters attack the city, he hits them once, and he goes home to check the supermarket offers. A young cyborg asks to be his pupil, and nobody else believes how strong he is.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/one-punch-man",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dr. Stone",
+   "also": [
+    "Dr.STONE",
+    "ドクターストーン"
+   ],
+   "authors": [
+    "Riichiro Inagaki",
+    "Boichi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Science fiction",
+    "Adventure",
+    "Comedy"
+   ],
+   "line": "Humanity has been stone for thousands of years. One boy wakes up and counts on science.",
+   "about": "A strange light turns every person on Earth to stone in an instant. Thousands of years later the young science fanatic Senku breaks free in a world of forest and ruins. He means to rebuild civilisation from nothing, one invention at a time, starting with fire and soap.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/dr-stone",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Golden Kamuy",
+   "also": [
+    "ゴールデンカムイ",
+    "Gōruden Kamui"
+   ],
+   "authors": [
+    "Satoru Noda"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Historical",
+    "Adventure",
+    "Action",
+    "Comedy"
+   ],
+   "line": "The map to the stolen gold is tattooed on the skin of escaped convicts.",
+   "about": "In the early 1900s a veteran known as Immortal Sugimoto pans for gold in Hokkaido and hears of a huge hidden treasure. The directions are split among the tattoos of a group of runaway prisoners. An Ainu girl who knows the wild saves him from a bear, and they join forces.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/golden-kamuy",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "YuYu Hakusho",
+   "also": [
+    "幽☆遊☆白書",
+    "Yū Yū Hakusho"
+   ],
+   "authors": [
+    "Yoshihiro Togashi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "Martial arts"
+   ],
+   "line": "He gets one good deed right, and it kills him. Now he has to earn his life back.",
+   "about": "Nobody at school would call Yusuke Urameshi kind: he fights, skips lessons and wears out his teachers. Then he pushes a small boy out of the way of a car and is hit himself. His death was never planned, so he may earn his body back, and later the spirit world puts him to work against demons.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/yuyu-hakusho",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "World Trigger",
+   "also": [
+    "ワールドトリガー",
+    "Wārudo Torigā"
+   ],
+   "authors": [
+    "Daisuke Ashihara"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Science fiction",
+    "School"
+   ],
+   "line": "The new boy in class comes from the world that the city is defending itself against.",
+   "about": "A gate to another dimension opened over a Japanese city, and invaders called Neighbors came through. Since then an organisation named Border has guarded the city with captured technology. Osamu, one of its weakest trainees, meets a transfer student who knows that technology far too well.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/world-trigger",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Blue Exorcist",
+   "also": [
+    "青の祓魔師",
+    "Ao no Exorcist"
+   ],
+   "authors": [
+    "Kazue Kato"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Supernatural",
+    "Fantasy",
+    "School"
+   ],
+   "line": "His father is Satan. His plan is to become an exorcist and punch him in the face.",
+   "about": "Rin was raised by a priest together with his clever twin brother and keeps losing jobs because of his temper. Then demons start to approach him and he learns whose son he is. Instead of giving in, he enrols at a school that trains exorcists and hides the blue flames he was born with.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/blue-exorcist",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Gachiakuta",
+   "also": [
+    "ガチアクタ"
+   ],
+   "authors": [
+    "Kei Urana",
+    "Hideyoshi Andou"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "Everything the rich throw away lands in the Pit. So do the people they condemn.",
+   "about": "Rudo lives in the slums of a floating city and rescues usable things from its rubbish. Blamed for a murder he did not commit, he is thrown down to the ground where all the waste ends up. Monsters made of trash roam there, and so do the people who fight them.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/gachiakuta/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Magi",
+   "also": [
+    "マギ",
+    "Magi: The Labyrinth of Magic"
+   ],
+   "authors": [
+    "Shinobu Ohtaka"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Adventure",
+    "Fantasy",
+    "Action"
+   ],
+   "line": "A boy, a flute with a djinn inside, and towers that make their conquerors kings.",
+   "about": "Mysterious dungeons full of treasure and traps have appeared in a world out of the Arabian Nights. Little Aladdin travels through it with a flute that houses a friendly, headless giant. He meets Alibaba, a cart driver who badly needs money, and they try the nearest dungeon together.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/magi",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Giant Killing",
+   "also": [
+    "ジャイアントキリング",
+    "GIANT KILLING"
+   ],
+   "authors": [
+    "Masaya Tsunamoto",
+    "Tsujitomo"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Sports",
+    "Drama",
+    "Comedy"
+   ],
+   "line": "A club close to relegation hires a coach who only enjoys beating the favourites.",
+   "about": "East Tokyo United keeps losing, the fans are angry and the money is running out. The club brings back Takeshi Tatsumi, once its star player, who has made a name as a coach of underdogs in England. He oversleeps, annoys everyone and starts by turning the team upside down.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/giant-killing/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Cross Game",
+   "also": [
+    "クロスゲーム",
+    "Kurosu Gēmu"
+   ],
+   "authors": [
+    "Mitsuru Adachi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Sports",
+    "Romance",
+    "Drama",
+    "Slice of life"
+   ],
+   "line": "He says he does not care about baseball. The girl next door knows better.",
+   "about": "Ko's family sells sports equipment, and the neighbours with their four daughters run a batting centre. He gets on very well with the second daughter, while the third, a gifted pitcher, cannot stand him. As they grow up, baseball ties the two families ever closer together.",
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/cross-game",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Way of the Househusband",
+   "also": [
+    "極主夫道",
+    "Gokushufudō"
+   ],
+   "authors": [
+    "Kousuke Oono"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Comedy",
+    "Slice of life"
+   ],
+   "line": "The most feared yakuza in town now fights stains, sales queues and burnt rice.",
+   "about": "Tatsu was a legend of the underworld until he married and gave it all up. While his wife goes to work, he cooks, cleans and hunts for bargains with the same deadly serious face. Neighbours, police and old rivals keep getting the wrong idea.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/the-way-of-the-househusband",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Ranma 1/2",
+   "also": [
+    "らんま1/2",
+    "Ranma Nibun-no-Ichi"
+   ],
+   "authors": [
+    "Rumiko Takahashi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Comedy",
+    "Martial arts",
+    "Romance"
+   ],
+   "line": "Cold water turns him into a girl, hot water turns him back. It rains a lot.",
+   "about": "Ranma fell into a cursed spring while training in China, and his father did not fare any better. Back in Japan he learns that he has been promised to a daughter of the Tendo martial arts school. Akane, the chosen bride, has had more than enough of boys, and he is not keen either.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/ranma",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Case Closed",
+   "also": [
+    "名探偵コナン",
+    "Meitantei Conan",
+    "Detective Conan"
+   ],
+   "authors": [
+    "Gosho Aoyama"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Mystery",
+    "Comedy",
+    "Thriller"
+   ],
+   "line": "A brilliant teenage detective is stuck in the body of a small schoolboy.",
+   "about": "A student famous for solving murders watches a shady deal and is given an untested poison. Instead of killing him it makes him a child again. Under the name Conan he moves in with his friend, whose father is a hopeless private eye, and secretly solves the cases for him.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/case-closed",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Death Note",
+   "also": [
+    "デスノート",
+    "Desu Nōto"
+   ],
+   "authors": [
+    "Tsugumi Ohba",
+    "Takeshi Obata"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Thriller",
+    "Mystery",
+    "Supernatural"
+   ],
+   "line": "A bored top student finds a notebook that kills anyone whose name is in it.",
+   "about": "Light Yagami picks up a notebook that a god of death has dropped. Write down a name while thinking of the face, and that person dies. He decides to clear the world of criminals, and a detective known only as L sets out to stop him.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/death-note",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Apothecary Diaries: Maomao's Notes on the Inner Palace",
+   "also": [
+    "薬屋のひとりごと 猫猫の後宮謎解き手帳",
+    "Kusuriya no Hitorigoto: Maomao no Kōkyū Nazotoki Techō",
+    "The Apothecary Diaries"
+   ],
+   "authors": [
+    "Natsu Hyuuga",
+    "Minoji Kurata"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Mystery",
+    "Historical",
+    "Drama"
+   ],
+   "line": "She only wanted to mix medicine. The palace keeps handing her mysteries.",
+   "about": "Maomao, who learned about medicine in the pleasure district, is kidnapped and sold to the palace as a servant. When the emperor's children fall ill she works out why, and an official finds out who sent the warning. This is the version drawn by Minoji Kurata; another manga tells the same novels.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/apothecary-diaries",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Nana",
+   "also": [
+    "NANA",
+    "ナナ"
+   ],
+   "authors": [
+    "Ai Yazawa"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Drama",
+    "Romance",
+    "Slice of life"
+   ],
+   "line": "Two strangers on a train to Tokyo share a name, and soon a flat.",
+   "about": "Nana Komatsu is moving to Tokyo to be near her boyfriend. Nana Osaki wants to make it there as a punk singer. They meet on a train, run into each other again while looking at the same apartment, and take it together, though they have little in common besides the name.",
+   "finished": false,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/nana",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Uzumaki",
+   "also": [
+    "うずまき",
+    "Spiral"
+   ],
+   "authors": [
+    "Junji Ito"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Horror",
+    "Supernatural",
+    "Mystery"
+   ],
+   "line": "In a small coastal town, people are losing their minds over a shape.",
+   "about": "Shuichi wants his girlfriend Kirie to leave their town with him, because he feels that something is wrong with it. His father has begun to collect spirals and can look at nothing else. Soon the shape turns up in the smoke, in the water and in people's bodies.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/uzumaki",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Komi Can't Communicate",
+   "also": [
+    "古見さんは、コミュ症です。",
+    "Komi-san wa, Komyushō desu"
+   ],
+   "authors": [
+    "Tomohito Oda"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Comedy",
+    "School",
+    "Slice of life"
+   ],
+   "line": "The most admired girl in school cannot get a single word out.",
+   "about": "Everyone takes Shoko Komi for cool and distant. Tadano, who sits next to her, finds out that she is simply too frightened to talk, and the two have their first conversation in chalk on the blackboard. He promises to help her make one hundred friends.",
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/komi-cant-communicate",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Insomniacs After School",
+   "also": [
+    "君は放課後インソムニア",
+    "Kimi wa Hōkago Insomnia"
+   ],
+   "authors": [
+    "Makoto Ojiro"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Romance",
+    "Slice of life",
+    "School"
+   ],
+   "line": "Two students who cannot sleep at night find the one room where they can.",
+   "about": "Ganta lies awake every night and is irritable all day. In his school's abandoned observatory he finds a classmate, Isaki, who comes there to nap for the same reason. To keep the room, they have to bring the astronomy club back to life.",
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/insomniacs-after-school",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Banana Fish",
+   "also": [
+    "BANANA FISH",
+    "バナナフィッシュ"
+   ],
+   "authors": [
+    "Akimi Yoshida"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Thriller",
+    "Drama",
+    "Action"
+   ],
+   "line": "Two words from a dying man lead a young gang leader into a conspiracy.",
+   "about": "In the New York of the 1980s, seventeen-year-old Ash Lynx runs a street gang. A dying man hands him a sample of a drug and says \"banana fish\", the same words that Ash's brother has been repeating since he came back broken from Vietnam. Eiji, a young Japanese photographer's assistant, comes to interview him and is pulled in.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/banana-fish",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Goodnight Punpun",
+   "also": [
+    "おやすみプンプン",
+    "Oyasumi Punpun"
+   ],
+   "authors": [
+    "Inio Asano"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Drama",
+    "Slice of life"
+   ],
+   "line": "A boy drawn as a little bird grows up, and it does not get easier.",
+   "about": "Punpun is an ordinary boy in primary school, though the reader sees him and his family as scribbled birds. He falls in love with the new girl, Aiko, while his home falls apart. The story follows him year by year into adulthood, and it grows dark.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/goodnight-punpun",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Kimi ni Todoke: From Me to You",
+   "also": [
+    "君に届け",
+    "Kimi ni Todoke"
+   ],
+   "authors": [
+    "Karuho Shiina"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Romance",
+    "School",
+    "Slice of life"
+   ],
+   "line": "Her classmates think she is a ghost from a horror film. One boy says hello.",
+   "about": "Sawako looks so much like the girl from a famous horror film that people call her Sadako and keep away. She only wants to be useful and to have friends. Kazehaya, whom everyone likes, talks to her as if it were the most normal thing, and her school life slowly changes.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/kimi-ni-todoke",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Ao Haru Ride",
+   "also": [
+    "アオハライド",
+    "Aoharaido",
+    "Blue Spring Ride"
+   ],
+   "authors": [
+    "Io Sakisaka"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Romance",
+    "School",
+    "Drama"
+   ],
+   "line": "Her first love comes back with a new name and a colder face.",
+   "about": "In middle school Futaba liked a quiet boy, but he moved away before either of them could say anything. In high school she acts loud and careless so that the other girls accept her. Then Kou stands in front of her again, and he is not who she remembers.",
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/ao-haru-ride",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Maison Ikkoku",
+   "also": [
+    "めぞん一刻",
+    "Mezon Ikkoku",
+    "Maison Ikkoku Collector's Edition"
+   ],
+   "authors": [
+    "Rumiko Takahashi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Romance",
+    "Comedy",
+    "Slice of life"
+   ],
+   "line": "A student who keeps failing wants to move out. Then the new manager arrives.",
+   "about": "Yusaku Godai is trying once more to get into university, in a run-down boarding house where the neighbors hold their parties in his room. He is about to leave when Kyoko Otonashi takes over as manager. He stays, falls in love and has no idea how to tell her.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/maison-ikkoku-collectors-edition",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Moriarty the Patriot",
+   "also": [
+    "憂国のモリアーティ",
+    "Yūkoku no Moriarty"
+   ],
+   "authors": [
+    "Ryosuke Takeuchi",
+    "Hikaru Miyoshi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Mystery",
+    "Historical",
+    "Thriller"
+   ],
+   "line": "Sherlock Holmes's great enemy tells his side of it.",
+   "about": "In the British Empire of the late 19th century, the nobles own almost everything. William James Moriarty, a young mathematics professor, advises people whom the law will not help, and his advice is how to commit a perfect crime. Then a detective called Sherlock Holmes takes an interest.",
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/moriarty-the-patriot",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dead Dead Demon's Dededede Destruction",
+   "also": [
+    "デッドデッドデーモンズデデデデデストラクション",
+    "Dededede"
+   ],
+   "authors": [
+    "Inio Asano"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Science fiction",
+    "Slice of life",
+    "Drama"
+   ],
+   "line": "An alien ship hangs over Tokyo, and two girls still have homework.",
+   "about": "Three years ago a huge ship stopped above Tokyo, and nobody knows what it wants. The army shoots at it and politicians argue, while Kadode and Ouran play video games, worry about exams and talk about their teacher. In the background, the end of the world keeps coming a little closer.",
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/dead-dead-demons-dededede-destru",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Alice in Borderland",
+   "also": [
+    "今際の国のアリス",
+    "Imawa no Kuni no Alice"
+   ],
+   "authors": [
+    "Haro Aso"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Thriller",
+    "Science fiction",
+    "Action"
+   ],
+   "line": "An empty city, and a game you have to win to live another day.",
+   "about": "Arisu is tired of school and of thinking about his future, and spends his time with his friends Karube and Chota. After a strange burst of fireworks they find themselves in a city without people. Whoever is still there must play games marked with playing cards, and losing means death.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/alice-in-borderland",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dorohedoro",
+   "also": [
+    "ドロヘドロ"
+   ],
+   "authors": [
+    "Q Hayashida"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Fantasy",
+    "Horror",
+    "Action",
+    "Comedy"
+   ],
+   "line": "A man with a lizard's head is looking for the sorcerer who did it.",
+   "about": "Caiman lives in the Hole, a grimy city where sorcerers come to practice on people. One of them left him with a reptile's head and no memory. With his friend Nikaido, who runs a gyoza restaurant, he hunts sorcerers and lets the man inside his mouth take a look at each one.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/dorohedoro",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Tomie",
+   "also": [
+    "富江",
+    "Tomie: Complete Deluxe Edition"
+   ],
+   "authors": [
+    "Junji Ito"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Horror",
+    "Supernatural"
+   ],
+   "line": "However often she is killed, she comes back, and someone falls for her again.",
+   "about": "Tomie is a beautiful girl, and men become so obsessed with her that they want her dead. The first story begins in a school class that mourns her, when the door opens and she walks in. Each chapter shows other people who cross her path.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/tomie",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Drifting Classroom",
+   "also": [
+    "漂流教室",
+    "Hyōryū Kyōshitsu",
+    "The Drifting Classroom: Perfect Edition"
+   ],
+   "authors": [
+    "Kazuo Umezz"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Horror",
+    "Science fiction",
+    "Thriller"
+   ],
+   "line": "A whole school vanishes, and outside the gate there is only desert.",
+   "about": "Sho leaves home after a fight with his mother. That morning a tremor shakes his primary school, and when it stops, the city around it is gone. The children and their teachers have little food and no way to call for help, and fear spreads quickly.",
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/drifting-classroom-perfect-edition",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Bloom Into You",
+   "also": [
+    "やがて君になる",
+    "Yagate Kimi ni Naru"
+   ],
+   "authors": [
+    "Nio Nakatani"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Romance",
+    "School",
+    "Drama"
+   ],
+   "line": "She waits to feel what the love songs promise. Someone else feels it first.",
+   "about": "When a boy told Yuu that he liked her, she felt nothing at all, and that worries her. At her new school she meets Nanami, an older student who turns everybody down, and hopes to have found someone like herself. Then Nanami says that she is falling in love with her.",
+   "places": [
+    {
+     "url": "https://sevenseasentertainment.com/series/bloom-into-you/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Blue Giant",
+   "also": [
+    "BLUE GIANT",
+    "ブルージャイアント"
+   ],
+   "authors": [
+    "Shinichi Ishizuka"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Drama",
+    "Slice of life"
+   ],
+   "line": "A boy in Sendai hears jazz once and decides to be the best in the world.",
+   "about": "Dai Miyamoto plays basketball at school and has no special plans. After a jazz concert he can think of nothing else, so he takes a saxophone to the river and teaches himself, in the heat and in the snow. He cannot read music, and he is completely sure that he will be the greatest.",
+   "places": [
+    {
+     "url": "https://sevenseasentertainment.com/series/blue-giant/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Akane-banashi",
+   "also": [
+    "あかね噺"
+   ],
+   "authors": [
+    "Yuki Suenaga",
+    "Takamasa Moue"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Drama",
+    "Comedy",
+    "Slice of life"
+   ],
+   "line": "Her father was thrown off the stage. She will take his art to the top.",
+   "about": "Rakugo is the Japanese art of telling a whole funny story alone, sitting on a cushion. Akane's father is about to reach its highest rank when a master expels him and everyone else who took the test. Years later she joins the same school to show that his art was good.",
+   "finished": false,
+   "places": [
+    {
+     "url": "https://www.viz.com/shonenjump/chapters/akane-banashi",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Urusei Yatsura",
+   "also": [
+    "うる星やつら",
+    "Lum"
+   ],
+   "authors": [
+    "Rumiko Takahashi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Comedy",
+    "Science fiction",
+    "Romance"
+   ],
+   "line": "He saves Earth in a game of tag and gets an alien fiancée by mistake.",
+   "about": "Aliens will leave Earth alone if one human, chosen at random, can grab the horns of their princess Lum. The choice falls on Ataru, the unluckiest and most girl-crazy boy in Japan. He wins, says the wrong thing, and Lum moves in because she thinks he has proposed.",
+   "finished": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/urusei-yatsura",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Red River",
+   "also": [
+    "天は赤い河のほとり",
+    "Sora wa Akai Kawa no Hotori",
+    "Anatolia Story"
+   ],
+   "authors": [
+    "Chie Shinohara"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Romance",
+    "Historical",
+    "Fantasy",
+    "Adventure"
+   ],
+   "line": "A Japanese schoolgirl is pulled through the water into the Hittite empire.",
+   "about": "Yuri has just had her first kiss when hands start to reach for her out of the water. She comes up in Hattusa, more than three thousand years ago, where the queen needs her blood for a curse. Prince Kail hides her by saying that she belongs to him, and the way home has to wait.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://www.viz.com/vizmanga/chapters/red-river",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Grandmaster of Demonic Cultivation: Mo Dao Zu Shi",
+   "also": [
+    "魔道祖师",
+    "Mo Dao Zu Shi",
+    "The Grandmaster of Demonic Cultivation"
+   ],
+   "authors": [
+    "Mo Xiang Tong Xiu",
+    "Luo Di Cheng Qiu"
+   ],
+   "kind": "manhua",
+   "genres": [
+    "Fantasy",
+    "Mystery",
+    "Supernatural",
+    "Romance"
+   ],
+   "line": "The man everyone was glad to see dead wakes up in somebody else's body.",
+   "about": "Wei Wuxian used a forbidden way to command the dead, and the great clans joined forces against him. Thirteen years after his death, a desperate young man gives up his own body to bring him back. A strange case soon leads him to Lan Wangji, the upright swordsman he knew in his first life.",
+   "places": [
+    {
+     "url": "https://sevenseasentertainment.com/series/grandmaster-of-demonic-cultivation-mo-dao-zu-shi-the-comic-manhua/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "Dinghai Fusheng Records",
+   "also": [
+    "定海浮生录",
+    "Dinghai Fusheng Lu"
+   ],
+   "authors": [
+    "Fei Tian Ye Xiang",
+    "LV FEI",
+    "Qian Er Bai"
+   ],
+   "kind": "manhua",
+   "genres": [
+    "Fantasy",
+    "Historical",
+    "Adventure",
+    "Romance"
+   ],
+   "line": "The last exorcist has four years to live and a world to set right.",
+   "about": "China in the fourth century is torn between warring kingdoms, and magic has vanished from the world. Chen Xing is the only exorcist left and knows that he will not live past twenty. He goes looking for the warrior who is meant to protect him, and finds Xiang Shu as a prisoner in a city at war.",
+   "places": [
+    {
+     "url": "https://sevenseasentertainment.com/series/dinghai-fusheng-records-the-comic-manhua/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "I Ship My Rival x Me",
+   "also": [
+    "我和我对家",
+    "Wo He Wo Duijia"
+   ],
+   "authors": [
+    "PEPA",
+    "Qualia"
+   ],
+   "kind": "manhua",
+   "genres": [
+    "Romance",
+    "Comedy"
+   ],
+   "line": "He looks up what fans write about him and his rival, and cannot stop reading.",
+   "about": "Wei Yanzi and Gu Yiliang started acting at the same time, but Gu became the star, and his fans have little kindness for Wei. Then Wei comes across people online who are sure that the two of them are secretly in love. He is horrified at first, and soon he is reading along.",
+   "places": [
+    {
+     "url": "https://sevenseasentertainment.com/series/i-ship-my-rival-x-me-the-comic-manhua/",
+     "language": "en"
+    }
+   ]
+  },
+  {
+   "title": "The Flowers of Evil",
+   "also": [
+    "惡の華",
+    "Aku no Hana"
+   ],
+   "authors": [
+    "Shuzo Oshimi"
+   ],
+   "kind": "manga",
+   "genres": [
+    "Drama",
+    "School",
+    "Thriller"
+   ],
+   "line": "He stole her gym clothes. Another girl saw it, and she wants something.",
+   "about": "Kasuga reads Baudelaire and feels out of place in his small town. On an impulse he takes the gym clothes of Saeki, the classmate he adores. Nakamura, who sits behind him, has seen it, and the price for her silence is that he does what she says.",
+   "finished": true,
+   "mature": true,
+   "places": [
+    {
+     "url": "https://kodansha.us/series/the-flowers-of-evil/",
+     "language": "en"
+    }
+   ]
+  }
+ ]
+}

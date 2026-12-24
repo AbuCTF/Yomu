@@ -15,6 +15,8 @@
 
 A chapter from a source is a row in the library like any other. Its state is AWAY until all of it is on the phone. `Downloads` brings the two sides together: the engine knows which page of which chapter is here, and the library knows the series and what was read.
 
+Before anybody searches, the search tab shows the comics that Yomu knows from the start. `Shelf` in `sources/` reads them from a list inside the app, together with well-known titles that can't be downloaded, so both are there without internet. Covers and pages come from the comics' own sites, and a cover only when it is in sight. How the list is made is in [scripts/shelf](../scripts/shelf/README.md).
+
 1. `Finder` asks every source at once, 600 ms after the last letter. One that is slow or off says so on its own line and holds up nobody.
 2. `Downloads.look` asks for the chapters of one series, and the sheet shows what they are and how large. A source that doesn't say its comics may be downloaded gets no button.
 3. `Downloads.take` writes the series and all its chapters into the library, and hands the chosen ones to the engine. A series of the same title that so far only had files goes on with the source: a chapter that is here as a file isn't fetched again.

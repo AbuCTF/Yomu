@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -18,7 +19,7 @@ import yomu.source.PageRef
 
 /** Covers of series that aren't in the library. The files are named by a hash, because an address can hold a key. */
 class SourcePictures(private val folder: File, private val load: suspend (PageRef) -> ByteArray?) {
-    private val memory = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
+    private val memory = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val atOnce = Semaphore(4)
@@ -62,13 +63,14 @@ class SourcePictures(private val folder: File, private val load: suspend (PageRe
     private fun name(ref: PageRef) = MessageDigest.getInstance("SHA-256").digest(ref.url.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val WIDTH = 200
+        const val WIDTH = 320
         const val MOST = 400
     }
 }
 
 @Composable
-fun SourcePictures.picture(ref: PageRef?): ImageBitmap? {
+fun SourcePictures.picture(ref: PageRef?): ImageBitmap? = key(ref) {
+    // With a state of its own for each address, one series never has the cover of another while it waits for its own.
     val picture by produceState(ref?.let(::inMemory), ref) { value = ref?.let { get(it) } }
-    return picture
+    picture
 }

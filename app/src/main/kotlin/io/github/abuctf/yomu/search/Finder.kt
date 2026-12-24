@@ -27,12 +27,14 @@ import yomu.source.Problem
 import yomu.source.SeriesCard
 import yomu.source.SourceException
 import yomu.sources.search.SearchState
+import yomu.sources.search.KnownTitle
+import yomu.sources.search.OwnTitles
 import yomu.sources.search.TitleLookup
 import yomu.sources.search.TitleSearch
 
 /** What is being looked for. It outlives the screen, so that the results are still there after a look at one of them. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Finder(private val downloads: Downloads, private val settings: Settings, private val scope: CoroutineScope, private val lookup: TitleLookup) {
+class Finder(private val downloads: Downloads, private val settings: Settings, private val scope: CoroutineScope, private val lookup: TitleLookup, private val own: () -> List<KnownTitle> = { emptyList() }) {
     /** [now] is when somebody pressed Enter and doesn't want to wait for more letters. */
     private data class Typed(val words: String, val now: Boolean = false, val round: Int = 0)
 
@@ -46,7 +48,7 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         emitAll(
             flow {
                 downloads.start()
-                emitAll(TitleSearch(downloads.sources.all(), lookup.takeIf { asks }).search(what.words))
+                emitAll(TitleSearch(downloads.sources.all(), OwnTitles(lookup.takeIf { asks }, list = own)).search(what.words))
             }.flowOn(Dispatchers.Default),
         )
     }.stateIn(scope, SharingStarted.Lazily, null)

@@ -381,10 +381,10 @@ fun TopBar(title: String?, onBack: (() -> Unit)?, modifier: Modifier = Modifier,
 
 /** A cover, or the title on a plain ground while there is none. */
 @Composable
-fun Cover(picture: androidx.compose.ui.graphics.ImageBitmap?, title: String, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
-    Box(modifier.clip(shape).background(ink.raised), contentAlignment = Alignment.BottomStart) {
+fun Cover(picture: androidx.compose.ui.graphics.ImageBitmap?, title: String, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp), whole: Boolean = false, around: Color? = null) {
+    Box(modifier.clip(shape).background(around ?: ink.raised), contentAlignment = Alignment.BottomStart) {
         if (picture != null) {
-            androidx.compose.foundation.Image(picture, null, Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            androidx.compose.foundation.Image(picture, null, Modifier.matchParentSize(), contentScale = if (whole) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
         } else {
             Text(title, Type.cover, ink.third, Modifier.padding(12.dp).clearAndSetSemantics {}, lines = 4)
         }

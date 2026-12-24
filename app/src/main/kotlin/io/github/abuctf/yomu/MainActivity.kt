@@ -69,17 +69,22 @@ import io.github.abuctf.yomu.look.hasTwoSides
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
+import io.github.abuctf.yomu.search.ComicScreen
+import io.github.abuctf.yomu.search.KnownScreen
 import io.github.abuctf.yomu.search.Pick
 import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
 import io.github.abuctf.yomu.search.SourceScreen
 import io.github.abuctf.yomu.settings.SettingsScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import yomu.source.SeriesKey
 
 @Serializable data object ToLibrary : NavKey
 @Serializable data object ToSearch : NavKey
@@ -96,6 +101,8 @@ import kotlinx.serialization.Serializable
 
 /** All the series of one source. */
 @Serializable data class ToSource(val id: String) : NavKey
+@Serializable data object ToKnown : NavKey
+@Serializable data class ToComic(val source: String, val series: String) : NavKey
 
 /** A new server, or signing in to one again. */
 @Serializable data class ToServer(val id: String? = null) : NavKey
@@ -158,6 +165,8 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
         notice?.onGone?.invoke()
         notice = new
     }
+    // The list of free comics is read while nobody waits for it.
+    LaunchedEffect(graph) { withContext(Dispatchers.IO) { graph.shelf.sources } }
     LaunchedEffect(graph) { graph.isFull.collect { show(Notice("Your phone is full. Free some room and try again.")) } }
     // Each time someone comes back to the app, there may be new chapters in the folders. Not more than once in a minute.
     var lookedAt by remember { mutableLongStateOf(0L) }
@@ -268,7 +277,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                         }
                     }
                     entry<ToSearch> {
-                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onPick = { go(ToPick()) }, onNotice = ::show) }
+                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onKnown = { go(ToKnown) }, onPick = { go(ToPick()) }, onNotice = ::show) }
                     }
                     entry<ToDownloads> {
                         TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
@@ -278,6 +287,8 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                             LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, onPick = { go(ToPick(it)) }, open = key.id, onBeside = { beside = it })
                         } else SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onPick = { go(ToPick(key.id)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show)
                     }
+                    entry<ToKnown> { KnownScreen(graph, onBack = { back() }) }
+                    entry<ToComic> { key -> ComicScreen(graph, SeriesKey(key.source, key.series), toSeries, toServer, onPick = { go(ToPick()) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onPick = { go(ToPick()) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToServer> { key ->
                         ServerScreen(

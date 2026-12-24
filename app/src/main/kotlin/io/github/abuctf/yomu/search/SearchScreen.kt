@@ -1,6 +1,5 @@
 package io.github.abuctf.yomu.search
 
-import android.content.ActivityNotFoundException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,9 +40,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +60,7 @@ import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.library.AddSheet
 import io.github.abuctf.yomu.library.IconRow
+import io.github.abuctf.yomu.library.coverWidth
 import io.github.abuctf.yomu.library.rememberAdd
 import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.Button
@@ -72,41 +75,58 @@ import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.safeArea
+import kotlinx.coroutines.launch
 import yomu.source.Problem
 import yomu.source.SeriesCard
+import yomu.source.SeriesKey
 import yomu.sources.search.Failed
+import yomu.sources.search.KnownTitle
 import yomu.sources.search.NotHere
+import yomu.sources.search.OwnTitles
 import yomu.sources.search.SearchState
+import yomu.sources.shelf.ShelfItem
 
 @Composable
-fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onPick: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onKnown: () -> Unit, onPick: () -> Unit, onNotice: (Notice) -> Unit) {
     val finder = graph.finder
     val words by finder.words.collectAsStateWithLifecycle()
     val state by finder.state.collectAsStateWithLifecycle()
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
     val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
-    val servers by remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(emptyList())
+    val servers = remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(null).value
     val opened by graph.downloads.sources.opened.collectAsStateWithLifecycle()
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
-    LaunchedEffect(graph) { graph.downloads.start() }
+    val free = freeComics(graph)
+    val known = if (free == null) 0 else graph.shelf.elsewhere.collectAsStateWithLifecycle().value.size
+    var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(graph) {
+        graph.downloads.start()
+        graph.scope.launch { graph.shelf.refresh() }
+    }
     fun look(source: String) {
         finder.forgetShelf()
         onSource(source)
     }
 
+    val onPhone = remember(origins) { origins.mapTo(HashSet()) { SeriesKey(it.source, it.series) } }
     val safe = safeArea()
     val side = LocalLayoutDirection.current
+    // As many covers side by side as in the library.
+    val across = with(LocalDensity.current) { ((minOf(LocalWindowInfo.current.containerSize.width.toDp(), 720.dp) - 24.dp) / (coverWidth() + 8.dp)).toInt().coerceAtLeast(1) }
     Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        SearchField(words, finder::type, Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
+        // The best answer is at the top, wherever somebody was before.
+        SearchField(words, { finder.type(it); list.requestScrollToItem(0) }, Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
             focus.clearFocus()
             finder.go()
         }
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
-            if (words.isBlank()) {
+            if (words.isNotBlank()) {
+                results(graph, state, words.trim(), shelf, origins, prefs.lookup, free.orEmpty(), onSeries, onServer, onComic)
+            } else if (free != null && servers != null) { // Not before all is there. What comes later would push what is already shown out of sight.
                 if (prefs.searches.isNotEmpty()) {
                     item(key = "recent") { Section("Recent", first = true) }
                     items(prefs.searches, key = { "s $it" }) { old ->
@@ -114,6 +134,7 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
                             Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) {
                                 focus.clearFocus()
                                 finder.go(old)
+                                list.requestScrollToItem(0)
                             }.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
                             Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
                         ) {
@@ -123,19 +144,25 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
                         }
                     }
                 }
-                item(key = "have") { Section("Already have the files?", first = prefs.searches.isEmpty()) }
-                item(key = "files") { IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images") { adding = true } }
-                item(key = "server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") { onServer(null) } }
-                item(key = "look") { Section("Look around") }
+                // Said before the first search. Later it is at the end.
+                if (prefs.lookup && prefs.searches.isEmpty()) item(key = "first") {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                        Text("What you type also goes to ${finder.lookupName}, for other names and official links", Type.small, ink.second, Modifier.weight(1f))
+                        Button("Don’t ask", kind = ButtonKind.QUIET, height = 40.dp) { graph.settings.change { it.copy(lookup = false) } }
+                    }
+                }
+                if (servers.isNotEmpty()) item(key = "look") { Section("Your servers", first = prefs.searches.isEmpty()) }
                 items(servers, key = { "v ${it.id}" }) { server ->
                     // Right after the start nobody has looked yet, and then nothing is wrong with it.
                     val open = opened?.contains(server.id) != false
                     IconRow(Icons.server, server.name, if (open) "${server.kind.label}, ${server.host}" else "Sign in again", needsYou = !open) { if (open) look(server.id) else onServer(server.id) }
                 }
-                items(graph.downloads.sources.everybodys, key = { "o ${it.id}" }) { source -> IconRow(Icons.book, source.name, "Free to read and to copy") { look(source.id) } }
+                freeComics(graph, free, genre, across, onPhone, onGenre = { genre = it }, onOpen = onComic)
+                if (known > 0) item(key = "known") { IconRow(Icons.link, "$known well-known titles", "What they are about, and where they are officially published", onClick = onKnown) }
+                item(key = "have") { Section("Already have the files?") }
+                item(key = "files") { IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images") { adding = true } }
+                item(key = "server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") { onServer(null) } }
                 item(key = "asks") { Asks(graph, prefs.lookup) }
-            } else {
-                results(graph, state, words.trim(), shelf, origins, prefs.lookup, onSeries, onServer)
             }
         }
     }
@@ -149,7 +176,7 @@ private fun Asks(graph: Graph, on: Boolean) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp), Arrangement.spacedBy(8.dp)) {
         val name = graph.finder.lookupName
         Text(
-            if (on) "Yomu looks on your servers and in comics that are free to copy. What you type also goes to $name, which knows the other names of a title and where it is published." else "Yomu looks on your servers and in comics that are free to copy. $name isn’t asked, so there are no official links.",
+            if (on) "Yomu looks on your servers and in comics that are free to copy. What you type also goes to $name, which knows the other names of a title and where it is published." else "Yomu looks on your servers, in comics that are free to copy and in its own list of well-known titles. $name isn’t asked.",
             Type.small, ink.second,
         )
         Button(if (on) "Don’t ask $name" else "Ask $name too", kind = ButtonKind.QUIET, height = 40.dp) { graph.settings.change { it.copy(lookup = !on) } }
@@ -177,7 +204,7 @@ private fun SearchField(words: String, onWords: (String) -> Unit, modifier: Modi
 private fun Section(title: String, first: Boolean = false) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (first) 12.dp else 28.dp, bottom = 12.dp))
 
 private fun LazyListScope.results(
-    graph: Graph, state: SearchState?, words: String, shelf: List<SeriesRow>, origins: List<Origin>, asks: Boolean, onSeries: (Long) -> Unit, onServer: (String?) -> Unit,
+    graph: Graph, state: SearchState?, words: String, shelf: List<SeriesRow>, origins: List<Origin>, asks: Boolean, free: List<ShelfItem>, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onComic: (SeriesKey) -> Unit,
 ) {
     val byOrigin = origins.associateBy { it.source to it.series }
     val byId = shelf.associateBy { it.series.id }
@@ -198,7 +225,10 @@ private fun LazyListScope.results(
             val names = places.map { it.sourceName }.distinct()
             val from = names.first() + if (names.size > 1) ", also on ${names.drop(1).joinToString(" and ")}" else ""
             val card = places.first().card
-            OfferRow(graph, card, card.chapterCount, from, Modifier.animateItem()) {
+            // One that Yomu knows from the start has a page about it, with its license.
+            val comic = free.firstOrNull { it.key == card.key }
+            val open = if (comic == null || places.size > 1) null else ({ graph.finder.remember(); onComic(card.key) })
+            OfferRow(graph, card, card.chapterCount, from, Modifier.animateItem(), comic, open) {
                 graph.finder.remember()
                 graph.finder.choose(card, places.map { it.card })
             }
@@ -217,7 +247,7 @@ private fun LazyListScope.results(
                 Text("Here is where it is officially published. These open in your browser.", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
             }
         }
-        items(elsewhere, key = { "n ${it.title.id}" }) { ElsewhereRow(it, Modifier.animateItem()) }
+        items(elsewhere, key = { "n ${it.title.id}" }) { ElsewhereRow(it.title, Modifier.animateItem()) }
     }
     if (state?.done == true && own.isEmpty() && found.isEmpty() && elsewhere.isEmpty() && state.failed.isEmpty()) {
         item(key = "none") {
@@ -228,12 +258,12 @@ private fun LazyListScope.results(
         }
         item(key = "none server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") { onServer(null) } }
     }
-    state?.credit?.takeIf { asks && elsewhere.isNotEmpty() }?.let { credit -> item(key = "credit") { Text(credit, Type.tiny, ink.third, Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) } }
+    state?.credit?.takeIf { asks && it.isNotEmpty() && elsewhere.any { hit -> !OwnTitles.isOwn(hit.title) } }?.let { credit -> item(key = "credit") { Text(credit, Type.tiny, ink.third, Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) } }
 }
 
 @Composable
-fun OfferRow(graph: Graph, card: SeriesCard, count: Int?, from: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    ResultRow(graph.pictures.picture(card.cover), card.title, count?.let { chapters(it, card.finished) }, from, modifier, onClick) {
+fun OfferRow(graph: Graph, card: SeriesCard, count: Int?, from: String?, modifier: Modifier = Modifier, comic: ShelfItem? = null, onOpen: (() -> Unit)? = null, onClick: () -> Unit) {
+    ResultRow(graph.pictures.picture(card.cover ?: comic?.cover?.page), card.title, count?.let { chapterWords(it, card.finished) }, from, modifier, onOpen ?: onClick, comic) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "Download ${card.title}" }, Alignment.Center) { Icon(Icons.download) }
     }
 }
@@ -241,7 +271,7 @@ fun OfferRow(graph: Graph, card: SeriesCard, count: Int?, from: String?, modifie
 @Composable
 fun OwnRow(graph: Graph, row: SeriesRow, from: String, finished: Boolean?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val covers = graph.library.covers
-    ResultRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, chapters(row.total, finished), from, modifier, onClick) {
+    ResultRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, chapterWords(row.total, finished), from, modifier, onClick) {
         Column(Modifier.width(56.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             if (row.ready > 0) ReadyMark(description = null) else Icon(Icons.right, color = ink.third)
             if (row.ready > 0) Text("${row.ready} ready", Type.tiny, ink.ready, lines = 1)
@@ -249,16 +279,16 @@ fun OwnRow(graph: Graph, row: SeriesRow, from: String, finished: Boolean?, modif
     }
 }
 
-private fun chapters(count: Int, finished: Boolean?) = countWords(count, "chapter") + when (finished) {
+internal fun chapterWords(count: Int, finished: Boolean?) = countWords(count, "chapter") + when (finished) {
     true -> ", finished"
     false -> ", ongoing"
     null -> ""
 }
 
 @Composable
-private fun ResultRow(cover: ImageBitmap?, title: String, line: String?, from: String?, modifier: Modifier, onClick: () -> Unit, end: @Composable () -> Unit) {
+private fun ResultRow(cover: ImageBitmap?, title: String, line: String?, from: String?, modifier: Modifier, onClick: () -> Unit, comic: ShelfItem? = null, end: @Composable () -> Unit) {
     Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
+        Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f), whole = comic?.mayCrop == false, around = comic?.around)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, Type.strong, lines = 2)
             if (line != null) Text(line, Type.small, ink.second, lines = 2)
@@ -282,25 +312,19 @@ private fun FailedCard(failed: Failed, modifier: Modifier, onSignIn: () -> Unit,
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ElsewhereRow(hit: NotHere, modifier: Modifier) {
+fun ElsewhereRow(title: KnownTitle, modifier: Modifier = Modifier) {
     val browser = LocalUriHandler.current
-    val title = hit.title
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(2.dp)) {
         Text(title.title, Type.strong, lines = 2)
         title.original?.takeIf { it != title.title }?.let { Text(it, Type.small, ink.second, lines = 1) }
+        title.line?.let { Text(it, Type.small, ink.second, lines = 3) }
+        if (title.mature) Text("Not for children", Type.tiny, ink.third)
         // One link to each place, in the phone's language or else in English.
         val language = LocalConfiguration.current.locales[0].language
         val places = title.places.sortedBy { if (it.language?.substringBefore('-') == language) 0 else if (it.language?.startsWith("en") == true) 1 else 2 }.distinctBy { it.name }.take(4)
         if (places.isEmpty()) Text("No official link found", Type.small, ink.third)
         else FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            for (place in places) Button(place.name, icon = Icons.link, kind = ButtonKind.QUIET, height = 40.dp) {
-                try {
-                    browser.openUri(place.url)
-                } catch (_: IllegalArgumentException) {
-                    // No browser on this phone.
-                } catch (_: ActivityNotFoundException) {
-                }
-            }
+            for (place in places) Button(place.name, icon = Icons.link, kind = ButtonKind.QUIET, height = 40.dp) { browser.show(place.url) }
         }
     }
 }

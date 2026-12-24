@@ -131,7 +131,7 @@ private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onR
     val shelf = loaded ?: return Box(Modifier.fillMaxSize().background(ink.ground))
     val safe = safeArea()
     if (shelf.isEmpty()) {
-        EmptyLibrary(looking, safe, onSearch, onServer, onFiles = { ask = Ask.ADD }, onSettings)
+        EmptyLibrary(looking, safe, onSearch, onFree = { graph.finder.type(""); onSearch() }, onServer, onFiles = { ask = Ask.ADD }, onSettings)
         if (ask == Ask.ADD) AddSheet(add) { ask = Ask.NOTHING }
         return
     }
@@ -183,7 +183,7 @@ private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onR
 
 /** Two covers across on a small phone, three on a usual one, five or more on a tablet. Large text needs wider ones. */
 @Composable
-private fun coverWidth(): Dp = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+internal fun coverWidth(): Dp = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
 
 private val Filter.label get() = when (this) {
     Filter.ALL -> "All"
@@ -303,7 +303,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, modifier: Modifier, onClick
 }
 
 @Composable
-private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onSearch: () -> Unit, onServer: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
+private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onSearch: () -> Unit, onFree: () -> Unit, onServer: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
     val side = LocalLayoutDirection.current
     Column(
         Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState())
@@ -337,6 +337,7 @@ private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onSearch: () -> Uni
             Button("Search for a title", Modifier.fillMaxWidth(), Icons.search, height = 56.dp, onClick = onSearch)
         }
         Column(Modifier.widthIn(max = 560.dp)) {
+            IconRow(Icons.book, "Free comics", "Pick one to download, no sign-in needed", onClick = onFree)
             IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images", onClick = onFiles)
             IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address", onClick = onServer)
         }

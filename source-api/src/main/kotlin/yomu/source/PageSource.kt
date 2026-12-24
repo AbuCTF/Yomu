@@ -16,6 +16,9 @@ interface PageSource {
      * A chapter that may not be downloaded throws [Problem.NOT_ALLOWED], so no page of it is ever handed out.
      */
     suspend fun pages(chapter: ChapterKey): List<PageRef>
+
+    /** True for a chapter that came inside the app. Its pages need no connection, so nothing has to wait for one. */
+    fun isInside(chapter: ChapterKey): Boolean = false
 }
 
 /**

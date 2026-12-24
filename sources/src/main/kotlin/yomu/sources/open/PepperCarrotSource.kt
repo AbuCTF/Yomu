@@ -1,5 +1,6 @@
 package yomu.sources.open
 
+import java.io.IOException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -53,7 +54,8 @@ class PepperCarrotSource(
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         val words = query.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it != "and" }
         if (words.isEmpty() || !words.all { word -> SEARCH_WORDS.any { it.startsWith(word) } }) return Paged(emptyList())
-        return browse()
+        // It is found without internet too. How many episodes there are is known later.
+        return try { browse() } catch (_: IOException) { Paged(languages.map { card(it, emptyList()).copy(chapterCount = null) }) }
     }
 
     override suspend fun series(key: SeriesKey): Series = Series(

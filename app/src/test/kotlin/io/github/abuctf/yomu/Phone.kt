@@ -6,12 +6,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.KeyEvent
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -23,6 +26,7 @@ import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.look.Look
 import java.io.Closeable
 import java.io.File
@@ -37,6 +41,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.robolectric.RuntimeEnvironment
 import yomu.source.ChapterSource
+import yomu.sources.ServerKind
 
 /** The app with a graph that a test gives it. */
 class TestApp : YomuApp() {
@@ -52,13 +57,13 @@ class TestApp : YomuApp() {
 
 /** The whole app on a phone of any size, with the comics that are in [card]. */
 @OptIn(ExperimentalRoborazziApi::class)
-class Phone(private val compose: ComposeTestRule, val card: File, vararg sources: ChapterSource) : Closeable {
+class Phone(private val compose: ComposeTestRule, val card: File, vararg sources: ChapterSource, free: (String) -> java.io.InputStream? = { null }) : Closeable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val db = Db.inMemory(context)
     val hardware = TestHardware(File(card.parentFile, "chapters").apply { mkdirs() })
     val lookup = TestLookup()
-    val graph = testGraph(context, db, scope, hardware, *sources, lookup = lookup)
+    val graph = testGraph(context, db, scope, hardware, *sources, lookup = lookup, free = free)
     private var scenario: ActivityScenario<MainActivity>? = null
 
     fun size(width: Int, height: Int, text: Float = 1f, look: Look = Look.NIGHT, language: String = "en") {
@@ -185,6 +190,15 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         compose.onAllNodesWithContentDescription(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     fun waitFor(text: String) = compose.waitUntil(10_000) { sees(text) }
+
+    /** As if somebody had added [source] as a server of their own. */
+    fun connect(source: TestSource) = runBlocking { db.downloads().save(Server(source.id, ServerKind.KOMGA, source.name, "192.168.1.20", "", 0)) }
+
+    /** For what is further down in the list. */
+    fun scrollTo(text: String) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+        settle()
+    }
 
     fun shoot(name: String) {
         settle()

@@ -157,4 +157,70 @@ class MangaBakaLookupTest {
         assertTrue(lookup().find("  ").isEmpty())
         assertEquals(0, server.requestCount)
     }
+
+    private fun chart(body: String, kind: TitleKind? = TitleKind.MANHWA, cursor: String? = null, chart: Chart = Chart.POPULAR) = runBlocking {
+        answer(body)
+        lookup().chart(chart, kind, cursor)
+    }
+
+    @Test
+    fun `a chart asks for one kind in the order of its popularity, and for nothing adult`() {
+        chart("""{"data":[]}""")
+        val asked = server.takeRequest().url
+        assertEquals("/v1/series/search", asked.encodedPath)
+        assertEquals("manhwa", asked.queryParameter("type"))
+        assertEquals("popularity_asc", asked.queryParameter("sort_by"))
+        assertEquals(listOf("safe", "suggestive"), asked.queryParameterValues("content_rating"))
+        assertNull(asked.queryParameter("q"), "nothing that anybody typed")
+        chart("""{"data":[]}""", kind = null, cursor = "3", chart = Chart.RISING)
+        val next = server.takeRequest().url
+        assertEquals(listOf("trending_7d", "3", null), listOf("sort_by", "page", "type").map(next::queryParameter))
+    }
+
+    @Test
+    fun `a chart brings what a screen needs, in the older shape and in the newer one`() {
+        val old = """{"id":1,"type":"manhwa","title":"One","authors":["Ana","Ana"],"description":" What happens. ","genres":["action","slice_of_life"],"status":"releasing",
+            "cover":{"raw":{"url":"https://cdn.mangabaka.org/raw.jpg"},"x250":{"x1":"https://cdn.mangabaka.org/250.jpg"},"x350":{"x1":"https://cdn.mangabaka.org/350.jpg","x2":"https://cdn.mangabaka.org/700.jpg"}}}"""
+        val new = """{"id":2,"type":"manhwa","title":"Two","authors":[{"name":"Bo"}],"genres":[{"name":"Drama"}],"status":"completed","cover_url_template":"https://cdn.mangabaka.org/plain/w{width}/abc.{format}"}"""
+        val (one, two) = chart("""{"data":[$old,$new]}""").items
+        assertEquals(TitleKind.MANHWA, one.kind)
+        assertEquals(listOf("Ana"), one.authors)
+        assertEquals("What happens.", one.description)
+        assertEquals(listOf("Action", "Slice of life"), one.genres)
+        assertEquals(false to true, one.finished to two.finished)
+        assertEquals("https://cdn.mangabaka.org/350.jpg", one.cover?.url)
+        assertEquals("https://cdn.mangabaka.org/plain/w360/abc.jpg", two.cover?.url)
+        assertEquals(listOf("Bo") to listOf("Drama"), two.authors to two.genres)
+    }
+
+    @Test
+    fun `a cover from anywhere else isn't shown`() {
+        val covers = listOf("https://scans.example/c.jpg", "http://cdn.mangabaka.org/c.jpg", "https://mangabaka.org.example/c.jpg", "nonsense")
+        val hits = chart(covers.withIndex().joinToString(",", """{"data":[""", "]}") { (i, url) -> """{"id":$i,"title":"T$i","cover":{"raw":"$url"}}""" }).items
+        assertEquals(covers.size, hits.size)
+        assertTrue(hits.all { it.cover == null })
+    }
+
+    @Test
+    fun `should the service not understand the question, the answer is still of the right kind`() {
+        val hits = chart("""{"data":[{"id":1,"type":"manga","title":"A"},{"id":2,"type":"manhwa","title":"B"},{"id":3,"type":"manhwa","title":"C","content_rating":"erotica"},{"id":4,"title":"D"}]}""").items
+        assertEquals(listOf("B", "D"), hits.map { it.title })
+    }
+
+    @Test
+    fun `a chart goes on while pages are full, but not for ever`() {
+        val full = (1..25).joinToString(",", """{"data":[""", "]}") { """{"id":$it,"title":"T$it"}""" }
+        assertEquals("2", chart(full).next)
+        assertNull(chart(full, cursor = "20").next)
+        assertNull(chart("""{"data":[{"id":1,"title":"Last"}]}""").next)
+    }
+
+    @Test
+    fun `a chart that was just looked at isn't asked for again`() = runBlocking {
+        answer("""{"data":[{"id":1,"title":"A"}]}""")
+        val lookup = lookup()
+        lookup.chart(Chart.POPULAR, null)
+        assertEquals(1, lookup.chart(Chart.POPULAR, null).items.size)
+        assertEquals(1, server.requestCount)
+    }
 }

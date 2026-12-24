@@ -99,6 +99,18 @@ class SourceClient(
         throw SourceException(Problem.BROKEN, why, cause = e)
     }
 
+    /** Whether there is such a file, without fetching it. Null if the server does not say. */
+    internal suspend fun has(url: HttpUrl): Boolean? = try {
+        send(url, head = true)
+        true
+    } catch (e: SourceException) {
+        when (e.problem) {
+            Problem.GONE -> false
+            Problem.BUSY -> throw e
+            else -> null
+        }
+    }
+
     /** Returns 2xx, and 304 when [headers] asked for it. */
     suspend fun send(
         url: HttpUrl,
@@ -106,6 +118,7 @@ class SourceClient(
         accept: String? = null,
         headers: Map<String, String> = emptyMap(),
         maxBytes: Long = this.maxBytes,
+        head: Boolean = false,
     ): Reply = slots.withPermit {
         var at = url
         var hops = 0
@@ -116,6 +129,7 @@ class SourceClient(
                 headers.forEach { (name, value) -> header(name, value) }
                 if (accept != null) header("Accept", accept)
                 if (post != null) post(post.toRequestBody(JSON_TYPE))
+                if (head) head()
             }.build()
             val reply = http.newCall(request).await(maxBytes)
             if (reply.code !in REDIRECTS) {
@@ -209,7 +223,7 @@ private suspend fun Call.await(maxBytes: Long): SourceClient.Reply = suspendCanc
                     }
                     // Over HTTP/2 OkHttp does not notice a cut answer by itself.
                     val announced = it.body.contentLength()
-                    if (it.isSuccessful && announced != -1L && kept.size != announced) throw IOException("The answer was cut short")
+                    if (it.isSuccessful && it.request.method != "HEAD" && announced != -1L && kept.size != announced) throw IOException("The answer was cut short")
                     SourceClient.Reply(it.code, it.request.url, it, kept.readByteArray())
                 }
             }

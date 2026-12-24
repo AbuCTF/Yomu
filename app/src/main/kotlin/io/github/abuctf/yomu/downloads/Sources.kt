@@ -22,9 +22,12 @@ import yomu.sources.newServerId
 import yomu.sources.open
 
 /** The places Yomu can get comics from: servers that the user added, and comics whose makers let everybody copy them. */
-class Sources(private val dao: DownloadDao, private val vault: Vault, private val http: OkHttpClient, val everybodys: List<ChapterSource>, private val now: () -> Long = System::currentTimeMillis) {
+class Sources(private val dao: DownloadDao, private val vault: Vault, private val http: OkHttpClient, everybodys: () -> List<ChapterSource>, private val now: () -> Long = System::currentTimeMillis) {
+    /** The list of them is read from a file, so not before [load]. */
+    private val everybodys by lazy(everybodys)
+
     // The downloader looks into it from its own thread.
-    private val open = ConcurrentHashMap<String, ChapterSource>().apply { everybodys.associateByTo(this) { it.id } }
+    private val open = ConcurrentHashMap<String, ChapterSource>()
 
     val servers: Flow<List<Server>> = dao.serversFlow()
 
@@ -43,6 +46,7 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
     fun all(): List<ChapterSource> = open.values.sortedWith(compareBy({ source -> everybodys.any { it.id == source.id } }, { it.name.lowercase() }))
 
     suspend fun load() = withContext(Dispatchers.IO) {
+        for (source in everybodys) open.putIfAbsent(source.id, source)
         for (server in dao.servers()) if (!open.containsKey(server.id)) secretOf(server)?.let { secret -> runCatching { open[server.id] = connect(server.id, server.kind, server.name, secret) } }
         tell()
     }

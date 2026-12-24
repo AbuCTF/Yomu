@@ -30,6 +30,8 @@ import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.look.Chip
+import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -74,6 +76,7 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     val plan = remember(offer) { offer?.let { Plan.of(it, prefs.keep, prefs.ahead, prefs.newToo) } }
     val why = (now as? Finder.Chosen.Failed)?.why
     val signIn = (why as? SourceException)?.problem == Problem.SIGN_IN
+    val free = freeComics(graph)?.firstOrNull { it.key == now.card.key }
     DownloadSheet(
         now.card.title, graph.pictures.picture(now.card.cover), plan, why?.let { it.sourceWords() to if (signIn) "Sign in again" else "Try again" }, roomNow(graph), prefs.onlyWifi,
         onOnlyWifi = { on -> graph.settings.change { it.copy(onlyWifi = on) } },
@@ -88,8 +91,10 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
             onPick()
         },
         onTake = { keep, ahead, newToo -> if (offer != null) startDownload(graph, offer, keep, ahead, newToo, emptySet(), onSeries, onNotice) },
-        onClose = finder::drop,
+        onClose = finder::drop, whole = free?.mayCrop == false, around = free?.around,
     ) {
+        free?.series?.rights?.credit?.let { Text(it, Type.tiny, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) }
+        if (free?.mature == true) MatureNote(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         // The same title at several places. They are shown as one, and the user says from where.
         if (now.cards.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
             for (card in now.cards) Chip(graph.downloads.sources[card.key.source]?.name ?: card.title, card.key == now.card.key) { if (card.key != now.card.key) finder.choose(card, now.cards) }

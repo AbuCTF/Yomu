@@ -5,11 +5,18 @@ import io.github.abuctf.yomu.downloads.Hardware
 import io.github.abuctf.yomu.downloads.Vault
 import java.io.Closeable
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -38,6 +45,8 @@ import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.search.KnownTitle
 import yomu.sources.search.TitleLookup
+import yomu.sources.shelf.Inside
+import yomu.sources.shelf.Shelf
 
 /** A comic server on this computer. Its pages come over a real connection, and a test can spoil that connection. */
 class TestSource(override val id: String = "open-shelf", override val name: String = "Open Shelf", private val local: Boolean = false) : ChapterSource, Closeable {
@@ -136,7 +145,7 @@ class TestVault : Vault {
 }
 
 /** A phone's connection, disk and clock, with nothing in it that has to be waited for longer than a test wants to. */
-class TestHardware(val folder: File, val http: OkHttpClient = OkHttpClient()) {
+class TestHardware(val folder: File, var http: OkHttpClient = OkHttpClient()) {
     val net = MutableStateFlow(Net(online = true))
 
     /** How long until a page that its source has lost is asked for once more, and then given up. Only counts before the first download. */
@@ -165,8 +174,57 @@ class TestLookup : TitleLookup {
     }
 }
 
-fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup()): Graph =
-    Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), everybodys = { sources.toList() }, lookup = { lookup })
+/** @param free what is inside the app: the list of free comics, and their covers. Never the real list, because that leads to the internet. */
+fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup(), free: (String) -> InputStream? = { null }): Graph {
+    val inside = Inside(free)
+    phone.http = phone.http.newBuilder().addInterceptor(inside).build()
+    return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { Shelf(it, live = sources.toList(), inside = inside, addresses = emptyList()) }, lookup = { lookup })
+}
+
+/** A list of free comics as the app has it inside, for series of [source]. The covers are the drawn ones. */
+class TestShelf(source: ChapterSource, vararg comics: Comic) : (String) -> InputStream? {
+    class Comic(val title: String, val genres: List<String>, val chapters: Int, val license: String = "CC BY 4.0", val mature: Boolean = false, val about: String = "A courier carries one letter through a city that forgot the way to the sea. Nobody has told her who wrote it.")
+
+    private val list = buildJsonObject {
+        put("format", 1)
+        put("made", "2026-12-24T18:00:00Z")
+        putJsonArray("series") {
+            for (comic in comics) addJsonObject {
+                put("id", comic.title.lowercase().replace(' ', '-'))
+                put("title", comic.title)
+                put("place", source.id)
+                put("at", comic.title)
+                putJsonArray("authors") { add("Hana Seo") }
+                put("line", "One letter, and nobody who wrote it.")
+                put("about", comic.about)
+                putJsonArray("genres") { comic.genres.forEach { add(it) } }
+                put("finished", true)
+                put("permission", "license")
+                put("license", comic.license)
+                put("licenseUrl", "https://creativecommons.org/licenses/by/4.0/")
+                put("credit", "${comic.title} by Hana Seo, ${comic.license}")
+                put("statedAt", "https://example.org/about")
+                put("web", "https://example.org/")
+                put("chapters", comic.chapters)
+                put("mature", comic.mature)
+                putJsonObject("cover") {
+                    put("file", "covers/${comic.title}.jpg")
+                    put("color", "#1f2a44")
+                }
+            }
+        }
+        putJsonArray("elsewhere") {
+            for ((title, kind, address) in listOf(Triple("Tower of God", "manhwa", "https://www.webtoons.com/en/fantasy/tower-of-god/list?title_no=95"), Triple("One Piece", "manga", "https://www.viz.com/one-piece"))) addJsonObject {
+                put("title", title)
+                put("kind", kind)
+                put("line", "A line about it, in Yomu's own words.")
+                putJsonArray("places") { addJsonObject { put("url", address) } }
+            }
+        }
+    }.toString()
+
+    override fun invoke(path: String): InputStream? = if (path == "list.json") list.byteInputStream() else File("src/test", path).takeIf { path.startsWith("covers/") && it.exists() }?.inputStream()
+}
 
 /** A Komga server at home with one series of three chapters. Its list begins with a page of nothing but a series that was thrown away. */
 class TestKomga(private val pages: List<ByteArray>) : Closeable {

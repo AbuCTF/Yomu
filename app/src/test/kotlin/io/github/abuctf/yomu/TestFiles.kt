@@ -142,7 +142,8 @@ fun File.putCbz(name: String, vararg pages: Pair<String, ByteArray>): File = Fil
     val bytes = ByteArrayOutputStream()
     ZipOutputStream(bytes).use { zip ->
         for ((page, content) in pages) {
-            zip.putNextEntry(ZipEntry(page))
+            // Always the same time. Otherwise the same pages make another file two seconds later.
+            zip.putNextEntry(ZipEntry(page).apply { time = 1_700_000_000_000 })
             zip.write(content)
             zip.closeEntry()
         }

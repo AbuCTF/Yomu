@@ -7,18 +7,21 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import yomu.source.Limits
+import yomu.source.Paged
 import yomu.source.Problem
 import yomu.source.SourceException
 import yomu.sources.net.SourceClient
 
 /**
- * Titles and official links from MangaBaka (https://mangabaka.org). No account.
+ * Titles, official links and charts from MangaBaka (https://mangabaka.org). No account.
  *
  * Free for non-commercial and small open source apps that show the credit. It allows 30 searches a minute from one
  * connection and forbids collecting its catalog, so answers stay in memory only, for a day at most. It also forbids
@@ -31,7 +34,7 @@ class MangaBakaLookup(
     address: HttpUrl = "https://api.mangabaka.org/".toHttpUrl(),
     private val adult: Boolean = false,
     private val nanoTime: () -> Long = System::nanoTime,
-) : TitleLookup {
+) : TitleLookup, TitleCharts {
     override val name = "MangaBaka"
     override val credit = CREDIT
 
@@ -46,28 +49,45 @@ class MangaBakaLookup(
 
     override suspend fun find(words: String): List<KnownTitle> {
         if (words.isBlank()) return emptyList()
-        val key = titleKey(words)
-        return oneAtATime.withLock {
+        return ask(titleKey(words)) {
+            addQueryParameter("q", words.trim())
+            addQueryParameter("limit", "10")
+        }
+    }
+
+    override suspend fun chart(chart: Chart, kind: TitleKind?, cursor: String?): Paged<KnownTitle> {
+        val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val titles = ask("$chart $kind $page", unasked = true) {
+            if (kind != null) addQueryParameter("type", kind.name.lowercase())
+            // Popularity is a rank there, so the smallest number is the most popular.
+            addQueryParameter("sort_by", when (chart) { Chart.POPULAR -> "popularity_asc"; Chart.RISING -> "trending_7d"; Chart.BEST_RATED -> "score_desc" })
+            addQueryParameter("content_rating", "safe")
+            addQueryParameter("content_rating", "suggestive")
+            addQueryParameter("page", page.toString())
+            addQueryParameter("limit", "$PAGE")
+        }
+        // Should the service not know one of these words, it answers with anything.
+        val fitting = titles.filter { kind == null || it.kind == null || it.kind == kind }
+        return Paged(fitting, next = (page + 1).toString().takeIf { titles.size >= PAGE / 2 && page < PAGES })
+    }
+
+    /** @param unasked nobody typed for these, so only what may stand on a first screen */
+    private suspend fun ask(key: String, unasked: Boolean = false, question: HttpUrl.Builder.() -> Unit): List<KnownTitle> =
+        oneAtATime.withLock {
             seen[key]?.takeIf { nanoTime() - it.at < KEEP }?.let { return@withLock it.titles }
             val wait = nextAt?.let { it - nanoTime() } ?: 0
             // A long wait only comes from the service itself, after it said "too many".
             if (wait > 2 * GAP) throw SourceException(Problem.BUSY, "$name is busy", retryAfterMs = wait / 1_000_000)
             if (wait > 0) delay(wait / 1_000_000 + 1)
             nextAt = nanoTime() + GAP
-            val titles = ask(words.trim())
+            val titles = send(endpoint.newBuilder().apply(question).addQueryParameter("type_not", "novel").build(), unasked)
             seen.remove(key)
             seen[key] = Answer(titles, nanoTime())
             if (seen.size > 50) seen.remove(seen.keys.first())
             titles
         }
-    }
 
-    private suspend fun ask(words: String): List<KnownTitle> {
-        val url = endpoint.newBuilder()
-            .addQueryParameter("q", words)
-            .addQueryParameter("type_not", "novel")
-            .addQueryParameter("limit", "10")
-            .build()
+    private suspend fun send(url: HttpUrl, unasked: Boolean): List<KnownTitle> {
         val reply = try {
             client.json(url, Results.serializer(), what = "the answer from $name")
         } catch (e: SourceException) {
@@ -75,7 +95,8 @@ class MangaBakaLookup(
             throw e
         }
         // One by one: a single odd entry must not cost the others.
-        return reply.data.mapNotNull { it.read(Record.serializer())?.known() }.distinctBy { it.id }
+        return reply.data.mapNotNull { it.read(Record.serializer()) }.filter { !unasked || it.rating != "erotica" && it.rating != "pornographic" }
+            .mapNotNull { it.known() }.distinctBy { it.id }
     }
 
     private fun Record.known(): KnownTitle? {
@@ -99,7 +120,29 @@ class MangaBakaLookup(
             places = links.mapNotNull { it.read(Link.serializer()) }
                 .mapNotNull { officialPlace(it.url, it.type, it.language) }.distinctBy { it.url },
             webUrl = id.toLongOrNull()?.let { "https://mangabaka.org/$it" },
+            kind = TitleKind.entries.firstOrNull { it.name.equals(type, ignoreCase = true) },
+            authors = authors.mapNotNull { it.words() }.distinct(),
+            description = description?.trim()?.ifEmpty { null },
+            genres = genres.mapNotNull { it.words() }.map { word -> word.replace('_', ' ').replaceFirstChar { it.titlecase() } }.distinct(),
+            finished = when (status) { "completed", "cancelled" -> true; "releasing", "hiatus", "upcoming" -> false; else -> null },
+            cover = (template?.replace("{width}", "$COVER")?.replace("{format}", "jpg") ?: cover?.picture())?.toHttpUrlOrNull()
+                // Only from the service itself. Whatever else stands there isn't its to give.
+                ?.takeIf { it.isHttps && (it.host.endsWith(".mangabaka.org") || it.host.endsWith(".mangabaka.dev")) }?.let(client::image),
         )
+    }
+
+    /** A name on its own, or an entry with one in it. */
+    private fun JsonElement.words(): String? = when (this) {
+        is JsonPrimitive -> contentOrNull
+        is JsonObject -> (this["name"] as? JsonPrimitive)?.contentOrNull
+        else -> null
+    }?.trim()?.ifEmpty { null }
+
+    /** The older answers have several sizes, one inside the other. A small one is enough. */
+    private fun JsonElement.picture(): String? = when (this) {
+        is JsonPrimitive -> contentOrNull
+        is JsonObject -> listOf("x350", "x250", "x150", "x1", "url", "raw").firstNotNullOfOrNull { this[it]?.picture() }
+        else -> null
     }
 
     private fun <T> JsonElement.read(type: KSerializer<T>): T? = runCatching { SourceClient.lenient.decodeFromJsonElement(type, this) }.getOrNull()
@@ -110,6 +153,15 @@ class MangaBakaLookup(
         /** Two seconds apart is 30 a minute. */
         private const val GAP = 2_000_000_000L
         private const val KEEP = 24L * 3600 * 1_000_000_000
+
+        /** The most it gives at once. */
+        private const val PAGE = 25
+
+        /** Enough to look around. Everything beyond would be collecting its catalog. */
+        private const val PAGES = 20
+
+        /** One of the widths it has. */
+        private const val COVER = 360
     }
 }
 
@@ -127,6 +179,12 @@ private class Record(
     @SerialName("romanized_title") val romanized: String? = null,
     val titles: List<JsonElement> = emptyList(),
     @SerialName("links_v2") val links: List<JsonElement> = emptyList(),
+    val authors: List<JsonElement> = emptyList(),
+    val description: String? = null,
+    val genres: List<JsonElement> = emptyList(),
+    val status: String? = null,
+    @SerialName("cover_url_template") val template: String? = null,
+    val cover: JsonElement? = null,
 )
 
 @Serializable

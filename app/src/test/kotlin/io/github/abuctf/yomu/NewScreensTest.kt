@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
@@ -43,7 +44,9 @@ class NewScreensTest {
     @Before
     fun setUp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
-        phone = Phone(compose, temporary.newFolder("Comics"), shelf, home)
+        val comics = listOf("Lantern Street" to "Mystery", "Salt Tower" to "Adventure", "Paper Tigers" to "Comedy", "Moss Kingdom" to "Fantasy", "Orbit Club" to "Science fiction", "Winter Line" to "Mystery", "Midnight Ramen" to "Everyday life", "Glass Harbor" to "Fantasy", "Kite Season" to "Everyday life", "The Lantern Courier" to "Fantasy")
+        val free = TestShelf(shelf, *comics.map { (title, genre) -> TestShelf.Comic(title, listOf(genre, "Adventure").distinct(), 6, if (title == "Winter Line") "CC BY-NC-ND 4.0" else "CC BY 4.0", mature = title == "Lantern Street") }.toTypedArray())
+        phone = Phone(compose, temporary.newFolder("Comics"), shelf, home, free = free)
         val strip = samplePages("The last letter")
         fun days(count: Int) = List(count) { "${it + 1}. ${listOf("The last letter", "The bridge is out", "The wrong address", "Rain on the roof")[it % 4]}" to strip.map { page -> page.named("$it") } }.toTypedArray()
         shelf.put("The Lantern Courier", *days(24))
@@ -105,6 +108,70 @@ class NewScreensTest {
         assertThat(phone.sees("lantern")).isTrue()
         phone.waitFor("In your library")
         phone.shoot("results-mine")
+    }
+
+    @Test
+    fun `a comic that Yomu knows from the start needs no search and no server`() {
+        shelf.put("Winter Line", "1. Snow" to samplePages("The last letter"))
+        phone.size(360, 800)
+        phone.start()
+        phone.shoot("library-empty")
+        phone.tap("Free comics")
+        phone.waitFor("Free to read")
+        // The covers are inside the app here.
+        repeat(20) { if (phone.graph.shelf.items.value.take(6).any { phone.graph.pictures.inMemory(it.cover!!.page) == null }) Thread.sleep(100) }
+        phone.shoot("free")
+        all("free")
+        compose.onNode(hasTextExactly("Mystery")).performClick()
+        phone.waitFor("Winter Line")
+        assertThat(phone.sees("Paper Tigers")).isFalse()
+        phone.tap("Lantern Street")
+        phone.waitFor("Its own site")
+        assertThat(phone.sees("Not for children")).isTrue()
+        assertThat(phone.sees("Lantern Street by Hana Seo, CC BY 4.0")).isTrue()
+        phone.shoot("comic")
+        all("comic")
+        phone.tap("Download")
+        phone.waitFor("All 6 chapters")
+        assertThat(phone.sees("Not for children")).isTrue()
+        phone.shoot("comic-sheet")
+        phone.tap("Download 6 chapters")
+        phone.waitFor("Downloading Lantern Street")
+        ready("Lantern Street", 6)
+        phone.waitFor("Open")
+        phone.shoot("comic-taken")
+        phone.back()
+        phone.waitFor("In your library")
+        // Found by its name, it leads to the same page.
+        phone.type("winter")
+        phone.waitFor("Winter Line")
+        phone.shoot("free-found")
+        phone.tap("Winter Line")
+        phone.waitFor("Its own site")
+    }
+
+    @Test
+    fun `a well-known title says where it is published, and has no download`() {
+        phone.lookup.titles.clear()
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Search")
+        phone.waitFor("Free to read")
+        phone.scrollTo("2 well-known titles")
+        phone.tap("2 well-known titles")
+        phone.waitFor("Tower of God")
+        phone.shoot("known")
+        all("known")
+        phone.tap("Manga")
+        assertThat(phone.sees("Tower of God")).isFalse()
+        assertThat(phone.sees("One Piece") && phone.sees("VIZ")).isTrue()
+        phone.back()
+        phone.type("tower of")
+        phone.waitFor("WEBTOON")
+        assertThat(phone.sees("Not available to download here")).isTrue()
+        // Nothing here came from the service.
+        assertThat(phone.sees("Titles and links from MangaBaka")).isFalse()
+        phone.shoot("known-found")
     }
 
     private fun ready(title: String, count: Int) = runBlocking {
@@ -172,6 +239,7 @@ class NewScreensTest {
         assertThat(phone.lookup.asked).contains("courier")
         phone.press("Clear")
         phone.lookup.asked.clear()
+        phone.scrollTo("Don’t ask MangaBaka")
         phone.tap("Don’t ask MangaBaka")
         phone.type("lantern")
         phone.waitFor("Lantern Street")
@@ -387,6 +455,7 @@ class NewScreensTest {
             phone.type("porter")
             phone.waitFor("Nothing found for")
             phone.press("Clear")
+            phone.scrollTo("Connect your own server")
             phone.tap("Connect your own server")
             phone.type(komga.address, into = "Address")
             phone.type(komga.key, into = "API key")
@@ -558,6 +627,7 @@ class NewScreensTest {
 
     @Test
     fun `looking around at a source`() {
+        phone.connect(home)
         phone.size(360, 800)
         phone.start()
         phone.tap("Search")

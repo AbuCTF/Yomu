@@ -37,10 +37,11 @@ import okhttp3.OkHttpClient
 import yomu.engine.Clock
 import yomu.engine.FileDisk
 import yomu.engine.HttpFetcher
-import yomu.source.ChapterSource
 import yomu.sources.open.PepperCarrotSource
 import yomu.sources.search.MangaBakaLookup
 import yomu.sources.search.TitleLookup
+import yomu.sources.shelf.Inside
+import yomu.sources.shelf.Shelf
 
 /** Everything that lives as long as the app does. */
 class Graph(
@@ -52,7 +53,9 @@ class Graph(
     /** Made only when something is downloaded or looked for. */
     hardware: (OkHttpClient) -> Hardware = { phone(context, it) },
     vault: Vault = PhoneVault(),
-    everybodys: (OkHttpClient) -> List<ChapterSource> = { listOf(PepperCarrotSource(it)) },
+    /** What is inside the app, and comes without a connection. */
+    inside: Inside = Inside(),
+    shelf: (OkHttpClient) -> Shelf = { Shelf(it, File(context.filesDir, "shelf"), live = listOf(PepperCarrotSource(it))) },
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
 ) {
     /** Something couldn't be written, because the phone is full. Whoever started it doesn't have to think of that. */
@@ -63,12 +66,15 @@ class Graph(
     private val files = ComicFiles(context)
     val library = Library(context, db, files, Covers(context), scope)
     val backup = Backup(db.library(), settings)
-    val http by lazy { OkHttpClient() }
+    val http by lazy { OkHttpClient.Builder().addInterceptor(inside).build() }
+
+    /** The comics that Yomu knows from the start. The first look at it reads the list, so not on the main thread. */
+    val shelf by lazy { shelf(http) }
     val downloads: Downloads by lazy {
-        Downloads(db, library, Sources(db.downloads(), vault, http, everybodys(http)), settings.prefs, scope, hardware(http))
+        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, scope, hardware(http))
     }
 
-    val finder by lazy { Finder(downloads, settings, scope, lookup(http)) }
+    val finder by lazy { Finder(downloads, settings, scope, lookup(http)) { this.shelf.elsewhere.value } }
     val pictures by lazy { SourcePictures(File(context.cacheDir, "covers")) { downloads.picture(it) } }
 
     /** True as soon as there is something that the downloader has to know of. Without that it isn't even made. */

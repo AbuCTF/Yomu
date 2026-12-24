@@ -5,6 +5,7 @@ The places Yomu can download chapters from. Plain Kotlin on the JVM, version 17,
 | Package | What it does |
 | --- | --- |
 | `yomu.sources` | `SavedServer.open()` makes a source from what the user typed |
+| `yomu.sources.shelf` | The comics that are there from the first start, with genres, covers and texts |
 | `yomu.sources.open` | Pepper&Carrot, CC BY 4.0, no account |
 | `yomu.sources.komga`, `.kavita`, `.opds` | A server the user signs in to |
 | `yomu.sources.cbz` | Opens CBZ and ZIP files and folders of pictures, damaged and hostile ones included |
@@ -25,6 +26,18 @@ search.search("solo leveling").collect { show(it) }
 openComic(file).use { comic -> comic.unpack(folder) { page -> check(page) } }
 ```
 
+The comics that come with the app:
+
+```kotlin
+val http = OkHttpClient.Builder().addInterceptor(Inside()).build()   // Inside: covers and chapters that are in the app
+val shelf = Shelf(http, File(filesDir, "shelf"), live = listOf(PepperCarrotSource(http)))
+shelf.items                                               // StateFlow<List<ShelfItem>>, in the order to show them
+shelf.genres()                                            // the most common one first
+shelf.elsewhere                                           // well-known titles, with official links and no download
+shelf.sources                                             // give these to the downloader and to TitleSearch
+shelf.refresh()                                           // when the screen opens. Looks for a newer list twice a day at most
+```
+
 ## What the app has to do
 
 - Allow plain `http` for servers the user adds. Most home servers have no certificate.
@@ -38,6 +51,20 @@ openComic(file).use { comic -> comic.unpack(folder) { page -> check(page) } }
 - Give `unpack` a folder without pages in it. It refuses one that has some, so a failed second try cannot spoil a finished chapter.
 - Run `openComic` and everything on its result off the main thread.
 
+## The shelf
+
+The list is a set of files in `src/main/resources/yomu/shelf`, made by [scripts/shelf](../scripts/shelf) from `picks.json`, which is written by hand. There is one source for each site, so a site that is down does not stop the others. A newer list can come from the branch `shelf` of the repository, without a new version of the app.
+
+- Touch `items` or `sources` for the first time off the main thread. It reads the list.
+- `cover.color` fills the place until the cover is there. Covers in the app need no connection. While `Picture.page.url` is an address at the comic's own site, ask for it only when it comes into sight.
+- `mayCrop` is false for licenses that allow no changes. Show such a cover whole, with the color around it.
+- `mature` is true for comics with hard subjects. Say so before the first chapter.
+- `chapterBytes` is null while nobody has measured the pages. Leave the size out then, do not guess.
+- `ChapterSource.isInside(chapter)` is true for a chapter whose pages are in the app. Take it without a connection and do not count it as mobile data.
+- `elsewhere` has no pictures on purpose. The covers belong to the publishers.
+
+`MangaBakaLookup` is also a `TitleCharts`: `chart(Chart.POPULAR, TitleKind.MANHWA)` gives popular titles with covers, live from MangaBaka. The same switch, the same credit and the same pace as for the search. Never save or ship those covers. Its parameter names come from the service's documentation and have not been tried live.
+
 ## What it cannot see
 
 - Komga leaves out a page without saying so when the file holds an empty or senseless picture. A chapter from there can then be complete by all Komga says and still miss a page. Kavita lists such a page, and it is refused.
@@ -46,6 +73,8 @@ openComic(file).use { comic -> comic.unpack(folder) { page -> check(page) } }
 ## Adding a source
 
 Only two kinds belong here: a server the user signs in to, and a comic whose rights holder says in public that it may be copied. The second kind records the license and the page that states it in `Rights`. No scan sites, no box for any link, nothing that gets around a lock on a file.
+
+A comic whose creator only has a website does not need a source of its own. It goes into `scripts/shelf/picks.json`: who made it, the license, the page that says so, a text in our own words, and the recipe that finds the pages. Nothing is shown without all of that.
 
 A new source gets a test class that runs `checkContract` against a fake server, plus the ways its real server can go wrong.
 
@@ -59,7 +88,7 @@ A new source gets a test class that runs `checkContract` against a fake server, 
 YOMU_KOMGA="http://127.0.0.1:25600 <key>" YOMU_KAVITA="http://127.0.0.1:5000 <key>" ./gradlew :sources:test --tests '*LiveServerTest'
 ```
 
-It passes with Komga 1.30.3 and Kavita 0.9.2, and with the OPDS catalogs of both. Pepper&Carrot and MangaBaka have not been tried live yet.
+It passes with Komga 1.30.3 and Kavita 0.9.2, and with the OPDS catalogs of both. `LiveShelfTest` in the app downloads a chapter of every free comic from its real site, and all of them arrived, except for two books that are too large for a test. MangaBaka has not been tried live yet.
 
 ## Libraries
 

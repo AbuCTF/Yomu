@@ -57,7 +57,7 @@ class Room(val free: Long, val bytesPerSecond: Long)
 @Composable
 fun DownloadSheet(
     title: String, cover: ImageBitmap?, plan: Plan?, trouble: Pair<String, String>?, room: Room, onlyWifi: Boolean,
-    onOnlyWifi: (Boolean) -> Unit, onTrouble: () -> Unit, onPick: () -> Unit, onTake: (keep: Keep, ahead: Int, newToo: Boolean) -> Unit, onClose: () -> Unit, more: @Composable () -> Unit = {},
+    onOnlyWifi: (Boolean) -> Unit, onTrouble: () -> Unit, onPick: () -> Unit, onTake: (keep: Keep, ahead: Int, newToo: Boolean) -> Unit, onClose: () -> Unit, whole: Boolean = false, around: Color? = null, more: @Composable () -> Unit = {},
 ) = Sheet(onClose) {
     // The plan changes while the sheet is open: a chapter arrives, or somebody takes another source. What was chosen stays.
     var keep by remember { mutableStateOf<Keep?>(null) }
@@ -65,7 +65,7 @@ fun DownloadSheet(
     var newToo by remember { mutableStateOf<Boolean?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Cover(cover, "", Modifier.width(48.dp).aspectRatio(2 / 3f))
+            Cover(cover, "", Modifier.width(48.dp).aspectRatio(2 / 3f), whole = whole, around = around)
             Column(Modifier.weight(1f)) {
                 Text("Download", Type.small, ink.second)
                 Heading(title, lines = 3)
