@@ -86,11 +86,22 @@ fun <T> findSeries(files: List<Item<T>>): List<FoundSeries<T>> {
     return found.values.map { (title, chapters) -> FoundSeries(title, inOrder(chapters)) }
 }
 
-/** By number where each chapter has its own, otherwise by volume and name. */
+/**
+ * By number where each chapter has its own, otherwise by volume and name.
+ *
+ * Chapters without a volume are usually the newest, which are in none yet, so they come last. But next to a "Season 2"
+ * that starts at 1 again, they are the first season.
+ */
 fun <T> inOrder(chapters: List<FoundChapter<T>>): List<FoundChapter<T>> {
     val byName = Comparator<FoundChapter<T>> { a, b -> NaturalOrder.compare(a.fileName, b.fileName) }
     val numbers = chapters.mapNotNull { it.name.number }
     val eachItsOwn = numbers.size == chapters.size && numbers.distinct().size == numbers.size
-    return if (eachItsOwn) chapters.sortedWith(compareBy(NumberOrder) { it.name.number })
-    else chapters.sortedWith(compareBy<FoundChapter<T>, String?>(NumberOrder) { it.name.volume }.thenBy(NumberOrder) { it.name.number }.then(byName))
+    if (eachItsOwn) return chapters.sortedWith(compareBy(NumberOrder) { it.name.number })
+
+    val (loose, inVolumes) = chapters.partition { it.name.volume == null }
+    val again = inVolumes.mapNotNullTo(HashSet()) { it.name.number }
+    val lowest = inVolumes.map { it.name.volume }.minWithOrNull(NumberOrder)
+    val isFirstSeason = lowest != null && NumberOrder.compare(lowest, "1") > 0 && loose.any { it.name.number in again }
+    val order = compareBy<FoundChapter<T>, String?>(NumberOrder) { it.name.volume }.thenBy(NumberOrder) { it.name.number }.then(byName)
+    return if (isFirstSeason) loose.sortedWith(order) + inVolumes.sortedWith(order) else chapters.sortedWith(order)
 }

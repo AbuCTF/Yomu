@@ -13,6 +13,7 @@ import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.OpenChapter
 import io.github.abuctf.yomu.data.PageFile
 import io.github.abuctf.yomu.data.PageNote
+import io.github.abuctf.yomu.data.asPageTrouble
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.noteOf
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,7 +27,6 @@ import yomu.comic.ImageType
 import yomu.comic.Slot
 import yomu.comic.Tiles
 import yomu.comic.ZipException
-import yomu.comic.ZipTrouble
 import java.io.IOException
 
 /** A chapter that is open in the reader. */
@@ -170,21 +170,29 @@ class Pictures(
     }
 
     private fun read(tile: Tile): Bitmap? {
-        val page = tile.page
-        return try {
-            val reading = synchronized(lock) { readings.getOrPut(page) { lazy { open(page) } } }.value ?: return null
-            // The page turned out to have another size than it said at first. It is asked for again with the right one.
-            if (tile.index >= Tiles.count(reading.size.height)) return null
-            val picture = reading.region?.let { piece(it, reading.size, tile) } ?: pieceOfWhole(reading, tile)
-            if (picture == null && !page.chapter.closed) page.note = PageNote(null, PageTrouble.DAMAGED)
-            picture
-        } catch (_: OutOfMemoryError) {
-            synchronized(lock) {
-                readings.clear()
-                kept.keys.filter { it !in wantedSet }.forEach { old -> kept.remove(old)?.let { used -= it.weight() } }
+        repeat(2) {
+            try {
+                return readOnce(tile)
+            } catch (_: OutOfMemoryError) {
+                // Everything that isn't on the screen goes, and then once more.
+                synchronized(lock) {
+                    readings.clear()
+                    kept.keys.filter { it !in wantedSet }.forEach { old -> kept.remove(old)?.let { used -= it.weight() } }
+                }
             }
-            null
         }
+        tile.page.isBroken(PageTrouble.TOO_LARGE)
+        return null
+    }
+
+    private fun readOnce(tile: Tile): Bitmap? {
+        val page = tile.page
+        val reading = synchronized(lock) { readings.getOrPut(page) { lazy { open(page) } } }.value ?: return null
+        // The page turned out to have another size than it said at first. It is asked for again with the right one.
+        if (tile.index >= Tiles.count(reading.size.height)) return null
+        val picture = reading.region?.let { piece(it, reading.size, tile) } ?: pieceOfWhole(reading, tile)
+        if (picture == null) page.isBroken(PageTrouble.DAMAGED)
+        return picture
     }
 
     private fun open(page: Page): Reading? {
@@ -192,7 +200,7 @@ class Pictures(
         val bytes = try {
             file.read()
         } catch (e: ZipException) {
-            page.isBroken(if (e.trouble == ZipTrouble.LOCKED) PageTrouble.LOCKED else PageTrouble.DAMAGED)
+            page.isBroken(e.asPageTrouble())
             return null
         } catch (_: IOException) {
             page.isBroken(PageTrouble.DAMAGED)

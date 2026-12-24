@@ -41,12 +41,13 @@ internal fun words(trouble: PageTrouble, number: Int): Pair<String, String> = wh
     PageTrouble.NOT_A_PICTURE -> "Page $number isn’t a picture" to "Something else was saved in its place, most likely because a download failed."
     PageTrouble.NOT_SHOWN_HERE ->
         "This phone can’t show page $number" to if (Build.VERSION.SDK_INT < 31) "It’s an AVIF picture, and Android shows those from version 12 on." else "It’s a kind of picture that Yomu doesn’t know."
+    PageTrouble.TOO_LARGE -> "Page $number is too large" to "It takes more memory than this phone gives an app."
     PageTrouble.LOCKED -> "Page $number needs a password" to "Yomu can’t open locked files. Save the chapter without a password first."
     PageTrouble.FILE_ENDS -> "The file ends here" to "It was cut off after page ${number - 1}. Getting the chapter again may bring the rest."
 }
 
 /** Whether reading the file once more can change anything. */
-private val PageTrouble.canTryAgain get() = this == PageTrouble.DAMAGED || this == PageTrouble.NOT_A_PICTURE
+private val PageTrouble.canTryAgain get() = this == PageTrouble.DAMAGED || this == PageTrouble.NOT_A_PICTURE || this == PageTrouble.TOO_LARGE
 
 /** In the place of a page that can't be shown. The story goes on right below it. */
 @Composable

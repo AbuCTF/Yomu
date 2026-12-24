@@ -324,4 +324,86 @@ class ReaderTest {
         phone.leave()
         assertThat(phone.progress("Notice", 0)!!.finished).isTrue()
     }
+
+    /** The controls without a finger, as a screen reader opens them. */
+    private fun controlsWithoutTouch() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("shows the controls") {
+        it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "Show or hide the controls"
+    })[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    @Test
+    fun `a chapter with nothing to see doesn't count as read`() {
+        phone.card.putCbz("Moss/Moss 1.cbz", "1.jpg" to "no".toByteArray(), "2.jpg" to "picture".toByteArray())
+        phone.card.putCbz("Moss/Moss 2.cbz", *numbered(samplePages("The last letter")))
+        phone.addComics()
+        kotlinx.coroutines.runBlocking { phone.graph.library.chooseShape(phone.series("Moss").id, Shape.STRIP) }
+        phone.start()
+        phone.handOver(TestStorage.file(TestStorage.show(phone.card), "Moss/Moss 1.cbz"))
+        phone.waitFor("Page 1 isn’t a picture")
+        repeat(2) { drag(700f) }
+        phone.leave()
+        assertThat(phone.progress("Moss", 0)).isNull()
+    }
+
+    @Test
+    fun `the next book starts at its first page, not where the last one ended`() {
+        phone.addComics()
+        val last = phone.chapters(kites)[0].pages - 1
+        phone.read(kites, 0, last, 0.9)
+        phone.start()
+        phone.tap("Continue")
+        // This book goes from right to left.
+        compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.9f) }
+        phone.settle()
+        phone.tap("Read chapter 2")
+        phone.settle(12)
+        phone.leave()
+        assertThat(phone.progress(kites, 0)!!.finished).isTrue()
+        phone.progress(kites, 1).let { assertThat((it?.page ?: 0) to (it?.finished ?: false)).isEqualTo(0 to false) }
+    }
+
+    @Test
+    fun `after Android closed the app at the end of a chapter, the reader is at the end`() {
+        startAt(courier, 0, 5, 0.97)
+        repeat(2) { drag(500f) }
+        phone.leave()
+        val place = phone.progress(courier, 0)!!
+        assertThat(place.finished).isTrue()
+        phone.restart()
+        phone.leave()
+        assertThat(phone.progress(courier, 0)!!.let { it.page to it.finished }).isEqualTo(place.page to true)
+        assertThat(place.page).isEqualTo(5)
+    }
+
+    @Test
+    fun `two quick taps open one reader, and the same file twice opens it again`() {
+        phone.addComics()
+        phone.read(courier, 1, 2, 0.4)
+        phone.start()
+        phone.waitFor("Continue")
+        phone.tapTwice("Continue")
+        phone.back()
+        assertThat(phone.sees("Kite Season")).isTrue()
+
+        val file = TestStorage.file(TestStorage.show(phone.card), "Salt Tower/" + File(phone.card, "Salt Tower").list()!!.min())
+        phone.handOver(file)
+        phone.handOver(file)
+        tapMiddle()
+        assertThat(phone.sees("Salt Tower")).isTrue()
+    }
+
+    @Test
+    fun `Enter hides the controls again, and a screen reader can open them`() {
+        phone.addComics()
+        phone.read(kites, 0, 0, 0.1)
+        phone.start()
+        phone.tap("Continue")
+        phone.key(KeyEvent.KEYCODE_ENTER)
+        assertThat(phone.sees("Chapters")).isTrue()
+        phone.key(KeyEvent.KEYCODE_MENU)
+        phone.settle(12)
+        assertThat(phone.sees("Chapters")).isFalse()
+        controlsWithoutTouch()
+        phone.settle()
+        assertThat(phone.sees("Chapters")).isTrue()
+    }
 }

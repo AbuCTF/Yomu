@@ -27,6 +27,9 @@ enum class PageTrouble {
 
     /** The picture is whole, but this version of Android has no way to show it. */
     NOT_SHOWN_HERE,
+
+    /** It takes more memory than this phone gives an app. */
+    TOO_LARGE,
     LOCKED,
 
     /** The whole file stops here. */
@@ -58,11 +61,16 @@ object PageNotes {
 /** Reads a page to its end and says what is wrong with it. Never throws. */
 fun PageFile.check(canShow: (ImageType) -> Boolean = { true }): PageNote = try {
     look(canShow) { _, _ -> true }
+} catch (_: NoRoomException) {
+    PageNote(null, PageTrouble.TOO_LARGE)
 } catch (_: IOException) {
     PageNote(null, PageTrouble.DAMAGED)
 }
 
-/** Throws only if the phone couldn't read the file, which says nothing about the page. */
+/** The memory was full. That can be over in a moment. */
+private class NoRoomException : IOException()
+
+/** Throws only if the phone couldn't read the file or had no room for it, which says nothing about the page. */
 private fun PageFile.look(canShow: (ImageType) -> Boolean, canDecode: (ByteArray, ImageSize) -> Boolean): PageNote = try {
     val bytes = read()
     val note = noteOf(bytes, canShow)
@@ -70,13 +78,19 @@ private fun PageFile.look(canShow: (ImageType) -> Boolean, canDecode: (ByteArray
     // Android has no way to show some AVIF pictures, and nothing is wrong with those. The size of others is kept, a part of them may still show.
     else if (imageType(bytes) == ImageType.AVIF) PageNote(null, PageTrouble.NOT_SHOWN_HERE) else note.copy(trouble = PageTrouble.DAMAGED)
 } catch (e: ZipException) {
-    PageNote(null, if (e.trouble == ZipTrouble.LOCKED) PageTrouble.LOCKED else PageTrouble.DAMAGED)
+    PageNote(null, e.asPageTrouble())
 } catch (e: IOException) {
     throw e
 } catch (_: Exception) {
     PageNote(null, PageTrouble.DAMAGED)
 } catch (_: OutOfMemoryError) {
-    PageNote(null, PageTrouble.DAMAGED)
+    throw NoRoomException()
+}
+
+fun ZipException.asPageTrouble(): PageTrouble = when (trouble) {
+    ZipTrouble.LOCKED -> PageTrouble.LOCKED
+    ZipTrouble.TOO_BIG -> PageTrouble.TOO_LARGE
+    else -> PageTrouble.DAMAGED
 }
 
 fun noteOf(bytes: ByteArray, canShow: (ImageType) -> Boolean = { true }): PageNote = when (val check = checkPage(bytes)) {
@@ -92,17 +106,28 @@ fun noteOf(bytes: ByteArray, canShow: (ImageType) -> Boolean = { true }): PageNo
  * Throws an IOException if the chapter can't be reached any more, such as a memory card that was taken out in the middle.
  */
 fun OpenChapter.check(canShow: (ImageType) -> Boolean = { true }, canDecode: (ByteArray, ImageSize) -> Boolean = { _, _ -> true }): List<PageNote> {
-    var unread: IOException? = null
+    val again = ArrayList<Pair<Int, PageFile>>()
     var good: PageFile? = null
-    val notes = slots.map { slot ->
+    val notes = slots.mapIndexedTo(ArrayList()) { i, slot ->
         when (slot) {
             is Slot.File -> try {
-                slot.file.look(canShow, canDecode).also { good = slot.file }
-            } catch (e: IOException) {
-                unread = e
+                slot.file.look(canShow, canDecode).also { if (good == null && it.size != null) good = slot.file }
+            } catch (_: IOException) {
+                again += i to slot.file
                 PageNote(null, PageTrouble.DAMAGED)
             }
             is Slot.Missing -> PageNote(null, PageTrouble.MISSING)
+        }
+    }
+    // A connection or the memory can be gone for a moment. So these pages get a second try, one chapter at a time.
+    var unread: IOException? = null
+    if (again.isNotEmpty()) synchronized(alone) {
+        for ((i, file) in again) try {
+            notes[i] = file.look(canShow, canDecode)
+        } catch (_: NoRoomException) {
+            notes[i] = PageNote(null, PageTrouble.TOO_LARGE)
+        } catch (e: IOException) {
+            unread = e
         }
     }
     // If a page that could be read before still can be, the trouble is with the other page and not with the whole card.
@@ -110,12 +135,16 @@ fun OpenChapter.check(canShow: (ImageType) -> Boolean = { true }, canDecode: (By
     return notes + if (cut) listOf(PageNote(null, PageTrouble.FILE_ENDS)) else emptyList()
 }
 
+private val alone = Any()
+
 /** Shows the page to Android's own decoder, small. A picture can have all its marks in place and still be no picture. */
 fun canDecode(bytes: ByteArray, size: ImageSize): Boolean {
     var shrink = 1
-    while (size.width / (shrink * 2) >= 100) shrink *= 2
-    val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = shrink })
-    return picture != null
+    // A picture can also be narrow and 750,000 lines high.
+    while (size.width / (shrink * 2) >= 100 || size.width.toLong() * size.height / shrink / shrink > 4_000_000) shrink *= 2
+    val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = shrink }) ?: return false
+    picture.recycle()
+    return true
 }
 
 /** Only the sizes, from the start of each page. Quick enough to do while someone waits for the chapter to open. */

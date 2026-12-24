@@ -7,9 +7,19 @@
 ## From a folder to Ready
 
 1. `Library.addFolder` lists the folder that was picked. `findSeries` turns folder and file names into series, volumes and chapters. Numbers stay text, because 10.1 and 10.10 are two chapters. A folder called "Volume 2" belongs to the series above it.
-2. Every chapter is checked in the background, two at a time. `check` reads each page to its last byte: checksum, the end mark of the picture, a real decode at a small size. A hole in the page numbers counts as a missing page.
+2. Every chapter is checked in the background, two at a time. `check` reads each page to its last byte: checksum, the end mark of the picture, a real decode at a small size. A hole in the page numbers counts as a missing page. A page that couldn't be read gets a second try before it is called damaged.
 3. The result is one of four: ready, some pages missing or damaged, can't be opened, or the file is gone. A card or server that stops answering in the middle counts as gone, not as damage, and is looked at again later. What is wrong with which page is stored, so the reader can show a note at that place at once and at the right height.
-4. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added, so a renamed file or series takes its old place and keeps what was read. A file is known by its document, not by its address, because the address depends on the folder that was picked.
+4. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added.
+
+## Which file is which
+
+What was read must survive when someone renames, moves or copies comics. So all files that were found are matched to the known ones first, over the whole library, and only then are series and chapters written. `whichIsWhich` goes from the surest sign to the weakest:
+
+1. The same document. Not the same address, because that depends on the folder that was picked.
+2. The same name and size as a file that is gone. Somebody moved it.
+3. The same number and size as a file that is gone, if it is the only one that fits. Somebody renamed it.
+
+A file that nothing fits is new, or takes the place of a gone chapter with the same number. A series follows its files to a folder with another name. A single chapter that was moved goes to the other series and takes its place in it along. An exact copy on another card stays out until the first one is gone.
 
 Yomu has its own ZIP reader. Android's needs a path, which picked files don't have, and it says no to a whole file for one bad entry. Ours takes the pages that are whole and says which ones aren't. Sizes in a file are only claims: nothing sets memory aside before the claim is checked against how much is really there.
 

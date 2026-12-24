@@ -5,14 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Process
-import android.provider.DocumentsContract
+import androidx.room.withTransaction
 import io.github.abuctf.yomu.reader.canShow
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +34,7 @@ import yomu.comic.findSeries
 import yomu.comic.inOrder
 import yomu.comic.isComicFile
 import yomu.comic.isOtherComicFile
-import yomu.comic.readChapterName
+import yomu.comic.readSeriesName
 import yomu.comic.seriesKey
 import yomu.comic.shapeOf
 import yomu.comic.withoutComicEnding
@@ -114,16 +116,26 @@ class Library(
     /** A file that another app hands over. Android lends it only for now, so Yomu keeps a copy. Returns its chapter. */
     suspend fun openFile(uri: Uri): Long? = lookThrough {
         val copy = try {
-            files.keepCopy(uri, files.nameOf(uri) ?: "Comic") { place ->
+            files.keepCopy(uri, files.nameOf(uri) ?: "Comic") { place, new ->
                 // The one that was opened before under this name may be the damaged one that this file is to repair.
                 val old = dao.chapterAt(place.toString())
-                old == null || old.state == State.FLAWED || old.state == State.BROKEN || old.state == State.GONE
+                old == null || old.state == State.BROKEN || old.state == State.GONE || old.state == State.FLAWED && files.isRepairOf(place, new)
             }
         } catch (_: IOException) {
             return@lookThrough null
         }
         val place = copy.place.toString()
-        save(findSeries(listOf(Item(copy.name, Doc(place, files.sizeOf(copy.place))))), unhide = true)
+        val bytes = files.sizeOf(copy.place)
+        if (copy.isNew && dao.chapterAt(place) == null) {
+            // It may be in a folder that was picked. Then it is in the library already, and one of it is enough.
+            val own = dao.allFiles().firstOrNull { it.kind == Kind.ZIP && it.bytes == bytes && it.state != State.GONE && files.isSame(it.place, copy) }
+            if (own != null) {
+                files.drop(copy)
+                dao.hide(own.seriesId, false)
+                return@lookThrough own.id
+            }
+        }
+        save(findSeries(listOf(Item(copy.name, Doc(place, bytes)))), unhide = true)
         val chapter = dao.chapterAt(place) ?: return@lookThrough null
         if (copy.isNew) dao.checkAgain(chapter.id)
         chapter.id
@@ -148,8 +160,11 @@ class Library(
             }
             val walked = try {
                 files.walk(Uri.parse(root.uri))
+            } catch (_: FileNotFoundException) {
+                // Deleted, or on a memory card that is out. Nothing is forgotten because of a card.
+                if (files.isDeleted(Uri.parse(root.uri))) gone += inside
+                continue
             } catch (_: Exception) {
-                // A memory card that is out. Nothing is forgotten because of it.
                 continue
             }
             val series = findSeries(walked.folder)
@@ -159,13 +174,17 @@ class Library(
             gone += inside.filter { it.place !in there }
         }
         for (file in known) if (roots.none { file.place.startsWith(it.uri + "/document/") }) {
-            if (!files.isThere(file.place)) gone += file else if (file.state == State.GONE) back += file
+            // Without asking, if it was in a folder that was taken away.
+            val isThere = (file.isCopy || file.place in allowed) && files.isThere(file.place)
+            if (!isThere) gone += file else if (file.state == State.GONE) back += file
         }
 
         adding.withLock {
             // First what is gone. If the same chapter was found under another name, it then takes its place.
-            for (file in gone) if (file.state != State.GONE) dao.mark(file.id, file.place, State.GONE)
-            for (file in back) dao.mark(file.id, file.place, State.NEW)
+            db.withTransaction {
+                for (file in gone) if (file.state != State.GONE) dao.mark(file.id, file.place, State.GONE)
+                for (file in back) dao.mark(file.id, file.place, State.NEW)
+            }
             if (found.isNotEmpty()) save(found, unhide = false)
         }
         check()
@@ -180,109 +199,176 @@ class Library(
         }
     }.also { check() }
 
+    /** Everything that is known about the library while files come into it. */
+    private class Round(val claims: Map<String, KnownFile>, known: List<KnownFile>, val pickedFolders: Set<String>) {
+        val claimed = claims.values.mapTo(HashSet()) { it.id }
+        val filesOf = known.groupBy { it.seriesId }
+    }
+
+    private class Saved(val home: Series?, val seriesId: Long, val new: Int)
+
     private suspend fun save(found: List<FoundSeries<Doc>>, unhide: Boolean): Added.Done {
+        val everything = found.map { series -> series to series.chapters.map { FoundFile(seriesKey(series.title), it) } }
+        val known = markMoved(everything.flatMap { it.second })
+        val round = Round(
+            whichIsWhich(everything.flatMap { it.second }.distinctBy { it.document }, known), known,
+            dao.roots().mapTo(HashSet()) { seriesKey(readSeriesName(it.name)) },
+        )
         var new = 0
         var first = 0L
-        val known = dao.allFiles()
-        val everywhere = known.groupBy { documentOf(it.place) }
-        val lost = known.groupByTo(HashMap()) { it.seriesId }.filterValues { files -> files.all { it.state == State.GONE } }
         val placed = HashSet<String>()
-        for (item in found) {
-            val key = seriesKey(item.title)
-            val old = dao.seriesByKey(key) ?: renamed(item, lost)
-            // What is in the library already under another title stays there, and doesn't come in a second time.
-            val chapters = item.chapters.filter { chapter ->
-                val document = documentOf(chapter.ref.uri)
-                document !in placed && everywhere[document].orEmpty().none { it.seriesId != old?.id && !it.hidden && it.state != State.GONE }
-            }
-            if (chapters.isEmpty() && old == null) {
-                if (first == 0L) first = everywhere[documentOf(item.chapters.first().ref.uri)]?.firstOrNull { !it.hidden }?.seriesId ?: 0L
-                continue
-            }
-            val id = old?.id ?: dao.insert(Series(key = key, title = item.title, addedAt = now()))
-            if (first == 0L) first = id
-            if (old?.hidden == true && unhide) dao.hide(id, false)
+        for ((item, all) in everything) {
+            val saved = db.withTransaction { saveSeries(item, all.filter { placed.add(it.document) }, round, unhide) }
+            if (first == 0L) first = saved?.seriesId ?: round.claims[all.first().document]?.seriesId ?: 0L
+            if (saved == null) continue
+            new += saved.new
 
-            val byKey = dao.chapters(id).associateByTo(LinkedHashMap()) { it.key }
-            val byDocument = byKey.values.associateByTo(HashMap()) { documentOf(it.place) }
-            val changed = LinkedHashMap<Long, Chapter>()
-            fun change(chapter: Chapter) {
-                changed[chapter.id] = chapter
-                byKey[chapter.key] = chapter
-                byDocument[documentOf(chapter.place)] = chapter
-            }
-            for (chapter in chapters) {
-                val file = chapter.ref
-                placed += documentOf(file.uri)
-                val same = byDocument[documentOf(file.uri)]
-                if (same != null) {
-                    // The same file with another size is another file.
-                    if (same.bytes != file.bytes || same.state == State.GONE) change(same.copy(place = file.uri, bytes = file.bytes, state = State.NEW))
-                    continue
-                }
-                fun Chapter.now() = copy(place = file.uri, bytes = file.bytes, fileName = chapter.fileName, kind = kindOf(chapter), state = State.NEW, notes = "")
-                val moved = byKey.values.firstOrNull { it.state == State.GONE && it.fileName == chapter.fileName && it.bytes == file.bytes && file.bytes > 0 }
-                if (moved != null) {
-                    change(moved.now())
-                    continue
-                }
-                // Several files can have the same number. All are kept, the others under their own names.
-                val chapterKey = keyOf(chapter.name, chapter.fileName)
-                val ownKey = "$chapterKey ${chapter.fileName.lowercase()}"
-                for (tryKey in sequenceOf(chapterKey, ownKey) + generateSequence(2) { it + 1 }.map { "$ownKey $it" }) {
-                    val there = byKey[tryKey]
-                    if (there == null) {
-                        val row = Chapter(
-                            seriesId = id, key = tryKey, position = Int.MAX_VALUE, volume = chapter.name.volume, number = chapter.name.number,
-                            title = chapter.name.title, fileName = chapter.fileName, kind = kindOf(chapter), place = file.uri, bytes = file.bytes, addedAt = now(),
-                        )
-                        val saved = row.copy(id = dao.insert(row))
-                        byKey[tryKey] = saved
-                        byDocument[documentOf(file.uri)] = saved
-                        new++
-                    } else if (there.state == State.GONE || there.state == State.BROKEN) {
-                        change(there.now())
-                    } else {
-                        continue
-                    }
-                    break
-                }
-            }
-            if (changed.isNotEmpty()) dao.update(changed.values.toList())
-            putInOrder(id)
-
+            // Not with the rest, because a storage app can take its time, and nobody could write down a place meanwhile.
             val cover = item.cover
-            if (cover != null && (old?.coverOf != 0L || !covers.cover(id).exists())) {
-                val saved = runCatching { covers.saveCover(id, files.readPicture(cover)) }.getOrDefault(false)
-                if (saved) dao.coverChanged(id, 0)
+            if (cover != null && (saved.home?.coverOf != 0L || !covers.cover(saved.seriesId).exists())) {
+                val done = runCatching { covers.saveCover(saved.seriesId, files.readPicture(cover)) }.getOrDefault(false)
+                if (done) dao.coverChanged(saved.seriesId, 0)
             }
         }
         return Added.Done(found.map { it.title }, new, first)
     }
 
-    /** A series whose files are all gone, while the same files turned up under another title: its folder has a new name. */
-    private suspend fun renamed(item: FoundSeries<Doc>, lost: Map<Long, List<KnownFile>>): Series? {
-        val files = item.chapters.mapTo(HashSet()) { it.fileName to it.ref.bytes }
-        val (id, before) = lost.entries.maxByOrNull { (_, chapters) -> chapters.count { (it.fileName to it.bytes) in files } } ?: return null
-        // More than half of them, or a single file with a common name and no size could take over a stranger's place.
-        if (before.count { it.bytes > 0 && (it.fileName to it.bytes) in files } * 2 <= before.size) return null
-        val series = dao.series(id) ?: return null
-        // Taken by another title in the same round.
-        if (dao.chapters(id).any { it.state != State.GONE }) return null
+    /**
+     * Looks for the old place of files that turn up somewhere new, and marks them as gone there if they are.
+     *
+     * Someone can rename the folder that was picked, or copy everything to a larger memory card, and pick it again.
+     */
+    private suspend fun markMoved(found: List<FoundFile>): List<KnownFile> {
+        val known = dao.allFiles()
+        val documents = known.mapTo(HashSet()) { documentOf(it.place) }
+        val strangers = found.filter { it.document !in documents && it.bytes > 0 }.groupBy { it.bytes to it.kind }
+        if (strangers.isEmpty()) return known
+        val here = found.mapTo(HashSet()) { it.document }
+        val gone = known.filter { row ->
+            row.state != State.GONE &&
+                strangers[row.bytes to row.kind].orEmpty().any { it.chapter.fileName == row.fileName || it.chapter.name.number == row.number } &&
+                documentOf(row.place) !in here && !files.isThere(row.place)
+        }
+        if (gone.isEmpty()) return known
+        db.withTransaction { gone.forEach { dao.mark(it.id, it.place, State.GONE) } }
+        return dao.allFiles()
+    }
+
+    private suspend fun saveSeries(item: FoundSeries<Doc>, all: List<FoundFile>, round: Round, unhide: Boolean): Saved? {
+        val old = homeOf(item, all, round)
+        // What works already in another series stays there, and doesn't come in a second time.
+        val (elsewhere, files) = all.partition { file -> round.claims[file.document].let { it != null && it.seriesId != old?.id && it.state != State.GONE } }
+        if (unhide) elsewhere.mapNotNull { round.claims[it.document]?.takeIf { row -> row.hidden }?.seriesId }.distinct().forEach { dao.hide(it, false) }
+        if (files.isEmpty() && old == null) return null
+        val id = old?.id ?: dao.insert(Series(key = seriesKey(item.title), title = item.title, addedAt = now()))
+        val key = old?.key ?: seriesKey(item.title)
+        if (old?.hidden == true && unhide) dao.hide(id, false)
+
+        val byKey = dao.chapters(id).associateByTo(LinkedHashMap()) { it.key }
+        val byId = byKey.values.associateBy { it.id }
+        val changed = LinkedHashMap<Long, Chapter>()
+        fun change(chapter: Chapter) {
+            changed[chapter.id] = chapter
+            byKey[chapter.key] = chapter
+        }
+
+        /** The key for a file, and the chapter whose place it takes, if there is one without a file that works. */
+        fun placeFor(file: FoundFile): Pair<String, Chapter?> {
+            // Several files can have the same number. All are kept, the others under their own names.
+            val chapterKey = keyOf(file.chapter.name, file.chapter.fileName)
+            val ownKey = "$chapterKey ${file.chapter.fileName.lowercase()}"
+            return (sequenceOf(chapterKey, ownKey) + generateSequence(2) { it + 1 }.map { "$ownKey $it" }).firstNotNullOf { tryKey ->
+                val there = byKey[tryKey]
+                if (there == null) tryKey to null
+                else if (there.id !in round.claimed && (there.state == State.GONE || there.state == State.BROKEN)) tryKey to there
+                else null
+            }
+        }
+
+        val left = HashSet<Long>()
+        for (file in files) {
+            val claim = round.claims[file.document] ?: continue
+            val here = byId[claim.id]
+            if (here != null) {
+                here.at(file.chapter).let { if (it != here) change(it) }
+                continue
+            }
+            // It was in another series before. What was read of it comes along.
+            val was = dao.chapter(claim.id) ?: continue
+            val (newKey, there) = placeFor(file)
+            if (there != null) {
+                change(there.at(file.chapter))
+                dao.deleteChapter(was.id)
+            } else {
+                change(was.copy(seriesId = id, key = newKey, position = Int.MAX_VALUE).at(file.chapter))
+            }
+            left += was.seriesId
+            val read = dao.series(was.seriesId)?.let { dao.progress(it.key, was.key) }
+            if (read != null && dao.progress(key, newKey) == null) dao.save(read.copy(seriesKey = key, chapterKey = newKey))
+        }
+
+        val new = ArrayList<Chapter>()
+        for (file in files) {
+            if (file.document in round.claims) continue
+            val name = file.chapter.name
+            val (newKey, there) = placeFor(file)
+            if (there != null) {
+                change(there.at(file.chapter))
+                continue
+            }
+            // The same file a second time, such as a copy on another card. One that someone wants to open now always comes in.
+            if (file.bytes > 0 && !file.isCopy && byKey.values.any { it.state != State.GONE && it.fileName == file.chapter.fileName && it.bytes == file.bytes && it.kind == file.kind && it.volume == name.volume }) continue
+            val row = Chapter(
+                seriesId = id, key = newKey, position = Int.MAX_VALUE, volume = name.volume, number = name.number, title = name.title,
+                fileName = file.chapter.fileName, kind = file.kind, place = file.chapter.ref.uri, bytes = file.bytes, addedAt = now(),
+            )
+            byKey[newKey] = row
+            new += row
+        }
+        if (changed.isNotEmpty()) dao.update(changed.values.toList())
+        if (new.isNotEmpty()) dao.insert(new)
+        for (other in left) if (dao.deleteIfEmpty(other) > 0) covers.forget(other)
+        putInOrder(id)
+        return Saved(old, id, new.size)
+    }
+
+    /** The series that these files belong to, or null if it is a new one. */
+    private suspend fun homeOf(item: FoundSeries<Doc>, files: List<FoundFile>, round: Round): Series? {
         val key = seriesKey(item.title)
+        dao.seriesByKey(key)?.let { return it }
+        val known = files.mapNotNull { round.claims[it.document] }
+        val (id, mine) = known.groupBy { it.seriesId }.maxByOrNull { it.value.size } ?: return null
+        val series = dao.series(id) ?: return null
+        val all = round.filesOf.getValue(id)
+        val ids = mine.mapTo(HashSet()) { it.id }
+        fun KnownFile.works() = state != State.GONE && !isCopy
+        // Some of it is somewhere else, or went to another series in this round.
+        val isSplit = all.any { it.id !in ids && (it.works() || it.id in round.claimed) }
+        if (mine.all { it.state == State.GONE }) {
+            // Its folder has a new name. Half of its chapters have to be here, or be all there is here: one file that was moved isn't the series.
+            val before = all.count { !it.isCopy }
+            if (isSplit || mine.size * 2 <= before && mine.size * 2 <= files.size) return null
+        } else {
+            if (known.any { it.seriesId != id }) return null
+            // The same files in the same place. The title only changes with what else is in the picked folder, so the old one stays,
+            // unless it was only the name of that folder.
+            if (isSplit || series.key !in round.pickedFolders || key in round.pickedFolders) return series
+        }
         dao.moveProgress(series.key, key)
         dao.rename(id, key, item.title)
         return dao.series(id)
     }
 
-    /** The same document has another address in each folder that was picked. This one stays the same. */
-    private fun documentOf(place: String): String {
-        val uri = Uri.parse(place)
-        val id = if (uri.scheme == "content") runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() else null
-        return if (id == null) place else "${uri.authority} $id"
+    /** This chapter with the file that was found for it. The key stays, because what was read hangs on it. */
+    private fun Chapter.at(found: FoundChapter<Doc>): Chapter {
+        val file = found.ref
+        val sameFile = documentOf(place) == documentOf(file.uri)
+        val name = found.name
+        val moved = if (sameFile && fileName == found.fileName) copy(place = file.uri, bytes = file.bytes, volume = volume ?: name.volume)
+        else copy(place = file.uri, bytes = file.bytes, fileName = found.fileName, kind = kindOf(found), volume = name.volume, number = name.number, title = name.title)
+        // The same file with another size is another file.
+        return if (sameFile && bytes == file.bytes && state != State.GONE) moved else moved.copy(state = State.NEW, notes = "", tries = 0)
     }
-
-    private fun kindOf(chapter: FoundChapter<Doc>) = if (chapter.isFolder) Kind.FOLDER else Kind.ZIP
 
     private suspend fun putInOrder(seriesId: Long) {
         val rows = dao.chapters(seriesId)
@@ -292,12 +378,15 @@ class Library(
     }
 
     suspend fun remove(seriesId: Long) = dao.hide(seriesId, true)
-    suspend fun putBack(seriesId: Long) = dao.hide(seriesId, false)
+    suspend fun putBack(seriesId: Long) {
+        dao.hide(seriesId, false)
+        check()
+    }
 
     suspend fun forgetFolder(root: Root) {
         dao.forgetRoot(root.uri)
         runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(root.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        for (file in dao.allFiles()) if (file.place.startsWith(root.uri + "/document/")) dao.mark(file.id, file.place, State.GONE)
+        dao.markUnder(root.uri + "/document/")
         // Its files may also be in another folder that was picked.
         lookAgain()
     }
@@ -346,10 +435,13 @@ class Library(
 
     private suspend fun checkNow(chapter: Chapter) {
         var notes = emptyList<PageNote>()
+        // The app ended three times while it looked at this one. Most likely Android's own decoder did it, so go without.
+        val careful = chapter.tries >= 3
+        dao.trying(chapter.id)
         val state = try {
-            files.open(chapter).use { opened ->
-                notes = opened.check(::canShow, ::canDecode)
-                learn(chapter, notes, opened)
+            openWhole(chapter).use { opened ->
+                notes = opened.check(::canShow) { bytes, size -> careful || canDecode(bytes, size) }
+                if (!careful) learn(chapter, notes, opened)
             }
             if (notes.all { it.trouble == null }) State.READY else if (notes.all { it.size == null }) State.BROKEN else State.FLAWED
         } catch (e: CancellationException) {
@@ -362,10 +454,23 @@ class Library(
         } catch (_: Exception) {
             State.BROKEN
         } catch (_: OutOfMemoryError) {
-            State.BROKEN
+            // That says nothing about the chapter.
+            State.GONE
         }
         // Without this line the same chapter would come again and again. So whatever happens above ends here.
-        if (state == State.GONE) dao.mark(chapter.id, chapter.place, state) else dao.checked(chapter.id, chapter.place, state, notes.size, PageNotes.write(notes))
+        if (state == State.GONE) dao.lost(chapter.id, chapter.place, chapter.bytes)
+        else dao.checked(chapter.id, chapter.place, chapter.bytes, state, notes.size, PageNotes.write(notes))
+    }
+
+    /** A folder on a server can still be loading, and half of its pages would look like a whole chapter. */
+    private suspend fun openWhole(chapter: Chapter): OpenChapter {
+        repeat(4) {
+            val opened = files.open(chapter)
+            if (opened.whole) return opened
+            opened.close()
+            delay(1000)
+        }
+        throw IOException("${chapter.fileName} is still loading")
     }
 
     /** The first chapter that is looked at says how to read the series. */
@@ -403,8 +508,10 @@ class Library(
 
     /** A chapter that was finished stays finished, also when someone looks into it again. */
     suspend fun keepPlace(series: Series, chapter: Chapter, page: Int, inPage: Double, part: Double, finished: Boolean) {
-        val before = dao.progress(series.key, chapter.key)
-        dao.save(Progress(series.key, chapter.key, page, inPage, part, finished || before?.finished == true, now()))
+        // Its file may have been moved to another series in the meantime.
+        val key = dao.chapter(chapter.id)?.let { row -> dao.series(row.seriesId)?.let { it.key to row.key } } ?: (series.key to chapter.key)
+        val before = dao.progress(key.first, key.second)
+        dao.save(Progress(key.first, key.second, page, inPage, part, finished || before?.finished == true, now()))
     }
 
     suspend fun setRead(series: Series, chapters: List<Chapter>, read: Boolean) {

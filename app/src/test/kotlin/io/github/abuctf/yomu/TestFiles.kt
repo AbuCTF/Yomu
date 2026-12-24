@@ -41,10 +41,14 @@ class TestStorage : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? {
         val id = DocumentsContract.getDocumentId(uri)
         val cursor = MatrixCursor(projection ?: ALL)
+        if (uri.lastPathSegment == "children" && id == vanished) throw IllegalArgumentException("Failed to determine if $id is child of root")
         // The same as on a phone: what isn't there has no list.
         if (uri.lastPathSegment == "children") (file(id).listFiles() ?: return null).forEach { row(cursor, "$id/${it.name}") }
         else if (file(id).exists()) row(cursor, id) else return null
-        if (loading) cursor.extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+        cursor.extras = Bundle().apply {
+            if (loading) putBoolean(DocumentsContract.EXTRA_LOADING, true)
+            if (failing) putString(DocumentsContract.EXTRA_ERROR, "The server doesn't answer")
+        }
         return cursor
     }
 
@@ -52,7 +56,10 @@ class TestStorage : ContentProvider() {
         val file = file(DocumentsContract.getDocumentId(uri))
         // Not a FileNotFoundException. A phone looks first whether the file is in the picked folder, and fails at that.
         if (!file.exists()) throw IllegalArgumentException("Failed to determine if $uri is child of root")
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        if (!endsEarly.remove(file.name)) return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val half = File.createTempFile("half", null)
+        half.writeBytes(file.readBytes().let { it.copyOf(it.size / 2) })
+        return ParcelFileDescriptor.open(half, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
     companion object {
@@ -63,10 +70,22 @@ class TestStorage : ContentProvider() {
         /** Lists are not complete yet, as with a folder on a server. */
         var loading = false
 
+        /** Lists come with an error, as when a server doesn't answer. */
+        var failing = false
+
+        /** This folder was renamed a moment after it was in the list. */
+        var vanished: String? = null
+
+        /** The next time one of these files is opened, the connection is lost after half of it. */
+        val endsEarly: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+
         /** Puts [folder] on the phone and gives back the address that the folder picker would give. */
         fun show(folder: File): Uri {
             this.folder = folder
             loading = false
+            failing = false
+            vanished = null
+            endsEarly.clear()
             Robolectric.buildContentProvider(TestStorage::class.java).create(
                 ProviderInfo().apply {
                     authority = AUTHORITY

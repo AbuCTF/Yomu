@@ -81,6 +81,17 @@ class Zip private constructor(private val bytes: Bytes, val entries: List<ZipEnt
         return out
     }
 
+    /**
+     * Whether [other] has the same comic in it, perhaps with pages that are missing or damaged here.
+     *
+     * It goes by what the ZIPs say is in their files, not by names. Every comic has a "001.jpg".
+     */
+    fun isMostlyIn(other: Zip): Boolean {
+        fun Zip.pages() = entries.filter { isImageFile(it.name) && it.size > 0 }.mapTo(HashSet()) { it.size to it.crc }
+        val mine = pages()
+        return mine.count(other.pages()::contains) * 2 > mine.size
+    }
+
     /** The first bytes of an entry, enough to see what it is. Not checked. */
     fun head(entry: ZipEntry, count: Int): ByteArray = unpack(entry, minOf(entry.size, count.toLong()).toInt())
 

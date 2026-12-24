@@ -2,7 +2,9 @@ package io.github.abuctf.yomu.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
@@ -21,10 +23,12 @@ import yomu.comic.ComicInfo
 import yomu.comic.Folder
 import yomu.comic.Item
 import yomu.comic.NaturalOrder
+import yomu.comic.PageCheck
 import yomu.comic.Slot
 import yomu.comic.Zip
 import yomu.comic.ZipException
 import yomu.comic.ZipTrouble
+import yomu.comic.checkPage
 import yomu.comic.isImageFile
 import yomu.comic.pagesOf
 import yomu.comic.readComicInfo
@@ -48,8 +52,13 @@ interface PageFile {
     fun head(count: Int): ByteArray
 }
 
-/** A chapter whose pages can be read. [cut] is a file that ends before it should, there may have been more pages. */
-class OpenChapter(val slots: List<Slot<PageFile>>, val cut: Boolean, val info: ComicInfo?, private val owner: Closeable) : Closeable by owner
+/**
+ * A chapter whose pages can be read.
+ *
+ * [cut] is a file that ends before it should, there may have been more pages. [whole] is false while a storage app is
+ * still loading the list of them.
+ */
+class OpenChapter(val slots: List<Slot<PageFile>>, val cut: Boolean, val info: ComicInfo?, val whole: Boolean = true, private val owner: Closeable) : Closeable by owner
 
 /** Where a file or folder is, before it is known what it is. */
 data class Doc(val uri: String, val bytes: Long)
@@ -58,10 +67,11 @@ data class Doc(val uri: String, val bytes: Long)
 class ComicFiles(private val context: Context) {
     private val resolver get() = context.contentResolver
 
-    fun open(chapter: Chapter): OpenChapter = open(chapter.kind, chapter.place)
+    fun open(chapter: Chapter): OpenChapter = open(chapter.kind, chapter.place, chapter.bytes)
 
-    fun open(kind: Kind, place: String): OpenChapter = try {
-        if (kind == Kind.ZIP) openZip(Uri.parse(place)) else openFolder(Uri.parse(place))
+    /** [bytes] is how large the file should be, or 0 if nobody knows. */
+    fun open(kind: Kind, place: String, bytes: Long = 0): OpenChapter = try {
+        if (kind == Kind.ZIP) openZip(Uri.parse(place), bytes) else openFolder(Uri.parse(place))
     } catch (e: ZipException) {
         val trouble = when (e.trouble) {
             ZipTrouble.NOT_A_ZIP -> OpenTrouble.NOT_A_COMIC
@@ -80,9 +90,18 @@ class ComicFiles(private val context: Context) {
         throw OpenException(OpenTrouble.GONE, e.message.orEmpty(), e)
     }
 
-    private fun openZip(uri: Uri): OpenChapter {
-        val zip = Zip.open(bytesOf(uri))
+    private fun openZip(uri: Uri, expected: Long): OpenChapter {
+        val bytes = bytesOf(uri)
+        // Some storage apps end the stream without a word when the connection is lost. The file itself is fine then. One that
+        // was cut off on the card is as long as the card says.
+        val endedEarly = bytes.size < expected
+        val zip = try {
+            Zip.open(bytes)
+        } catch (e: ZipException) {
+            throw if (endedEarly) IOException("only a part of it arrived", e) else e
+        }
         try {
+            if (endedEarly && zip.cut) throw IOException("only a part of it arrived")
             val pages = zip.entries.filter { isImageFile(it.name) }.map { entry ->
                 object : PageFile {
                     override val name = entry.name
@@ -93,7 +112,7 @@ class ComicFiles(private val context: Context) {
             if (pages.isEmpty()) throw OpenException(OpenTrouble.EMPTY, "no pictures inside")
             val info = zip.entries.firstOrNull { it.name.substringAfterLast('/').equals(COMIC_INFO, ignoreCase = true) && it.size < 1_000_000 }
                 ?.let { runCatching { readComicInfo(zip.read(it).decodeToString()) }.getOrNull() }
-            return OpenChapter(pagesOf(pages) { it.name }, zip.cut, info, zip)
+            return OpenChapter(pagesOf(pages) { it.name }, zip.cut, info, owner = zip)
         } catch (e: Throwable) {
             zip.close()
             throw e
@@ -130,10 +149,11 @@ class ComicFiles(private val context: Context) {
     }
 
     private fun openFolder(uri: Uri): OpenChapter {
+        var whole = true
         val files = if (uri.scheme == "file") {
             File(uri.path.orEmpty()).listFiles()?.map { Item(it.name, Doc(Uri.fromFile(it).toString(), it.length())) } ?: throw FileNotFoundException(uri.toString())
         } else {
-            children(uri, DocumentsContract.getDocumentId(uri)).list.filter { !it.isFolder }.map { Item(it.name, Doc(it.uri.toString(), it.bytes)) }
+            children(uri, DocumentsContract.getDocumentId(uri)).also { whole = it.whole }.list.filter { !it.isFolder }.map { Item(it.name, Doc(it.uri.toString(), it.bytes)) }
         }
         val pages = files.filter { isImageFile(it.name) }.map { file ->
             object : PageFile {
@@ -142,11 +162,14 @@ class ComicFiles(private val context: Context) {
                 override fun head(count: Int) = stream(Uri.parse(file.ref.uri)).use { it.upTo(count) }
             }
         }
-        if (pages.isEmpty()) throw OpenException(OpenTrouble.EMPTY, "no pictures inside")
-        return OpenChapter(pagesOf(pages) { it.name }, cut = false, info = null, owner = {})
+        if (pages.isEmpty()) throw if (whole) OpenException(OpenTrouble.EMPTY, "no pictures inside") else IOException("still loading")
+        return OpenChapter(pagesOf(pages) { it.name }, cut = false, info = null, whole = whole, owner = {})
     }
 
-    fun readPicture(doc: Doc): ByteArray = stream(Uri.parse(doc.uri)).use { it.whole(doc.bytes, LARGEST_PAGE) }
+    fun readPicture(doc: Doc): ByteArray = stream(Uri.parse(doc.uri)).use { it.whole(doc.bytes, LARGEST_PAGE) }.also {
+        // The same as with a ZIP. The card is asked once more, because the picture may be another one by now.
+        if (it.size < doc.bytes && checkPage(it) !is PageCheck.Whole && it.size < sizeOf(Uri.parse(doc.uri))) throw IOException("only a part of it arrived")
+    }
 
     private fun stream(uri: Uri): InputStream = try {
         if (uri.scheme == "file") FileInputStream(uri.path.orEmpty()) else resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
@@ -157,10 +180,17 @@ class ComicFiles(private val context: Context) {
 
     private class Child(val uri: Uri, val id: String, val name: String, val isFolder: Boolean, val bytes: Long)
 
-    /** [whole] is false while a storage app still loads the rest, as some do for a folder on a server. */
-    private class Children(val list: List<Child>, val whole: Boolean)
+    /** [whole] is false while a storage app still loads the rest, as some do for a folder on a server, or if it couldn't. */
+    private class Children(val list: List<Child>, val whole: Boolean, val failed: Boolean)
 
-    private fun children(tree: Uri, id: String): Children {
+    private fun children(tree: Uri, id: String): Children = try {
+        list(tree, id)
+    } catch (e: RuntimeException) {
+        // For a folder that was renamed or deleted a moment ago, Android says "illegal argument".
+        throw FileNotFoundException(id).apply { initCause(e) }
+    }
+
+    private fun list(tree: Uri, id: String): Children {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE)
         val cursor = resolver.query(uri, columns, null, null, null) ?: throw FileNotFoundException(uri.toString())
@@ -172,7 +202,8 @@ class ComicFiles(private val context: Context) {
                     add(Child(DocumentsContract.buildDocumentUriUsingTree(tree, child), child, name, it.getString(2) == Document.MIME_TYPE_DIR, it.getLong(3)))
                 }
             }
-            Children(list, whole = it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) != true)
+            val failed = it.extras?.getString(DocumentsContract.EXTRA_ERROR) != null
+            Children(list, whole = !failed && it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) != true, failed)
         }
     }
 
@@ -185,6 +216,7 @@ class ComicFiles(private val context: Context) {
         var whole = true
         fun visit(id: String, name: String, uri: Uri, depth: Int): Folder<Doc> {
             val children = children(tree, id)
+            if (children.failed && depth == 0) throw IOException("$name can't be reached")
             val (folders, files) = children.list.filter { !it.name.startsWith(".") }.partition { it.isFolder }
             count += files.size
             found(count)
@@ -195,7 +227,15 @@ class ComicFiles(private val context: Context) {
             val first = pictures.minWithOrNull { a, b -> NaturalOrder.compare(a.name, b.name) }
             return Folder(
                 name, Doc(uri.toString(), files.sumOf { it.bytes }),
-                if (depth >= DEEPEST || enough) emptyList() else folders.map { visit(it.id, it.name, it.uri, depth + 1) },
+                if (depth >= DEEPEST || enough) emptyList() else folders.mapNotNull {
+                    try {
+                        visit(it.id, it.name, it.uri, depth + 1)
+                    } catch (_: IOException) {
+                        // Another app may have renamed it since the list was made, as downloaders do. The rest is still good.
+                        whole = false
+                        null
+                    }
+                },
                 (listOfNotNull(first) + others).map { Item(it.name, Doc(it.uri.toString(), it.bytes)) },
                 pictures.size,
             )
@@ -223,15 +263,40 @@ class ComicFiles(private val context: Context) {
     }
 
     /**
+     * Whether a picked folder that has no list any more was deleted or renamed. False if its memory card is out, and for
+     * storage apps that can't tell.
+     */
+    fun isDeleted(tree: Uri): Boolean {
+        if (tree.authority != "com.android.externalstorage.documents") return false
+        val volume = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull()?.substringBefore(':') ?: return false
+        val storage = context.getSystemService(StorageManager::class.java) ?: return false
+        return storage.storageVolumes.any {
+            // "home" is what older versions call the Documents folder.
+            val isIt = if (it.isPrimary) volume == "primary" || volume == "home" else volume.equals(it.uuid, ignoreCase = true)
+            isIt && (it.state == Environment.MEDIA_MOUNTED || it.state == Environment.MEDIA_MOUNTED_READ_ONLY)
+        }
+    }
+
+    /** Whether [new] is the comic at [place] again, this time with pages that were missing or damaged. */
+    fun isRepairOf(place: Uri, new: File): Boolean = try {
+        Zip.open(bytesOf(place)).use { old -> Zip.open(bytesOf(Uri.fromFile(new))).use { old.isMostlyIn(it) } }
+    } catch (_: IOException) {
+        false
+    }
+
+    /**
      * Keeps a copy of a file that another app only lends for a moment, such as one opened from a mail.
      *
      * Two comics can have the same file name. The second one gets another name, unless [mayReplace] says that the first
-     * one is of no use.
+     * one is of no use beside the new one.
      */
-    suspend fun keepCopy(uri: Uri, name: String, mayReplace: suspend (Uri) -> Boolean): Copied {
+    suspend fun keepCopy(uri: Uri, name: String, mayReplace: suspend (place: Uri, new: File) -> Boolean): Copied {
         val folder = File(context.filesDir, "opened").apply { mkdirs() }
-        var safe = name.withoutComicEnding().map { if (it in "/\\:*?\"<>|" || it.code < 32) '_' else it }.joinToString("").trim().ifEmpty { "Comic" }
-        while (safe.toByteArray().size > LONGEST_NAME) safe = safe.dropLast(1)
+        var safe = name.withoutComicEnding().map { if (it in "/\\:*?\"<>|" || it.code < 32) '_' else it }.joinToString("").trim()
+            // With a dot in front it would be a hidden file.
+            .trimStart('.', ' ').ifEmpty { "Comic" }
+        // An emoji is two of these, and half of one makes no name.
+        while (safe.toByteArray().size > LONGEST_NAME) safe = safe.dropLast(if (safe.last().isLowSurrogate()) 2 else 1)
         val part = File.createTempFile("copy", ".part", folder)
         try {
             stream(uri).use { from -> part.outputStream().use { from.copyTo(it) } }
@@ -241,7 +306,7 @@ class ComicFiles(private val context: Context) {
                 val place = Uri.fromFile(target)
                 if (target.exists()) {
                     if (part.hasSameBytesAs(target)) return Copied(place, target.name, isNew = false)
-                    if (!mayReplace(place)) continue
+                    if (!mayReplace(place, part)) continue
                 }
                 if (part.renameTo(target) || (target.delete() && part.renameTo(target))) return Copied(place, target.name, isNew = true)
                 break
@@ -254,9 +319,25 @@ class ComicFiles(private val context: Context) {
 
     class Copied(val place: Uri, val name: String, val isNew: Boolean)
 
-    private fun File.hasSameBytesAs(other: File): Boolean = length() == other.length() && inputStream().buffered().use { a ->
-        other.inputStream().buffered().use { b ->
-            generateSequence { a.read() to b.read() }.first { (x, y) -> x != y || x < 0 }.let { (x, y) -> x == y }
+    /** Whether the file at [place] is this one, byte for byte. */
+    fun isSame(place: String, copy: Copied): Boolean = try {
+        stream(Uri.parse(place)).use { a -> stream(copy.place).use { b -> hasSameBytes(a, b) } }
+    } catch (_: IOException) {
+        false
+    }
+
+    fun drop(copy: Copied) {
+        File(copy.place.path.orEmpty()).delete()
+    }
+
+    private fun File.hasSameBytesAs(other: File): Boolean =
+        length() == other.length() && inputStream().use { a -> other.inputStream().use { b -> hasSameBytes(a, b) } }
+
+    private fun hasSameBytes(a: InputStream, b: InputStream): Boolean {
+        while (true) {
+            val block = a.upTo(65_536)
+            if (!block.contentEquals(b.upTo(65_536))) return false
+            if (block.size < 65_536) return true
         }
     }
 

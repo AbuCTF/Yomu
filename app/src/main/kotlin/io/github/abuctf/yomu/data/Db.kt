@@ -1,6 +1,7 @@
 package io.github.abuctf.yomu.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -80,6 +81,8 @@ data class Chapter(
     /** See [PageNotes]. Known once the chapter was looked at, so it opens without measuring it again. */
     val notes: String = "",
     val addedAt: Long,
+    /** How often a look at it was started and not finished. A damaged picture can end the whole app, and must not do so at every start. */
+    @ColumnInfo(defaultValue = "0") val tries: Int = 0,
 )
 
 /** Kept apart from the files, and never deleted with them. */
@@ -99,7 +102,21 @@ data class Progress(
 data class Root(@PrimaryKey val uri: String, val name: String, val addedAt: Long)
 
 /** A file that Yomu knows, without what is in it. */
-data class KnownFile(val id: Long, val seriesId: Long, val place: String, val state: State, val fileName: String, val bytes: Long, val hidden: Boolean)
+data class KnownFile(
+    val id: Long,
+    val seriesId: Long,
+    val seriesKey: String,
+    val place: String,
+    val state: State,
+    val number: String?,
+    val fileName: String,
+    val bytes: Long,
+    val kind: Kind,
+    val hidden: Boolean,
+) {
+    /** Kept by Yomu itself, because another app only lent it. */
+    val isCopy: Boolean get() = place.startsWith("file:")
+}
 
 data class SeriesRow(@Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int)
 
@@ -162,7 +179,7 @@ interface LibraryDao {
     @Query("SELECT * FROM Chapter WHERE place = :place")
     suspend fun chapterAt(place: String): Chapter?
 
-    @Query("SELECT c.id, c.seriesId, c.place, c.state, c.fileName, c.bytes, s.hidden FROM Chapter c JOIN Series s ON s.id = c.seriesId")
+    @Query("SELECT c.id, c.seriesId, s.`key` AS seriesKey, c.place, c.state, c.number, c.fileName, c.bytes, c.kind, s.hidden FROM Chapter c JOIN Series s ON s.id = c.seriesId")
     suspend fun allFiles(): List<KnownFile>
 
     /**
@@ -229,20 +246,39 @@ interface LibraryDao {
     suspend fun firstChapter(seriesId: Long): Long?
 
     @Insert
-    suspend fun insert(chapter: Chapter): Long
+    suspend fun insert(chapters: List<Chapter>)
+
+    @Query("DELETE FROM Chapter WHERE id = :id")
+    suspend fun deleteChapter(id: Long)
+
+    /** What was read of it stays. */
+    @Query("DELETE FROM Series WHERE id = :id AND NOT EXISTS (SELECT 1 FROM Chapter WHERE seriesId = :id)")
+    suspend fun deleteIfEmpty(id: Long): Int
 
     @Update
     suspend fun update(chapters: List<Chapter>)
 
-    @Query("UPDATE Chapter SET state = :state, pages = :pages, notes = :notes WHERE id = :id AND place = :place")
-    suspend fun checked(id: Long, place: String, state: State, pages: Int, notes: String)
+    /** Only if the chapter is still waiting for this, with the same file. */
+    @Query("UPDATE Chapter SET state = :state, pages = :pages, notes = :notes, tries = 0 WHERE id = :id AND place = :place AND bytes = :bytes AND state = 'NEW'")
+    suspend fun checked(id: Long, place: String, bytes: Long, state: State, pages: Int, notes: String)
 
-    @Query("UPDATE Chapter SET state = 'NEW' WHERE id = :id")
+    /** The same for a file that went away while it was looked at. */
+    @Query("UPDATE Chapter SET state = 'GONE', tries = 0 WHERE id = :id AND place = :place AND bytes = :bytes AND state = 'NEW'")
+    suspend fun lost(id: Long, place: String, bytes: Long)
+
+    @Query("UPDATE Chapter SET tries = tries + 1 WHERE id = :id")
+    suspend fun trying(id: Long)
+
+    @Query("UPDATE Chapter SET state = 'NEW', tries = 0 WHERE id = :id")
     suspend fun checkAgain(id: Long)
 
     /** Only if the chapter wasn't given another file in the meantime. */
     @Query("UPDATE Chapter SET state = :state WHERE id = :id AND place = :place")
     suspend fun mark(id: Long, place: String, state: State)
+
+    /** All files under this address. */
+    @Query("UPDATE Chapter SET state = 'GONE' WHERE substr(place, 1, length(:address)) = :address")
+    suspend fun markUnder(address: String)
 
     @Upsert
     suspend fun save(root: Root)

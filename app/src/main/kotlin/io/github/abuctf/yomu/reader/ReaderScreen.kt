@@ -30,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -85,14 +87,18 @@ class Keys {
     var owner: Any? = null
     var onMove: ((down: Boolean) -> Boolean)? = null
 
-    /** Shows the controls. Null while they are there already, and the key does what it always does. */
+    /** Shows or hides the controls. */
     var onControls: (() -> Unit)? = null
+
+    /** Something on the screen is chosen, so Enter presses that. */
+    var isOnButton = false
 
     /** True if the reader took the key. */
     fun press(event: KeyEvent, volumeKeys: Boolean): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_MENU) {
-            val show = onControls ?: return false
-            if (event.action == KeyEvent.ACTION_UP) show()
+            val controls = onControls ?: return false
+            if (isOnButton && event.keyCode != KeyEvent.KEYCODE_MENU) return false
+            if (event.action == KeyEvent.ACTION_UP) controls()
             return true
         }
         val down = when (event.keyCode) {
@@ -125,9 +131,9 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
     val pictures = remember { Pictures(scope, memoryFor(context.getSystemService()), graph.graphicsMemory) }
 
     // Not always the one that was tapped. After Android closed the app, it goes on with the one that was being read.
-    var here by rememberSaveable(chapterId) { mutableLongStateOf(chapterId) }
+    var here by rememberSaveable(chapterId) { mutableLongStateOf(0L) }
     LaunchedEffect(reader) {
-        reader.read(here)
+        if (here == 0L) reader.read(chapterId) else reader.read(here, comesBack = true)
         snapshotFlow { reader.current?.chapter?.id }.collect { if (it != null) here = it }
     }
     DisposableEffect(reader) { onDispose { reader.close() } }
@@ -143,16 +149,22 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
     }
     HideSystemBars(hidden = !bars) { keys.owner == null || keys.owner === me }
     StayAwakeAndUpright(prefs.keepScreenOn, prefs.stayUpright) { keys.owner == null || keys.owner === me }
-    DisposableEffect(bars) {
-        val show = { bars = true }
-        if (!bars) keys.onControls = show
-        onDispose { if (keys.onControls === show) keys.onControls = null }
+    val controls = remember {
+        {
+            bars = !bars
+            light = false
+        }
     }
-    val controls = {
-        bars = !bars
-        light = false
+    DisposableEffect(controls) {
+        keys.onControls = controls
+        onDispose {
+            if (keys.onControls === controls) {
+                keys.onControls = null
+                keys.isOnButton = false
+            }
+        }
     }
-    BackHandler(enabled = light) { light = false }
+    BackHandler(enabled = light && bars && reader.trouble == null) { light = false }
 
     val dim = (1 - prefs.light) * 0.85f
     val warm = prefs.warmth
@@ -160,6 +172,7 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
         Box(
             Modifier
                 .fillMaxSize()
+                .onFocusChanged { if (keys.onControls === controls) keys.isOnButton = it.hasFocus }
                 .drawWithContent {
                     drawContent()
                     if (warm > 0f) drawRect(Color(1f, 1f - 0.34f * warm, 1f - 0.72f * warm), blendMode = BlendMode.Multiply)
@@ -226,40 +239,43 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         }
                     }
                 } else {
-                    val order = reader.order
-                    val pager = rememberPagerState(initialPage = order.place.page) { chapter.pages.size + 1 }
-                    val turn = { forward: Boolean ->
-                        scope.launch { pager.animateScrollToPage((pager.currentPage + if (forward) 1 else -1).coerceIn(0, chapter.pages.size)) }
-                        Unit
-                    }
-                    val rightToLeft = reader.series?.rightToLeft == true
-                    LaunchedEffect(order) { pager.scrollToPage(order.place.page.coerceIn(0, chapter.pages.size)) }
-                    LaunchedEffect(chapter) {
-                        snapshotFlow { pager.settledPage }.collect { page ->
-                            val last = chapter.pages.size - 1
-                            val at = page.coerceAtMost(last)
-                            reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last)
-                            reader.save()
+                    // For each chapter its own pager, or the last page of this one could count for the next.
+                    key(chapter) {
+                        val order = reader.order
+                        val pager = rememberPagerState(initialPage = order.place.page) { chapter.pages.size + 1 }
+                        val turn = { forward: Boolean ->
+                            scope.launch { pager.animateScrollToPage((pager.currentPage + if (forward) 1 else -1).coerceIn(0, chapter.pages.size)) }
+                            Unit
                         }
-                    }
-                    MoveWithKeys(keys, chapter) { down -> turn(down) }
-                    where = {
-                        val count = chapter.pages.size
-                        val page = pager.currentPage.coerceAtMost(count - 1)
-                        Where(if (count <= 1) 1f else page / (count - 1f), "${page + 1}", "$count", "Page ${page + 1} of $count")
-                    }
-                    seek = { to -> scope.launch { pager.scrollToPage(Math.round(to * (chapter.pages.size - 1))) } }
-                    PagesView(
-                        pager, chapter, pictures, rightToLeft, Modifier.fillMaxSize(),
-                        onTap = { at, size -> tap(at, size) { right -> turn(right != rightToLeft) } },
-                        onControls = controls,
-                        panel = { page -> if (page.note.size == null) BrokenPage(page) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
-                        end = {
-                            Column(Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
-                                Box(Modifier.widthIn(max = 600.dp)) { End(reader, chapter, pulledFar = false, canPull = false, onBack = onBack) }
+                        val rightToLeft = reader.series?.rightToLeft == true
+                        LaunchedEffect(order) { pager.scrollToPage(order.place.page.coerceIn(0, chapter.pages.size)) }
+                        LaunchedEffect(chapter) {
+                            snapshotFlow { pager.settledPage }.collect { page ->
+                                val last = chapter.pages.size - 1
+                                val at = page.coerceAtMost(last)
+                                reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last)
+                                reader.save()
                             }
-                        },
-                    )
+                        }
+                        MoveWithKeys(keys, chapter) { down -> turn(down) }
+                        where = {
+                            val count = chapter.pages.size
+                            val page = pager.currentPage.coerceAtMost(count - 1)
+                            Where(if (count <= 1) 1f else page / (count - 1f), "${page + 1}", "$count", "Page ${page + 1} of $count")
+                        }
+                        seek = { to -> scope.launch { pager.scrollToPage(Math.round(to * (chapter.pages.size - 1))) } }
+                        PagesView(
+                            pager, chapter, pictures, rightToLeft, Modifier.fillMaxSize(),
+                            onTap = { at, size -> tap(at, size) { right -> turn(right != rightToLeft) } },
+                            onControls = controls,
+                            panel = { page -> if (page.note.size == null) BrokenPage(page) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
+                            end = {
+                                Column(Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
+                                    Box(Modifier.widthIn(max = 600.dp)) { End(reader, chapter, pulledFar = false, canPull = false, onBack = onBack) }
+                                }
+                            },
+                        )
+                    }
                 }
             }
             if (trouble != null) CantOpen(trouble.first, trouble.second, Modifier.align(Alignment.Center), onAgain = { reader.read(trouble.first.id) }, onBack = onBack)
@@ -291,6 +307,7 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                     ChapterPicker(reader.rows, chapter?.chapter?.id) {
                         open = Open.NOTHING
                         bars = false
+                        light = false
                         reader.read(it.chapter.id)
                     }
                 }

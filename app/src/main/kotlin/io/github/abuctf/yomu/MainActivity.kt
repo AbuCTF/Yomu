@@ -55,7 +55,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object ToLibrary : NavKey
 @Serializable data object ToSettings : NavKey
 @Serializable data class ToSeries(val id: Long) : NavKey
-@Serializable data class ToReader(val seriesId: Long, val chapterId: Long) : NavKey
+
+/** [handedOver] is when another app handed the file over. So the same file once more is a new reader. */
+@Serializable data class ToReader(val seriesId: Long, val chapterId: Long, val handedOver: Long = 0) : NavKey
 
 class MainActivity : ComponentActivity() {
     private val keys = Keys()
@@ -109,7 +111,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
             // On top of the library, not of the comic that was open before.
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             stack += ToSeries(chapter.seriesId)
-            stack += ToReader(chapter.seriesId, chapter.id)
+            stack += ToReader(chapter.seriesId, chapter.id, SystemClock.elapsedRealtime())
         }
         onOpened()
     }
@@ -118,6 +120,10 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
         SystemBarColors(prefs.look, reading = stack.lastOrNull() is ToReader)
         Box(Modifier.fillMaxSize().background(ink.ground)) {
             val back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+            // A quick second tap still reaches the screen below.
+            fun go(to: NavKey) {
+                if (stack.last() != to) stack += to
+            }
             NavDisplay(
                 backStack = stack,
                 onBack = { back() },
@@ -125,14 +131,14 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
                     entry<ToLibrary> {
                         LibraryScreen(
                             graph,
-                            onSeries = { stack += ToSeries(it) },
-                            onRead = { series, chapter -> stack += ToReader(series, chapter) },
-                            onSettings = { stack += ToSettings },
+                            onSeries = { go(ToSeries(it)) },
+                            onRead = { series, chapter -> go(ToReader(series, chapter)) },
+                            onSettings = { go(ToSettings) },
                             onNotice = { notice = it },
                         )
                     }
                     entry<ToSeries> { key ->
-                        SeriesScreen(graph, key.id, onRead = { stack += ToReader(key.id, it) }, onBack = { back() }, onNotice = { notice = it })
+                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onBack = { back() }, onNotice = { notice = it })
                     }
                     entry<ToReader> { key -> ReaderScreen(graph, key.seriesId, key.chapterId, keys, onBack = { back() }) }
                     entry<ToSettings> { SettingsScreen(graph, onBack = { back() }, onNotice = { notice = it }) }

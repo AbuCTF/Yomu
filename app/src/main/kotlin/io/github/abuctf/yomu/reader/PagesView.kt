@@ -84,6 +84,7 @@ fun PagesView(
 
     val tap by rememberUpdatedState(onTap)
     val tappable = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tap(it, size) } }
+        .semantics { onClick("Show or hide the controls") { onControls(); true } }
     HorizontalPager(
         pager,
         modifier.onSizeChanged { view = it },

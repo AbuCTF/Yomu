@@ -11,9 +11,9 @@ import io.github.abuctf.yomu.data.OpenChapter
 import io.github.abuctf.yomu.data.OpenException
 import io.github.abuctf.yomu.data.OpenTrouble
 import io.github.abuctf.yomu.data.PageNotes
-import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.check
 import io.github.abuctf.yomu.data.measure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +50,9 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
     data class Order(val count: Int, val chapter: LoadedChapter?, val place: Place)
 
     private var opening: Job? = null
+
+    /** The chapter that someone asked for and that isn't there yet. */
+    private var askedFor: Long? = null
     private var last: Saved? = null
 
     private data class Saved(val chapter: Chapter, val page: Page, val place: Place, val part: Double, val finished: Boolean)
@@ -57,13 +60,20 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
     val shape: Shape get() = series?.let { it.chosenShape ?: it.shape } ?: Shape.STRIP
 
     init {
-        scope.launch { library.series(seriesId).collect { series = it } }
+        // It can leave the library while it is being read, when its files were moved to another folder. The open file still works.
+        scope.launch { library.series(seriesId).collect { if (it != null) series = it } }
         scope.launch { library.chapters(seriesId).collect { rows = it } }
     }
 
-    /** Opens a chapter where it was left, or at the start if it was read to the end. */
-    fun read(chapterId: Long) {
+    /**
+     * Opens a chapter where it was left. One that was read to the end starts again, unless the reader only [comesBack]
+     * after Android closed the app.
+     */
+    fun read(chapterId: Long, comesBack: Boolean = false) {
+        // Tapped once more, because it takes a while. Starting over would only make it longer.
+        if (opening?.isActive == true && askedFor == chapterId) return
         opening?.cancel()
+        askedFor = chapterId
         opening = scope.launch {
             val chapter = library.chapterNow(chapterId) ?: return@launch
             val series = library.seriesNow(seriesId) ?: return@launch
@@ -73,7 +83,7 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
                 this@Reader.series = library.seriesNow(seriesId)
                 library.opened(seriesId)
                 val progress = library.progress(series, chapter)
-                val place = if (progress == null || progress.part >= 0.999) Place.Start else Place(progress.page, progress.inPage)
+                val place = if (progress == null || progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
                 val old = open
                 last = null
                 trouble = null
@@ -125,6 +135,7 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
         val after = open.lastOrNull() ?: return
         val next = next(after)?.chapter ?: return
         if (opening?.isActive == true || next.state == State.GONE || next.state == State.BROKEN) return
+        askedFor = null
         opening = scope.launch {
             val loaded = load(next)
             if (loaded == null) {
@@ -138,10 +149,15 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
 
     /** Called again and again while reading. Written down when it matters, see [save]. */
     fun isAt(chapter: LoadedChapter, place: Place, part: Double, finished: Boolean) {
+        // A last word from the one before.
+        if (chapter !in open) return
         if (current !== chapter) {
             save()
+            last = null
             current = chapter
         }
+        // Nobody read anything if there is nothing to see. The place from before stays, for when the file is whole again.
+        if (chapter.pages.none { it.note.size != null }) return
         val page = chapter.pages.getOrNull(place.page) ?: return
         last = Saved(chapter.chapter, page, place, part, finished)
     }
@@ -163,9 +179,9 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
     fun tryAgain(page: Page, pictures: Pictures) {
         val file = page.file ?: return
         scope.launch {
-            val note = withContext(Dispatchers.IO) { runCatching { io.github.abuctf.yomu.data.noteOf(file.read(), ::canShow) }.getOrNull() }
+            val note = withContext(Dispatchers.IO) { file.check(::canShow) }
             pictures.tryAgain(page)
-            page.note = note ?: io.github.abuctf.yomu.data.PageNote(null, PageTrouble.DAMAGED)
+            page.note = note
         }
     }
 

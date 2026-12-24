@@ -113,6 +113,17 @@ class ZipTest {
     }
 
     @Test
+    fun `knows a repaired comic from another one with the same names`() {
+        val three = one.reversedArray()
+        val hurt = open(Samples.zip("1.jpg" to one, "2.jpg" to two))
+        assertThat(hurt.isMostlyIn(open(Samples.zip("001.jpg" to one, "002.jpg" to two, "003.jpg" to three)))).isTrue()
+        assertThat(hurt.isMostlyIn(open(Samples.zip("1.jpg" to three, "2.jpg" to two.reversedArray())))).isFalse()
+        // Half isn't most, and nothing isn't either.
+        assertThat(hurt.isMostlyIn(open(Samples.zip("1.jpg" to one, "2.jpg" to three)))).isFalse()
+        assertThat(open(Samples.zip("notes.txt" to one)).isMostlyIn(hurt)).isFalse()
+    }
+
+    @Test
     fun `one damaged page leaves the others alone`() {
         val bytes = Samples.zip("1.jpg" to one, "2.jpg" to two, stored = true)
         bytes[100] = (bytes[100] + 1).toByte()

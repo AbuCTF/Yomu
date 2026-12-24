@@ -141,6 +141,17 @@ class Phone(private val compose: ComposeTestRule, val card: File) : Closeable {
         settle()
     }
 
+    /** The second tap comes before the screen had time to change. */
+    fun tapTwice(text: String) {
+        val node = compose.onAllNodesWithText(text, substring = true)[0]
+        val action = node.fetchSemanticsNode().let { start -> generateSequence(start) { it.parent }.firstNotNullOf { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null } } }
+        scenario!!.onActivity {
+            action.action!!.invoke()
+            action.action!!.invoke()
+        }
+        settle()
+    }
+
     fun press(description: String) {
         compose.onNodeWithContentDescription(description).performClick()
         settle()

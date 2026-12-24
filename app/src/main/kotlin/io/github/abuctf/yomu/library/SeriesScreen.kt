@@ -80,6 +80,9 @@ import kotlinx.coroutines.launch
 fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(null)
+    // Its files can be moved into another series while it is open here.
+    var wasThere by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(series == null) { if (series != null) wasThere = true else if (wasThere) onBack() }
     val loaded by produceState<List<ChapterRow>?>(null, id) { library.chapters(id).collect { value = it } }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
@@ -255,7 +258,7 @@ private fun ChapterRow.words(): Pair<String, Color?> {
     return when (chapter.state) {
         State.READY -> (place ?: pages) to null
         State.NEW -> (place ?: "Checking its pages") to null
-        State.FLAWED -> listOfNotNull(place, troubles().first()).joinToString(", ") to ink.needsYou
+        State.FLAWED -> listOfNotNull(place, troubles().firstOrNull()).joinToString(", ") to ink.needsYou
         State.BROKEN -> (if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown") to ink.needsYou
         State.GONE -> "The file isn’t there any more" to ink.needsYou
     }
@@ -268,12 +271,19 @@ internal fun ChapterRow.troubles(): List<String> {
     val ends = notes.lastOrNull()?.trouble == PageTrouble.FILE_ENDS
     return buildList {
         if (ends) add("The file is cut off after page ${notes.size - 1}")
-        for ((kind, pages) in broken.groupBy({ if (it.second == PageTrouble.MISSING) "missing" else "damaged" }, { it.first })) {
+        for ((what, pages) in broken.groupBy({ it.second.inShort() }, { it.first })) {
             val list = if (pages.size <= 3) pages.joinToString(", ") else "${pages.take(2).joinToString(", ")} and ${pages.size - 2} more"
-            add(if (pages.size == 1) "Page $list is $kind" else "Pages $list are $kind")
+            add(if (pages.size == 1) "Page $list ${what.first}" else "Pages $list ${what.second}")
         }
-        if (isEmpty()) add("Some pages can’t be shown")
     }
+}
+
+/** For one page, and for more. */
+private fun PageTrouble.inShort(): Pair<String, String> = when (this) {
+    PageTrouble.MISSING -> "is missing" to "are missing"
+    PageTrouble.TOO_LARGE -> "is too large for this phone" to "are too large for this phone"
+    PageTrouble.NOT_SHOWN_HERE -> "can’t be shown on this phone" to "can’t be shown on this phone"
+    else -> "is damaged" to "are damaged"
 }
 
 /** "340 MB", "5.9 GB" */

@@ -64,6 +64,14 @@ class FoldersTest {
     }
 
     @Test
+    fun `chapters without a volume come first next to a second season, and last when they are the newest`() {
+        assertThat(shelf(folder("Salt Tower", "Season 2/1.cbz", "Season 2/2.cbz", "1.cbz", "2.cbz", "3.cbz")).values.single())
+            .containsExactly("1.cbz", "2.cbz", "3.cbz", "1.cbz", "2.cbz").inOrder()
+        assertThat(shelf(folder("Moss Kingdom", "v1 c1.cbz", "v1 c2.cbz", "v2 c1.cbz", "c9.cbz")).values.single())
+            .containsExactly("v1 c1.cbz", "v1 c2.cbz", "v2 c1.cbz", "c9.cbz").inOrder()
+    }
+
+    @Test
     fun `the group that translated a chapter is not the series`() {
         assertThat(shelf(folder("Comics", "Solo Climb/Flame Scans_Chapter 1.cbz", "Solo Climb/Other Group_Chapter 2.cbz", "Solo Climb/Flame Scans_Chapter 2.cbz")))
             .isEqualTo(mapOf("Solo Climb" to listOf("Flame Scans_Chapter 1.cbz", "Flame Scans_Chapter 2.cbz", "Other Group_Chapter 2.cbz")))

@@ -377,7 +377,8 @@ class LibraryTest {
         val rows = chapters("Salt Tower")
         assertThat(rows.map { it.chapter.state }).containsExactly(State.FLAWED, State.FLAWED, State.READY).inOrder()
         assertThat(PageNotes.read(rows[0].chapter.notes)!!.map { it.trouble }).containsExactly(null, PageTrouble.DAMAGED, null).inOrder()
-        assertThat(PageNotes.read(rows[1].chapter.notes)!!.map { it.trouble }).containsExactly(null, PageTrouble.DAMAGED).inOrder()
+        assertThat(PageNotes.read(rows[1].chapter.notes)!!.map { it.trouble }).containsExactly(null, PageTrouble.TOO_LARGE).inOrder()
+        assertThat(rows[1].troubles()).containsExactly("Page 2 is too large for this phone")
     }
 
     @Test
@@ -407,5 +408,230 @@ class LibraryTest {
         library.shapeSeen(id, notes, yomu.comic.ComicInfo(rightToLeft = true))
         library.shapeSeen(id, notes, null)
         assertThat(library.seriesNow(id)!!.let { it.shape to it.rightToLeft }).isEqualTo(Shape.PAGES to true)
+    }
+
+    private fun treeOf(folder: String): Uri = android.provider.DocumentsContract.buildTreeDocumentUri(tree.authority, "root/$folder")
+    private suspend fun titles() = library.shelf.first().map { it.series.title }
+
+    @Test
+    fun `a picked folder with a new name, picked again, is the same series`() = test {
+        for (i in 1..3) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        library.addFolder(treeOf("Salt Tower"))
+        readSome("Salt Tower")
+        File(card, "Salt Tower").renameTo(File(card, "The Salt Tower"))
+        assertThat((library.addFolder(treeOf("The Salt Tower")) as Added.Done).newChapters).isEqualTo(0)
+        checked()
+        assertThat(titles()).containsExactly("The Salt Tower")
+        assertThat(chapters("The Salt Tower").map { it.chapter.number to it.chapter.state }).containsExactly("1" to State.READY, "2" to State.READY, "3" to State.READY).inOrder()
+        assertThat(chapters("The Salt Tower")[0].page).isEqualTo(3)
+    }
+
+    @Test
+    fun `a copy on another card brings nothing in twice, and takes over when the first one is gone`() = test {
+        for (i in 1..2) card.putCbz("old/Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        library.addFolder(treeOf("old"))
+        readSome("Salt Tower")
+        File(card, "old").copyRecursively(File(card, "new"))
+        assertThat((library.addFolder(treeOf("new")) as Added.Done).newChapters).isEqualTo(0)
+        assertThat(checked().single().total).isEqualTo(2)
+        File(card, "old").deleteRecursively()
+        File(card, "old").mkdirs()
+        library.lookAgain()
+        assertThat(checked().single().total).isEqualTo(2)
+        assertThat(chapters("Salt Tower").map { it.chapter.state }.distinct()).containsExactly(State.READY)
+        assertThat(chapters("Salt Tower").first().page).isEqualTo(3)
+        library.files.open(chapters("Salt Tower").first().chapter).close()
+    }
+
+    @Test
+    fun `a chapter that is moved to another series takes along what was read of it`() = test {
+        for (i in 1..3) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        card.putCbz("Moss Kingdom/7.cbz", *numbered(strip))
+        library.addFolder(tree)
+        readSome("Salt Tower")
+        File(card, "Salt Tower/1.cbz").renameTo(File(card, "Moss Kingdom/1.cbz"))
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Moss Kingdom").map { it.chapter.number to it.page }).containsExactly("1" to 3, "7" to null).inOrder()
+        assertThat(chapters("Salt Tower").map { it.chapter.number }).containsExactly("2", "3").inOrder()
+        assertThat((chapters("Moss Kingdom") + chapters("Salt Tower")).map { it.chapter.state }.distinct()).containsExactly(State.READY)
+
+        // Two series into one folder, with the same numbers.
+        File(card, "Moss Kingdom/1.cbz").renameTo(File(card, "Moss Kingdom/01.cbz"))
+        File(card, "Salt Tower/2.cbz").renameTo(File(card, "Moss Kingdom/2.cbz"))
+        File(card, "Salt Tower/3.cbz").renameTo(File(card, "Moss Kingdom/3.cbz"))
+        File(card, "Salt Tower").delete()
+        library.lookAgain()
+        assertThat(checked().map { it.series.title }).containsExactly("Moss Kingdom")
+        assertThat(chapters("Moss Kingdom").map { Triple(it.chapter.number, it.chapter.fileName, it.page) })
+            .containsExactly(Triple("1", "01.cbz", 3), Triple("2", "2.cbz", null), Triple("3", "3.cbz", null), Triple("7", "7.cbz", null)).inOrder()
+    }
+
+    @Test
+    fun `a series whose folder is renamed after half of it was deleted keeps its place`() = test {
+        for (i in 1..6) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i % 5)))
+        library.addFolder(tree)
+        val row = checked().single()
+        library.keepPlace(row.series, chapters("Salt Tower")[4].chapter, 1, 0.5, 0.6, finished = false)
+        for (i in 1..4) File(card, "Salt Tower/$i.cbz").delete()
+        library.lookAgain()
+        File(card, "Salt Tower").renameTo(File(card, "Tower of Salt"))
+        library.lookAgain()
+        checked()
+        assertThat(titles()).containsExactly("Tower of Salt")
+        val rows = chapters("Tower of Salt")
+        assertThat(rows.filter { it.chapter.state == State.READY }.map { it.chapter.number to it.page }).containsExactly("5" to 1, "6" to null).inOrder()
+        assertThat(rows.count { it.chapter.state == State.GONE }).isEqualTo(4)
+    }
+
+    @Test
+    fun `a chapter whose file gets another name shows the new one`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        card.putCbz("Salt Tower/2.cbz", *numbered(strip.drop(1)))
+        library.addFolder(tree)
+        readSome("Salt Tower")
+        File(card, "Salt Tower/1.cbz").renameTo(File(card, "Salt Tower/Chapter 1 - The gate.cbz"))
+        library.lookAgain()
+        checked()
+        chapters("Salt Tower")[0].let { assertThat(listOf(it.chapter.fileName, it.chapter.title, it.page, it.chapter.state)).containsExactly("Chapter 1 - The gate.cbz", "The gate", 3, State.READY).inOrder() }
+
+        // The same name with other pages is another file: looked at again, and still the same chapter.
+        card.putCbz("Salt Tower/2.cbz", *numbered(strip.drop(1)).filterIndexed { i, _ -> i != 1 }.toTypedArray())
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Salt Tower")[1].chapter.state).isEqualTo(State.FLAWED)
+    }
+
+    @Test
+    fun `a series that had the name of the picked folder may get its own`() = test {
+        for (i in 1..2) card.putCbz("Solo Climb $i.cbz", *numbered(strip.drop(i)))
+        library.addFolder(tree)
+        val before = checked().single().series.title
+        readSome(before)
+        for (i in 1..2) card.putCbz("Moss Kingdom $i.cbz", *numbered(strip.drop(i + 2)))
+        library.lookAgain()
+        checked()
+        assertThat(titles()).containsExactly("Solo Climb", "Moss Kingdom")
+        assertThat(chapters("Solo Climb").map { it.chapter.number to it.page }).containsExactly("1" to 3, "2" to null).inOrder()
+    }
+
+    @Test
+    fun `another comic with the same file name doesn't take the place of one with a missing page`() = test {
+        card.putCbz("a/Kite 12.cbz", *numbered(strip).filterIndexed { i, _ -> i != 2 }.toTypedArray())
+        card.putCbz("b/Kite 12.cbz", *numbered(samplePages("First wind")))
+        val one = library.openFile(TestStorage.file(tree, "a/Kite 12.cbz"))!!
+        checked()
+        assertThat(library.chapterNow(one)!!.state).isEqualTo(State.FLAWED)
+        val two = library.openFile(TestStorage.file(tree, "b/Kite 12.cbz"))!!
+        checked()
+        assertThat(two).isNotEqualTo(one)
+        library.files.open(library.chapterNow(one)!!).use { assertThat((it.slots[0] as yomu.comic.Slot.File).file.read()).isEqualTo(strip[0]) }
+        assertThat(library.chapterNow(one)!!.state).isEqualTo(State.FLAWED)
+        assertThat(library.chapterNow(two)!!.state).isEqualTo(State.READY)
+    }
+
+    @Test
+    fun `names that no file can have are changed until one can`() = test {
+        for (name in listOf("..hidden 1.cbz", "\uD83D\uDE00".repeat(80) + " 2.cbz", ". 3.cbz")) {
+            card.putCbz(name, *numbered(strip))
+            val chapter = library.chapterNow(library.openFile(TestStorage.file(tree, name))!!)!!
+            val file = File(Uri.parse(chapter.place).path!!)
+            assertThat(file.exists()).isTrue()
+            assertThat(file.name).doesNotContainMatch("^[. ]")
+            assertThat(file.name).doesNotContain("\uFFFD")
+            assertThat(file.name.toByteArray().size).isLessThan(256)
+        }
+    }
+
+    @Test
+    fun `a folder that is renamed during the look takes nothing away`() = test {
+        for (title in listOf("Salt Tower", "Moss Kingdom")) card.putCbz("$title/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        TestStorage.vanished = "root/Salt Tower"
+        card.putCbz("Moss Kingdom/2.cbz", *numbered(strip.drop(1)))
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Salt Tower").single().chapter.state).isEqualTo(State.READY)
+        assertThat(chapters("Moss Kingdom")).hasSize(2)
+        TestStorage.vanished = null
+        // A list with an error isn't an empty folder.
+        TestStorage.failing = true
+        library.lookAgain()
+        assertThat(library.shelf.first().sumOf { it.total }).isEqualTo(3)
+        assertThat(chapters("Salt Tower").single().chapter.state).isEqualTo(State.READY)
+        assertThat(library.addFolder(tree)).isEqualTo(Added.NoAccess)
+    }
+
+    @Test
+    fun `a connection that is lost for a moment doesn't make a chapter damaged`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        for ((i, page) in strip.withIndex()) File(card, "Salt Tower/Chapter 2/$i.jpg").apply { parentFile!!.mkdirs() }.writeBytes(page)
+        TestStorage.endsEarly += listOf("1.cbz", "2.jpg", "4.jpg")
+        library.addFolder(tree)
+        checked()
+        assertThat(TestStorage.endsEarly).isEmpty()
+        // The pictures were read a second time. Half a ZIP is looked at again the next time.
+        assertThat(chapters("Salt Tower").map { it.chapter.state }).containsExactly(State.GONE, State.READY).inOrder()
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Salt Tower").map { it.chapter.state }).containsExactly(State.READY, State.READY).inOrder()
+    }
+
+    @Test
+    fun `what was found out about an old file doesn't count for the new one`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val chapter = chapters("Salt Tower").single().chapter
+        val dao = db.library()
+        dao.checkAgain(chapter.id)
+        dao.checked(chapter.id, chapter.place, chapter.bytes + 1, State.BROKEN, 0, "")
+        assertThat(library.chapterNow(chapter.id)!!.state).isEqualTo(State.NEW)
+        dao.lost(chapter.id, chapter.place, chapter.bytes + 1)
+        assertThat(library.chapterNow(chapter.id)!!.state).isEqualTo(State.NEW)
+        dao.checked(chapter.id, chapter.place, chapter.bytes, State.READY, 6, chapter.notes)
+        dao.checked(chapter.id, chapter.place, chapter.bytes, State.BROKEN, 0, "")
+        assertThat(library.chapterNow(chapter.id)!!.state).isEqualTo(State.READY)
+    }
+
+    @Test
+    fun `a chapter that is fine has nothing to say, and one that is taken back is looked at`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        val series = checked().single().series
+        assertThat(chapters("Salt Tower").single().troubles()).isEmpty()
+        library.remove(series.id)
+        db.library().checkAgain(library.chaptersNow(series.id).single().id)
+        library.putBack(series.id)
+        checked()
+        assertThat(chapters("Salt Tower").single().chapter.state).isEqualTo(State.READY)
+    }
+
+    @Test
+    fun `a chapter that ended the app three times is looked at without Android's help`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val id = chapters("Salt Tower").single().chapter.id
+        db.library().checkAgain(id)
+        repeat(3) { db.library().trying(id) }
+        library.check()
+        withTimeout(20_000) { while (library.chapterNow(id)!!.state == State.NEW) kotlinx.coroutines.delay(20) }
+        library.chapterNow(id)!!.let { assertThat(it.state to it.tries).isEqualTo(State.READY to 0) }
+    }
+
+    @Test
+    fun `a file from another app that is in the library already opens there`() = test {
+        for (i in 1..2) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        card.putCbz("Downloads/Something else.cbz", *numbered(strip.drop(1)))
+        library.addFolder(treeOf("Salt Tower"))
+        readSome("Salt Tower")
+        val known = chapters("Salt Tower")[0].chapter
+        library.remove(known.seriesId)
+        assertThat(library.openFile(TestStorage.file(tree, "Downloads/Something else.cbz"))).isEqualTo(known.id)
+        checked()
+        assertThat(chapters("Salt Tower").map { it.page }).containsExactly(3, null).inOrder()
+        assertThat(File(context.filesDir, "opened").list().orEmpty()).isEmpty()
     }
 }
