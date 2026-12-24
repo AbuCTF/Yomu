@@ -175,7 +175,8 @@ class Downloads(
         // Not before it is written. On a full phone that can fail, and then the next word from the downloader tries again.
         here = nowHere.keys
         whole = nowWhole.keys
-        if (arrived.isNotEmpty()) library.check()
+        // The first time also for those that had arrived when the app ended, and that nobody has looked at since.
+        if (arrived.isNotEmpty() || before == null) library.check()
     }
 
     /** What the library doesn't know any more: a file took the place of the chapter, or its source doesn't have it. */
@@ -589,6 +590,9 @@ class Downloads(
             return waiting
         }
     }
+
+    /** Everything that hasn't arrived. What comes back is for [get], if somebody didn't mean it. */
+    suspend fun stopAll(): List<Pair<Long, List<Chapter>>> = origins.first().map { it.seriesId to stop(it.seriesId) }.filter { it.second.isNotEmpty() }
 
     /** Takes back a [stop] for good, or that somebody has chosen fewer. */
     suspend fun goOn(before: Origin, waiting: List<Chapter>) {

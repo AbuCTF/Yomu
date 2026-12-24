@@ -456,13 +456,12 @@ class Library(
 
     /** Looks at every page of every chapter that wasn't looked at yet, quietly, two chapters at a time. */
     fun check() {
+        askedAgain = true
         scope.launch {
-            if (!checking.tryLock()) {
-                askedAgain = true
-                return@launch
-            }
+            // Whoever is at it already looks at [askedAgain] once more when it is done.
+            if (!checking.tryLock()) return@launch
             try {
-                do {
+                while (askedAgain) {
                     askedAgain = false
                     val busy = HashSet<Long>()
                     val turn = Mutex()
@@ -476,10 +475,12 @@ class Library(
                         }
                     }
                     workers.forEach { it.join() }
-                } while (askedAgain)
+                }
             } finally {
                 checking.unlock()
             }
+            // Asked in the moment before the lock was open again.
+            if (askedAgain) check()
         }
     }
 

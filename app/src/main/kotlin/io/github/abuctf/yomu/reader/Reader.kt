@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
@@ -17,12 +18,14 @@ import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
 import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.downloads.Downloads
+import io.github.abuctf.yomu.downloads.download
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -283,11 +286,26 @@ class Reader(private val library: Library, private val downloads: () -> Download
     }
 
     fun tryAgain(page: Page, pictures: Pictures) {
-        val file = page.file ?: return
+        val file = page.file ?: return getAgain(page)
         scope.launch {
             val note = withContext(Dispatchers.IO) { file.check(::canShow) }
             pictures.tryAgain(page)
             page.note = note
+        }
+    }
+
+    /** Asks the source once more for a page it no longer had, and opens the chapter again if it comes. */
+    private fun getAgain(page: Page) {
+        val chapter = page.chapter.chapter
+        val key = chapter.download ?: return
+        fun row() = rows.firstOrNull { it.chapter.id == chapter.id }?.chapter
+        val before = row()?.notes ?: return
+        scope.launch {
+            downloads().repair(chapter)
+            downloads().retry(listOf(key))
+            // Every page was looked at again, and something about them is different now.
+            snapshotFlow { row() }.first { it != null && it.state != State.NEW && it.state != State.AWAY && it.notes != before }
+            if (current === page.chapter) read(chapter.id, comesBack = true)
         }
     }
 

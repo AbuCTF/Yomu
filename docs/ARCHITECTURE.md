@@ -56,7 +56,11 @@ A webtoon chapter can be 100,000 pixels high. `StripLayout` knows the height of 
 
 `Pictures` cuts pages into tiles 1,024 lines high and as wide as the screen needs. It decodes what is on the screen first, then what comes next in the direction of the finger, and lets go of what is far away. The budget is a share of the memory that Android gives the app. Tiles are drawn without a gap, because their edges are rounded once, for the whole strip.
 
-Pages, for manga, use the same tiles in a pager.
+Pages, for manga, use the same tiles in a pager. Two side by side are one place in it, a `Spread`. The cover, a page that is wide already and one that can't be shown stay alone. A chapter that still arrives has single pages, or the one that somebody looks at would change its side with every page that comes.
+
+## The backup file
+
+It is JSON, with how far somebody is in every chapter and what they chose in the settings. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It has no server, no key and nothing that was searched for. When it comes back, the later place counts, for each chapter on its own.
 
 ## Your place
 

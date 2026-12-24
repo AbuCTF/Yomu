@@ -52,8 +52,16 @@ class Notes(private val context: Context) {
         note.setContentText(listOfNotNull(now.pageWords()?.replaceFirstChar(Char::uppercase), if (after > 0) "${countWords(after, "chapter")} after it" else null).joinToString(", "))
         if (now.total > 0) note.setProgress(now.total, now.done, false) else note.setProgress(1, 0, true)
         note.addAction(action("Pause", Press.PAUSE))
+        note.addAction(action("Cancel", Press.CANCEL))
         return note.build()
     }
+
+    /** It stands right beside "Pause", and a whole queue is gone with one press. So there is a way back. */
+    fun cancelled(chapters: List<Long>) = post(
+        CANCELLED, null,
+        note(QUIET).setContentTitle("${countWords(chapters.size, "download")} cancelled").setContentText("Chapters that are ready stay").setAutoCancel(true)
+            .setContentIntent(open(6) { putExtra(TO, DOWNLOADS) }).addAction(action("Undo", Press.UNDO) { putExtra(CHAPTERS, chapters.toLongArray()) }).build(),
+    )
 
     fun show(note: Notification) = post(ARRIVING, null, note)
 
@@ -94,10 +102,13 @@ class Notes(private val context: Context) {
     /** Whoever has the app open sees all of this there. */
     fun clear() {
         manager.cancel(WAITING)
+        manager.cancel(CANCELLED)
         manager.activeNotifications.filter { it.id == READY_ID }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     fun stopWaiting() = manager.cancel(WAITING)
+
+    fun forgetCancelled() = manager.cancel(CANCELLED)
 
     private fun post(id: Int, tag: String?, note: Notification) {
         if (areAllowed) manager.notify(tag, id, note)
@@ -113,8 +124,8 @@ class Notes(private val context: Context) {
         return PendingIntent.getActivity(context, kind, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun action(label: String, what: String) = Notification.Action.Builder(
-        null, label, PendingIntent.getBroadcast(context, 0, Intent(context, Press::class.java).setAction(what), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+    private fun action(label: String, what: String, extras: Intent.() -> Intent = { this }) = Notification.Action.Builder(
+        null, label, PendingIntent.getBroadcast(context, 0, Intent(context, Press::class.java).setAction(what).extras(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
     ).build()
 
     companion object {
@@ -123,8 +134,10 @@ class Notes(private val context: Context) {
         const val DOWNLOADS = "downloads"
         const val SERIES = "yomu.series"
         const val CHAPTER = "yomu.chapter"
+        const val CHAPTERS = "yomu.chapters"
         private const val WAITING = 2
         private const val READY_ID = 3
+        private const val CANCELLED = 4
         private const val QUIET = "downloads"
         private const val READY = "ready"
     }

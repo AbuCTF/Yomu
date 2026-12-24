@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +79,7 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.WaitingMark
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.titleHeight
 import yomu.source.ChapterKey
 
 /** From here to there, or one by one. Chapters that are on the phone can't be picked. */
@@ -97,18 +101,18 @@ fun PickScreen(plan: Plan, room: Room, onTake: (Set<ChapterKey>) -> Unit, onClos
     val list = rememberLazyListState((ends.first - 1).coerceAtLeast(0))
     val focus = LocalFocusManager.current
     Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
-        Row(Modifier.padding(top = safe.calculateTopPadding()).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = safe.calculateTopPadding()).fillMaxWidth().heightIn(min = titleHeight()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Icons.close, "Close", onClick = onClose)
             Heading("Pick chapters", Type.screen, lines = 1)
         }
         val head = @Composable {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Scrolls along, so that the first and the last chapter can be seen before the button is pressed.
                     End("From", all, ends.first, ends.second, Modifier.weight(1f)) { at, other -> choose(at, maxOf(at, other)) }
                     End("To", all, ends.second, ends.first, Modifier.weight(1f)) { at, other -> choose(minOf(at, other), at) }
                 }
-                RangeSlider(all, ends.first, ends.second, picked.isNotEmpty(), Modifier.fillMaxWidth().padding(top = 4.dp)) { from, to ->
+                RangeSlider(all, ends.first, ends.second, picked.isNotEmpty(), Modifier.fillMaxWidth().padding(top = 8.dp)) { from, to ->
                     focus.clearFocus()
                     choose(from, to)
                 }
@@ -152,19 +156,20 @@ private fun PickLine(item: Plan.Item, on: Boolean, onChange: (Boolean) -> Unit) 
     ) {
         val shape = RoundedCornerShape(6.dp)
         Box(Modifier.size(24.dp).then(if (on) Modifier.background(ink.ink, shape) else Modifier.border(2.dp, if (item.here) ink.line else ink.third, shape)), Alignment.Center) { if (on) Icon(Icons.check, color = ink.ground, size = 18.dp) }
-        val color = if (item.read || item.here) ink.third else ink.ink
-        if (item.number != null) Text(item.number, Type.strong, color, Modifier.widthIn(min = 32.dp))
+        // Pale is only what was read. That a chapter can't be picked is what its box says.
+        val color = if (item.read) ink.third else ink.ink
+        if (item.number != null) Text(item.number, Type.strong, color, Modifier.widthIn(min = 28.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title ?: item.label, Type.strong, color, lines = 2)
-            val words = listOfNotNull("Read".takeIf { item.read }, item.coming?.let { now -> now.pageWords()?.takeIf { now.done > 0 } ?: "On its way" }, item.bytes.takeIf { it > 0 && !item.here }?.let(::sizeWords)).joinToString(", ")
+            val words = listOfNotNull("Read".takeIf { item.read }, item.coming?.let { now -> now.pageWords()?.takeIf { now.done > 0 } ?: "On its way" }).joinToString(", ")
             if (words.isNotEmpty()) Text(words, Type.small, ink.second)
         }
-        Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
+        if (item.here) Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
             val now = item.coming
             when {
                 now != null && now.done > 0 && now.total > 0 -> ArrivingMark(now.done.toFloat() / now.total)
                 now != null -> WaitingMark(description = "On its way")
-                item.here -> ReadyMark(description = "On this phone")
+                else -> ReadyMark(description = "On this phone")
             }
         }
     }
@@ -182,25 +187,33 @@ private fun End(label: String, all: List<Plan.Item>, at: Int, other: Int, modifi
     var held by remember { mutableIntStateOf(other) }
     LaunchedEffect(now, typing) { if (!typing) text = TextFieldValue(now) }
     val focus = LocalFocusManager.current
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(ink.pressed).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(label, Type.tiny, ink.second, Modifier.clearAndSetSemantics {})
-        BasicTextField(
-            text,
-            { new ->
-                text = new
-                val number = new.text.trim()
-                val found = all.indexOfFirst { it.number == number }
-                if (found >= 0 && found != at) onChange(found, held)
-            },
-            Modifier.fillMaxWidth().semantics { contentDescription = "$label chapter" }.onFocusChanged {
-                if (it.isFocused && !typing) held = other
-                typing = it.isFocused
-                // So that the first digit replaces what stands there.
-                if (it.isFocused) text = text.copy(selection = TextRange(0, text.text.length))
-            },
-            textStyle = Type.title.copy(color = ink.ink), singleLine = true, cursorBrush = SolidColor(ink.ink),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
-        )
+    val ask = remember { FocusRequester() }
+    Row(
+        // A finger can hit the whole box. A screen reader only gets the field in it.
+        modifier.clip(RoundedCornerShape(12.dp)).background(ink.pressed).pointerInput(Unit) { detectTapGestures { ask.requestFocus() } }.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, Type.tiny, ink.second, Modifier.clearAndSetSemantics {})
+            BasicTextField(
+                text,
+                { new ->
+                    text = new
+                    val number = new.text.trim()
+                    val found = all.indexOfFirst { it.number == number }
+                    if (found >= 0 && found != at) onChange(found, held)
+                },
+                Modifier.fillMaxWidth().semantics { contentDescription = "$label chapter" }.focusRequester(ask).onFocusChanged {
+                    if (it.isFocused && !typing) held = other
+                    typing = it.isFocused
+                    // So that the first digit replaces what stands there.
+                    if (it.isFocused) text = text.copy(selection = TextRange(0, text.text.length))
+                },
+                textStyle = Type.title.copy(color = ink.ink), singleLine = true, cursorBrush = SolidColor(ink.ink),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
+            )
+        }
+        Icon(Icons.down, color = ink.third)
     }
 }
 
@@ -246,10 +259,17 @@ private fun RangeSlider(all: List<Plan.Item>, from: Int, to: Int, isPicked: Bool
         val round = CornerRadius(bar / 2)
         val gap = 2.dp.toPx()
         fun x(i: Int) = edge + wide * i / last
-        fun left(i: Int) = size.width * i / all.size
-        for ((start, end, kind) in pieces) {
-            val piece = Size((left(end) - left(start) - gap).coerceAtLeast(gap), bar)
-            if (kind == 2) drawRoundRect(read, Offset(left(start), top), piece, round, Stroke(1.dp.toPx())) else drawRoundRect(if (kind == 0) read else ready, Offset(left(start), top), piece, round)
+        // Every piece is at least as wide as it is high, and the long ones give what that takes.
+        val free = size.width - gap * (pieces.size - 1)
+        val least = minOf(bar, free / pieces.size)
+        val wished = pieces.map { (start, end) -> (free * (end - start) / all.size).coerceAtLeast(least) }
+        val over = wished.sum() - free
+        val spare = wished.sumOf { (it - least).toDouble() }.toFloat()
+        var left = 0f
+        pieces.forEachIndexed { i, (_, _, kind) ->
+            val piece = Size(if (spare > 0f) wished[i] - over * (wished[i] - least) / spare else wished[i], bar)
+            if (kind == 2) drawRoundRect(read, Offset(left, top), piece, round, Stroke(1.dp.toPx())) else drawRoundRect(if (kind == 0) read else ready, Offset(left, top), piece, round)
+            left += piece.width + gap
         }
         if (isPicked) drawRect(front, Offset(x(from), top), Size(x(to) - x(from), bar))
         val thumb = Size(20.dp.toPx(), 28.dp.toPx())

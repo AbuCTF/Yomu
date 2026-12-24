@@ -144,6 +144,68 @@ class ReaderTest {
     }
 
     @Test
+    fun `two pages lie side by side, and the place stays when they become one again`() {
+        phone.size(800, 480)
+        phone.graph.settings.change { it.copy(stayUpright = true, tapToMove = true) }
+        startAt(kites, 1, 3, 0.4)
+        tapMiddle()
+        assertThat(phone.sees("Page 4 of")).isTrue()
+        phone.tap("Two pages")
+        phone.waitFor("Pages 4 and 5 of")
+        phone.shoot("two-pages-controls")
+        tapMiddleAgain()
+        phone.shoot("two-pages")
+        // It is a manga, so on the left is what comes next.
+        compose.onRoot().performTouchInput {
+            down(Offset(width * 0.05f, centerY))
+            up()
+        }
+        phone.leave()
+        assertThat(phone.progress(kites, 1)!!.page).isEqualTo(5)
+        tapMiddle()
+        phone.tap("Two pages")
+        phone.leave()
+        assertThat(phone.progress(kites, 1)!!.page).isEqualTo(5)
+        assertThat(phone.sees("Page 6 of")).isTrue()
+    }
+
+    private fun tapMiddleAgain() {
+        compose.onRoot().performTouchInput {
+            down(center)
+            up()
+        }
+        phone.settle()
+    }
+
+    @Test
+    fun `a strip that moves by itself goes on until it is touched`() {
+        startAt(courier, 1, 1, 0.2)
+        phone.leave()
+        val before = phone.progress(courier, 1)!!.part
+        tapMiddle()
+        // It moves for as long as there is something left, and the test would wait for that.
+        compose.mainClock.autoAdvance = false
+        phone.tap("Auto-scroll")
+        assertThat(phone.sees("Chapters")).isFalse()
+        repeat(100) { compose.mainClock.advanceTimeByFrame() }
+        phone.settle()
+        assertThat(phone.ask { activity -> activity.window.decorView.let { root -> generateSequence(listOf(root)) { views -> views.flatMap { v -> (v as? android.view.ViewGroup)?.let { g -> List(g.childCount, g::getChildAt) }.orEmpty() }.ifEmpty { null } }.flatten().any { it.keepScreenOn } } }).isTrue()
+        compose.onRoot().performTouchInput {
+            down(center)
+            up()
+        }
+        phone.settle()
+        compose.mainClock.autoAdvance = true
+        phone.settle()
+        phone.leave()
+        val there = phone.progress(courier, 1)!!.part
+        assertThat(there).isGreaterThan(before)
+        phone.settle(20)
+        phone.leave()
+        assertThat(phone.progress(courier, 1)!!.part).isEqualTo(there)
+    }
+
+    @Test
     fun `changing from pages to a strip and back stays on the page`() {
         startAt(kites, 1, 4, 0.6)
         tapMiddle()

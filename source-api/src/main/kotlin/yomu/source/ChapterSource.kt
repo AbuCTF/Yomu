@@ -51,6 +51,8 @@ data class SeriesCard(
     val otherTitles: List<String> = emptyList(),
     val cover: PageRef? = null,
     val chapterCount: Int? = null,
+    /** Null where the source doesn't say. */
+    val finished: Boolean? = null,
 )
 
 enum class Layout { VERTICAL, LEFT_TO_RIGHT, RIGHT_TO_LEFT }

@@ -73,11 +73,7 @@ class KomgaSource(
                 "LEFT_TO_RIGHT" -> Layout.LEFT_TO_RIGHT
                 else -> null
             },
-            finished = when (meta.status) {
-                "ENDED", "ABANDONED" -> true
-                "ONGOING", "HIATUS" -> false
-                else -> null
-            },
+            finished = meta.finished,
             webUrl = url("series", dto.id).toString(),
         )
     }
@@ -196,6 +192,7 @@ class KomgaSource(
         otherTitles = metadata.alternateTitles.map { it.title }.filter { it.isNotBlank() }.distinct(),
         cover = client.image(url("api", "v1", "series", id, "thumbnail")),
         chapterCount = booksCount,
+        finished = metadata.finished,
     )
 
     private fun BookDto.chapter(series: SeriesKey) = Chapter(
@@ -248,7 +245,14 @@ private class SeriesMeta(
     val readingDirection: String = "",
     val language: String = "",
     val alternateTitles: List<OtherTitle> = emptyList(),
-)
+) {
+    val finished: Boolean?
+        get() = when (status) {
+            "ENDED", "ABANDONED" -> true
+            "ONGOING", "HIATUS" -> false
+            else -> null
+        }
+}
 
 @Serializable
 private class OtherTitle(val title: String = "")

@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +40,7 @@ import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Choice
 import io.github.abuctf.yomu.look.Field
+import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
@@ -149,7 +151,12 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
                 Field(password, { password = it }, "Password", secret = true, keys = SECRET, onDone = ::connect)
             }
             Field(name, { name = it }, "What to call it", hint = "My server", keys = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), onDone = ::connect)
-            trouble?.let { Text(it, color = ink.needsYou) }
+            trouble?.let {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeedsYouMark(description = null)
+                    Text(it, color = ink.needsYou, modifier = Modifier.weight(1f))
+                }
+            }
             Button(if (asking) "Connecting" else "Connect", Modifier.fillMaxWidth(), kind = if (asking) ButtonKind.QUIET else ButtonKind.MAIN, height = 56.dp, onClick = ::connect)
             Text("The address and the sign-in are kept encrypted on this phone, and only this server gets them.", Type.small, ink.third)
         }

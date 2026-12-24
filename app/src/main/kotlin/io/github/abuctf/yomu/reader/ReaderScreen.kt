@@ -75,6 +75,7 @@ import io.github.abuctf.yomu.downloads.ReadyElsewhere
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.Text
@@ -86,6 +87,12 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import yomu.comic.Place
 import yomu.comic.Shape
+
+/** How far a strip moves by itself in a second. */
+private val ROLL_SPEED = 83.dp
+
+/** Lighter than elsewhere: light and warmth are chosen by the page behind the sheet. */
+private const val SCRIM = 0.35f
 
 private enum class Open { NOTHING, CHAPTERS, READING }
 
@@ -160,7 +167,9 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
         onDispose { if (keys.owner === me) keys.owner = null }
     }
     HideSystemBars(hidden = !bars) { keys.owner == null || keys.owner === me }
-    StayAwakeAndUpright(prefs.keepScreenOn, prefs.stayUpright) { keys.owner == null || keys.owner === me }
+    // Nobody touches the screen while it moves by itself.
+    var rolling by remember { mutableStateOf(false) }
+    StayAwakeAndUpright(prefs.keepScreenOn || rolling, prefs.stayUpright && !(prefs.twoPages && reader.shape == Shape.PAGES)) { keys.owner == null || keys.owner === me }
     val controls = remember {
         {
             bars = !bars
@@ -210,6 +219,7 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
 
             var where by remember { mutableStateOf<() -> Where>({ Where(0f, null, "", "") }) }
             var seek by remember { mutableStateOf<(Float) -> Unit>({}) }
+            var roll by remember { mutableStateOf({}) }
 
             if (chapter != null && reader.series != null && trouble == null) {
                 if (chapter.pages.isEmpty() && chapter.isArriving) {
@@ -252,6 +262,18 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         Where(part, null, percent, percent)
                     }
                     seek = { to -> state.chapterInView()?.let { state.goTo(it, to / it.here) } }
+                    // Enter and a screen reader can open the controls without a finger on the strip.
+                    LaunchedEffect(state, bars) { if (bars) state.stop() }
+                    roll = {
+                        state.roll(with(density) { ROLL_SPEED.toPx() }) {
+                            rolling = false
+                            // So that a tap that stops it also shows how to start it again.
+                            if (!state.isAtEnd) bars = true
+                        }
+                        rolling = true
+                        bars = false
+                        light = false
+                    }
                     StripView(
                         state, pictures, Modifier.fillMaxSize(),
                         onTap = { at, size -> tap(at, size) { state.step(if (it) 0.8f else -0.8f) } },
@@ -259,63 +281,79 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         onControls = controls,
                     ) { part ->
                         when (part) {
-                            is Part.OfPage -> if (part.page.isLate) LatePage(graph, part.page, sourceName) else if (part.page.note.size == null) BrokenPage(part.page) { reader.tryAgain(part.page, pictures) } else BrokenPageNote(part.page)
-                            is Part.Divider -> ChapterDivider(part.next)
+                            is Part.OfPage -> if (part.page.isLate) LatePage(graph, part.page, sourceName) else if (part.page.note.size == null) BrokenPage(graph, part.page, sourceName) { reader.tryAgain(part.page, pictures) } else BrokenPageNote(part.page)
+                            is Part.Divider -> {
+                                val row = reader.rows.firstOrNull { it.chapter.id == part.next.chapter.id }
+                                ChapterDivider(row?.chapter ?: part.next.chapter, row?.let(reader::readyAfter) ?: 0)
+                            }
                             is Part.End -> End(graph, origin, reader, part.chapter, state.isPulledFar, canPull = true, onSeries, onRead, onBack)
                             is Part.Arriving -> ArrivingPanel(graph, part.chapter, sourceName)
                         }
                     }
                 } else {
+                    // Two at a time once all are here, or the one that somebody is looking at would change its place with every page that comes.
+                    val wantsTwo = prefs.twoPages && !chapter.isArriving
+                    var two by remember(chapter) { mutableStateOf(wantsTwo) }
+                    LaunchedEffect(wantsTwo) {
+                        if (two != wantsTwo) {
+                            reader.stayHere()
+                            two = wantsTwo
+                        }
+                    }
                     // For each chapter its own pager, or the last page of this one could count for the next.
-                    key(chapter) {
+                    key(chapter, two) {
                         val order = reader.order
-                        val pager = rememberPagerState(initialPage = order.place.page) { chapter.pages.size + 1 }
+                        val spreads by remember { derivedStateOf { spreadsOf(chapter.pages, two) } }
+                        fun placeOf(page: Int) = if (page >= chapter.pages.size) spreads.size else spreads.indexOfLast { it.first <= page }.coerceAtLeast(0)
+                        val pager = rememberPagerState(initialPage = placeOf(order.place.page)) { spreads.size + 1 }
                         fun missing(page: Int) = page.takeIf { chapter.isArriving && it >= chapter.pages.size }
                         // The page somebody comes back to, as long as it isn't here. It ends when they turn a page themselves.
                         var awaited by remember { mutableStateOf(missing(order.place.page)) }
                         val turn = { forward: Boolean ->
                             awaited = null
-                            scope.launch { pager.animateScrollToPage((pager.currentPage + if (forward) 1 else -1).coerceIn(0, chapter.pages.size)) }
+                            scope.launch { pager.animateScrollToPage((pager.currentPage + if (forward) 1 else -1).coerceIn(0, spreads.size)) }
                             Unit
                         }
                         val rightToLeft = reader.series?.rightToLeft == true
                         LaunchedEffect(order) {
                             val page = order.place.page
                             awaited = missing(page)
-                            pager.scrollToPage(page.coerceIn(0, chapter.pages.size))
-                            snapshotFlow { chapter.pages.size to chapter.isArriving }.takeWhile { awaited != null }.collect { (count, _) ->
-                                pager.scrollToPage(page.coerceIn(0, count))
+                            pager.scrollToPage(placeOf(page))
+                            snapshotFlow { chapter.pages.size to chapter.isArriving }.takeWhile { awaited != null }.collect {
+                                pager.scrollToPage(placeOf(page))
                                 awaited = awaited?.let(::missing)
                             }
                         }
                         LaunchedEffect(pager) { pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) awaited = null } }
                         LaunchedEffect(chapter) {
                             // A page can also change under the reader: the announcement turns into the page itself.
-                            snapshotFlow { Triple(pager.settledPage, chapter.pages.size, chapter.isArriving).takeIf { awaited == null } }.collect { now ->
-                                val (page, count, isArriving) = now ?: return@collect
-                                val last = count - 1
+                            snapshotFlow { Triple(pager.settledPage, spreads, chapter.isArriving).takeIf { awaited == null } }.collect { now ->
+                                val (at, all, isArriving) = now ?: return@collect
                                 // The place after the last page that is here belongs to one that isn't.
-                                if (isArriving && page > last) return@collect
-                                val at = page.coerceAtMost(last)
-                                reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last && !isArriving)
+                                if (isArriving && at >= all.size) return@collect
+                                val spread = all.getOrNull(at.coerceAtMost(all.size - 1)) ?: return@collect
+                                val last = all.last().last
+                                reader.isAt(chapter, Place(spread.first, 0.0), if (last <= 0) 1.0 else spread.last.toDouble() / last, finished = at >= all.size - 1 && !isArriving)
                                 reader.save()
                             }
                         }
                         MoveWithKeys(keys, chapter) { down -> turn(down) }
                         where = {
                             val count = chapter.count
-                            val page = pager.currentPage.coerceAtMost(count - 1)
-                            Where(if (count <= 1) 1f else page / (count - 1f), "${page + 1}", "$count", "Page ${page + 1} of $count")
+                            val spread = spreads.getOrNull(pager.currentPage) ?: spreads.lastOrNull()?.takeIf { !chapter.isArriving }
+                            val page = spread?.last ?: chapter.pages.size.coerceAtMost(count - 1)
+                            val numbers = if (spread != null && spread.pages.size > 1) "${spread.first + 1}–${page + 1}" else "${page + 1}"
+                            Where(if (count <= 1) 1f else page / (count - 1f), numbers, "$count", spread?.words() ?: "Page ${page + 1} of $count")
                         }
                         seek = { to ->
                             awaited = null
-                            scope.launch { pager.scrollToPage(Math.round(to * (chapter.count - 1)).coerceAtMost(chapter.pages.size)) }
+                            scope.launch { pager.scrollToPage(placeOf(Math.round(to * (chapter.count - 1)))) }
                         }
                         PagesView(
-                            pager, chapter, pictures, rightToLeft, Modifier.fillMaxSize(),
+                            pager, chapter, spreads, pictures, rightToLeft, Modifier.fillMaxSize(),
                             onTap = { at, size -> tap(at, size) { right -> turn(right != rightToLeft) } },
                             onControls = controls,
-                            panel = { page -> if (page.isLate) LatePage(graph, page, sourceName) else if (page.note.size == null) BrokenPage(page) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
+                            panel = { page -> if (page.isLate) LatePage(graph, page, sourceName) else if (page.note.size == null) BrokenPage(graph, page, sourceName) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
                             end = {
                                 Column(Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
                                     Box(Modifier.widthIn(max = 600.dp)) {
@@ -347,12 +385,14 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                     onLight = { light = !light },
                     onReading = { open = Open.READING },
                     onPrefs = graph.settings::change,
+                    onRoll = { roll() }.takeIf { shape == Shape.STRIP && chapter?.pages?.isEmpty() == false },
+                    onTwoPages = { graph.settings.change { it.copy(twoPages = !it.twoPages) } }.takeIf { shape == Shape.PAGES },
                 )
             }
 
             when (open) {
                 Open.NOTHING -> {}
-                Open.CHAPTERS -> Sheet({ open = Open.NOTHING }) {
+                Open.CHAPTERS -> Sheet({ open = Open.NOTHING }, SCRIM) {
                     ChapterPicker(reader.rows, chapter?.chapter?.id) {
                         open = Open.NOTHING
                         bars = false
@@ -360,7 +400,7 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         reader.read(it.chapter.id)
                     }
                 }
-                Open.READING -> Sheet({ open = Open.NOTHING }) {
+                Open.READING -> Sheet({ open = Open.NOTHING }, SCRIM) {
                     ReadingChoices(
                         shape, reader.series?.rightToLeft == true, prefs,
                         onShape = {
@@ -421,14 +461,14 @@ private fun CantOpen(chapter: Chapter, trouble: OpenTrouble, modifier: Modifier,
         OpenTrouble.UNREADABLE -> "${chapter.label()} can’t be read" to "${chapter.fileName} is damaged. Getting it again may help."
     }
     Column(modifier.widthIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 96.dp), Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             NeedsYouMark(description = null)
             Heading(title, lines = 4)
         }
         Text(more, Type.body, ink.second)
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Try again", kind = ButtonKind.QUIET, onClick = onAgain)
+            Button("Try again", icon = Icons.again, kind = ButtonKind.QUIET, onClick = onAgain)
             Button("Back", kind = ButtonKind.QUIET, onClick = onBack)
         }
     }

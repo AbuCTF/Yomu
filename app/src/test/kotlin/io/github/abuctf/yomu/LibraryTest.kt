@@ -6,10 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import io.github.abuctf.yomu.data.Added
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.PageTrouble
+import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
@@ -222,6 +225,25 @@ class LibraryTest {
         assertThat(next()).isEqualTo("2")
         library.setRead(series, rows().map { it.chapter }, true)
         assertThat(next()).isNull()
+    }
+
+    @Test
+    fun `only chapters that came after the last visit are new, and not those the series began with`() = test {
+        val (hour, day) = 3_600_000L to 86_400_000L
+        val id = db.library().insert(Series(key = "salt", title = "Salt", addedAt = day, openedAt = day * 2))
+        suspend fun add(number: Int, at: Long) = db.library().insert(listOf(Chapter(seriesId = id, key = "$number", position = number, number = "$number", fileName = "$number.cbz", kind = Kind.ZIP, place = "file:$number", state = State.READY, addedAt = at)))
+        suspend fun new() = library.shelf.first().single().fresh
+        add(1, day)
+        add(2, day + hour / 2)
+        add(3, day + hour * 5)
+        assertThat(new()).isEqualTo(0)
+        add(4, day * 2 + 1)
+        add(5, day * 3)
+        assertThat(new()).isEqualTo(2)
+        library.setRead(db.library().series(id)!!, listOf(library.chaptersNow(id).last()), read = true)
+        assertThat(new()).isEqualTo(1)
+        library.opened(id)
+        assertThat(new()).isEqualTo(0)
     }
 
     @Test

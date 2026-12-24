@@ -74,7 +74,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.pathSegments.drop(1).joinToString("/")
                 val (chapter, page) = request.url.pathSegments.takeLast(2)
-                val bytes = swapped[path] ?: (if (chapter == "cover") series[page] else null)?.first()?.pages?.first()
+                val bytes = swapped[path] ?: (if (chapter == "cover") java.io.File("src/test/covers/$page.jpg").takeIf { it.exists() }?.readBytes() ?: series[page]?.first()?.pages?.first() else null)
                     ?: series.values.flatten().firstOrNull { it.id == chapter }?.pages?.getOrNull(page.toInt() - 1) ?: return MockResponse(404)
                 if (chapter != "cover") asked += path
                 refused[path]?.let { return MockResponse(it) }
@@ -138,15 +138,18 @@ class TestVault : Vault {
 /** A phone's connection, disk and clock, with nothing in it that has to be waited for longer than a test wants to. */
 class TestHardware(val folder: File, val http: OkHttpClient = OkHttpClient()) {
     val net = MutableStateFlow(Net(online = true))
-    val hardware = Hardware(
+
+    /** How long until a page that its source has lost is asked for once more, and then given up. Only counts before the first download. */
+    var second = 3_600_000L
+    val hardware by lazy { Hardware(
         net,
         object : Clock {
             override fun running() = System.nanoTime() / 1_000_000
             override fun wall() = System.currentTimeMillis()
         },
         FileDisk(folder.toPath()), folder, 1, HttpFetcher(http),
-        Rules(firstWait = 50, longestWait = 200, pauseFirst = 300, busyFirst = 100, beat = 200, look = 300, spareDisk = 0),
-    )
+        Rules(firstWait = 50, longestWait = 200, pauseFirst = 300, busyFirst = 100, beat = 200, look = 300, spareDisk = 0, asideFirst = second),
+    ) }
 }
 
 /** Knows only what a test tells it. The real one is on the internet, where no test goes. */

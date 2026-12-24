@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import io.github.abuctf.yomu.look.TabFrame
 import io.github.abuctf.yomu.look.Toast
 import io.github.abuctf.yomu.look.YomuTheme
 import io.github.abuctf.yomu.look.hasRail
+import io.github.abuctf.yomu.look.hasTwoSides
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
@@ -235,6 +237,17 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                 if (tab == Tab.DOWNLOADS) stack += ToDownloads
             }
             val toSeries = { id: Long -> go(ToSeries(id)) }
+            // The series that was tapped next to the library. When a tablet is turned or folded and there is room for one of the two, it is this one.
+            var beside by rememberSaveable { mutableStateOf<Long?>(null) }
+            val twoSides = hasTwoSides()
+            LaunchedEffect(twoSides) {
+                val id = beside
+                if (twoSides || id == null) return@LaunchedEffect
+                beside = null
+                val top = stack.last()
+                if (top is ToSeries) stack.removeAt(stack.lastIndex)
+                if (top is ToSeries || top == ToLibrary) stack += ToSeries(id)
+            }
             val toRead = { series: Long, chapter: Long -> go(ToReader(series, chapter)) }
             val toServer = { id: String? -> go(ToServer(id)) }
             // The three tabs lie side by side and not on top of each other, so nothing moves between them.
@@ -251,7 +264,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                 entryProvider = entryProvider {
                     entry<ToLibrary> {
                         TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show)
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, onPick = { go(ToPick(it)) }, onBeside = { beside = it })
                         }
                     }
                     entry<ToSearch> {
@@ -261,7 +274,9 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                         TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
                     }
                     entry<ToSeries> { key ->
-                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onPick = { go(ToPick(key.id)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show)
+                        if (hasTwoSides()) TabFrame(Tab.LIBRARY, busy, ::choose) {
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, onPick = { go(ToPick(it)) }, open = key.id, onBeside = { beside = it })
+                        } else SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onPick = { go(ToPick(key.id)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show)
                     }
                     entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onPick = { go(ToPick()) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToServer> { key ->
@@ -290,7 +305,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                             onBack = { back() },
                         )
                     }
-                    entry<ToSettings> { SettingsScreen(graph, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     entry<ToNight> { NightScreen(graph, onBack = { back() }) }
                     entry<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = ::show) }

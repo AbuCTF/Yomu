@@ -43,6 +43,7 @@ import io.github.abuctf.yomu.look.Cover
 import io.github.abuctf.yomu.look.Divider
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
@@ -55,7 +56,7 @@ class Room(val free: Long, val bytesPerSecond: Long)
 /** [plan] is null as long as the source hasn't answered. Then [trouble] says why, once that is known. */
 @Composable
 fun DownloadSheet(
-    title: String, cover: ImageBitmap?, sourceName: String, plan: Plan?, trouble: Pair<String, String>?, room: Room, onlyWifi: Boolean,
+    title: String, cover: ImageBitmap?, plan: Plan?, trouble: Pair<String, String>?, room: Room, onlyWifi: Boolean,
     onOnlyWifi: (Boolean) -> Unit, onTrouble: () -> Unit, onPick: () -> Unit, onTake: (keep: Keep, ahead: Int, newToo: Boolean) -> Unit, onClose: () -> Unit, more: @Composable () -> Unit = {},
 ) = Sheet(onClose) {
     // The plan changes while the sheet is open: a chapter arrives, or somebody takes another source. What was chosen stays.
@@ -64,9 +65,9 @@ fun DownloadSheet(
     var newToo by remember { mutableStateOf<Boolean?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Cover(cover, "", Modifier.width(48.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
+            Cover(cover, "", Modifier.width(48.dp).aspectRatio(2 / 3f))
             Column(Modifier.weight(1f)) {
-                Text(if (sourceName.isEmpty()) "Download" else "Download from $sourceName", Type.small, ink.second, lines = 1)
+                Text("Download", Type.small, ink.second)
                 Heading(title, lines = 3)
             }
         }
@@ -98,19 +99,20 @@ private fun Ways(
     val ahead = plan.count(wishedAhead)
     val keep = if (wished == Keep.NEXT && ahead != null) Keep.NEXT else Keep.ALL
     val count = plan.missing.size
-    Column(Modifier.padding(horizontal = 8.dp).selectableGroup()) {
+    Column(Modifier.padding(horizontal = 12.dp).selectableGroup(), Arrangement.spacedBy(4.dp)) {
         val all = if (count == plan.chapters.size) "All ${countWords(count, "chapter")}" else if (count == 1) "The one that isn’t here" else "All $count that aren’t here"
         Way(all, plan.first?.let { if (count == 1) it.label else "In order, from ${it.label.replaceFirstChar(Char::lowercase)}" }, plan.bytes(plan.missing), keep == Keep.ALL) { onKeep(Keep.ALL, null) }
         if (ahead != null) Way("Keep the next $ahead ready", "More arrive as you read", plan.bytes(plan.next(ahead)), keep == Keep.NEXT, below = {
-            if (plan.counts.size > 1) Counts(plan.counts, ahead.takeIf { keep == Keep.NEXT }, Modifier.padding(bottom = 4.dp), start = 48.dp) { onKeep(Keep.NEXT, it) }
+            // Only below the way that was chosen. On a small phone the button would have to be scrolled to.
+            if (keep == Keep.NEXT && plan.counts.size > 1) Counts(plan.counts, ahead, Modifier.padding(bottom = 4.dp), start = 48.dp) { onKeep(Keep.NEXT, it) }
         }) { onKeep(Keep.NEXT, null) }
         if (count > 1) Way("Pick chapters", "From and to, or one by one", null, false, onClick = onPick)
     }
-    Divider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Divider(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
     SwitchRow("Only on Wi-Fi", onlyWifi, onChange = onOnlyWifi)
     if (!plan.finished) SwitchRow("Get new chapters too", newToo, onChange = onNewToo)
     val chosen = if (keep == Keep.NEXT && ahead != null) plan.next(ahead) else plan.missing
-    TakeButton(plan, chosen, room, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { onTake(keep, ahead ?: wishedAhead, newToo) }
+    TakeButton(plan, chosen, room, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), withSize = false) { onTake(keep, ahead ?: wishedAhead, newToo) }
 }
 
 /** How many of the next chapters stay ready. [start] is where the words above it begin. */
@@ -121,18 +123,21 @@ fun Counts(counts: List<Int>, chosen: Int?, modifier: Modifier = Modifier, start
     }
 }
 
-/** The button that starts it, with how long it takes and how much room there is. */
+/** The button that starts it, with how long it takes and how much room there is. [withSize] where nothing above it says how much it is. */
 @Composable
-fun TakeButton(plan: Plan, chosen: List<Plan.Item>, room: Room, modifier: Modifier = Modifier, onTake: () -> Unit) {
+fun TakeButton(plan: Plan, chosen: List<Plan.Item>, room: Room, modifier: Modifier = Modifier, withSize: Boolean = true, onTake: () -> Unit) {
     val bytes = plan.bytes(chosen)
     Column(modifier) {
         Button(if (chosen.isEmpty()) "Pick a chapter first" else "Download ${countWords(chosen.size, "chapter")}", Modifier.fillMaxWidth(), Icons.download.takeIf { chosen.isNotEmpty() }, if (chosen.isEmpty()) ButtonKind.QUIET else ButtonKind.MAIN, 56.dp) { if (chosen.isNotEmpty()) onTake() }
         val time = if (bytes != null && room.bytesPerSecond > 0) "about ${timeWords(bytes * 1000 / room.bytesPerSecond)}" else null
         if (bytes != null && bytes > room.free) {
-            Text("That is ${sizeWords(bytes)}, and only ${sizeWords(room.free)} are free", Type.small, ink.needsYou, Modifier.padding(top = 8.dp))
+            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+                NeedsYouMark(description = null)
+                Text("That is ${sizeWords(bytes)}, and only ${sizeWords(room.free)} are free", Type.small, ink.needsYou, Modifier.weight(1f))
+            }
         } else {
-            Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
-                Text(listOfNotNull(bytes?.let(::sizeWords), time).joinToString(", ").replaceFirstChar(Char::uppercase), Type.small, ink.second, Modifier.weight(1f))
+            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
+                Text(listOfNotNull(bytes?.takeIf { withSize }?.let(::sizeWords), time).joinToString(", ").replaceFirstChar(Char::uppercase), Type.small, ink.second, Modifier.weight(1f))
                 Text("${sizeWords(room.free)} free", Type.small, ink.second)
             }
         }
@@ -143,7 +148,7 @@ fun TakeButton(plan: Plan, chosen: List<Plan.Item>, room: Room, modifier: Modifi
 private fun Way(label: String, more: String?, bytes: Long?, chosen: Boolean, below: @Composable () -> Unit = {}, onClick: () -> Unit) = Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if (chosen) ink.pressed else Color.Transparent)) {
     Row(
         Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            .heightIn(min = 64.dp).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
         Box(Modifier.size(20.dp).border(if (chosen) 6.dp else 2.dp, if (chosen) ink.ink else ink.third, CircleShape))

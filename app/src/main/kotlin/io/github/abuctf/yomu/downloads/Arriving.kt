@@ -22,6 +22,7 @@ import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.fullTitle
+import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
@@ -45,14 +46,14 @@ internal fun Arrival(graph: Graph, chapter: Chapter, sourceName: String) {
     val pace by downloads.engine.pace.collectAsStateWithLifecycle()
     val now = status ?: return
     val why = now.why.takeIf { !now.active && !paused && it != Why.PAUSED }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (now.total > 0) PageGrid(now.done, if (now.active) 2 else 0, now.total, Modifier, "${now.pageWords()} are here")
         val here = now.pageWords()?.let { "$it ${if (now.done == 1 && now.total == 1) "is" else "are"} here." }
         val left = now.bytesLeft()?.takeIf { now.active && pace.bytesPerSecond > 0 }?.let { timeWords(it * 1000 / pace.bytesPerSecond) }
         val rest = when {
             paused -> "Downloads are paused."
             why != null -> "${why.words(sourceName, now.until)}."
-            left != null -> "The rest should take ${if (left.startsWith("less")) left else "about $left"}."
+            left != null -> "The rest should take ${if (left.startsWith("less")) left else if (left == "1 min") "a minute" else "about $left"}."
             now.total == 0 -> "It’s about to start."
             else -> null
         }
@@ -74,7 +75,7 @@ internal fun PushOn(graph: Graph, now: Status, paused: Boolean) {
     }
 }
 
-private val CAN_TRY = setOf(Why.SERVER_BUSY, Why.SERVER_NOT_REACHABLE, Why.LINE_TOO_BAD, Why.DISK_ERROR, Why.PAGE_REFUSED, Why.PAGES_GONE, Why.FILE_DAMAGED)
+private val CAN_TRY = setOf(Why.DISK_FULL, Why.SERVER_BUSY, Why.SERVER_NOT_REACHABLE, Why.LINE_TOO_BAD, Why.DISK_ERROR, Why.PAGE_REFUSED, Why.PAGES_GONE, Why.FILE_DAMAGED)
 
 /** After the last chapter that is ready. It says how far the next one is, and what else there is to read. */
 @Composable
@@ -85,8 +86,9 @@ fun NextArriving(graph: Graph, origin: Origin?, next: ChapterRow, onNext: () -> 
     val now = status?.takeIf { it.state == yomu.engine.State.WANTED || it.state == yomu.engine.State.READY }
     Column(Modifier.fillMaxWidth().background(ink.ground).navigationBarsPadding().padding(top = 32.dp, bottom = 32.dp)) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("Next", Type.small, ink.second)
-            Heading(chapter.fullTitle(), Type.screen, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp), lines = 4)
+            val name = chapter.title?.takeIf { chapter.number != null || chapter.volume != null }
+            Text(if (name != null) "Next is ${chapter.lowLabel()}" else "Next", Type.small, ink.second)
+            Heading(name ?: chapter.label(), Type.screen, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp), lines = 4)
             if (now == null) {
                 Text("It isn’t on this phone yet.", color = ink.second, modifier = Modifier.padding(bottom = 24.dp))
                 Button("Download and read it", Modifier.fillMaxWidth(), Icons.download, height = 56.dp, onClick = onNext)
@@ -95,8 +97,10 @@ fun NextArriving(graph: Graph, origin: Origin?, next: ChapterRow, onNext: () -> 
                 val pages = now.done.takeIf { !now.inMegabytes } ?: 0
                 val label = if (now.state == yomu.engine.State.READY) "Read ${chapter.lowLabel()}" else if (pages > 0) "Read the ${countWords(pages, "page").removePrefix("1 ")} now" else "Go to ${chapter.lowLabel()}"
                 Column(Modifier.padding(top = 24.dp), Arrangement.spacedBy(8.dp)) {
-                    Button(label, Modifier.fillMaxWidth(), if (pages > 0) Icons.play else null, height = 56.dp, onClick = onNext)
-                    TellMe(graph, chapter.id in waited) { on -> graph.background.tellOf(chapter.id, on) }
+                    if (now.state == yomu.engine.State.READY) Button(label, Modifier.fillMaxWidth(), Icons.play, height = 56.dp, onClick = onNext) else {
+                        TellMe(graph, chapter.id in waited) { on -> graph.background.tellOf(chapter.id, on) }
+                        Button(label, Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 56.dp, onClick = onNext)
+                    }
                 }
             }
         }
@@ -107,7 +111,7 @@ fun NextArriving(graph: Graph, origin: Origin?, next: ChapterRow, onNext: () -> 
 @Composable
 private fun TellMe(graph: Graph, on: Boolean, onChange: (Boolean) -> Unit) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) onChange(true) }
-    Button(if (on) "Yomu will tell you" else "Tell me when it’s ready", Modifier.fillMaxWidth(), if (on) Icons.check else null, ButtonKind.QUIET) {
+    Button(if (on) "Yomu will tell you" else "Tell me when it’s ready", Modifier.fillMaxWidth(), if (on) Icons.check else Icons.bell, ButtonKind.MAIN, 56.dp) {
         if (on || Build.VERSION.SDK_INT < 33 || graph.background.notes.areAllowed) onChange(!on) else ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
@@ -118,9 +122,9 @@ internal fun ReadyElsewhere(graph: Graph, notThis: Long, onSeries: (Long) -> Uni
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
     val others = shelf.filter { it.series.id != notThis && it.ready > 0 }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }.take(3)
     if (others.isEmpty()) return
-    Column(Modifier.widthIn(max = 720.dp).padding(top = 32.dp)) {
+    Column(Modifier.widthIn(max = 720.dp).padding(top = 24.dp)) {
         Divider(Modifier.padding(horizontal = 16.dp))
-        Heading("Ready in other series", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp))
+        Heading("Ready in other series", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp))
         for (row in others) ReadyLine(graph, row, Modifier, onSeries, onRead)
     }
 }

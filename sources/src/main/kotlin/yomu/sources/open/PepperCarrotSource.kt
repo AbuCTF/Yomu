@@ -104,6 +104,7 @@ class PepperCarrotSource(
             otherTitles = listOf("Pepper and Carrot"),
             cover = mine.lastOrNull()?.let { client.image(image(it, language, it.coverFile())) },
             chapterCount = mine.size,
+            finished = false,
         )
     }
 

@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,10 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
@@ -53,11 +57,15 @@ import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icon
+import io.github.abuctf.yomu.look.IconButton
+import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.ReadyMark
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.titleHeight
 import io.github.abuctf.yomu.reader.ReaderTheme
 
 /** Android lets a transfer go on for as long as it takes. Some makers stop it anyway, and only their own settings help. */
@@ -70,33 +78,47 @@ fun KeepGoingScreen(graph: Graph, onNight: () -> Unit, onBack: () -> Unit) {
         free = context.isFree()
         onPauseOrDispose {}
     }
-    Column(Modifier.fillMaxSize().background(ink.ground).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState())) {
-        TopBar("Background downloads", onBack)
-        Column(Modifier.widthIn(max = 600.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp), Arrangement.spacedBy(24.dp)) {
-            Text("Yomu downloads on while you do other things, and says so at the top of the screen. Some phones stop it to save their battery. What has arrived is never lost, but the rest waits until you open Yomu again.", color = ink.second)
-            Step(1, "Let it use the battery", if (free) "Done. Android doesn’t hold it back" else "On the page that opens: Battery, then Unrestricted", free) {
-                Button("Open the settings for Yomu", kind = ButtonKind.QUIET) { context.openSettings() }
-            }
-            Step(2, "Let it start by itself", "Some phones have a list called Auto-start, App launch or Startup manager, in the settings or in the maker’s own phone manager. Switch Yomu on there.") {
-                Button("Look up your phone", kind = ButtonKind.QUIET) { runCatching { browser.openUri("https://dontkillmyapp.com") } }
-            }
-            Step(3, "Don’t swipe it away", "On some phones that ends the download as well. In the list of recent apps, a long press or a lock keeps it there.") {}
-            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(ink.raised).padding(16.dp), Arrangement.spacedBy(8.dp)) {
-                Heading("Or finish with the screen on")
-                Text("The screen goes as dark as it can and stays on until everything is here. This works on every phone. Plug it in for a long one.", Type.small, ink.second)
-                Button("Finish with the screen on", Modifier.fillMaxWidth().padding(top = 8.dp), kind = ButtonKind.QUIET, onClick = onNight)
-            }
+    // The way that works on every phone. It stays in sight, unless the phone lies on its side and has no height for it.
+    val without = @Composable {
+        Column(Modifier.widthIn(max = 600.dp).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
+            Text("With the app open, the screen goes dark and stays on until everything is here.", Type.small, ink.second)
+            Button("Skip, and keep the app open instead", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 56.dp, onClick = onNight)
         }
+    }
+    val low = LocalWindowInfo.current.containerDpSize.height < 480.dp
+    Column(Modifier.fillMaxSize().background(ink.ground).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth().heightIn(min = titleHeight()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(Icons.close, "Close", onClick = onBack) }
+            Column(Modifier.widthIn(max = 600.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+                Heading("Let downloads finish", Type.screen, lines = 3)
+                Text("Some phones stop an app a few seconds after you leave it. These settings help. What has arrived is never lost.", color = ink.second, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+                Step(1, "Battery: No restrictions", if (free) "Done. Android doesn’t hold it back" else "On the page that opens: Battery, then Unrestricted", free) {
+                    Button("Open", kind = ButtonKind.QUIET, side = 16.dp) { context.openSettings() }
+                }
+                Step(2, "Allow auto-start", "Some phones call it App launch") {
+                    Button("Look up", kind = ButtonKind.QUIET, side = 16.dp) { runCatching { browser.openUri("https://dontkillmyapp.com") } }
+                }
+                Text("Don’t swipe Yomu away in the list of recent apps. On some phones that ends the download as well.", Type.small, ink.second, Modifier.padding(top = 12.dp))
+            }
+            if (low) without()
+        }
+        if (!low) without()
     }
 }
 
+/** A ring with a number, or with a tick once it is done. Not in jade: that color only says that something is on this phone. */
 @Composable
-private fun Step(number: Int, title: String, more: String, done: Boolean = false, button: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-    if (done) ReadyMark(Modifier.size(32.dp)) else Box(Modifier.size(32.dp).clip(CircleShape).background(ink.pressed), Alignment.Center) { Text("$number", Type.chip) }
-    Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-        Heading(title, modifier = Modifier.heightIn(min = 32.dp), lines = 3)
-        Text(more, color = ink.second)
-        Box(Modifier.padding(top = 4.dp)) { button() }
+private fun Step(number: Int, title: String, more: String, done: Boolean = false, button: @Composable () -> Unit) {
+    val large = LocalDensity.current.fontScale > 1.3f
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        val ring = with(LocalDensity.current) { 24.sp.toDp() }
+        Box(Modifier.size(ring).border(2.dp, ink.third, CircleShape), Alignment.Center) { if (done) Icon(Icons.check, "Done", size = 14.dp) else Text("$number", Type.tiny) }
+        Column(Modifier.weight(1f)) {
+            Text(title, Type.strong)
+            Text(more, Type.small, ink.second)
+            if (large) Box(Modifier.padding(top = 8.dp)) { button() }
+        }
+        if (!large) button()
     }
 }
 

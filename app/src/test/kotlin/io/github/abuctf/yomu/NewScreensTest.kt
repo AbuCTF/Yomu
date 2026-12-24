@@ -3,7 +3,9 @@ package io.github.abuctf.yomu
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -119,6 +121,8 @@ class NewScreensTest {
         ready("Lantern Street", 6)
         phone.graph.library.setRead(phone.series("Lantern Street"), phone.chapters("Lantern Street").take(4), true)
         phone.press("Settings")
+        compose.onNodeWithText("Storage").performScrollTo()
+        phone.shoot("settings-end-of-list")
         phone.tap("Storage")
         phone.waitFor("4 chapters you have read")
         phone.shoot("storage")
@@ -212,8 +216,14 @@ class NewScreensTest {
         phone.waitFor("Lantern Street")
         phone.key(android.view.KeyEvent.KEYCODE_ESCAPE)
         phone.shoot("readme-search")
+        phone.press("Download The Lantern Courier")
+        phone.tap("Keep the next 20 ready")
+        phone.press("The next 10")
+        phone.shoot("readme-choose")
+        phone.back()
         shelf.speed = 60_000
         download("The Lantern Courier")
+        download("Lantern Street")
         phone.tap("Downloads")
         withTimeout(20_000) { phone.graph.downloads.status.first { all -> all.values.any { it.active && it.done in 2..4 } } }
         phone.waitFor("/s")
@@ -262,6 +272,7 @@ class NewScreensTest {
         phone.waitFor("Download The Lantern Courier")
         phone.press("Download The Lantern Courier")
         phone.waitFor("24 chapters")
+        phone.tap("Keep the next 20 ready")
         phone.press("The next 5")
         assertThat(phone.sees("Keep the next 5 ready")).isTrue()
         phone.shoot("sheet-next")
@@ -401,7 +412,7 @@ class NewScreensTest {
             phone.waitFor("The Night Porter")
             assertThat(phone.graph.downloads.sources.servers.first().single().id).isEqualTo(id)
             phone.back()
-            phone.waitFor("In your library, from Attic")
+            phone.waitFor("In your library")
         }
     }
 
@@ -416,7 +427,7 @@ class NewScreensTest {
             phone.size(360, 800)
             phone.start()
             phone.tap("Downloads")
-            phone.waitFor("Chapters 1 to 3")
+            phone.waitFor("All 3 chapters")
             phone.shoot("downloads-sign-in")
             phone.tap("Sign in")
             phone.waitFor("Connect the server again that the waiting chapters come from.")
@@ -426,6 +437,79 @@ class NewScreensTest {
             phone.tap("Connect")
             ready("The Night Porter", 3)
             assertThat(sources.servers.first().single().id).isEqualTo(server.id)
+        }
+    }
+
+    @Test
+    fun `a long series begins near the chapter to read next, and the ones before are a tap away`() = test {
+        phone.size(360, 800)
+        phone.start()
+        download("The Lantern Courier")
+        ready("The Lantern Courier", 24)
+        val library = phone.graph.library
+        library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier").take(15), read = true)
+        phone.tap("The Lantern Courier", first = true)
+        phone.waitFor("Show 14 earlier chapters")
+        phone.shoot("series-long")
+        assertThat(phone.sees("Read chapter 16")).isTrue()
+        compose.onNode(hasTextExactly("14", "The bridge is out", "Read")).assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Show 14 earlier chapters"))
+        phone.tap("Show 14 earlier chapters")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTextExactly("1", "The last letter", "Read"))
+        assertThat(phone.sees("Show 14 earlier chapters")).isFalse()
+        phone.shoot("series-long-all")
+        // From far away there is a way back to where one was.
+        phone.tap("Go to 16")
+        compose.onNode(hasTextExactly("16", "Rain on the roof")).assertIsDisplayed()
+        phone.shoot("series-long-back")
+    }
+
+    @Test
+    fun `on a tablet the library and a series are side by side`() = test {
+        phone.size(1280, 800)
+        phone.start()
+        download("The Lantern Courier")
+        ready("The Lantern Courier", 24)
+        download("Lantern Street")
+        ready("Lantern Street", 6)
+        phone.graph.library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier").take(15), read = true)
+        phone.read("The Lantern Courier", 15, 2, 0.4)
+        phone.tap("Lantern Street", first = true)
+        phone.waitFor("Read chapter 1")
+        for ((width, height) in listOf(1280 to 800, 1100 to 840, 840 to 600)) for (text in listOf(1f, 2f)) {
+            phone.size(width, height, text)
+            phone.shoot("tablet-$width${if (text > 1f) "-large" else ""}")
+            assertWithMessage("$width").that(phone.sees("Read chapter 1") && phone.sees("The Lantern Courier")).isTrue()
+            compose.onNodeWithContentDescription("More").assertIsDisplayed()
+        }
+        phone.size(1280, 800, look = Look.DAY)
+        phone.shoot("tablet-day")
+        // Folded up it is one screen, with the way back to the library.
+        phone.size(411, 891)
+        phone.shoot("tablet-folded")
+        phone.waitFor("Read chapter 1")
+        phone.back()
+        phone.waitFor("Continue")
+    }
+
+    @Test
+    fun `new chapters are a filter of their own until the series was opened`() = test {
+        phone.size(360, 800)
+        phone.start()
+        download("Lantern Street")
+        ready("Lantern Street", 6)
+        phone.tap("New 0")
+        phone.waitFor("No series has new chapters since you last read it")
+        phone.shoot("library-new-none")
+        for ((row, inside) in listOf("Keep ready" to "For the next series you download", "Backup file" to "Save a backup file", "Add files or a folder" to "Pick a folder")) {
+            phone.press("Settings")
+            assertThat(phone.sees("Never saved")).isTrue()
+            compose.onNodeWithText(row).performScrollTo()
+            phone.tap(row)
+            phone.waitFor(inside)
+            phone.shoot("settings-${row.substringBefore(' ').lowercase()}")
+            // A sheet is a window of its own, so this leaves the settings with it.
+            phone.back()
         }
     }
 

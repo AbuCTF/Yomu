@@ -107,7 +107,7 @@ class BackgroundTest {
         val titles = said.map { it.extras.getString(Notification.EXTRA_TITLE) }
         assertThat(titles).contains("Downloading chapter 1 of Salt Tower")
         assertThat(said.map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }.any { Regex("[1-6] of 6 pages, [1-4] chapters? after it").matches(it) }).isTrue()
-        assertThat(said.first { "Salt Tower" in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }.actions.map { it.title.toString() }).containsExactly("Pause")
+        assertThat(said.first { "Salt Tower" in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }.actions.map { it.title.toString() }).containsExactly("Pause", "Cancel").inOrder()
     }
 
     @Test
@@ -132,6 +132,32 @@ class BackgroundTest {
         assertThat(graph.downloads.engine.paused.value).isTrue()
         assertWithMessage("the others are only paused").that(shown().keys.filter { "ready" in it }).isEmpty()
         assertThat(WorkManager.getInstance(context).getWorkInfosForUniqueWork("later").get()).isEmpty()
+    }
+
+    @Test
+    fun `cancel in the note stops everything, and one press there brings it back`() = test {
+        source.speed = 100_000
+        val id = take()
+        val job = Robolectric.buildService(TransferJob::class.java).create().get()
+        job.onStartJob(parameters())
+        until { graph.downloads.status.value.values.any { it.state == yomu.engine.State.READY } }
+        source.speed = 5_000
+        fun press(what: Intent) {
+            context.sendBroadcast(what)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        press(Intent(context, Press::class.java).setAction(Press.CANCEL))
+        until { shown().keys.any { "cancelled" in it } && shadowOf(job).isJobFinished }
+        val here = graph.library.chapters(id).first().count { it.chapter.state != State.AWAY }
+        assertThat(here).isAtLeast(1)
+        assertThat(shown().keys.single()).isEqualTo("${5 - here} downloads cancelled")
+        assertThat(graph.downloads.status.value.values.none { it.state == yomu.engine.State.WANTED }).isTrue()
+        source.speed = 0
+        press(shadowOf(note("cancelled").actions.single().actionIntent).savedIntent)
+        until { graph.downloads.status.value.size == 5 }
+        assertThat(shown()).isEmpty()
+        graph.background.run {}
+        assertThat(graph.library.chapters(id).first().map { it.chapter.state }.distinct()).containsExactly(State.READY)
     }
 
     @Test
@@ -309,7 +335,7 @@ class BackgroundTest {
         phone.waitFor("Nothing was lost. It’s downloading again now.")
         phone.shoot("stopped")
         phone.tap("Stop this happening")
-        phone.waitFor("Let it use the battery")
+        phone.waitFor("Battery: No restrictions")
         phone.shoot("keep-going")
         phone.back()
         phone.tap("Finish with the screen on")

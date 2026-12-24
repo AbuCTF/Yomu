@@ -101,6 +101,18 @@ class DownloadsTest {
     }
 
     @Test
+    fun `a chapter that had arrived when the app ended is looked at after the next start`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val last = allReady(id).last().chapter
+        db.library().checkAgain(last.id)
+        shutDown()
+        start()
+        allReady(id)
+    }
+
+    @Test
     fun `cut and refused pages are asked for again, and nothing is ready before they are here`() = test {
         start()
         source.put("Salt Tower", *chapters(2))

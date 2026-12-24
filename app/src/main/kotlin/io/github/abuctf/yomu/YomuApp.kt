@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import io.github.abuctf.yomu.background.Background
+import io.github.abuctf.yomu.data.Backup
 import io.github.abuctf.yomu.data.ComicFiles
 import io.github.abuctf.yomu.data.Covers
 import io.github.abuctf.yomu.data.Db
@@ -61,6 +62,7 @@ class Graph(
     val settings = Settings(context)
     private val files = ComicFiles(context)
     val library = Library(context, db, files, Covers(context), scope)
+    val backup = Backup(db.library(), settings)
     val http by lazy { OkHttpClient() }
     val downloads: Downloads by lazy {
         Downloads(db, library, Sources(db.downloads(), vault, http, everybodys(http)), settings.prefs, scope, hardware(http))

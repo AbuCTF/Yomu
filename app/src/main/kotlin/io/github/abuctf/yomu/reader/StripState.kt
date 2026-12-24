@@ -11,9 +11,11 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
+import java.util.IdentityHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -22,7 +24,6 @@ import yomu.comic.Section
 import yomu.comic.StripLayout
 import yomu.comic.Tiles
 import yomu.comic.shownHeight
-import java.util.IdentityHashMap
 
 /** What a strip is made of, from top to bottom. */
 sealed interface Part {
@@ -314,6 +315,25 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
             animate(0f, distance, animationSpec = spring(stiffness = 300f, visibilityThreshold = 0.5f)) { value, _ ->
                 move(value - last)
                 last = value
+            }
+        }
+    }
+
+    /** Moves down by itself, [speed] pixels a second, until a finger or a key stops it or nothing is left. Then it says [onEnd]. */
+    fun roll(speed: Float, onEnd: () -> Unit) {
+        stop()
+        movement = scope.launch {
+            try {
+                var last = withFrameNanos { it }
+                while (true) {
+                    val now = withFrameNanos { it }
+                    // Whoever comes back after an hour isn't an hour further down.
+                    val goesOn = move(speed * (now - last).coerceAtMost(100_000_000) / 1e9f)
+                    last = now
+                    if (!goesOn) break
+                }
+            } finally {
+                onEnd()
             }
         }
     }

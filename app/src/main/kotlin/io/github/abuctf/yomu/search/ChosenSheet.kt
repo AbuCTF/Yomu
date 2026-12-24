@@ -75,7 +75,7 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     val why = (now as? Finder.Chosen.Failed)?.why
     val signIn = (why as? SourceException)?.problem == Problem.SIGN_IN
     DownloadSheet(
-        now.card.title, graph.pictures.picture(now.card.cover), now.sourceName, plan, why?.let { it.sourceWords() to if (signIn) "Sign in again" else "Try again" }, roomNow(graph), prefs.onlyWifi,
+        now.card.title, graph.pictures.picture(now.card.cover), plan, why?.let { it.sourceWords() to if (signIn) "Sign in again" else "Try again" }, roomNow(graph), prefs.onlyWifi,
         onOnlyWifi = { on -> graph.settings.change { it.copy(onlyWifi = on) } },
         onTrouble = {
             if (signIn) {

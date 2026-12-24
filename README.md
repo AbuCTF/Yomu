@@ -2,23 +2,28 @@
 
 **Offline comics.** Webtoons and manga that are on your phone, page for page, before you sit down to read. No connection needed then.
 
+| | | |
+| --- | --- | --- |
+| ![The library, with a series to go on with above the covers](docs/pictures/library.png) | ![A webtoon with the reader's bars](docs/pictures/reader.png) | ![The downloads, with every page of the chapter that is arriving](docs/pictures/downloads.png) |
+
 - **Ready means ready.** Yomu opens every page of a chapter before it says Ready. A missing page, a cut download or an error page saved as a picture is found before you read, and named.
-- **Whole series at once.** Search for a title, take all of it or the next 20 chapters, and it comes one chapter after the other, also while you do something else. A slow or broken line costs no page that was already here, and the first pages can be read while the rest arrives.
-- **Long strips, one smooth scroll.** Webtoon pages join without a gap, however many files they were cut into, and the next chapter follows with one pull.
-- **Pages too.** Manga opens page by page, from right to left if that is how it was drawn. Yomu sees which kind a series is, and you can change it.
+- **As much as you want.** All of a series, always the next 5 to 100 chapters, a range, or single ones. They come one after the other, also while you do something else. A slow or broken line costs no page that was already here, and the first pages can be read while the rest arrives.
+- **Long strips, one smooth scroll.** Webtoon pages join without a gap, however many files they were cut into, and the next chapter follows with one pull. It can also scroll by itself.
+- **Pages too.** Manga opens page by page, from right to left if that is how it was drawn, or two side by side. Yomu sees which kind a series is, and you can change it.
 - **It keeps your place.** To the line, not to the page, also when you turn the phone or change how you read. Only you mark a chapter as not read.
 - **Bring your own.** CBZ, ZIP and folders of pictures, or your own Komga, Kavita or OPDS server. New chapters show up by themselves.
-- **Only you remove something.** Storage says what takes up room. Nothing goes because it is old or read.
+- **Only you remove something.** Storage says what takes up room. Nothing goes because it is old or read. A backup file takes your places and settings to another phone.
 - **What you read stays on the phone.** No account, no ads, no tracking, and nothing of it in Google's backup. The words you search for go to your servers, to the open comics below and to [MangaBaka](https://mangabaka.org), which knows other names and official links. One switch turns that last one off.
 
 Early version, Android 8 and newer, phones and tablets, in English. It doesn't read CBR or PDF.
 
 | | | |
 | --- | --- | --- |
-| ![The library, with a series to go on with and three covers](docs/pictures/library.png) | ![A series with its chapters](docs/pictures/series.png) | ![A webtoon with the reader's bars](docs/pictures/reader.png) |
-| ![A search, with what can be downloaded and where other titles are officially published](docs/pictures/search.png) | ![The downloads, with every page of the chapter that is arriving](docs/pictures/downloads.png) | ![The end of a chapter, and how far the next one is](docs/pictures/next.png) |
+| ![A search, with what can be downloaded and where other titles are officially published](docs/pictures/search.png) | ![Choosing how many chapters to download](docs/pictures/choose.png) | ![The end of a chapter, and how far the next one is](docs/pictures/next.png) |
 
-The comics in the pictures were drawn for this repo, by [a script](scripts/DrawSamples.java).
+![On a tablet, the library and a series side by side](docs/pictures/tablet.png)
+
+The pictures are the real app. The comics in them don't exist, two scripts drew them: [the pages](scripts/DrawSamples.java) and [the covers](scripts/DrawCovers.java).
 
 ## Use it
 

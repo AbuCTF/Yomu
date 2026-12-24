@@ -101,14 +101,14 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        SearchField(words, finder::type, Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        SearchField(words, finder::type, Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
             focus.clearFocus()
             finder.go()
         }
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
             if (words.isBlank()) {
                 if (prefs.searches.isNotEmpty()) {
-                    item(key = "recent") { Section("Recent") }
+                    item(key = "recent") { Section("Recent", first = true) }
                     items(prefs.searches, key = { "s $it" }) { old ->
                         Row(
                             Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) {
@@ -123,14 +123,14 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
                         }
                     }
                 }
-                item(key = "have") { Section("Already have the files?") }
-                item(key = "files") { IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of pictures") { adding = true } }
+                item(key = "have") { Section("Already have the files?", first = prefs.searches.isEmpty()) }
+                item(key = "files") { IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images") { adding = true } }
                 item(key = "server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") { onServer(null) } }
                 item(key = "look") { Section("Look around") }
                 items(servers, key = { "v ${it.id}" }) { server ->
                     // Right after the start nobody has looked yet, and then nothing is wrong with it.
                     val open = opened?.contains(server.id) != false
-                    IconRow(Icons.server, server.name, if (open) "${server.kind.label}, ${server.host}" else "Sign in again", moreColor = if (open) ink.second else ink.needsYou) { if (open) look(server.id) else onServer(server.id) }
+                    IconRow(Icons.server, server.name, if (open) "${server.kind.label}, ${server.host}" else "Sign in again", needsYou = !open) { if (open) look(server.id) else onServer(server.id) }
                 }
                 items(graph.downloads.sources.everybodys, key = { "o ${it.id}" }) { source -> IconRow(Icons.book, source.name, "Free to read and to copy") { look(source.id) } }
                 item(key = "asks") { Asks(graph, prefs.lookup) }
@@ -174,28 +174,29 @@ private fun SearchField(words: String, onWords: (String) -> Unit, modifier: Modi
 }
 
 @Composable
-private fun Section(title: String) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+private fun Section(title: String, first: Boolean = false) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (first) 12.dp else 28.dp, bottom = 12.dp))
 
 private fun LazyListScope.results(
     graph: Graph, state: SearchState?, words: String, shelf: List<SeriesRow>, origins: List<Origin>, asks: Boolean, onSeries: (Long) -> Unit, onServer: (String?) -> Unit,
 ) {
     val byOrigin = origins.associateBy { it.source to it.series }
     val byId = shelf.associateBy { it.series.id }
+    val over = origins.associate { it.seriesId to it.finished }
     // What is on the phone is there at the first letter, and without internet.
     val own = shelf.filter { it.series.title.contains(words, ignoreCase = true) }.sortedBy { !it.series.title.startsWith(words, ignoreCase = true) }
     // While somebody types, the answers to the letters before stay where they are.
     val found = state?.found.orEmpty()
     val had = found.mapNotNullTo(HashSet()) { hit -> hit.places.firstNotNullOfOrNull { byOrigin[it.card.key.source to it.card.key.series] }?.seriesId }
-    items(own.filter { it.series.id !in had }, key = { "own ${it.series.id}" }) { row -> OwnRow(graph, row, "In your library", Modifier.animateItem()) { onSeries(row.series.id) } }
+    items(own.filter { it.series.id !in had }, key = { "own ${it.series.id}" }) { row -> OwnRow(graph, row, "In your library", over[row.series.id], Modifier.animateItem()) { onSeries(row.series.id) } }
     items(found, key = { "f ${it.id}" }) { hit ->
         // Whoever has the most of it comes first. The sheet lets somebody choose another one.
         val places = hit.places.sortedByDescending { it.card.chapterCount ?: 0 }
         val mine = hit.places.firstNotNullOfOrNull { byOrigin[it.card.key.source to it.card.key.series] }?.let { byId[it.seriesId] }
-        val names = places.map { it.sourceName }.distinct()
-        val from = names.first() + if (names.size > 1) ", also on ${names.drop(1).joinToString(" and ")}" else ""
         if (mine != null) {
-            OwnRow(graph, mine, "In your library, from $from", Modifier.animateItem()) { onSeries(mine.series.id) }
+            OwnRow(graph, mine, "In your library", over[mine.series.id], Modifier.animateItem()) { onSeries(mine.series.id) }
         } else {
+            val names = places.map { it.sourceName }.distinct()
+            val from = names.first() + if (names.size > 1) ", also on ${names.drop(1).joinToString(" and ")}" else ""
             val card = places.first().card
             OfferRow(graph, card, card.chapterCount, from, Modifier.animateItem()) {
                 graph.finder.remember()
@@ -232,20 +233,26 @@ private fun LazyListScope.results(
 
 @Composable
 fun OfferRow(graph: Graph, card: SeriesCard, count: Int?, from: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    ResultRow(graph.pictures.picture(card.cover), card.title, count?.let { countWords(it, "chapter") }, from, modifier, onClick) {
+    ResultRow(graph.pictures.picture(card.cover), card.title, count?.let { chapters(it, card.finished) }, from, modifier, onClick) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "Download ${card.title}" }, Alignment.Center) { Icon(Icons.download) }
     }
 }
 
 @Composable
-fun OwnRow(graph: Graph, row: SeriesRow, from: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun OwnRow(graph: Graph, row: SeriesRow, from: String, finished: Boolean?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val covers = graph.library.covers
-    ResultRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, countWords(row.total, "chapter"), from, modifier, onClick) {
+    ResultRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, chapters(row.total, finished), from, modifier, onClick) {
         Column(Modifier.width(56.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             if (row.ready > 0) ReadyMark(description = null) else Icon(Icons.right, color = ink.third)
             if (row.ready > 0) Text("${row.ready} ready", Type.tiny, ink.ready, lines = 1)
         }
     }
+}
+
+private fun chapters(count: Int, finished: Boolean?) = countWords(count, "chapter") + when (finished) {
+    true -> ", finished"
+    false -> ", ongoing"
+    null -> ""
 }
 
 @Composable
@@ -254,7 +261,7 @@ private fun ResultRow(cover: ImageBitmap?, title: String, line: String?, from: S
         Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, Type.strong, lines = 2)
-            if (line != null) Text(line, Type.small, ink.second, lines = 1)
+            if (line != null) Text(line, Type.small, ink.second, lines = 2)
             if (from != null) Text(from, Type.tiny, ink.third, lines = 2)
         }
         end()
@@ -263,13 +270,13 @@ private fun ResultRow(cover: ImageBitmap?, title: String, line: String?, from: S
 
 @Composable
 private fun FailedCard(failed: Failed, modifier: Modifier, onSignIn: () -> Unit, onRetry: () -> Unit) {
-    Row(modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         val signIn = failed.problem == Problem.SIGN_IN && failed.source != null
         Column(Modifier.weight(1f)) {
             Text(if (failed.problem == null) "${failed.name} didn’t answer" else failed.name, Type.chip)
             Text(if (failed.problem == null) "It is off, or the connection is slow" else failed.message, Type.small, ink.second)
         }
-        Button(if (signIn) "Sign in" else "Retry", kind = ButtonKind.QUIET, onClick = if (signIn) onSignIn else onRetry)
+        Button(if (signIn) "Sign in" else "Retry", kind = ButtonKind.QUIET, side = 16.dp, onClick = if (signIn) onSignIn else onRetry)
     }
 }
 

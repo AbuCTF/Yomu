@@ -45,11 +45,12 @@ import kotlinx.coroutines.launch
 import yomu.comic.ImageSize
 import yomu.comic.Tiles
 
-/** Pages of a book, one at a time. The last place after them is for what comes next. */
+/** Pages of a book, one or two at a time. The last place after them is for what comes next. */
 @Composable
 fun PagesView(
     pager: PagerState,
     chapter: LoadedChapter,
+    spreads: List<Spread>,
     pictures: Pictures,
     rightToLeft: Boolean,
     modifier: Modifier = Modifier,
@@ -62,24 +63,25 @@ fun PagesView(
     val zooms = remember(chapter) { HashMap<Int, ZoomState>() }
     val scope = rememberCoroutineScope()
     val decay = splineBasedDecay<Float>(LocalDensity.current)
-    fun zoomOf(i: Int) = zooms.getOrPut(i) { ZoomState(scope, decay) }
+    fun zoomOf(first: Int) = zooms.getOrPut(first) { ZoomState(scope, decay) }
+    val now by rememberUpdatedState(spreads)
 
     LaunchedEffect(chapter, pictures) {
         // This page, the next two, and the one before.
-        fun near() = listOf(0, 1, -1, 2).mapNotNull { chapter.pages.getOrNull(pager.currentPage + it) }
+        fun near() = listOf(0, 1, -1, 2).mapNotNull { now.getOrNull(pager.currentPage + it) }
         snapshotFlow {
-            val zoom = zoomOf(pager.currentPage)
+            val zoom = zoomOf(now.getOrNull(pager.currentPage)?.first ?: -1)
             // Whenever other pieces are needed: another page, a page that turned out different, or a quarter of a screen further.
-            listOf(view, pager.currentPage, near().map { it.note }, (zoom.zoom * 2).toInt(), (zoom.top * 4 / view.height.coerceAtLeast(1)).toInt())
+            listOf(view, pager.currentPage, near().map { it.pages.map(Page::note) }, (zoom.zoom * 2).toInt(), (zoom.top * 4 / view.height.coerceAtLeast(1)).toInt())
         }.collect {
             if (view == IntSize.Zero) return@collect
             // What is on the screen first. A page can be so tall that not all of it fits into the memory.
-            pictures.want(near().flatMapIndexed { i, page -> page.tiles(view, zoomOf(page.index), i) }.sortedBy { it.second }.map { it.first })
+            pictures.want(near().flatMapIndexed { i, spread -> spread.tiles(view, zoomOf(spread.first), i) }.sortedBy { it.second }.map { it.first })
         }
     }
     // A page that was left is as it was before when someone comes back to it.
     LaunchedEffect(chapter) {
-        snapshotFlow { pager.settledPage }.collect { now -> zooms.forEach { (i, zoom) -> if (i != now) zoom.reset() } }
+        snapshotFlow { now.getOrNull(pager.settledPage)?.first }.collect { here -> zooms.forEach { (i, zoom) -> if (i != here) zoom.reset() } }
     }
 
     val tap by rememberUpdatedState(onTap)
@@ -91,38 +93,47 @@ fun PagesView(
         beyondViewportPageCount = 1,
         reverseLayout = rightToLeft,
         // While pages are on their way, the last place turns into the next page. After that, it stays the last one.
-        key = { chapter.pages.getOrNull(it)?.index ?: if (chapter.isArriving) it else -1 },
+        // What is announced has the key of the page that it turns into. The pager can know of more pages than this list for a moment, and each needs a key of its own.
+        key = { i -> spreads.getOrNull(i)?.first ?: (i - spreads.size).let { after -> if (chapter.isArriving) (spreads.lastOrNull()?.last ?: -1) + 1 + after else -1 - after } },
     ) { i ->
-        val page = chapter.pages.getOrNull(i)
+        val spread = spreads.getOrNull(i)
+        // Only a page that is alone has something to say.
+        val page = spread?.pages?.first()
         when {
             page == null -> Box(tappable) { end() }
-            page.note.size == null -> Box(tappable.verticalScroll(rememberScrollState()), Alignment.Center) { panel(page) }
+            spread.size == null -> Box(tappable.verticalScroll(rememberScrollState()), Alignment.Center) { panel(page) }
             else -> Box(Modifier.fillMaxSize()) {
-                key(page.note.size) { ZoomPage(page, zoomOf(i), pictures, Modifier.fillMaxSize(), onTap, onControls) }
+                key(spread.size) { ZoomPage(spread, rightToLeft, zoomOf(spread.first), pictures, Modifier.fillMaxSize(), onTap, onControls) }
                 if (page.note.trouble != null) Box(Modifier.align(Alignment.BottomCenter)) { panel(page) }
             }
         }
     }
 }
 
-/** The pieces of a page, and how many screens each is away. [later] is how many pages are more urgent than this one. */
-private fun Page.tiles(view: IntSize, state: ZoomState, later: Int): List<Pair<Tile, Float>> {
-    val size = note.size ?: return emptyList()
-    val width = fitWidth(size, view) * state.zoom
-    val shrink = Pictures.shrinkFor(size, width.toDouble())
-    val scale = width / size.width
-    return List(Tiles.count(size.height)) { i ->
-        val rows = Tiles.rows(i, size.height)
-        val above = -(state.top + (rows.last + 1) * scale)
-        val below = state.top + rows.first * scale - view.height
-        Tile(this, i, shrink) to maxOf(above * 2, below, 0f) / view.height + later
+/** The pieces of its pages, and how many screens each is away. [later] is how many places are more urgent than this one. */
+private fun Spread.tiles(view: IntSize, state: ZoomState, later: Int): List<Pair<Tile, Float>> {
+    val whole = size ?: return emptyList()
+    val width = fitWidth(whole, view) * state.zoom
+    return sides(rightToLeft = false).flatMap { (page, from, to) ->
+        val size = page.note.size!!
+        val shrink = Pictures.shrinkFor(size, width * (to - from).toDouble())
+        val scale = width * (to - from) / size.width
+        List(Tiles.count(size.height)) { i ->
+            val rows = Tiles.rows(i, size.height)
+            val above = -(state.top + (rows.last + 1) * scale)
+            val below = state.top + rows.first * scale - view.height
+            Tile(page, i, shrink) to maxOf(above * 2, below, 0f) / view.height + later
+        }
     }
 }
+
+/** So many times as high as it is wide, a page is a piece of a strip. */
+internal const val TALL = 2.5f
 
 /** As large as the screen allows. A page so tall that it would become a thin line fills the width, and scrolls. */
 internal fun fitWidth(size: ImageSize, view: IntSize): Float {
     val byHeight = view.height.toFloat() * size.width / size.height
-    return if (size.height > size.width * 2.5f) view.width.toFloat() else minOf(view.width.toFloat(), byHeight)
+    return if (size.height > size.width * TALL) view.width.toFloat() else minOf(view.width.toFloat(), byHeight)
 }
 
 @Stable
@@ -207,19 +218,19 @@ class ZoomState(private val scope: CoroutineScope, private val decay: DecayAnima
 }
 
 @Composable
-private fun ZoomPage(page: Page, state: ZoomState, pictures: Pictures, modifier: Modifier, onTap: (Offset, IntSize) -> Unit, onControls: () -> Unit) {
+private fun ZoomPage(spread: Spread, rightToLeft: Boolean, state: ZoomState, pictures: Pictures, modifier: Modifier, onTap: (Offset, IntSize) -> Unit, onControls: () -> Unit) {
     val tap by rememberUpdatedState(onTap)
     Box(
         modifier
             .clipToBounds()
             .semantics {
-                contentDescription = "Page ${page.number} of ${page.chapter.count}"
+                contentDescription = spread.words()
                 onClick("Show or hide the controls") {
                     onControls()
                     true
                 }
             }
-            .onSizeChanged { view -> page.note.size?.let { state.resize(view, it) } }
+            .onSizeChanged { view -> spread.size?.let { state.resize(view, it) } }
             .pointerInput(state) {
                 readGestures(
                     onDrag = state::drag,
@@ -233,11 +244,20 @@ private fun ZoomPage(page: Page, state: ZoomState, pictures: Pictures, modifier:
             }
             .drawBehind {
                 pictures.arrived
-                val size = page.note.size ?: return@drawBehind
-                val fit = Pictures.shrinkFor(size, state.shownWidth.toDouble())
-                drawPage(page, size, state.left, state.left + state.shownWidth, fit, pictures) { row ->
-                    Math.round(state.top + state.shownHeight * row / size.height).toFloat()
+                for ((page, from, to) in spread.sides(rightToLeft)) {
+                    val size = page.note.size ?: continue
+                    val left = state.left + state.shownWidth * from
+                    val right = state.left + state.shownWidth * to
+                    drawPage(page, size, left, right, Pictures.shrinkFor(size, (right - left).toDouble()), pictures) { row ->
+                        Math.round(state.top + state.shownHeight * row / size.height).toFloat()
+                    }
                 }
             },
     )
+}
+
+/** "Page 5 of 20", "Pages 5 and 6 of 20" */
+internal fun Spread.words(): String {
+    val count = pages.first().chapter.count
+    return if (pages.size == 1) "Page ${pages.first().number} of $count" else "Pages ${pages.first().number} and ${pages.last().number} of $count"
 }

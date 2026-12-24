@@ -29,6 +29,7 @@ import io.github.abuctf.yomu.data.Added
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
@@ -46,7 +47,7 @@ fun rememberAdd(graph: Graph, onSeries: (Long) -> Unit, onNotice: (Notice) -> Un
     fun tell(added: Added) = onNotice(
         when (added) {
             is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 }) { onSeries(added.firstSeries) }
-            is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of pictures.")
+            is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of images.")
             Added.TooMany -> Notice("Too many files for Android to keep open for one app. Pick the folder they are in instead.")
             Added.NoAccess -> Notice("Android didn’t give Yomu access to that. Try picking it again.")
         },
@@ -81,7 +82,7 @@ fun AddSheet(add: AddActions, onClose: () -> Unit) = Sheet(onClose) {
 
 /** A way to somewhere, with a picture of what is there. */
 @Composable
-fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ink.raised, moreColor: Color = ink.second, onClick: () -> Unit) {
+fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ink.raised, needsYou: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp),
@@ -90,8 +91,8 @@ fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ink.
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ground), Alignment.Center) { Icon(icon) }
         Column(Modifier.weight(1f)) {
             Text(title, Type.strong)
-            Text(more, Type.small, moreColor)
+            Text(more, Type.small, if (needsYou) ink.needsYou else ink.second)
         }
-        Icon(Icons.right, color = ink.third)
+        if (needsYou) NeedsYouMark(description = null) else Icon(Icons.right, color = ink.third)
     }
 }

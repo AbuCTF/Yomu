@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -88,15 +90,15 @@ enum class ButtonKind { MAIN, QUIET }
 
 /** One [ButtonKind.MAIN] button on a screen at most: the thing you most likely came for. */
 @Composable
-fun Button(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, kind: ButtonKind = ButtonKind.MAIN, height: Dp = 48.dp, onClick: () -> Unit) {
+fun Button(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, kind: ButtonKind = ButtonKind.MAIN, height: Dp = 48.dp, side: Dp = if (height < 48.dp) 12.dp else 20.dp, onClick: () -> Unit) {
     val front = if (kind == ButtonKind.MAIN) ink.onInk else ink.ink
     Row(
         modifier
             .heightIn(min = height)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(if (height < 48.dp) 8.dp else 12.dp))
             .background(if (kind == ButtonKind.MAIN) ink.ink else ink.pressed)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = if (icon != null) 16.dp else 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (icon != null) side - 4.dp else side, end = side, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -271,22 +273,24 @@ fun Slider(value: Float, onChange: (Float) -> Unit, description: String, state: 
 /** How much of a series is read, ready, and in need of something. The shapes differ too, not only the colors. */
 @Composable
 fun ReadingBar(read: Int, ready: Int, other: Int, height: Dp, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().height(height).clearAndSetSemantics { contentDescription = "$read read, $ready ready, $other not ready" },
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        if (read + ready + other == 0) Piece(1, height, null)
-        if (read > 0) Piece(read, height, ink.read)
-        if (ready > 0) Piece(ready, height, ink.ready)
-        if (other > 0) Piece(other, height, null)
+    val (dark, jade) = ink.read to ink.ready
+    Canvas(modifier.fillMaxWidth().height(height).clearAndSetSemantics { contentDescription = "$read read, $ready ready, $other not ready" }) {
+        val all = listOf(read to dark, ready to jade, other to null).filter { it.first > 0 }.ifEmpty { listOf(1 to null) }
+        // One chapter of two hundred still has to be seen. The longest piece gives what that takes.
+        val free = size.width - 2.dp.toPx() * (all.size - 1)
+        val least = minOf(size.height, free / all.size)
+        val wide = all.map { (count) -> maxOf(least, free * count / all.sumOf { it.first }) }.toFloatArray()
+        wide.indices.maxBy { wide[it] }.let { wide[it] += free - wide.sum() }
+        var x = 0f
+        all.forEachIndexed { i, (_, fill) ->
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - x - wide[i] else x
+            val round = CornerRadius(size.height / 2)
+            val line = 1.dp.toPx()
+            if (fill != null) drawRoundRect(fill, Offset(left, 0f), Size(wide[i], size.height), round)
+            else drawRoundRect(dark, Offset(left + line / 2, line / 2), Size(wide[i] - line, size.height - line), CornerRadius((size.height - line) / 2), Stroke(line))
+            x += wide[i] + 2.dp.toPx()
+        }
     }
-}
-
-@Composable
-private fun RowScope.Piece(count: Int, height: Dp, fill: Color?) {
-    val shape = RoundedCornerShape(height / 2)
-    val base = Modifier.weight(count.toFloat()).widthIn(min = height).fillMaxHeight()
-    Box(if (fill != null) base.background(fill, shape) else base.border(1.dp, ink.read, shape))
 }
 
 /** Jade, with a tick: every page is here and whole. */
@@ -331,8 +335,8 @@ fun ArrivingMark(part: Float, modifier: Modifier = Modifier, description: String
 /** A hollow ring: still being looked at. */
 @Composable
 fun WaitingMark(modifier: Modifier = Modifier, description: String? = "Being checked") {
-    val line = ink.read
-    Mark(modifier, description) { drawCircle(line, size.width * 9 / 24, style = Stroke(1.5f * size.width / 24)) }
+    val line = ink.third
+    Mark(modifier, description) { drawCircle(line, size.width * 9 / 24, style = Stroke(1.8f * size.width / 24)) }
 }
 
 @Composable
@@ -344,14 +348,14 @@ private fun Mark(modifier: Modifier, description: String?, draw: androidx.compos
 @Composable
 fun Field(
     value: String, onValue: (String) -> Unit, label: String, modifier: Modifier = Modifier, hint: String = "", secret: Boolean = false,
-    keys: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {}, ground: Color = ink.raised,
+    keys: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {},
 ) {
     BasicTextField(
         value, onValue, modifier.fillMaxWidth().semantics { contentDescription = label }, textStyle = Type.body.copy(color = ink.ink), singleLine = true, cursorBrush = SolidColor(ink.ink),
         keyboardOptions = keys, keyboardActions = KeyboardActions(onDone = { onDone() }, onGo = { onDone() }, onSearch = { onDone() }),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
     ) { field ->
-        Column(Modifier.clip(RoundedCornerShape(12.dp)).background(ground).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(Modifier.clip(RoundedCornerShape(12.dp)).background(ink.pressed).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(label, Type.tiny, ink.second, Modifier.clearAndSetSemantics {})
             Box {
                 if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = ink.third, modifier = Modifier.clearAndSetSemantics {}, lines = 1)
@@ -361,10 +365,14 @@ fun Field(
     }
 }
 
+/** A tablet has more room for it, and a phone on its side has none to give away. */
+@Composable
+fun titleHeight(): Dp = LocalWindowInfo.current.containerDpSize.let { if (it.height < 480.dp) 56.dp else if (it.width >= 600.dp) 72.dp else 64.dp }
+
 /** The title row of a screen, below the status bar. */
 @Composable
 fun TopBar(title: String?, onBack: (() -> Unit)?, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = titleHeight()).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(Icons.back, "Back", onClick = onBack)
         Box(Modifier.weight(1f)) { if (title != null) Heading(title, Type.screen, lines = 1) }
         actions()

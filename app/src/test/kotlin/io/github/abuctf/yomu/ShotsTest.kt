@@ -2,7 +2,9 @@ package io.github.abuctf.yomu
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -116,6 +118,8 @@ class ShotsTest {
         phone.size(360, 800, text = 2f)
         phone.shoot("settings-large")
         phone.size(360, 800)
+        compose.onNodeWithText("End of a chapter").performScrollTo()
+        phone.shoot("settings-middle")
         phone.tap("End of a chapter")
         phone.shoot("settings-end")
     }
@@ -205,8 +209,20 @@ class ShotsTest {
     /** docs/pictures has copies of these. */
     @Test
     fun `the pictures in the README`() {
-        java.io.File(phone.card, "Moss Kingdom").deleteRecursively()
-        shelf()
+        // A shelf as somebody has it who reads a lot. scripts/DrawCovers.java draws the covers.
+        phone.card.listFiles()!!.filter { it.name == "Moss Kingdom" }.forEach { it.deleteRecursively() }
+        val pages = samplePages("Salt Tower 001")
+        for (cover in java.io.File("src/test/covers").listFiles()!!.sorted()) {
+            val title = cover.nameWithoutExtension
+            if (!java.io.File(phone.card, title).exists()) repeat(3) { phone.card.putCbz("$title/$title - Chapter ${it + 1}.cbz", *numbered(pages.map { page -> page.named("$title $it") })) }
+            cover.copyTo(java.io.File(phone.card, "$title/cover.jpg"))
+        }
+        phone.addComics()
+        for ((title, read) in listOf("Orbit Club" to 3, "Glass Harbor" to 1, "Winter Line" to 2, "Paper Tigers" to 1)) repeat(read) { phone.read(title, it, 3, 1.0, finished = true) }
+        phone.read("Salt Tower", 0, 2, 0.6)
+        phone.read("Kite Season", 0, 7, 1.0, finished = true)
+        phone.read("The Lantern Courier", 0, 5, 1.0, finished = true)
+        phone.read("The Lantern Courier", 1, 2, 0.38)
         phone.start()
         phone.size(360, 780)
         phone.tap("Continue")
@@ -219,6 +235,8 @@ class ShotsTest {
         phone.shoot("readme-library")
         phone.tap("The Lantern Courier", first = true)
         phone.shoot("readme-series")
+        phone.size(1180, 760)
+        phone.shoot("readme-tablet")
     }
 
     private companion object {

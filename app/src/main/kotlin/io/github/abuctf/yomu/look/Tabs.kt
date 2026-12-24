@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -79,9 +80,10 @@ fun TabFrame(now: Tab, busy: Boolean, onTab: (Tab) -> Unit, content: @Composable
             val start = bars.asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
             Row {
                 Column(
-                    Modifier.fillMaxHeight().windowInsetsPadding(bars.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).width(RAIL).selectableGroup(),
-                    Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    Modifier.fillMaxHeight().windowInsetsPadding(bars.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).width(RAIL).padding(top = 8.dp).selectableGroup(),
+                    Arrangement.spacedBy(12.dp),
                 ) { for (tab in Tab.entries) TabButton(tab, tab == now, busy, Modifier.fillMaxWidth()) { onTab(tab) } }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(ink.line))
                 CompositionLocalProvider(LocalTaken provides Taken(start, 0.dp)) { Box(Modifier.weight(1f)) { content() } }
             }
         } else {
@@ -104,6 +106,13 @@ fun hasRail(): Boolean {
     return with(LocalDensity.current) { size.width.toDp() >= 840.dp || size.width > size.height && size.height.toDp() < 480.dp }
 }
 
+/** Room for the library and a series next to each other. */
+@Composable
+fun hasTwoSides(): Boolean {
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { size.width.toDp() >= 840.dp && size.height.toDp() >= 480.dp }
+}
+
 /** With large text the bar grows. Then a screen keeps a little more free than it has to. */
 val BAR = 64.dp
 private val RAIL = 96.dp
@@ -112,17 +121,17 @@ private val RAIL = 96.dp
 private fun TabButton(tab: Tab, on: Boolean, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val runs = busy && tab == Tab.DOWNLOADS
     Column(
-        modifier.heightIn(min = BAR).clip(CircleShape).selectable(on, role = Role.Tab, onClick = onClick).padding(vertical = 6.dp).then(if (runs) Modifier.semantics { stateDescription = "Downloading" } else Modifier),
+        modifier.heightIn(min = BAR).clip(RoundedCornerShape(16.dp)).selectable(on, role = Role.Tab, onClick = onClick).padding(vertical = 6.dp).then(if (runs) Modifier.semantics { stateDescription = "Downloading" } else Modifier),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(56.dp, 32.dp).clip(CircleShape).background(if (on) ink.pressed else androidx.compose.ui.graphics.Color.Transparent), Alignment.Center) {
             Icon(tab.icon, color = if (on) ink.ink else ink.second)
-            if (runs) Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 10.dp).size(8.dp).clip(CircleShape).background(ink.ready))
+            if (runs) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 9.dp).size(12.dp).clip(CircleShape).background(if (on) ink.pressed else ink.ground).padding(2.dp).clip(CircleShape).background(ink.ready))
         }
         // Three words have to fit side by side. The icon grows no further either, and TalkBack reads the word.
         val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.5f))) {
             Text(tab.label, Type.tiny, if (on) ink.ink else ink.second, lines = 1, align = TextAlign.Center)
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.PageTrouble
@@ -40,6 +41,7 @@ import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.ReadyMark
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.WaitingMark
 import io.github.abuctf.yomu.look.ink
 
 /** What is wrong with a page, in one line, and what that means, in another. */
@@ -60,24 +62,29 @@ private val PageTrouble.canTryAgain get() = this == PageTrouble.DAMAGED || this 
 
 /** In the place of a page that can't be shown. The story goes on right below it. */
 @Composable
-fun BrokenPage(page: Page, onTryAgain: () -> Unit) {
+fun BrokenPage(graph: Graph, page: Page, sourceName: String, onTryAgain: () -> Unit) {
     val trouble = page.note.trouble ?: return
     val isLost = trouble == PageTrouble.MISSING && page.chapter.chapter.kind == Kind.DOWNLOAD
-    val (title, more) = if (isLost) "Page ${page.number} is missing" to "The place it comes from doesn’t have it any more." else words(trouble, page.number)
+    val isOnlyOne = !page.chapter.isArriving && page.chapter.pages.all { it === page || it.note.trouble == null }
+    val (title, more) = if (isLost) "Page ${page.number} is missing" to "$sourceName doesn’t have it any more.${if (isOnlyOne) " Every other page of this chapter is here." else ""}" else words(trouble, page.number)
+    // Asking for it again takes a while, and the source can still say no.
+    val asked = if (!isLost) null else remember(page.chapter) { graph.downloads.progress(page.chapter.chapter) }.collectAsStateWithLifecycle(null).value?.takeIf { it.toFix > 0 }
     Column(Modifier.fillMaxWidth().background(ink.ground)) {
         Divider()
         Column(
             Modifier.fillMaxWidth().heightIn(min = 318.dp).padding(horizontal = 32.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 NeedsYouMark(description = null)
                 Heading(title, lines = 4)
             }
-            Text(more, color = ink.second)
-            if (trouble.canTryAgain) {
+            val why = asked?.takeIf { !it.active }?.let { it.why?.words(sourceName, it.until) }
+            Text(if (asked == null) more else if (why != null) "$why." else "Yomu is asking for it again.", color = ink.second)
+            if (asked != null) PushOn(graph, asked, graph.downloads.engine.paused.collectAsStateWithLifecycle().value)
+            else if (trouble.canTryAgain || isLost && !page.chapter.isArriving) {
                 Spacer(Modifier.height(4.dp))
-                Button("Try again", kind = ButtonKind.QUIET, onClick = onTryAgain)
+                Button("Try again", icon = Icons.again, kind = ButtonKind.QUIET, onClick = onTryAgain)
             }
         }
         Divider()
@@ -93,7 +100,7 @@ fun LatePage(graph: Graph, page: Page, sourceName: String) {
     Column(Modifier.fillMaxWidth().background(ink.ground)) {
         Divider()
         Column(Modifier.fillMaxWidth().heightIn(min = 318.dp).padding(horizontal = 32.dp, vertical = 24.dp), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.clock)
                 Heading("Page ${page.number} is late", lines = 4)
             }
@@ -125,10 +132,27 @@ fun BrokenPageNote(page: Page) {
 
 /** Between two chapters that flow into each other. */
 @Composable
-fun ChapterDivider(next: LoadedChapter) {
-    Column(Modifier.fillMaxWidth().background(ink.ground).heightIn(min = 88.dp).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.Center) {
-        Text("Next", Type.small, ink.second)
-        Heading(next.chapter.fullTitle())
+fun ChapterDivider(next: Chapter, readyAfter: Int) {
+    Row(Modifier.fillMaxWidth().background(ink.ground).heightIn(min = 88.dp).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        val words = when (next.state) {
+            State.READY -> {
+                ReadyMark(description = null)
+                if (readyAfter == 0) "Ready" else "Ready, and $readyAfter more after it"
+            }
+            State.NEW -> {
+                WaitingMark(description = null)
+                "Its pages are still being checked"
+            }
+            else -> {
+                NeedsYouMark(description = null)
+                "Some of its pages are missing or damaged"
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Heading(next.fullTitle(), Type.strong, lines = 2)
+            Text(words, Type.small, ink.second)
+        }
+        Icon(Icons.down, color = ink.third)
     }
 }
 
@@ -140,7 +164,7 @@ fun ArrivingPanel(graph: Graph, chapter: LoadedChapter, sourceName: String) {
     Column(Modifier.fillMaxWidth().background(ink.ground).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 32.dp)) {
         Heading(
             if (chapter.pages.isEmpty()) "${chapter.chapter.label()} is on its way" else "Page $missing is on its way",
-            Type.screen, modifier = Modifier.padding(bottom = 16.dp), lines = 4,
+            Type.screen, modifier = Modifier.padding(bottom = 20.dp), lines = 4,
         )
         Arrival(graph, chapter.chapter, sourceName)
     }

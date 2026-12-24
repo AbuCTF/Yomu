@@ -30,13 +30,15 @@ fun Status.pageWords(): String? = when {
 /** The time of day, as this phone writes it. */
 fun clockWords(at: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
 
+internal fun againWords(until: Long?): String = until?.takeIf { it > System.currentTimeMillis() + 60_000 }?.let { ", again at ${clockWords(it)}" }.orEmpty()
+
 /** Why it waits. Waiting is not a failure, and most of it ends by itself. */
 fun Why.words(sourceName: String, until: Long? = null): String {
-    val time = until?.takeIf { it > System.currentTimeMillis() + 60_000 }?.let { ", again at ${clockWords(it)}" }.orEmpty()
+    val time = againWords(until)
     return when (this) {
         Why.NO_CONNECTION -> "Waiting for internet"
         Why.NEEDS_WIFI -> "Waiting for Wi-Fi"
-        Why.DISK_FULL -> "Your phone is full"
+        Why.DISK_FULL -> "Waiting for space"
         Why.DISK_ERROR -> "Your phone couldn’t save a page. Trying again"
         Why.SERVER_BUSY -> "$sourceName asked for a break$time"
         Why.SERVER_NOT_REACHABLE -> "$sourceName doesn’t answer$time"
@@ -52,5 +54,5 @@ fun Why.words(sourceName: String, until: Long? = null): String {
     }
 }
 
-/** Only these need somebody to do something. */
-val Why.needsYou: Boolean get() = this == Why.DISK_FULL || this == Why.SIGN_IN || this == Why.NOT_ALLOWED || this == Why.SOURCE_MISSING || this == Why.PAGES_GONE || this == Why.FILE_DAMAGED || this == Why.PAGE_REFUSED
+/** Only these need somebody to do something. A full phone stops all of them alike, so it isn't the one chapter that is stuck. */
+val Why.needsYou: Boolean get() = this == Why.SIGN_IN || this == Why.NOT_ALLOWED || this == Why.SOURCE_MISSING || this == Why.PAGES_GONE || this == Why.FILE_DAMAGED || this == Why.PAGE_REFUSED

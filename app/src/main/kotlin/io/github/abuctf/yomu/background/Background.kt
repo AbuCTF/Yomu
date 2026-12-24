@@ -71,6 +71,9 @@ class Background(private val context: Context, private val graph: Graph) {
         store.edit { putStringSet(WAITED, now.mapTo(HashSet()) { "$it" }) }
     }
 
+    /** Series that were taken out of the queue from the note. Nothing of them is missing any more, and that doesn't make them ready. */
+    private val cancelled = MutableStateFlow<Set<Long>>(emptySet())
+
     private val isSeen get() = graph.isSeen
     private val work get() = WorkManager.getInstance(context)
     private val downloads get() = graph.downloads
@@ -123,6 +126,7 @@ class Background(private val context: Context, private val graph: Graph) {
     private suspend fun runNow(short: Boolean, say: (android.app.Notification) -> Unit): Rest? = coroutineScope {
         downloads.start()
         notes.stopWaiting()
+        cancelled.value = emptySet()
         val before = graph.library.shelf.first().associate { it.series.id to it.ready }
         var rest: Rest? = null
         val telling = launch {
@@ -171,7 +175,7 @@ class Background(private val context: Context, private val graph: Graph) {
                 val arrived = row.ready - (told[origin.seriesId] ?: 0)
                 if (arrived <= 0) continue
                 told[origin.seriesId] = row.ready
-                if (!isSeen.value) notes.ready(origin.seriesId, row.series.title, graph.library.chapters(origin.seriesId).first(), arrived, missing = mine.count { it.state == yomu.engine.State.WANTED })
+                if (!isSeen.value && origin.seriesId !in cancelled.value) notes.ready(origin.seriesId, row.series.title, graph.library.chapters(origin.seriesId).first(), arrived, missing = mine.count { it.state == yomu.engine.State.WANTED })
             }
             delay(300)
         }
@@ -227,6 +231,21 @@ class Background(private val context: Context, private val graph: Graph) {
     fun useMobileOnce() {
         downloads.mobileOnce.value = true
         notes.stopWaiting()
+        later(Rest(null))
+    }
+
+    /** From the button on the note about what is arriving. */
+    suspend fun cancel() {
+        cancelled.value = downloads.origins.first().mapTo(HashSet()) { it.seriesId }
+        val gone = downloads.stopAll().flatMap { it.second }
+        if (gone.isNotEmpty()) notes.cancelled(gone.map { it.id })
+    }
+
+    /** And from the one that says so. */
+    suspend fun undoCancel(chapters: List<Long>) {
+        notes.forgetCancelled()
+        cancelled.value = emptySet()
+        for ((series, some) in chapters.mapNotNull { graph.library.chapterNow(it) }.groupBy { it.seriesId }) downloads.get(series, some)
         later(Rest(null))
     }
 
@@ -325,22 +344,29 @@ class Press : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val graph = context.graph
         when (intent.action) {
-            PAUSE -> {
-                val pending = goAsync()
-                graph.scope.launch {
-                    try {
-                        graph.downloads.pause(true)
-                    } finally {
-                        pending.finish()
-                    }
-                }
-            }
+            PAUSE -> soon(graph) { graph.downloads.pause(true) }
+            CANCEL -> soon(graph) { graph.background.cancel() }
+            UNDO -> soon(graph) { graph.background.undoCancel(intent.getLongArrayExtra(Notes.CHAPTERS)?.toList().orEmpty()) }
             MOBILE -> graph.background.useMobileOnce()
+        }
+    }
+
+    /** Android waits a few seconds for it. */
+    private fun soon(graph: Graph, what: suspend () -> Unit) {
+        val pending = goAsync()
+        graph.scope.launch {
+            try {
+                what()
+            } finally {
+                pending.finish()
+            }
         }
     }
 
     companion object {
         const val PAUSE = "pause"
+        const val CANCEL = "cancel"
+        const val UNDO = "undo"
         const val MOBILE = "mobile"
     }
 }

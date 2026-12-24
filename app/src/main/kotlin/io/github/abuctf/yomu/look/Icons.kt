@@ -23,29 +23,35 @@ object Icons {
     val left = lines("m14.500 6-6 6 6 6")
     val right = lines("m9.500 6 6 6-6 6")
     val up = lines("m6 14.500 6-6 6 6")
+    val down = lines("m6 9.500 6 6 6-6")
+    val again = lines("M19 12a7 7 0 1 1-2.200-5.100M19 4.500V8h-3.500")
     val chapters = lines("M9 6h11M9 12h11M9 18h11M4.500 6v.01M4.500 12v.01M4.500 18v.01")
     val book = lines("M12 6v13M12 6C9.500 4.500 6.500 4.500 4 5.500v13c2.500-1 5.500-1 8 .5 2.500-1.500 5.500-1.500 8-.5v-13c-2.500-1-5.500-1-8 .5Z")
     val strip = lines("M8 3v18M16 3v18M8 8.500h8M8 15.500h8")
     val light = lines("M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400" + ring(12f, 12f, 3.8f))
+    val roll = lines("M12 4v12M7 11.500l5 5 5-5M7 20.500h1.500M11.250 20.500h1.500M15.500 20.500h1.500")
     val add = lines("M12 5v14M5 12h14")
-    val folder = lines("M3.500 18V6.500A1.500 1.500 0 0 1 5 5h4.200l2.300 2.500H19A1.500 1.500 0 0 1 20.500 9v9a1.500 1.500 0 0 1-1.500 1.500H5A1.500 1.500 0 0 1 3.500 18Z")
+    val folder = lines("M3.500 6.500h6l2 2.500h9v10h-17Z")
     val file = lines("M6 20.500V3.500h8l4.500 4.500v12.500ZM14 3.500V8h4.500")
     val close = lines("M6 6l12 12M18 6 6 18")
     val download = lines("M12 4v11M7 10.500 12 15.500l5-5M5 20h14")
-    val search = lines("m20 20-4.500-4.500" + ring(10.5f, 10.5f, 6.5f))
-    val shelf = lines("M5 4.500v15M9.500 4.500v15M14 5l5 14.200")
-    val pause = lines("M9 6v12M15 6v12", width = 3f)
-    val clock = lines("M12 7.500V12l3 2" + ring(12f, 12f, 8.5f))
-    val server = lines("M5 4.500h14v6.500H5ZM5 13h14v6.500H5ZM8.500 7.750v.01M8.500 16.250v.01")
-    val bell = lines("M6.500 16.500V11a5.500 5.500 0 0 1 11 0v5.500l1.500 1.500H5ZM10.300 20.500h3.400")
-    val bin = lines("M4.500 6.500h15M9 6.500V4.500h6v2M6.500 6.500l.9 13h9.200l.9-13M10.200 10.500v5.500M13.800 10.500v5.500")
-    val grip = lines("M5 9.500h14M5 14.500h14")
-    val offline = lines("M4 4l16 16M8.500 15.200a5 5 0 0 1 5.200-1.200M5.500 12a9.500 9.500 0 0 1 4-2.300M2.800 8.700A14 14 0 0 1 7 6M12 5a14 14 0 0 1 9.200 3.700M15.200 10.200a9.500 9.500 0 0 1 3.300 1.800M12 18.800v.01")
+    val search = lines("m16 16 4.500 4.500" + ring(11f, 11f, 6.5f))
+    val shelf = lines("M5 4v16M9.500 4v16M14 4.600l5 14.900")
+    val pause = lines("M8.500 5.500v13M15.500 5.500v13", width = 2.6f)
+    val clock = lines("M12 7.500V12l3 2" + ring(12f, 12f, 8f))
+    val server = lines(box(4.5f) + box(13.5f) + "M8 7.500v.01M8 16.500v.01")
+    val bell = lines("M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15ZM10 20.500h4")
+    val bin = lines("M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.300 11v5M13.700 11v5")
+    val grip = lines("M5 9h14M5 15h14")
+    val offline = lines("M3 9.200A14 14 0 0 1 9 5.900M21 9.200a14 14 0 0 0-7.600-3.700M6.500 13a9 9 0 0 1 3.600-2.100M17.500 13a9 9 0 0 0-2-1.400M12 18.500v.01M4 3.500l16 17")
     val link = lines("M10 5H5.500v13.500H19V14M13.500 5H19v5.500M19 5l-8.500 8.500")
-    val check = lines("m5 12.500 4.500 4.500L19 7.500")
+    val check = lines("m5.500 12.500 4.300 4.300L18.500 8")
     val play = filled("M8 5.200 18.600 12 8 18.800Z")
 
     private fun ring(x: Float, y: Float, r: Float) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
+
+    /** One of the two halves of a server, 16 wide and 6 high. */
+    private fun box(y: Float) = "M5.500 ${y}h13a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1-1.500 1.500h-13a1.500 1.500 0 0 1-1.500-1.500v-3a1.500 1.500 0 0 1 1.500-1.500Z"
 
     private fun lines(path: String, width: Float = 1.9f, mirrored: Boolean = false): ImageVector =
         ImageVector.Builder("line", 24.dp, 24.dp, 24f, 24f, autoMirror = mirrored).addPath(
@@ -57,7 +63,15 @@ object Icons {
         ).build()
 
     private fun filled(path: String): ImageVector =
-        ImageVector.Builder("shape", 24.dp, 24.dp, 24f, 24f).addPath(pathData = addPathNodes(path), fill = SolidColor(Color.White)).build()
+        ImageVector.Builder("shape", 24.dp, 24.dp, 24f, 24f).addPath(
+            pathData = addPathNodes(path),
+            fill = SolidColor(Color.White),
+            // So that it is as heavy as the others, and as round.
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ).build()
 }
 
 /** [description] is what a screen reader says. Leave it out where the text next to the icon already says it. */

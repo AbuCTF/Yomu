@@ -179,7 +179,11 @@ data class KnownFile(
 /** A downloaded chapter that takes up room. */
 data class Stored(@ColumnInfo(name = "chapterId") val id: Long, val bytes: Long, val finished: Boolean?, @Embedded val series: Series)
 
-data class SeriesRow(@Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int, val away: Int = 0)
+data class SeriesRow(
+    @Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int, val away: Int = 0,
+    /** Came after the series was last opened, and not with it. */
+    val fresh: Int = 0,
+)
 
 data class ChapterRow(
     @Embedded val chapter: Chapter,
@@ -203,7 +207,8 @@ interface LibraryDao {
             IFNULL(SUM(c.state = 'FLAWED' AND NOT IFNULL(p.finished, 0)), 0) AS flawed,
             IFNULL(SUM(c.state IN ('BROKEN', 'GONE') AND NOT IFNULL(p.finished, 0)), 0) AS broken,
             IFNULL(SUM(c.state = 'NEW'), 0) AS unchecked,
-            IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away
+            IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away,
+            IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -261,6 +266,9 @@ interface LibraryDao {
 
     @Query("SELECT COUNT(*) FROM Chapter c JOIN Series s ON s.id = c.seriesId WHERE c.state = 'NEW' AND NOT s.hidden")
     fun uncheckedCount(): Flow<Int>
+
+    @Query("SELECT * FROM Progress")
+    suspend fun allProgress(): List<Progress>
 
     @Query("SELECT * FROM Progress WHERE seriesKey = :series AND chapterKey = :chapter")
     suspend fun progress(series: String, chapter: String): Progress?

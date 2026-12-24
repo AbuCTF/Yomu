@@ -64,8 +64,9 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
         TopBar(server?.name ?: browse.name, onBack) { if (server != null) IconButton(Icons.more, "More") { menu = true } }
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
             items(state.items, key = { it.key.series }) { card ->
-                val mine = origins.firstOrNull { it.source == id && it.series == card.key.series }?.let { origin -> shelf.firstOrNull { it.series.id == origin.seriesId } }
-                if (mine != null) OwnRow(graph, mine, "In your library") { onSeries(mine.series.id) } else OfferRow(graph, card, card.chapterCount, null) { graph.finder.choose(card, listOf(card)) }
+                val origin = origins.firstOrNull { it.source == id && it.series == card.key.series }
+                val mine = origin?.let { shelf.firstOrNull { row -> row.series.id == it.seriesId } }
+                if (mine != null) OwnRow(graph, mine, "In your library", origin.finished) { onSeries(mine.series.id) } else OfferRow(graph, card, card.chapterCount, null) { graph.finder.choose(card, listOf(card)) }
             }
             val why = state.why
             if (why != null) item(key = "why") {

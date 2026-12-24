@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -41,6 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -54,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.background.Beat
+import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.next
@@ -76,7 +81,10 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.reader.Sheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import yomu.engine.Pace
 import yomu.engine.State
 import yomu.engine.Status
@@ -88,11 +96,12 @@ class Waiting(val chapters: List<Status>) {
     val key = first.label.key.run { "$source\n$series" }
     val trouble: Why? = first.why?.takeIf { it.needsYou }
 
-    /** "Chapters 59 to 77", or how many if they have no numbers. */
-    fun words(): String {
+    /** "Chapters 59 to 77", or how many if they have no numbers. [total] is how many the series has. */
+    fun words(total: Int = 0): String {
         val numbers = chapters.mapNotNull { it.label.number }
         return when {
             chapters.size == 1 -> first.words()
+            chapters.size == total -> "All ${countWords(total, "chapter")}"
             numbers.size == chapters.size && isOneRun(numbers) -> "Chapters ${numbers.first()} to ${numbers.last()}"
             else -> countWords(chapters.size, "chapter")
         }
@@ -142,12 +151,24 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     var menu by remember { mutableStateOf(false) }
     fun nameOf(status: Status) = byKey["${status.label.source}\n${status.label.series}"]?.first?.sourceName ?: "The source"
 
+    val ready = shelf.filter { it.ready > 0 }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }
+    fun LazyListScope.readyNow() {
+        if (ready.isEmpty()) return
+        item(key = "ready") {
+            Column {
+                Section("Ready now")
+                Text("${countWords(ready.sumOf { it.ready }, "chapter")} to read without internet", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
+            }
+        }
+        items(ready, key = { "r ${it.series.id}" }) { ReadyLine(graph, it, Modifier.animateItem().widthIn(max = 720.dp), onSeries, onRead) }
+    }
+
     LazyColumn(Modifier.fillMaxSize().background(ink.ground), contentPadding = edges) {
         item(key = "top") { TopBar("Downloads", null) { IconButton(Icons.more, "More") { menu = true } } }
         val now = queue.now
         stopped?.let { stop ->
             item(key = "stopped") {
-                Stopped(stop, isGoingOn = now?.active == true, onHelp = onKeepGoing, onNight = onNight) { graph.background.beat.stopped.value = null }
+                Stopped(stop, isGoingOn = now?.active == true, onHelp = onKeepGoing) { graph.background.beat.stopped.value = null }
             }
         }
         item(key = "now") {
@@ -156,32 +177,28 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
                 else NowCard(graph, now, byKey[Waiting(listOf(now)).key]?.second, nameOf(now), pace, paused)
             }
         }
-        if (queue.stuck.isNotEmpty()) {
-            item(key = "stuck") { Section("Needs you") }
-            items(queue.stuck, key = { "x ${it.first.label.key}" }) { StuckLine(graph, it, byKey[it.key]?.second, nameOf(it.first), Modifier.animateItem().widthIn(max = 720.dp), onSeries, onServer) }
+        // The dark screen is what this turns on, and leaving it turns it off again. So here it is always off.
+        if (stopped != null && now?.active == true) item(key = "night") {
+            SwitchRow("Finish with the screen on", false, Modifier.widthIn(max = 720.dp).padding(top = 8.dp), more = "Dims the screen and keeps going") { onNight() }
         }
+        // Nothing in the queue can move without internet, and reading is all there is to do.
+        val offline = now != null && !now.active && !paused && now.why == Why.NO_CONNECTION
+        if (offline) readyNow()
         if (queue.next.isNotEmpty()) {
             item(key = "next") { Section("Next, in this order") }
-            item(key = "lines") {
-                Lines(graph, queue.next, byKey.mapValues { it.value.second }, pace, Modifier.widthIn(max = 720.dp), onSeries)
-            }
+            item(key = "lines") { Lines(graph, queue.next, byKey, pace, Modifier.widthIn(max = 720.dp), onSeries) }
+        }
+        if (queue.stuck.isNotEmpty()) {
+            if (queue.next.isEmpty() && now != null) item(key = "stuck") { Section("Needs you") }
+            items(queue.stuck, key = { "x ${it.first.label.key}" }) { StuckLine(graph, it, byKey[it.key]?.second, nameOf(it.first), Modifier.animateItem().widthIn(max = 720.dp), onSeries, onServer) }
         }
         item(key = "wifi") {
             Column(Modifier.widthIn(max = 720.dp).padding(top = 8.dp)) {
-                Divider(Modifier.padding(horizontal = 16.dp))
+                Divider(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
                 SwitchRow("Only on Wi-Fi", prefs.onlyWifi) { on -> graph.settings.change { it.copy(onlyWifi = on) } }
             }
         }
-        val ready = shelf.filter { it.ready > 0 }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }
-        if (ready.isNotEmpty()) {
-            item(key = "ready") {
-                Column {
-                    Section("Ready now")
-                    Text("${countWords(ready.sumOf { it.ready }, "chapter")} to read without internet", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
-                }
-            }
-            items(ready, key = { "r ${it.series.id}" }) { ReadyLine(graph, it, Modifier.animateItem().widthIn(max = 720.dp), onSeries, onRead) }
-        }
+        if (!offline) readyNow()
     }
 
     if (menu) Sheet({ menu = false }) {
@@ -202,7 +219,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
             if (!queue.isEmpty) LinkRow("Cancel everything", more = "Chapters that are ready stay") {
                 menu = false
                 graph.scope.launch {
-                    val waiting = origins.map { it.seriesId to downloads.stop(it.seriesId) }.filter { it.second.isNotEmpty() }
+                    val waiting = downloads.stopAll()
                     onNotice(Notice("${countWords(waiting.sumOf { it.second.size }, "download")} cancelled", "Undo") { graph.scope.launch { for ((id, chapters) in waiting) downloads.get(id, chapters) } })
                 }
             }
@@ -215,19 +232,19 @@ private fun Section(title: String) = Heading(title, modifier = Modifier.padding(
 
 /** Some phones end what Android allows. Then it says what helps, and only then. */
 @Composable
-private fun Stopped(stop: Beat.Stop, isGoingOn: Boolean, onHelp: () -> Unit, onNight: () -> Unit, onClose: () -> Unit) {
-    Column(Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(start = 16.dp, bottom = 16.dp)) {
+private fun Stopped(stop: Beat.Stop, isGoingOn: Boolean, onHelp: () -> Unit, onClose: () -> Unit) {
+    Column(Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(start = 16.dp, bottom = 16.dp)) {
         Row {
-            Column(Modifier.weight(1f).padding(top = 16.dp), Arrangement.spacedBy(4.dp)) {
-                Heading(if (stop.byUser) "The download was stopped at ${clockWords(stop.at)}" else "Your phone stopped this at ${clockWords(stop.at)}", lines = 3)
-                Text(if (isGoingOn) "Nothing was lost. It’s downloading again now." else "Nothing was lost.", Type.small, ink.second)
+            Row(Modifier.weight(1f).padding(top = 16.dp), Arrangement.spacedBy(12.dp)) {
+                NeedsYouMark(description = null)
+                Column(Modifier.weight(1f)) {
+                    Heading(if (stop.byUser) "The download was stopped at ${clockWords(stop.at)}" else "Your phone paused this at ${clockWords(stop.at)}", Type.strong, lines = 3)
+                    Text(if (isGoingOn) "Nothing was lost. It’s downloading again now." else "Nothing was lost.", Type.small, ink.second)
+                }
             }
             IconButton(Icons.close, "Close", color = ink.third, onClick = onClose)
         }
-        Column(Modifier.padding(top = 16.dp, end = 16.dp), Arrangement.spacedBy(8.dp)) {
-            Button("Stop this happening", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onHelp)
-            if (isGoingOn) Button("Finish with the screen on", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onNight)
-        }
+        Button("Stop this happening", Modifier.padding(top = 16.dp, end = 16.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onHelp)
     }
 }
 
@@ -235,31 +252,53 @@ private fun Stopped(stop: Beat.Stop, isGoingOn: Boolean, onHelp: () -> Unit, onN
 @Composable
 private fun NowCard(graph: Graph, now: Status, row: SeriesRow?, sourceName: String, pace: Pace, paused: Boolean) {
     val covers = graph.library.covers
-    val why = now.why.takeIf { !now.active }
+    val why = now.why.takeIf { !now.active && !paused && it != Why.PAUSED }
+    val large = LocalDensity.current.fontScale > 1.3f
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(16.dp), Arrangement.spacedBy(16.dp)) {
-        if (why != null && !paused && why != Why.PAUSED) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (why != null) Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(16.dp)) {
             Icon(if (why == Why.NO_CONNECTION || why == Why.NEEDS_WIFI) Icons.offline else Icons.clock)
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Heading(why.words(sourceName, now.until), lines = 3)
-                Text("${now.words()}${now.pageWords()?.takeIf { now.done > 0 }?.let { " is kept at $it" } ?: " comes next"}. It carries on by itself.", Type.small, ink.second)
+                val on = when (why) {
+                    Why.NO_CONNECTION -> "It carries on by itself when you’re back."
+                    Why.DISK_FULL -> "It carries on once there is room."
+                    else -> "It carries on by itself."
+                }
+                Text("${now.words()}${now.pageWords()?.takeIf { now.done > 0 }?.let { " is kept at $it" } ?: " comes next"}. $on", Type.small, ink.second)
             }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(row?.let { covers.picture(covers.cover(it.series.id), it.series.cover) }, "", Modifier.width(48.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
-            Column(Modifier.weight(1f)) {
-                Text(now.label.seriesTitle, Type.small, ink.second, lines = 1)
-                Heading(now.words(), lines = 2)
-                val left = now.bytesLeft()?.takeIf { pace.bytesPerSecond > 0 }?.let { timeWords(it * 1000 / pace.bytesPerSecond) }
-                Text(if (paused) "Paused" else if (left != null) "${if (left.startsWith("less")) "L${left.drop(1)}" else "About $left"} left" else "Starting", Type.small, ink.second)
+        } else {
+            val cover = @Composable { Cover(row?.let { covers.picture(covers.cover(it.series.id), it.series.cover) }, "", Modifier.width(48.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp)) }
+            val words = @Composable { modifier: Modifier ->
+                Column(modifier) {
+                    Text(now.label.seriesTitle, Type.small, ink.second, lines = if (large) 3 else 1)
+                    Heading(now.words(), lines = 2)
+                    val left = now.bytesLeft()?.takeIf { pace.bytesPerSecond > 0 }?.let { timeWords(it * 1000 / pace.bytesPerSecond) }
+                    Text(if (paused) "Paused" else if (left != null) "${if (left.startsWith("less")) "L${left.drop(1)}" else "About $left"} left" else "Starting", Type.small, ink.second)
+                }
             }
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button) { graph.scope.launch { graph.downloads.pause(!paused) } }, Alignment.Center) {
-                Icon(if (paused) Icons.play else Icons.pause, if (paused) "Go on" else "Pause downloads")
+            val push = @Composable {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button) { graph.scope.launch { graph.downloads.pause(!paused) } }, Alignment.Center) {
+                    Icon(if (paused) Icons.play else Icons.pause, if (paused) "Go on" else "Pause downloads")
+                }
+            }
+            if (large) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    cover()
+                    push()
+                }
+                words(Modifier)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                cover()
+                words(Modifier.weight(1f))
+                push()
             }
         }
-        if (now.total > 0) {
+        if (now.total > 0) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (now.inMegabytes) PageGrid(now.done, 0, now.total, Modifier, "${now.pageWords()} are here") else PageGrid(now.done, if (now.active) 2 else 0, now.total)
-            Row {
-                Text(if (now.inMegabytes) "${now.pageWords()}, all its pages in one file" else "${now.pageWords()} checked", Type.small, ink.second, Modifier.weight(1f))
-                if (now.active && pace.bytesPerSecond > 0) Text("${sizeWords(pace.bytesPerSecond)}/s", Type.small, ink.second)
+            // Where it waits, the words above say how many there are.
+            if (why == null) Row {
+                Text(if (now.inMegabytes) "${now.pageWords()}, all its pages in one file" else "${now.pageWords()} checked", Type.small, modifier = Modifier.weight(1f))
+                if (!large && now.active && pace.bytesPerSecond > 0) Text("${sizeWords(pace.bytesPerSecond)}/s", Type.small, ink.second)
             }
         }
         if (!paused) PushOn(graph, now, paused = false)
@@ -291,7 +330,7 @@ fun PageGrid(done: Int, arriving: Int, total: Int, modifier: Modifier = Modifier
                 i < full -> drawRoundRect(fill, at, Size(width, height), round)
                 else -> {
                     val thick = if (i < full + arriving) 2.dp.toPx() else 1.dp.toPx()
-                    drawRoundRect(if (i < full + arriving) fill else edge, at + Offset(thick / 2, thick / 2), Size(width - thick, height - thick), round, Stroke(thick))
+                    drawRoundRect(if (i < full + arriving) fill else edge, at + Offset(thick / 2, thick / 2), Size(width - thick, height - thick), CornerRadius(3.dp.toPx() - thick / 2), Stroke(thick))
                 }
             }
         }
@@ -305,7 +344,10 @@ private val LINE = 80.dp
 
 /** The waiting series. A line can be pulled to another place, and with TalkBack moved up. */
 @Composable
-private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, SeriesRow?>, pace: Pace, modifier: Modifier, onSeries: (Long) -> Unit) {
+private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, Pair<Origin, SeriesRow?>>, pace: Pace, modifier: Modifier, onSeries: (Long) -> Unit) {
+    val large = LocalDensity.current.fontScale > 1.3f
+    // With large text the lines aren't all as high as each other.
+    val heights = remember { HashMap<String, Int>() }
     var held by remember { mutableStateOf<String?>(null) }
     var by by remember { mutableFloatStateOf(0f) }
     var order by remember { mutableStateOf<List<String>?>(null) }
@@ -318,19 +360,28 @@ private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, SeriesRo
     }
     Column(modifier) {
         for (line in shown) androidx.compose.runtime.key(line.key) {
-            val row = rows[line.key]
+            val (origin, row) = rows[line.key] ?: (null to null)
             val covers = graph.library.covers
+            // Going by what the source says about the sizes. Without that nobody can know.
+            val bytes by produceState<Long?>(null, line.key, line.chapters.size, row == null) {
+                if (origin != null && row != null) value = withContext(Dispatchers.Default) {
+                    val keys = line.chapters.mapTo(HashSet()) { it.label.key }
+                    Plan.of(row.series, origin, graph.library.chapters(row.series.id).first()) { null }.run { bytes(chapters.filter { it.key in keys }) }
+                }
+            }
             val isHeld = held == line.key
             Row(
                 Modifier.fillMaxWidth().zIndex(if (isHeld) 1f else 0f).graphicsLayer { translationY = if (isHeld) by else 0f }.background(if (isHeld) ink.pressed else ink.ground)
-                    .clickable(role = Role.Button) { row?.let { onSeries(it.series.id) } }.height(LINE).padding(start = 16.dp, end = 4.dp),
-                Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+                    .clickable(role = Role.Button) { row?.let { onSeries(it.series.id) } }
+                    .onSizeChanged { heights[line.key] = it.height }.heightIn(min = LINE).padding(start = 16.dp, end = 4.dp, top = if (large) 12.dp else 8.dp, bottom = if (large) 12.dp else 8.dp),
+                Arrangement.spacedBy(16.dp), if (large) Alignment.Top else Alignment.CenterVertically,
             ) {
                 Cover(row?.let { covers.picture(covers.cover(it.series.id), it.series.cover) }, "", Modifier.width(40.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(line.first.label.seriesTitle, Type.strong, lines = 1)
-                    val why = line.first.why?.takeIf { it != Why.PAUSED && it != Why.NO_CONNECTION && it != Why.NEEDS_WIFI }
-                    Text(listOfNotNull(line.words(), why?.words("Its source", line.first.until)).joinToString(", "), Type.small, ink.second, lines = 2)
+                    Text(line.first.label.seriesTitle, Type.strong, lines = if (large) 3 else 1)
+                    val why = line.first.why?.takeIf { it != Why.PAUSED && it != Why.NO_CONNECTION && it != Why.NEEDS_WIFI && it != Why.DISK_FULL }
+                    val time = bytes?.takeIf { why == null && pace.bytesPerSecond > 0 }?.let { timeWords(it * 1000 / pace.bytesPerSecond) }?.let { if (it.startsWith("less")) it else "about $it" }
+                    Text(listOfNotNull(line.words(row?.total ?: 0), why?.words("Its source", line.first.until), time).joinToString(", "), Type.small, ink.second, lines = if (large) 4 else 2)
                 }
                 if (shown.size > 1) Box(
                     Modifier.size(48.dp).clearAndSetSemantics {
@@ -342,7 +393,6 @@ private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, SeriesRo
                             },
                         )
                     }.pointerInput(line.key) {
-                        val step = LINE.toPx()
                         detectDragGestures(
                             onDragStart = {
                                 held = line.key
@@ -360,13 +410,16 @@ private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, SeriesRo
                         ) { change, drag ->
                             change.consume()
                             by += drag.y
-                            val keys = order ?: return@detectDragGestures
-                            val at = keys.indexOf(line.key)
-                            val to = (at + Math.round(by / step)).coerceIn(0, keys.size - 1)
-                            if (to != at) {
-                                order = keys.toMutableList().apply { add(to, removeAt(at)) }
-                                by -= (to - at) * step
+                            var keys = order ?: return@detectDragGestures
+                            while (true) {
+                                val at = keys.indexOf(line.key)
+                                val to = if (by > 0) at + 1 else at - 1
+                                val step = keys.getOrNull(to)?.let { heights[it] } ?: break
+                                if (Math.abs(by) <= step / 2f) break
+                                keys = keys.toMutableList().apply { add(to, removeAt(at)) }
+                                by -= if (to > at) step else -step
                             }
+                            order = keys
                         }
                     },
                     Alignment.Center,
@@ -380,18 +433,30 @@ private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, SeriesRo
 @Composable
 private fun StuckLine(graph: Graph, line: Waiting, row: SeriesRow?, sourceName: String, modifier: Modifier, onSeries: (Long) -> Unit, onServer: (String?) -> Unit) {
     val covers = graph.library.covers
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button) { row?.let { onSeries(it.series.id) } }.heightIn(min = LINE).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Cover(row?.let { covers.picture(covers.cover(it.series.id), it.series.cover) }, "", Modifier.width(40.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
-        val why = line.trouble ?: return@Row
-        Column(Modifier.weight(1f)) {
-            Text(line.first.label.seriesTitle, Type.strong, lines = 1)
-            Text("${line.words()}: ${why.words(sourceName, line.first.until)}", Type.small, ink.needsYou, lines = 4)
-        }
+    val why = line.trouble ?: return
+    val large = LocalDensity.current.fontScale > 1.3f
+    val help = @Composable { wide: Modifier ->
         when (why) {
-            Why.SIGN_IN, Why.SOURCE_MISSING -> Button("Sign in", kind = ButtonKind.QUIET) { onServer(line.first.label.source) }
+            Why.SIGN_IN, Why.SOURCE_MISSING -> Button("Sign in", wide, kind = ButtonKind.QUIET, side = 16.dp) { onServer(line.first.label.source) }
             Why.NOT_ALLOWED -> NeedsYouMark(description = null)
-            else -> Button("Retry", kind = ButtonKind.QUIET) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
+            else -> Button("Retry", wide, kind = ButtonKind.QUIET, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
         }
+    }
+    // The pages that did arrive are kept, so it says how many didn't.
+    val one = line.first
+    val lost = if (one.toFix > 0) one.toFix else one.total - one.done
+    val isCounted = line.chapters.size == 1 && (why == Why.PAGE_REFUSED || why == Why.PAGES_GONE) && !one.inMegabytes && one.total > 0 && lost > 0
+    val what = if (isCounted) "${countWords(lost, "page")} didn’t arrive${againWords(one.until)}" else why.words(sourceName, one.until)
+    Column(modifier.fillMaxWidth().clickable(role = Role.Button) { row?.let { onSeries(it.series.id) } }.heightIn(min = LINE).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically) {
+            Cover(row?.let { covers.picture(covers.cover(it.series.id), it.series.cover) }, "", Modifier.width(40.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
+            Column(Modifier.weight(1f)) {
+                Text(one.label.seriesTitle, Type.strong, lines = if (large) 3 else 1)
+                Text("${line.words(row?.total ?: 0)}: $what", Type.small, ink.needsYou, lines = if (large) Int.MAX_VALUE else 4)
+            }
+            if (!large) help(Modifier)
+        }
+        if (large) help(Modifier.fillMaxWidth())
     }
 }
 
@@ -403,8 +468,8 @@ internal fun ReadyLine(graph: Graph, row: SeriesRow, modifier: Modifier, onSerie
     Row(modifier.fillMaxWidth().clickable(role = Role.Button) { onSeries(row.series.id) }.heightIn(min = LINE).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Cover(covers.picture(covers.cover(row.series.id), row.series.cover), "", Modifier.width(40.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
         Column(Modifier.weight(1f)) {
-            Text(row.series.title, Type.strong, lines = 1)
-            Text(listOfNotNull(next?.chapter?.label(), "${row.ready} ready").joinToString(", "), Type.small, ink.second, lines = 1)
+            Text(row.series.title, Type.strong, lines = if (LocalDensity.current.fontScale > 1.3f) 3 else 1)
+            Text(listOfNotNull(next?.chapter?.label(), "${row.ready} ready").joinToString(", "), Type.small, ink.second, lines = 2)
         }
         if (next != null) Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button) { onRead(row.series.id, next.chapter.id) }, Alignment.Center) { Icon(Icons.play, "Read ${next.chapter.label()} of ${row.series.title}") }
     }

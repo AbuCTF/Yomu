@@ -28,6 +28,14 @@ import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
+import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.downloads.Counts
+import io.github.abuctf.yomu.downloads.Downloads
+import io.github.abuctf.yomu.library.AddSheet
+import io.github.abuctf.yomu.library.about
+import io.github.abuctf.yomu.library.rememberAdd
+import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.Choice
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.IconButton
@@ -43,13 +51,16 @@ import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Sheet
 import kotlinx.coroutines.launch
 
-private enum class Ask { NOTHING, END, BACKDROP, CREDITS }
+private enum class Ask { NOTHING, END, BACKDROP, KEEP, ADD, BACKUP, CREDITS }
 
 @Composable
-fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val roots by graph.library.roots.collectAsStateWithLifecycle(emptyList())
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
+    val stored by remember { graph.library.stored }.collectAsStateWithLifecycle(null)
+    val add = rememberAdd(graph, onSeries, onNotice)
+    val backup = rememberBackup(graph, onNotice)
     var ask by remember { mutableStateOf(Ask.NOTHING) }
     val change = graph.settings::change
 
@@ -57,23 +68,24 @@ fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit,
         TopBar("Settings", onBack)
         Column(Modifier.widthIn(max = 600.dp).padding(bottom = 24.dp)) {
             Section("Look")
-            Choice(listOf(Triple(Look.PHONE, "Phone", null), Triple(Look.DAY, "Day", null), Triple(Look.NIGHT, "Night", null)), prefs.look, Modifier.padding(horizontal = 16.dp)) { look -> change { it.copy(look = look) } }
+            Choice(listOf(Triple(Look.PHONE, "Phone", null), Triple(Look.DAY, "Day", null), Triple(Look.NIGHT, "Night", null)), prefs.look, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) { look -> change { it.copy(look = look) } }
+
+            Section("Downloads")
+            SwitchRow("Only on Wi-Fi", prefs.onlyWifi) { on -> change { it.copy(onlyWifi = on) } }
+            SwitchRow("Get new chapters too", prefs.newToo, more = "For the next series you download. Each series has its own switch") { on -> change { it.copy(newToo = on) } }
+            LinkRow("Keep ready", value = prefs.keep.words(prefs.ahead)) { ask = Ask.KEEP }
+            LinkRow("Keep running in the background", onClick = onKeepGoing)
+            SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
 
             Section("Reading")
             LinkRow("End of a chapter", value = if (prefs.flow) "Flow on" else "Pull to go on") { ask = Ask.END }
             LinkRow("Background", value = if (prefs.backdrop == Backdrop.BLACK) "Black" else "Dark grey") { ask = Ask.BACKDROP }
             SwitchRow("Volume keys move the page", prefs.volumeKeys) { on -> change { it.copy(volumeKeys = on) } }
-            SwitchRow("Keep the screen on", prefs.keepScreenOn) { on -> change { it.copy(keepScreenOn = on) } }
-            SwitchRow("Stay upright", prefs.stayUpright) { on -> change { it.copy(stayUpright = on) } }
-
-            Section("Downloads")
-            SwitchRow("Only on Wi-Fi", prefs.onlyWifi) { on -> change { it.copy(onlyWifi = on) } }
-            SwitchRow("Get new chapters too", prefs.newToo, more = "For the next series you download. Each series has its own switch") { on -> change { it.copy(newToo = on) } }
-            SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
-            LinkRow("Storage", more = "What the downloads take up", onClick = onStorage)
-            LinkRow("Background downloads", more = "What to do if your phone stops them", onClick = onKeepGoing)
 
             Section("Your library")
+            LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
+            LinkRow("Backup file", value = savedWords(prefs.savedAt)) { ask = Ask.BACKUP }
+            LinkRow("Add files or a folder") { ask = Ask.ADD }
             for (root in roots) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -86,7 +98,6 @@ fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit,
                     }
                 }
             }
-            if (roots.isEmpty()) Text("No folder picked yet", color = ink.second, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (unchecked > 0) Text(if (unchecked == 1) "1 chapter is still being checked" else "$unchecked chapters are still being checked", Type.small, ink.second, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
             Section("About")
@@ -123,6 +134,29 @@ fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit,
                 }
             }
         }
+        Ask.KEEP -> Sheet({ ask = Ask.NOTHING }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
+                Heading("Keep ready", modifier = Modifier.padding(horizontal = 16.dp))
+                Text("For the next series you download", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                for (keep in listOf(Keep.ALL, Keep.NEXT)) PickRow(keep.words(prefs.ahead), prefs.keep == keep, more = keep.about) { change { it.copy(keep = keep) } }
+                if (prefs.keep == Keep.NEXT) Counts(Downloads.COUNTS, prefs.ahead, start = 52.dp) { count -> change { it.copy(ahead = count) } }
+            }
+        }
+        Ask.ADD -> AddSheet(add) { ask = Ask.NOTHING }
+        Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                Heading("Backup file", modifier = Modifier.padding(horizontal = 16.dp))
+                Text("It remembers how far you are in every chapter, and these settings. It has no comics in it and no sign-ins.", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                LinkRow("Save a backup file") {
+                    ask = Ask.NOTHING
+                    backup.save()
+                }
+                LinkRow("Bring one back", more = "Where this phone knows a later place, that one stays") {
+                    ask = Ask.NOTHING
+                    backup.bringBack()
+                }
+            }
+        }
         Ask.CREDITS -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp), Arrangement.spacedBy(16.dp)) {
                 Heading("Made with")
@@ -144,4 +178,4 @@ private fun Credit(name: String, more: String) = Column {
 }
 
 @Composable
-private fun Section(title: String) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp))
+private fun Section(title: String) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp))
