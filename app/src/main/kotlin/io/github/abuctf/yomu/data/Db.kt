@@ -131,6 +131,8 @@ data class Origin(
     val credit: String? = null,
     val licenseUrl: String? = null,
     val keep: Keep = Keep.ALL,
+    /** How many [Keep.NEXT] is about. */
+    val ahead: Int = 20,
     val newToo: Boolean = true,
     /** Makes the next look for new chapters cheap. */
     val marker: String? = null,
@@ -377,6 +379,9 @@ interface DownloadDao {
     @Query("UPDATE Origin SET keep = :keep, newToo = :newToo WHERE seriesId = :seriesId")
     suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean)
 
+    @Query("UPDATE Origin SET ahead = :ahead WHERE seriesId = :seriesId")
+    suspend fun ahead(seriesId: Long, ahead: Int)
+
     /** So that the next look brings the whole list again. */
     @Query("UPDATE Origin SET marker = NULL WHERE seriesId = :seriesId")
     suspend fun forgetMarker(seriesId: Long)
@@ -443,14 +448,14 @@ interface DownloadDao {
     }
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 3)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 4)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads).addCallback(careful).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead).addCallback(careful).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -480,6 +485,10 @@ abstract class Db : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS Server (id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, secret TEXT NOT NULL, addedAt INTEGER NOT NULL, PRIMARY KEY(id))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS Note (`key` TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(`key`))")
             }
+        }
+
+        private val addAhead = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE Origin ADD COLUMN ahead INTEGER NOT NULL DEFAULT 20")
         }
     }
 }

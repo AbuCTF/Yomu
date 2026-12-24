@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -65,6 +66,7 @@ import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.DownloadSheet
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.Plan
@@ -161,7 +163,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
                         }
                     }
                     items(shown, key = { it.chapter.id }) { row ->
-                        ChapterLine(row, isHere = row.chapter.id == next?.chapter?.id, Modifier.animateItem(), statusOf(row), origin?.sourceName.orEmpty(), onMore = { chosen = row.chapter.id }) { open(row) }
+                        ChapterLine(row, isHere = row.chapter.id == next?.chapter?.id, Modifier.animateItem(), statusOf(row), origin?.sourceName.orEmpty(), onMore = { chosen = row.chapter.id }, onGet = { graph.scope.launch { graph.downloads.get(id, listOf(row.chapter)) } }) { open(row) }
                     }
                 }
             }
@@ -171,6 +173,13 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
     val downloads = rows.filter { it.chapter.kind == Kind.DOWNLOAD }
     /** Away at once, and off the phone when the line at the bottom is gone. */
     fun remove(some: List<ChapterRow>) = removeWithUndo(graph, some.map { it.chapter }, onNotice)
+    fun choose(keep: Keep, ahead: Int?, newToo: Boolean, again: Boolean = false) {
+        val before = origin ?: return
+        graph.scope.launch {
+            val over = graph.downloads.choose(id, keep, newToo, again, ahead)
+            if (over.isNotEmpty()) onNotice(Notice(if (over.size == 1) "${over.single().label()} is out of the queue" else "${over.size} chapters are out of the queue", "Undo") { graph.scope.launch { graph.downloads.goOn(before, over) } })
+        }
+    }
     when (ask) {
         More.NOTHING -> {}
         More.MORE -> Sheet({ ask = More.NOTHING }) {
@@ -243,16 +252,23 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
             Sheet({ ask = More.NOTHING }) {
                 Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                     Heading("Keep ready", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-                    for (keep in Keep.entries) PickRow(keep.label, from.keep == keep, more = keep.about) {
-                        ask = More.NOTHING
-                        if (keep != from.keep) graph.scope.launch { graph.downloads.choose(id, keep, from.newToo) }
+                    for (keep in Keep.entries) {
+                        PickRow(keep.words(from.ahead), from.keep == keep, more = keep.about) {
+                            ask = More.NOTHING
+                            if (keep != from.keep) choose(keep, null, from.newToo)
+                        }
+                        val counts = Downloads.COUNTS.filter { it < rows.size || it == from.ahead }
+                        if (keep == Keep.NEXT && counts.size > 1) Counts(counts, from.ahead.takeIf { from.keep == Keep.NEXT }, start = 52.dp) { count ->
+                            ask = More.NOTHING
+                            if (from.keep != Keep.NEXT || count != from.ahead) choose(Keep.NEXT, count, from.newToo)
+                        }
                     }
                     if (from.finished != true && from.keep != Keep.PICKED) SwitchRow("Get new chapters too", from.newToo) { on -> graph.scope.launch { graph.downloads.followNew(id, on) } }
                 }
             }
         }
         More.DOWNLOAD -> origin?.let { from ->
-            val plan = remember(rows, from) { Plan.of(now, from, rows, rows.filterTo(HashSet()) { statusOf(it) != null }) }
+            val plan = remember(rows, from) { Plan.of(now, from, rows, ::statusOf) }
             DownloadSheet(
                 now.title, library.covers.picture(library.covers.cover(id), now.cover), from.sourceName, plan, null, roomNow(graph), prefs.onlyWifi,
                 onOnlyWifi = { on -> graph.settings.change { it.copy(onlyWifi = on) } }, onTrouble = {},
@@ -260,9 +276,9 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
                     ask = More.NOTHING
                     onPick()
                 },
-                onTake = { keep, newToo ->
+                onTake = { keep, ahead, newToo ->
                     ask = More.NOTHING
-                    graph.scope.launch { graph.downloads.choose(id, keep, newToo, again = true) }
+                    choose(keep, ahead.takeIf { keep == Keep.NEXT }, newToo, again = true)
                 },
                 onClose = { ask = More.NOTHING },
             )
@@ -310,9 +326,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
 
 private enum class More { NOTHING, MORE, KEEP, DOWNLOAD }
 
-val Keep.label get() = when (this) {
+/** [ahead] is how many of the next ones it is. */
+private fun Keep.words(ahead: Int) = when (this) {
     Keep.ALL -> "All chapters"
-    Keep.NEXT -> "Next ${Downloads.AHEAD}"
+    Keep.NEXT -> "The next $ahead"
     Keep.PICKED -> "Only what I pick"
 }
 
@@ -370,7 +387,7 @@ private fun Head(
             Text("You have read every chapter you have", color = ink.second, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp))
         }
         if (origin != null) {
-            LinkRow("Keep ready", value = origin.keep.label, onClick = onKeep)
+            LinkRow("Keep ready", value = origin.keep.words(origin.ahead), onClick = onKeep)
             // The license of an open comic asks for this line, and for the way to its text.
             val browser = LocalUriHandler.current
             origin.credit?.let { credit ->
@@ -393,9 +410,12 @@ private fun Count(count: Int, label: String, fill: Color?, modifier: Modifier) {
     }
 }
 
-/** "The number, the name, and what about it." The same line in the series and in the reader. */
+/** "The number, the name, and what about it." The same line in the series and in the reader. The mark at its end gets the chapter if it isn't here, and otherwise opens what can be done with it. */
 @Composable
-fun ChapterLine(row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier, waits: Status? = null, sourceName: String = "", onMore: (() -> Unit)? = null, onClick: () -> Unit) {
+fun ChapterLine(
+    row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier, waits: Status? = null, sourceName: String = "",
+    onMore: (() -> Unit)? = null, onGet: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     val chapter = row.chapter
     val color = if (row.isRead) ink.third else ink.ink
     Row(
@@ -411,12 +431,15 @@ fun ChapterLine(row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier,
             val (words, wordColor) = waits?.waitWords(sourceName) ?: row.words()
             Text(words, Type.small, wordColor ?: if (row.isRead) ink.third else ink.second, lines = 2)
         }
-        Box(Modifier.size(48.dp), Alignment.Center) {
+        val get = onGet.takeIf { chapter.state == State.AWAY && waits == null }
+        val press = get ?: onMore
+        val mark = if (press == null) Modifier else Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "More about this chapter".takeIf { get == null }, onClick = press)
+        Box(Modifier.size(48.dp).then(mark), Alignment.Center) {
             when (chapter.state) {
                 State.READY -> ReadyMark()
                 State.NEW -> WaitingMark()
                 State.AWAY -> when {
-                    waits == null -> Icon(Icons.download, "Not on this phone", ink.second)
+                    waits == null -> Icon(Icons.download, if (get != null) "Download ${chapter.lowLabel()}" else "Not on this phone", if (get != null) ink.ink else ink.second)
                     waits.why?.needsYou == true -> NeedsYouMark()
                     waits.done > 0 && waits.total > 0 -> ArrivingMark(waits.done.toFloat() / waits.total)
                     else -> WaitingMark(description = if (waits.active) "Downloading" else "In the queue")

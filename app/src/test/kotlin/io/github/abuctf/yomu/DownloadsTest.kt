@@ -161,6 +161,49 @@ class DownloadsTest {
     }
 
     @Test
+    fun `as many stay ready as somebody has chosen`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(30).map { (name, pages) -> name to pages.take(1) }.toTypedArray())
+        val id = downloads.take(offer("moss"), Keep.NEXT, newToo = true, ahead = 5)
+        val rows = until(id) { rows -> rows.count { it.chapter.state == State.READY } == 5 }
+        library.setRead(library.seriesNow(id)!!, rows.take(2).map { it.chapter }, true)
+        downloads.reading(id, rows[2].chapter.id)
+        until(id) { now -> now.count { it.chapter.state == State.READY } == 7 }
+        assertThat(downloads.choose(id, Keep.NEXT, newToo = true, ahead = 10)).isEmpty()
+        until(id) { now -> now.count { it.chapter.state == State.READY } == 12 }
+        delay(300)
+        assertThat(rows(id).map { it.chapter.state == State.READY }).isEqualTo(List(30) { it < 12 })
+    }
+
+    @Test
+    fun `who wants fewer chapters than before gets no more than that`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(30).map { (name, pages) -> name to pages.take(1) }.toTypedArray())
+        source.most = 0
+        val id = downloads.take(offer("moss"), Keep.ALL, newToo = true)
+        suspend fun queue(size: Int) = withTimeout(5000) { downloads.status.first { it.size == size } }
+        queue(30)
+        val before = downloads.origin(id).first()!!
+        val over = downloads.choose(id, Keep.NEXT, newToo = true, ahead = 5)
+        assertThat(over.map { it.number }).isEqualTo((6..30).map { "$it" })
+        queue(5)
+        // And back, with one tap.
+        downloads.goOn(before, over)
+        queue(30)
+        assertThat(downloads.origin(id).first()).isEqualTo(before)
+
+        // What somebody has picked by hand stays, whatever is chosen for the series.
+        downloads.choose(id, Keep.NEXT, newToo = true, ahead = 5)
+        downloads.get(id, listOf(rows(id)[19].chapter))
+        assertThat(downloads.choose(id, Keep.PICKED, newToo = true)).hasSize(5)
+        assertThat(queue(1).values.single().label.key).isEqualTo(rows(id)[19].chapter.download)
+        // The others come again when it is their turn.
+        downloads.choose(id, Keep.NEXT, newToo = true, ahead = 10)
+        source.most = Int.MAX_VALUE
+        until(id) { now -> now.count { it.chapter.state == State.READY } == 11 }
+    }
+
+    @Test
     fun `chapters that are here as files are not downloaded a second time`() = test {
         start()
         val card = temporary.newFolder("Comics")

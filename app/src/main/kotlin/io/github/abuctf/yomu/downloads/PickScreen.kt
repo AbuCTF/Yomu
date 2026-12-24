@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +62,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.look.ArrivingMark
+import io.github.abuctf.yomu.look.Button
+import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Divider
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
@@ -69,6 +73,7 @@ import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.ReadyMark
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.WaitingMark
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.safeArea
 import yomu.source.ChapterKey
@@ -79,7 +84,7 @@ fun PickScreen(plan: Plan, room: Room, onTake: (Set<ChapterKey>) -> Unit, onClos
     val all = plan.chapters
     fun between(from: Int, to: Int): Set<Int> = (from..to).filterTo(HashSet()) { !all[it].here }
     // It starts with what "keep the next ones ready" would take.
-    val start = remember(plan) { (plan.next.ifEmpty { plan.missing.take(Downloads.AHEAD) }).let { next -> all.indexOf(next.firstOrNull()) to all.indexOf(next.lastOrNull()) } }
+    val start = remember(plan) { (plan.next(plan.ahead).ifEmpty { plan.missing.take(plan.ahead) }).let { next -> all.indexOf(next.firstOrNull()) to all.indexOf(next.lastOrNull()) } }
     var ends by rememberSaveable(plan.chapters.size, stateSaver = listSaver({ listOf(it.first, it.second) }, { it[0] to it[1] })) { mutableStateOf(start.first.coerceAtLeast(0) to start.second.coerceAtLeast(0)) }
     var picked by rememberSaveable(plan.chapters.size, stateSaver = listSaver<Set<Int>, Int>({ it.toList() }, { it.toSet() })) { mutableStateOf(between(ends.first, ends.second)) }
     fun choose(from: Int, to: Int) {
@@ -96,20 +101,38 @@ fun PickScreen(plan: Plan, room: Room, onTake: (Set<ChapterKey>) -> Unit, onClos
             IconButton(Icons.close, "Close", onClick = onClose)
             Heading("Pick chapters", Type.screen, lines = 1)
         }
-        Column(Modifier.weight(1f).widthIn(max = 720.dp)) {
+        val head = @Composable {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Scrolls along, so that the first and the last chapter can be seen before the button is pressed.
                     End("From", all, ends.first, ends.second, Modifier.weight(1f)) { at, other -> choose(at, maxOf(at, other)) }
                     End("To", all, ends.second, ends.first, Modifier.weight(1f)) { at, other -> choose(minOf(at, other), at) }
                 }
-                RangeSlider(all, ends.first, ends.second, Modifier.fillMaxWidth().padding(top = 4.dp)) { from, to ->
+                RangeSlider(all, ends.first, ends.second, picked.isNotEmpty(), Modifier.fillMaxWidth().padding(top = 4.dp)) { from, to ->
                     focus.clearFocus()
                     choose(from, to)
                 }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Text(if (picked.isEmpty()) "None picked" else "${picked.size} of ${plan.missing.size} picked", Type.small, ink.second, Modifier.weight(1f))
+                    Button("All", kind = ButtonKind.QUIET, height = 40.dp) {
+                        focus.clearFocus()
+                        choose(0, all.size - 1)
+                    }
+                    Button("None", kind = ButtonKind.QUIET, height = 40.dp) {
+                        focus.clearFocus()
+                        picked = emptySet()
+                    }
+                }
             }
-            LaunchedEffect(ends) { if (list.layoutInfo.visibleItemsInfo.none { it.index == ends.first }) list.scrollToItem((ends.first - 1).coerceAtLeast(0)) }
+        }
+        // On a phone that lies on its side there would be no room left for the chapters, so the head scrolls away with them. The keyboard doesn't count, or it would close itself.
+        val low = LocalWindowInfo.current.containerDpSize.height < 480.dp
+        LaunchedEffect(low) { if (low) list.scrollToItem(0) }
+        Column(Modifier.weight(1f).widthIn(max = 720.dp)) {
+            if (!low) head()
+            LaunchedEffect(ends) { if (!low && list.layoutInfo.visibleItemsInfo.none { it.index == ends.first }) list.scrollToItem((ends.first - 1).coerceAtLeast(0)) }
             LazyColumn(Modifier.weight(1f), list, PaddingValues(bottom = 8.dp)) {
+                if (low) item { head() }
                 itemsIndexed(all) { i, item ->
                     PickLine(item, i in picked) { on -> picked = if (on) picked + i else picked - i }
                 }
@@ -133,10 +156,17 @@ private fun PickLine(item: Plan.Item, on: Boolean, onChange: (Boolean) -> Unit) 
         if (item.number != null) Text(item.number, Type.strong, color, Modifier.widthIn(min = 32.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title ?: item.label, Type.strong, color, lines = 2)
-            val words = listOfNotNull("Read".takeIf { item.read }, item.bytes.takeIf { it > 0 && !item.here }?.let(::sizeWords)).joinToString(", ")
+            val words = listOfNotNull("Read".takeIf { item.read }, item.coming?.let { now -> now.pageWords()?.takeIf { now.done > 0 } ?: "On its way" }, item.bytes.takeIf { it > 0 && !item.here }?.let(::sizeWords)).joinToString(", ")
             if (words.isNotEmpty()) Text(words, Type.small, ink.second)
         }
-        Box(Modifier.size(48.dp, 24.dp), Alignment.Center) { if (item.here) ReadyMark(description = "On this phone") }
+        Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
+            val now = item.coming
+            when {
+                now != null && now.done > 0 && now.total > 0 -> ArrivingMark(now.done.toFloat() / now.total)
+                now != null -> WaitingMark(description = "On its way")
+                item.here -> ReadyMark(description = "On this phone")
+            }
+        }
     }
 }
 
@@ -175,7 +205,7 @@ private fun End(label: String, all: List<Plan.Item>, at: Int, other: Int, modifi
 }
 
 @Composable
-private fun RangeSlider(all: List<Plan.Item>, from: Int, to: Int, modifier: Modifier, onChange: (Int, Int) -> Unit) {
+private fun RangeSlider(all: List<Plan.Item>, from: Int, to: Int, isPicked: Boolean, modifier: Modifier, onChange: (Int, Int) -> Unit) {
     val change by rememberUpdatedState(onChange)
     val now by rememberUpdatedState(from to to)
     val last = (all.size - 1).coerceAtLeast(1)
@@ -221,7 +251,7 @@ private fun RangeSlider(all: List<Plan.Item>, from: Int, to: Int, modifier: Modi
             val piece = Size((left(end) - left(start) - gap).coerceAtLeast(gap), bar)
             if (kind == 2) drawRoundRect(read, Offset(left(start), top), piece, round, Stroke(1.dp.toPx())) else drawRoundRect(if (kind == 0) read else ready, Offset(left(start), top), piece, round)
         }
-        drawRect(front, Offset(x(from), top), Size(x(to) - x(from), bar))
+        if (isPicked) drawRect(front, Offset(x(from), top), Size(x(to) - x(from), bar))
         val thumb = Size(20.dp.toPx(), 28.dp.toPx())
         val halo = 2.dp.toPx()
         for (at in listOf(x(from), x(to))) {

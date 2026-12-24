@@ -243,6 +243,62 @@ class NewScreensTest {
         phone.tap("Pick chapters")
         phone.shoot("pick")
         all("pick")
+        phone.tap("None")
+        assertThat(phone.sees("None picked")).isTrue()
+        phone.shoot("pick-none")
+        phone.tap("The wrong address", first = true)
+        assertThat(phone.sees("Download 1 chapter")).isTrue()
+        phone.tap("All")
+        assertThat(phone.sees("24 of 24 picked")).isTrue()
+        assertThat(phone.sees("Download 24 chapters")).isTrue()
+    }
+
+    @Test
+    fun `as many of the next chapters as one wants, and single ones`() = test {
+        phone.size(411, 1500)
+        phone.start()
+        phone.tap("Search for a title")
+        phone.type("courier")
+        phone.waitFor("Download The Lantern Courier")
+        phone.press("Download The Lantern Courier")
+        phone.waitFor("24 chapters")
+        phone.press("The next 5")
+        assertThat(phone.sees("Keep the next 5 ready")).isTrue()
+        phone.shoot("sheet-next")
+        phone.tap("Download 5 chapters")
+        phone.waitFor("Downloading The Lantern Courier")
+        assertThat(phone.graph.settings.prefs.value.ahead).isEqualTo(5)
+        phone.tap("Open")
+        ready("The Lantern Courier", 5)
+        phone.waitFor("The next 5")
+        val id = phone.series("The Lantern Courier").id
+        fun here() = runBlocking { phone.graph.library.chapters(id).first() }.filter { it.chapter.state == State.READY }.map { it.chapter.number }
+        assertThat(here()).isEqualTo((1..5).map { "$it" })
+
+        // One tap on the arrow gets one chapter, and nothing opens.
+        phone.press("Download chapter 9")
+        ready("The Lantern Courier", 6)
+        assertThat(here()).isEqualTo(listOf("1", "2", "3", "4", "5", "9"))
+        phone.waitFor("Download chapter 8")
+        phone.shoot("series-picked")
+
+        phone.tap("Keep ready")
+        phone.shoot("keep")
+        phone.press("The next 10")
+        ready("The Lantern Courier", 10)
+        assertThat(here()).isEqualTo((1..10).map { "$it" })
+
+        shelf.most = 0
+        phone.tap("Keep ready")
+        phone.tap("All chapters")
+        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
+        phone.tap("Keep ready")
+        phone.tap("Only what I pick")
+        phone.waitFor("14 chapters are out of the queue")
+        phone.shoot("series-fewer")
+        phone.tap("Undo")
+        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
+        phone.waitFor("All chapters")
     }
 
     @Test

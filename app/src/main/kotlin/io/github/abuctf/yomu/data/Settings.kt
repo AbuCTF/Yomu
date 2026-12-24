@@ -29,6 +29,7 @@ data class Prefs(
     val onlyWifi: Boolean = true,
     /** What a new series starts with. */
     val keep: Keep = Keep.ALL,
+    val ahead: Int = 20,
     val newToo: Boolean = true,
     /** Ask MangaBaka as well when searching. It gets the typed words. */
     val lookup: Boolean = true,
@@ -61,6 +62,7 @@ class Settings(context: Context) {
             putFloat("warmth", new.warmth)
             putBoolean("onlyWifi", new.onlyWifi)
             putString("keep", new.keep.name)
+            putInt("ahead", new.ahead)
             putBoolean("newToo", new.newToo)
             putBoolean("lookup", new.lookup)
             putString("searches", new.searches.joinToString("\n"))
@@ -84,6 +86,7 @@ class Settings(context: Context) {
             warmth = store.getFloat("warmth", base.warmth).coerceIn(0f, 1f),
             onlyWifi = store.getBoolean("onlyWifi", base.onlyWifi),
             keep = pick("keep", base.keep),
+            ahead = store.getInt("ahead", base.ahead).coerceAtLeast(1),
             newToo = store.getBoolean("newToo", base.newToo),
             lookup = store.getBoolean("lookup", base.lookup),
             searches = store.getString("searches", null).orEmpty().split('\n').filter { it.isNotEmpty() },

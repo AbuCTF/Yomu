@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.State
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -36,6 +37,7 @@ class UpdateTest {
             for (i in 1..2) db.execSQL("INSERT INTO Chapter (id, seriesId, `key`, position, number, fileName, kind, place, bytes, state, pages, notes, addedAt) VALUES ($i, 7, '$i', $i, '$i', 'Salt Tower $i.cbz', 'ZIP', 'content://card/$i', 100, 'READY', 6, '', 5)")
             db.execSQL("INSERT INTO Progress (seriesKey, chapterKey, page, inPage, part, finished, at) VALUES ('salt tower', '1', 4, 0.25, 0.7, 0, 9)")
             db.execSQL("INSERT INTO Root (uri, name, addedAt) VALUES ('content://card', 'Comics', 5)")
+            if (version >= 3) db.execSQL("INSERT INTO Origin (seriesId, source, series, sourceName, authors, keep, newToo, lookedAt) VALUES (7, 'shelf', 'salt', 'Open Shelf', '', 'NEXT', 0, 5)")
             db.version = version
         }
     }
@@ -43,7 +45,7 @@ class UpdateTest {
     @Test
     fun `the library and the places in it are still there after an update`() = test {
         val newest = schema(File("schemas/io.github.abuctf.yomu.data.Db").list()!!.maxOf { it.removeSuffix(".json").toInt() }).getInt("version")
-        assertThat(newest).isAtLeast(3)
+        assertThat(newest).isAtLeast(4)
         for (version in 1 until newest) {
             write(version, "from-$version.db")
             val db = Db.open(context, "from-$version.db")
@@ -55,7 +57,13 @@ class UpdateTest {
                 assertThat(chapters.map { it.chapter.state }).containsExactly(State.READY, State.READY)
                 assertThat(chapters.map { it.chapter.place }).containsExactly("content://card/1", "content://card/2").inOrder()
                 assertThat(chapters.map { it.part }).containsExactly(0.7, null).inOrder()
-                assertThat(db.downloads().origins()).isEmpty()
+                val origin = db.downloads().origin(7)
+                if (version < 3) assertThat(origin).isNull() else {
+                    assertThat(origin!!.keep).isEqualTo(Keep.NEXT)
+                    // It was always 20 before there was a choice.
+                    assertThat(origin.ahead).isEqualTo(20)
+                    assertThat(origin.newToo).isFalse()
+                }
                 assertThat(db.downloads().servers()).isEmpty()
                 assertThat(db.openHelper.readableDatabase.version).isEqualTo(newest)
             } finally {

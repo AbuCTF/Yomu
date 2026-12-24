@@ -48,13 +48,13 @@ fun roomNow(graph: Graph): Room {
 }
 
 /** Starts it, and says so at the bottom of whatever screen comes next. */
-fun startDownload(graph: Graph, offer: Offer, keep: Keep, newToo: Boolean, picked: Set<ChapterKey>, onSeries: (Long) -> Unit, onNotice: (Notice) -> Unit) {
+fun startDownload(graph: Graph, offer: Offer, keep: Keep, ahead: Int, newToo: Boolean, picked: Set<ChapterKey>, onSeries: (Long) -> Unit, onNotice: (Notice) -> Unit) {
     graph.finder.drop()
     // Somebody who picks says nothing about the next series.
-    if (keep != Keep.PICKED) graph.settings.change { it.copy(keep = keep, newToo = newToo) }
+    if (keep != Keep.PICKED) graph.settings.change { it.copy(keep = keep, ahead = if (keep == Keep.NEXT) ahead else it.ahead, newToo = newToo) }
     graph.scope.launch {
         try {
-            val id = graph.downloads.take(offer, keep, newToo, picked)
+            val id = graph.downloads.take(offer, keep, newToo, picked, ahead)
             val title = offer.series.card.title
             onNotice(Notice(if (keep == Keep.PICKED) "Downloading ${countWords(picked.size, "chapter")} of $title" else "Downloading $title", "Open") { onSeries(id) })
         } catch (_: java.io.IOException) {
@@ -71,7 +71,7 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     val now = chosen?.takeIf { !it.isPicking } ?: return
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val offer = (now as? Finder.Chosen.Here)?.offer
-    val plan = remember(offer) { offer?.let { Plan.of(it, prefs.keep, prefs.newToo) } }
+    val plan = remember(offer) { offer?.let { Plan.of(it, prefs.keep, prefs.ahead, prefs.newToo) } }
     val why = (now as? Finder.Chosen.Failed)?.why
     val signIn = (why as? SourceException)?.problem == Problem.SIGN_IN
     DownloadSheet(
@@ -87,7 +87,7 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
             finder.pick()
             onPick()
         },
-        onTake = { keep, newToo -> if (offer != null) startDownload(graph, offer, keep, newToo, emptySet(), onSeries, onNotice) },
+        onTake = { keep, ahead, newToo -> if (offer != null) startDownload(graph, offer, keep, ahead, newToo, emptySet(), onSeries, onNotice) },
         onClose = finder::drop,
     ) {
         // The same title at several places. They are shown as one, and the user says from where.
@@ -106,9 +106,10 @@ fun Pick(graph: Graph, seriesId: Long?, onSeries: (Long) -> Unit, onBack: () -> 
         val offer = (chosen as? Finder.Chosen.Here)?.offer
         // Android closed the app in the meantime. What the source has isn't known any more.
         LaunchedEffect(offer) { if (offer == null) onBack() }
-        val plan = remember(offer) { offer?.let { Plan.of(it, Keep.PICKED, false) } } ?: return
+        val ahead = graph.settings.prefs.collectAsStateWithLifecycle().value.ahead
+        val plan = remember(offer) { offer?.let { Plan.of(it, Keep.PICKED, ahead, false) } } ?: return
         DisposableEffect(Unit) { onDispose { graph.finder.drop() } }
-        PickScreen(plan, room, onTake = { picked -> startDownload(graph, offer!!, Keep.PICKED, newToo = false, picked, onSeries, onNotice) }, onBack)
+        PickScreen(plan, room, onTake = { picked -> startDownload(graph, offer!!, Keep.PICKED, ahead, newToo = false, picked, onSeries, onNotice) }, onBack)
     } else {
         val plan by produceState<Plan?>(null, seriesId) {
             val library = graph.library
@@ -117,8 +118,7 @@ fun Pick(graph: Graph, seriesId: Long?, onSeries: (Long) -> Unit, onBack: () -> 
             if (series == null || origin == null) onBack() else {
                 val wanted = graph.downloads.status.value
                 val rows = library.chapters(seriesId).first()
-                val on = rows.filterTo(HashSet()) { row -> wanted[row.chapter.download]?.state == yomu.engine.State.WANTED }
-                value = Plan.of(series, origin, rows, on)
+                value = Plan.of(series, origin, rows) { row -> wanted[row.chapter.download]?.takeIf { it.state == yomu.engine.State.WANTED } }
             }
         }
         val now = plan ?: return Box(Modifier.fillMaxSize().background(ink.ground))

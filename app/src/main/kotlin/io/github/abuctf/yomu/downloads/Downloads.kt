@@ -239,9 +239,9 @@ class Downloads(
     }
 
     /** Puts the series into the library and starts to download what was chosen. Returns the id of the series. */
-    suspend fun take(offer: Offer, keep: Keep, newToo: Boolean, picked: Set<ChapterKey> = emptySet()): Long = withContext(Dispatchers.IO) {
+    suspend fun take(offer: Offer, keep: Keep, newToo: Boolean, picked: Set<ChapterKey> = emptySet(), ahead: Int = AHEAD): Long = withContext(Dispatchers.IO) {
         ready()
-        val saved = written { db.withTransaction { save(offer, keep, newToo) } }
+        val saved = written { db.withTransaction { save(offer, keep, ahead, newToo) } }
         val id = saved.series
         scope.launch { quietly { saveCover(id, offer.series.card.cover) } }
         settle(saved)
@@ -266,7 +266,7 @@ class Downloads(
         dropStrangers()
     }
 
-    private suspend fun save(offer: Offer, keep: Keep, newToo: Boolean): Saved {
+    private suspend fun save(offer: Offer, keep: Keep, ahead: Int, newToo: Boolean): Saved {
         val (key, series) = offer.key to offer.series
         val before = dao.origin(key.source, key.series)
         val id = before?.seriesId ?: homeOf(series.card.title, offer.sourceName)
@@ -276,7 +276,7 @@ class Downloads(
         dao.save(
             Origin(
                 id, key.source, key.series, offer.sourceName, series.authors.joinToString(", "), series.finished, series.rights.credit, series.rights.licenseUrl,
-                if (goesOn) before.keep else keep, if (goesOn) before.newToo else newToo, offer.list.marker, now(),
+                if (goesOn) before.keep else keep, if (goesOn || keep != Keep.NEXT) before?.ahead ?: ahead else ahead, if (goesOn) before.newToo else newToo, offer.list.marker, now(),
             ),
         )
         series.layout?.let { rows.guessShape(id, if (it == Layout.VERTICAL) Shape.STRIP else Shape.PAGES, it == Layout.RIGHT_TO_LEFT) }
@@ -340,22 +340,42 @@ class Downloads(
         return chapters.sortedBy { it.id in read }
     }
 
-    /** Sees to it that the next [AHEAD] chapters that aren't read yet are here, or on their way. What was removed only comes back if somebody has [asked] for it. */
+    /** The next [count] chapters after the last one that was read. */
+    private suspend fun next(seriesId: Long, count: Int): List<Chapter> =
+        rows.chapterRows(seriesId).first().let { all -> all.drop(all.indexOfLast { it.isRead } + 1) }.filter { !it.isRead }.take(count).map { it.chapter }
+
+    /** Sees to it that the next chapters that aren't read yet are here, or on their way. What was removed only comes back if somebody has [asked] for it. */
     private suspend fun topUp(seriesId: Long, asked: Boolean = false) {
+        val origin = dao.origin(seriesId) ?: return
         val going = leaving.value
-        val next = rows.chapterRows(seriesId).first().let { all -> all.drop(all.indexOfLast { it.isRead } + 1) }.filter { !it.isRead }.take(AHEAD).map { it.chapter }
         get(
             seriesId,
-            next.filter {
+            next(seriesId, origin.ahead).filter {
                 val stage = engine.chapters.value[it.download]?.state
                 asked && it.id in going || it.state == State.AWAY && (asked || !it.dropped) && (stage == null || stage == Stage.MISSING)
             },
         )
     }
 
-    /** What was read and then removed comes back only with [again], for a button that has counted it. */
-    suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean, again: Boolean = false) {
-        written { dao.choose(seriesId, keep, newToo) }
+    /**
+     * What was read and then removed comes back only with [again], for a button that has counted it.
+     * Who wants fewer than before doesn't get the others any more: what the choice before had asked for, and what hasn't begun yet, is returned and doesn't come.
+     */
+    suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean, again: Boolean = false, ahead: Int? = null): List<Chapter> {
+        ready()
+        val before = dao.origin(seriesId) ?: return emptyList()
+        val asked = asked(before)
+        written {
+            db.withTransaction {
+                dao.choose(seriesId, keep, newToo)
+                if (ahead != null) dao.ahead(seriesId, ahead)
+            }
+        }
+        val still = dao.origin(seriesId)?.let { asked(it) }.orEmpty().mapTo(HashSet()) { it.id }
+        val over = changing.withLock {
+            // They aren't dropped: they come when it is their turn, or when somebody asks for them.
+            asked.filter { it.id !in still && engine.chapters.value[it.download]?.let { now -> now.state == Stage.WANTED && now.done == 0 } == true }.also { all -> engine.delete(all.mapNotNull { it.download }) }
+        }
         when (keep) {
             Keep.ALL -> {
                 val going = leaving.value
@@ -365,6 +385,14 @@ class Downloads(
             Keep.NEXT -> topUp(seriesId, asked = true)
             Keep.PICKED -> {}
         }
+        return over
+    }
+
+    /** The chapters that come because of what was chosen for the whole series. Nobody asked for one of them by itself. */
+    private suspend fun asked(origin: Origin): List<Chapter> = when (origin.keep) {
+        Keep.ALL -> rows.chapters(origin.seriesId)
+        Keep.NEXT -> next(origin.seriesId, origin.ahead)
+        Keep.PICKED -> emptyList()
     }
 
     /** Only for what comes from now on. Nothing starts because of it. */
@@ -562,9 +590,14 @@ class Downloads(
         }
     }
 
-    /** Takes back a [stop] for good. */
+    /** Takes back a [stop] for good, or that somebody has chosen fewer. */
     suspend fun goOn(before: Origin, waiting: List<Chapter>) {
-        written { dao.choose(before.seriesId, before.keep, before.newToo) }
+        written {
+            db.withTransaction {
+                dao.choose(before.seriesId, before.keep, before.newToo)
+                dao.ahead(before.seriesId, before.ahead)
+            }
+        }
         get(before.seriesId, waiting)
     }
 
@@ -607,8 +640,11 @@ class Downloads(
     }
 
     companion object {
-        /** "Keep the next 20 ready" */
+        /** "Keep the next 20 ready", as long as nobody has chosen another number. */
         const val AHEAD = 20
+
+        /** The numbers to choose from. */
+        val COUNTS = listOf(5, 10, 20, 50, 100)
 
         /** As many as go before everything else while someone reads. */
         const val NEXT_UP = 5
