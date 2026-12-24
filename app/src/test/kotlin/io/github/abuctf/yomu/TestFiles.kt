@@ -1,0 +1,110 @@
+package io.github.abuctf.yomu
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import org.robolectric.Robolectric
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileNotFoundException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Stands in for the storage app of a phone. It shows [folder] the way Android's own one shows a memory card.
+ *
+ * Not a DocumentsProvider, because Robolectric asks for lists in a way that those refuse. The addresses are the same.
+ */
+class TestStorage : ContentProvider() {
+    override fun onCreate() = true
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+
+    private fun file(id: String) = File(folder, id.removePrefix("root").removePrefix("/"))
+
+    private fun row(cursor: MatrixCursor, id: String) {
+        val file = file(id)
+        if (!file.exists()) throw FileNotFoundException(id)
+        cursor.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_DISPLAY_NAME, if (id == "root") folder.name else file.name)
+            .add(Document.COLUMN_MIME_TYPE, if (file.isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream").add(Document.COLUMN_SIZE, file.length())
+    }
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? {
+        val id = DocumentsContract.getDocumentId(uri)
+        val cursor = MatrixCursor(projection ?: ALL)
+        // The same as on a phone: what isn't there has no list.
+        if (uri.lastPathSegment == "children") (file(id).listFiles() ?: return null).forEach { row(cursor, "$id/${it.name}") }
+        else if (file(id).exists()) row(cursor, id) else return null
+        if (loading) cursor.extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+        return cursor
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val file = file(DocumentsContract.getDocumentId(uri))
+        // Not a FileNotFoundException. A phone looks first whether the file is in the picked folder, and fails at that.
+        if (!file.exists()) throw IllegalArgumentException("Failed to determine if $uri is child of root")
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    companion object {
+        private val ALL = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE)
+        private const val AUTHORITY = "io.github.abuctf.yomu.test.storage"
+        lateinit var folder: File
+
+        /** Lists are not complete yet, as with a folder on a server. */
+        var loading = false
+
+        /** Puts [folder] on the phone and gives back the address that the folder picker would give. */
+        fun show(folder: File): Uri {
+            this.folder = folder
+            loading = false
+            Robolectric.buildContentProvider(TestStorage::class.java).create(
+                ProviderInfo().apply {
+                    authority = AUTHORITY
+                    exported = true
+                    grantUriPermissions = true
+                },
+            )
+            return DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root")
+        }
+
+        fun file(tree: Uri, path: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, "root/$path")
+    }
+}
+
+/** The comics that scripts/DrawSamples.java draws. */
+val samples = File("../samples").canonicalFile
+
+fun sample(name: String): ByteArray = samples.walk().first { it.name.contains(name) }.readBytes()
+
+/** The pages of one of the samples. */
+fun samplePages(name: String): List<ByteArray> = java.util.zip.ZipInputStream(sample(name).inputStream()).use { zip ->
+    generateSequence { zip.nextEntry }.filter { it.name.endsWith(".jpg") }.map { zip.readBytes() }.toList()
+}
+
+fun File.putCbz(name: String, vararg pages: Pair<String, ByteArray>): File = File(this, name).apply {
+    parentFile!!.mkdirs()
+    val bytes = ByteArrayOutputStream()
+    ZipOutputStream(bytes).use { zip ->
+        for ((page, content) in pages) {
+            zip.putNextEntry(ZipEntry(page))
+            zip.write(content)
+            zip.closeEntry()
+        }
+    }
+    writeBytes(bytes.toByteArray())
+}
+
+fun numbered(pages: List<ByteArray>): Array<Pair<String, ByteArray>> = pages.mapIndexed { i, page -> "%03d.jpg".format(i + 1) to page }.toTypedArray()
+
+/** Runs a test that waits for things. JUnit wants a function that gives nothing back. */
+fun test(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Unit = kotlinx.coroutines.runBlocking { block() }

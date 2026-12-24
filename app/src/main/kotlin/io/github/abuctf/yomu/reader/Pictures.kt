@@ -1,0 +1,266 @@
+package io.github.abuctf.yomu.reader
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.OpenChapter
+import io.github.abuctf.yomu.data.PageFile
+import io.github.abuctf.yomu.data.PageNote
+import io.github.abuctf.yomu.data.PageTrouble
+import io.github.abuctf.yomu.data.noteOf
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import yomu.comic.ImageSize
+import yomu.comic.ImageType
+import yomu.comic.Slot
+import yomu.comic.Tiles
+import yomu.comic.ZipException
+import yomu.comic.ZipTrouble
+import java.io.IOException
+
+/** A chapter that is open in the reader. */
+class LoadedChapter(val chapter: Chapter, private val opened: OpenChapter, notes: List<PageNote>) {
+    val pages: List<Page> = notes.mapIndexed { i, note ->
+        val slot = opened.slots.getOrNull(i)
+        Page(this, i, slot?.number ?: (i + 1), (slot as? Slot.File)?.file, note)
+    }
+
+    @Volatile var closed = false
+        private set
+
+    fun close() {
+        closed = true
+        runCatching { opened.close() }
+    }
+}
+
+/** One page. What is known about it can change while it is read: a page may turn out to be damaged. */
+class Page(val chapter: LoadedChapter, val index: Int, val number: Int, val file: PageFile?, note: PageNote) {
+    var note by mutableStateOf(note)
+}
+
+/** A piece of a page, read at full size or at a half, a quarter and so on. */
+data class Tile(val page: Page, val index: Int, val shrink: Int)
+
+/** AVIF came to Android with version 12. Everything else has always been there. */
+fun canShow(type: ImageType): Boolean = type != ImageType.AVIF || Build.VERSION.SDK_INT >= 31
+
+/**
+ * Keeps the pieces of pages that are on the screen, or soon will be.
+ *
+ * The screen says what it wants, the most urgent first. Two threads read it in that order and forget what isn't wanted
+ * any more, so a fast fling never has to wait for pages that it has already passed.
+ */
+class Pictures(
+    private val scope: CoroutineScope,
+    private val budget: Long,
+    private val inGraphicsMemory: Boolean = true,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    workers: Int = 2,
+) {
+    private val lock = Any()
+    private val kept = LinkedHashMap<Tile, Bitmap>(64, 0.75f, true)
+    private var used = 0L
+    private var wanted: List<Tile> = emptyList()
+    private var wantedSet: Set<Tile> = emptySet()
+    private val busy = HashSet<Tile>()
+    private val hopeless = HashSet<Tile>()
+    private val bell = Channel<Unit>(Channel.CONFLATED)
+
+    /** Goes up with every piece that arrives. Read it while drawing, and the drawing happens again. */
+    var arrived by mutableIntStateOf(0)
+        private set
+
+    init {
+        repeat(workers) { scope.launch(dispatcher) { work() } }
+    }
+
+    fun want(tiles: List<Tile>) {
+        synchronized(lock) {
+            var bytes = 0L
+            // What doesn't fit into the memory would only push out something more urgent.
+            wanted = tiles.takeWhile { tile ->
+                bytes += bytesOf(tile)
+                bytes <= budget
+            }.ifEmpty { tiles.take(1) }
+            wantedSet = wanted.toHashSet()
+        }
+        bell.trySend(Unit)
+    }
+
+    /** The piece at this size, or at another one until this one is there. */
+    fun get(tile: Tile): Bitmap? = synchronized(lock) {
+        kept[tile] ?: OTHER_SHRINKS.firstNotNullOfOrNull { if (it == tile.shrink) null else kept[tile.copy(shrink = it)] }
+    }
+
+    fun has(tile: Tile): Boolean = synchronized(lock) { tile in kept }
+
+    fun used(): Long = synchronized(lock) { used }
+
+    /** True when everything that was asked for is there, or can't be. */
+    fun isDone(): Boolean = synchronized(lock) { busy.isEmpty() && wanted.all { it in kept || it in hopeless || it.page.note.size == null } }
+
+    fun tryAgain(page: Page) {
+        synchronized(lock) {
+            hopeless.removeAll { it.page === page }
+            readings.remove(page)
+        }
+    }
+
+    private suspend fun work() {
+        while (scope.isActive) {
+            val tile = next()
+            if (tile == null) {
+                bell.receive()
+                continue
+            }
+            // There may be more to do than one thread can take on.
+            bell.trySend(Unit)
+            val picture = read(tile)
+            synchronized(lock) {
+                busy -= tile
+                if (picture == null) hopeless += tile else keep(tile, picture)
+            }
+            arrived++
+        }
+    }
+
+    private fun next(): Tile? = synchronized(lock) {
+        wanted.firstOrNull { it !in kept && it !in busy && it !in hopeless && it.page.file != null && it.page.note.size != null }?.also { busy += it }
+    }
+
+    private fun keep(tile: Tile, picture: Bitmap) {
+        kept.put(tile, picture)?.let { used -= it.weight() }
+        used += picture.weight()
+        val oldest = kept.entries.iterator()
+        while (used > budget && oldest.hasNext()) {
+            val (old, bitmap) = oldest.next()
+            if (old == tile || old in wantedSet) continue
+            oldest.remove()
+            used -= bitmap.weight()
+        }
+    }
+
+    private fun Bitmap.weight() = width.toLong() * height * 4
+
+    private fun bytesOf(tile: Tile): Long {
+        val size = tile.page.note.size ?: return 0
+        val rows = Tiles.rows(tile.index, size.height)
+        return (size.width / tile.shrink + 1L) * ((rows.last - rows.first) / tile.shrink + 1L) * 4
+    }
+
+    // Reading
+
+    private class Reading(val bytes: ByteArray, val size: ImageSize, val region: BitmapRegionDecoder?)
+
+    /** Pages that are being read piece by piece. A few, because each keeps its whole file in memory. */
+    private val readings = object : LinkedHashMap<Page, Lazy<Reading?>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Page, Lazy<Reading?>>) = size > 6
+    }
+
+    private fun read(tile: Tile): Bitmap? {
+        val page = tile.page
+        return try {
+            val reading = synchronized(lock) { readings.getOrPut(page) { lazy { open(page) } } }.value ?: return null
+            // The page turned out to have another size than it said at first. It is asked for again with the right one.
+            if (tile.index >= Tiles.count(reading.size.height)) return null
+            val picture = reading.region?.let { piece(it, reading.size, tile) } ?: pieceOfWhole(reading, tile)
+            if (picture == null && !page.chapter.closed) page.note = PageNote(null, PageTrouble.DAMAGED)
+            picture
+        } catch (_: OutOfMemoryError) {
+            synchronized(lock) {
+                readings.clear()
+                kept.keys.filter { it !in wantedSet }.forEach { old -> kept.remove(old)?.let { used -= it.weight() } }
+            }
+            null
+        }
+    }
+
+    private fun open(page: Page): Reading? {
+        val file = page.file ?: return null
+        val bytes = try {
+            file.read()
+        } catch (e: ZipException) {
+            page.isBroken(if (e.trouble == ZipTrouble.LOCKED) PageTrouble.LOCKED else PageTrouble.DAMAGED)
+            return null
+        } catch (_: IOException) {
+            page.isBroken(PageTrouble.DAMAGED)
+            return null
+        } catch (_: RuntimeException) {
+            page.isBroken(PageTrouble.DAMAGED)
+            return null
+        }
+        val note = noteOf(bytes, ::canShow)
+        if (note != page.note && !page.chapter.closed) page.note = note
+        val size = note.size ?: return null
+        val region = try {
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(bytes, 0, bytes.size) else BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+        } catch (_: IOException) {
+            null
+        }
+        return Reading(bytes, size, region?.takeIf { it.width == size.width && it.height == size.height })
+    }
+
+    private fun Page.isBroken(trouble: PageTrouble) {
+        if (!chapter.closed) note = PageNote(null, trouble)
+    }
+
+    private fun piece(region: BitmapRegionDecoder, size: ImageSize, tile: Tile): Bitmap? {
+        val rows = Tiles.rows(tile.index, size.height)
+        val part = Rect(0, rows.first, size.width, rows.last + 1)
+        for (config in if (inGraphicsMemory) FAST_FIRST else PLAIN) {
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = tile.shrink
+                inPreferredConfig = config
+            }
+            try {
+                region.decodeRegion(part, options)?.let { return it }
+            } catch (_: IllegalArgumentException) {
+            } catch (_: IllegalStateException) {
+            }
+        }
+        return null
+    }
+
+    /** For kinds of pictures that Android only reads in one go, such as GIF. */
+    private fun pieceOfWhole(reading: Reading, tile: Tile): Bitmap? {
+        var shrink = tile.shrink
+        while (reading.size.width.toLong() * reading.size.height / shrink / shrink > MOST_PIXELS) shrink *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = shrink }
+        val whole = BitmapFactory.decodeByteArray(reading.bytes, 0, reading.bytes.size, options) ?: return null
+        val rows = Tiles.rows(tile.index, reading.size.height)
+        val scale = whole.height.toDouble() / reading.size.height
+        val top = (rows.first * scale).toInt().coerceIn(0, whole.height - 1)
+        val bottom = Math.round((rows.last + 1) * scale).toInt().coerceIn(top + 1, whole.height)
+        return Bitmap.createBitmap(whole, 0, top, whole.width, bottom - top)
+    }
+
+    companion object {
+        private val FAST_FIRST = listOf(Bitmap.Config.HARDWARE, Bitmap.Config.ARGB_8888)
+        private val PLAIN = listOf(Bitmap.Config.ARGB_8888)
+        private val OTHER_SHRINKS = listOf(1, 2, 4, 8, 16, 32)
+        private const val MOST_PIXELS = 24_000_000L
+
+        /** No graphics chip that Yomu runs on takes a wider picture for certain. */
+        private const val WIDEST = 4096
+
+        /** How much smaller a page is read when it is shown [shownWidth] pixels wide. */
+        fun shrinkFor(size: ImageSize, shownWidth: Double): Int {
+            var shrink = Tiles.shrink(size.width, shownWidth)
+            while (size.width / shrink > WIDEST) shrink *= 2
+            return shrink
+        }
+    }
+}

@@ -1,0 +1,48 @@
+# On every push: does Yomu build on a clean machine, and do the tests pass? They need no phone and no internet. No secrets are used here.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true # only the newest commit counts
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the commit check reads all of them
+      - run: python3 scripts/check_commits.py
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      - run: ./gradlew test testDebugUnitTest assembleDebug lintDebug --console=plain
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens # every screen as a picture, to look at
+          path: app/build/shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yomu-debug
+          path: app/build/outputs/apk/debug/*.apk

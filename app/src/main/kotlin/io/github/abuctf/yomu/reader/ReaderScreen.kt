@@ -1,0 +1,399 @@
+package io.github.abuctf.yomu.reader
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.pm.ActivityInfo
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.splineBasedDecay
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.content.getSystemService
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.data.Backdrop
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.OpenTrouble
+import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.look.Button
+import io.github.abuctf.yomu.look.ButtonKind
+import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.NeedsYouMark
+import io.github.abuctf.yomu.look.Night
+import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.ink
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
+import yomu.comic.Place
+import yomu.comic.Shape
+
+private enum class Open { NOTHING, CHAPTERS, READING }
+
+/** Things that the screen does and a key can ask for. */
+class Keys {
+    /** The reader on the screen. For a moment there can be two, while one makes room for the next, and only this one counts. */
+    var owner: Any? = null
+    var onMove: ((down: Boolean) -> Boolean)? = null
+
+    /** Shows the controls. Null while they are there already, and the key does what it always does. */
+    var onControls: (() -> Unit)? = null
+
+    /** True if the reader took the key. */
+    fun press(event: KeyEvent, volumeKeys: Boolean): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_MENU) {
+            val show = onControls ?: return false
+            if (event.action == KeyEvent.ACTION_UP) show()
+            return true
+        }
+        val down = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> if (volumeKeys) true else return false
+            KeyEvent.KEYCODE_VOLUME_UP -> if (volumeKeys) false else return false
+            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_DOWN -> true
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_UP -> false
+            else -> return false
+        }
+        val move = onMove ?: return false
+        // The release belongs to the press, or the phone would change the volume after all.
+        return if (event.action == KeyEvent.ACTION_DOWN) move(down) else true
+    }
+}
+
+@Composable
+fun ReaderScreen(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onBack: () -> Unit) {
+    // The book says which way it is read, not the language of the phone.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { OpenReader(graph, seriesId, chapterId, keys, onBack) }
+}
+
+@OptIn(FlowPreview::class)
+@Composable
+private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val reader = remember(seriesId) { Reader(graph.library, seriesId, scope, graph.scope) }
+    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val pictures = remember { Pictures(scope, memoryFor(context.getSystemService()), graph.graphicsMemory) }
+
+    // Not always the one that was tapped. After Android closed the app, it goes on with the one that was being read.
+    var here by rememberSaveable(chapterId) { mutableLongStateOf(chapterId) }
+    LaunchedEffect(reader) {
+        reader.read(here)
+        snapshotFlow { reader.current?.chapter?.id }.collect { if (it != null) here = it }
+    }
+    DisposableEffect(reader) { onDispose { reader.close() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { reader.save(withScene = true) }
+
+    var bars by remember { mutableStateOf(false) }
+    var light by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(Open.NOTHING) }
+    val me = remember { Any() }
+    DisposableEffect(me) {
+        keys.owner = me
+        onDispose { if (keys.owner === me) keys.owner = null }
+    }
+    HideSystemBars(hidden = !bars) { keys.owner == null || keys.owner === me }
+    StayAwakeAndUpright(prefs.keepScreenOn, prefs.stayUpright) { keys.owner == null || keys.owner === me }
+    DisposableEffect(bars) {
+        val show = { bars = true }
+        if (!bars) keys.onControls = show
+        onDispose { if (keys.onControls === show) keys.onControls = null }
+    }
+    val controls = {
+        bars = !bars
+        light = false
+    }
+    BackHandler(enabled = light) { light = false }
+
+    val dim = (1 - prefs.light) * 0.85f
+    val warm = prefs.warmth
+    ReaderTheme {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    if (warm > 0f) drawRect(Color(1f, 1f - 0.34f * warm, 1f - 0.72f * warm), blendMode = BlendMode.Multiply)
+                    if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+                }
+                .background(if (prefs.backdrop == Backdrop.BLACK) Black else Night.ground),
+        ) {
+            val chapter = reader.current
+            val trouble = reader.trouble
+            val shape = reader.shape
+            val tap = { at: Offset, size: IntSize, move: (Boolean) -> Unit ->
+                val y = at.y / size.height
+                val x = at.x / size.width
+                val forward = if (shape == Shape.STRIP) y > 0.66f else x > 0.7f
+                val back = if (shape == Shape.STRIP) y < 0.2f else x < 0.3f
+                when {
+                    bars || !prefs.tapToMove || (!forward && !back) -> controls()
+                    else -> move(forward)
+                }
+            }
+
+            var where by remember { mutableStateOf<() -> Where>({ Where(0f, null, "", "") }) }
+            var seek by remember { mutableStateOf<(Float) -> Unit>({}) }
+
+            if (chapter != null && reader.series != null && trouble == null) {
+                if (shape == Shape.STRIP) {
+                    val decay = splineBasedDecay<Float>(density)
+                    val state = remember(reader) { StripState(scope, decay, with(density) { 320.dp.roundToPx() }, with(density) { 96.dp.toPx() }) }
+                    val order = reader.order
+                    LaunchedEffect(order) {
+                        val at = order.chapter ?: return@LaunchedEffect
+                        state.show(partsOf(reader.open))
+                        state.goTo(at, order.place)
+                    }
+                    LaunchedEffect(reader.open) {
+                        if (state.parts.isNotEmpty() && reader.open.firstOrNull() === (state.parts.first() as? Part.OfPage)?.page?.chapter) state.show(partsOf(reader.open))
+                    }
+                    val flow by rememberUpdatedState(prefs.flow)
+                    LaunchedEffect(state) {
+                        snapshotFlow { state.place()?.let { (at, place) -> Triple(at, place, state.progress(at)) } to state.chapterInView()?.let(state::hasSeenEnd) }.collect { (now, seen) ->
+                            val (at, place, part) = now ?: return@collect
+                            if (state.view.height > 0) reader.isAt(at, place, part, finished = seen == true)
+                            if (flow && at === reader.open.lastOrNull() && (part > 0.7 || at.pages.size - place.page < 4)) reader.flowOn()
+                        }
+                    }
+                    LaunchedEffect(state) { snapshotFlow { state.place() }.debounce(700).collect { reader.save() } }
+                    MoveWithKeys(keys, state) { down -> state.step(if (down) 0.8f else -0.8f) }
+                    where = {
+                        val part = state.chapterInView()?.let(state::progress)?.toFloat() ?: 0f
+                        val percent = "${Math.round(part * 100)}%"
+                        Where(part, null, percent, percent)
+                    }
+                    seek = { to -> state.chapterInView()?.let { state.goTo(it, to.toDouble()) } }
+                    StripView(
+                        state, pictures, Modifier.fillMaxSize(),
+                        onTap = { at, size -> tap(at, size) { state.step(if (it) 0.8f else -0.8f) } },
+                        onPulledFar = { reader.next(reader.open.lastOrNull())?.let { reader.read(it.chapter.id) } },
+                        onControls = controls,
+                    ) { part ->
+                        when (part) {
+                            is Part.OfPage -> if (part.page.note.size == null) BrokenPage(part.page) { reader.tryAgain(part.page, pictures) } else BrokenPageNote(part.page)
+                            is Part.Divider -> ChapterDivider(part.next)
+                            is Part.End -> End(reader, part.chapter, state.isPulledFar, canPull = true, onBack = onBack)
+                        }
+                    }
+                } else {
+                    val order = reader.order
+                    val pager = rememberPagerState(initialPage = order.place.page) { chapter.pages.size + 1 }
+                    val turn = { forward: Boolean ->
+                        scope.launch { pager.animateScrollToPage((pager.currentPage + if (forward) 1 else -1).coerceIn(0, chapter.pages.size)) }
+                        Unit
+                    }
+                    val rightToLeft = reader.series?.rightToLeft == true
+                    LaunchedEffect(order) { pager.scrollToPage(order.place.page.coerceIn(0, chapter.pages.size)) }
+                    LaunchedEffect(chapter) {
+                        snapshotFlow { pager.settledPage }.collect { page ->
+                            val last = chapter.pages.size - 1
+                            val at = page.coerceAtMost(last)
+                            reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last)
+                            reader.save()
+                        }
+                    }
+                    MoveWithKeys(keys, chapter) { down -> turn(down) }
+                    where = {
+                        val count = chapter.pages.size
+                        val page = pager.currentPage.coerceAtMost(count - 1)
+                        Where(if (count <= 1) 1f else page / (count - 1f), "${page + 1}", "$count", "Page ${page + 1} of $count")
+                    }
+                    seek = { to -> scope.launch { pager.scrollToPage(Math.round(to * (chapter.pages.size - 1))) } }
+                    PagesView(
+                        pager, chapter, pictures, rightToLeft, Modifier.fillMaxSize(),
+                        onTap = { at, size -> tap(at, size) { right -> turn(right != rightToLeft) } },
+                        onControls = controls,
+                        panel = { page -> if (page.note.size == null) BrokenPage(page) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
+                        end = {
+                            Column(Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
+                                Box(Modifier.widthIn(max = 600.dp)) { End(reader, chapter, pulledFar = false, canPull = false, onBack = onBack) }
+                            }
+                        },
+                    )
+                }
+            }
+            if (trouble != null) CantOpen(trouble.first, trouble.second, Modifier.align(Alignment.Center), onAgain = { reader.read(trouble.first.id) }, onBack = onBack)
+
+            AnimatedVisibility(bars || trouble != null, Modifier.align(Alignment.TopCenter), enter = fadeIn() + slideInVertically { -it / 3 }, exit = fadeOut() + slideOutVertically { -it / 3 }) {
+                val series = reader.series
+                val now = trouble?.first ?: chapter?.chapter
+                val direction = if (shape == Shape.PAGES && series?.rightToLeft == true) ", read right to left" else ""
+                ReaderTopBar(now?.title ?: series?.title.orEmpty(), if (now?.title == null) now?.label().orEmpty() + direction else "${series?.title}, ${now.label().replaceFirstChar { it.lowercase() }}$direction", onBack = onBack)
+            }
+            AnimatedVisibility(bars && chapter != null && trouble == null, Modifier.align(Alignment.BottomCenter), enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) {
+                val now by remember { derivedStateOf { where() } }
+                ReaderBottomBar(
+                    now, backwards = shape == Shape.PAGES && reader.series?.rightToLeft == true,
+                    hasPrevious = reader.previous() != null, hasNext = reader.next() != null, lightOpen = light, prefs = prefs,
+                    onSeek = { seek(it) },
+                    onPrevious = { reader.previous()?.let { reader.read(it.chapter.id) } },
+                    onNext = { reader.next()?.let { reader.read(it.chapter.id) } },
+                    onChapters = { open = Open.CHAPTERS },
+                    onLight = { light = !light },
+                    onReading = { open = Open.READING },
+                    onPrefs = graph.settings::change,
+                )
+            }
+
+            when (open) {
+                Open.NOTHING -> {}
+                Open.CHAPTERS -> Sheet({ open = Open.NOTHING }) {
+                    ChapterPicker(reader.rows, chapter?.chapter?.id) {
+                        open = Open.NOTHING
+                        bars = false
+                        reader.read(it.chapter.id)
+                    }
+                }
+                Open.READING -> Sheet({ open = Open.NOTHING }) {
+                    ReadingChoices(
+                        shape, reader.series?.rightToLeft == true, prefs,
+                        onShape = {
+                            reader.stayHere()
+                            reader.choose(it)
+                        },
+                        onDirection = reader::choose,
+                        onPrefs = graph.settings::change,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveWithKeys(keys: Keys, of: Any, move: (down: Boolean) -> Unit) = DisposableEffect(of) {
+    val mine = { down: Boolean ->
+        move(down)
+        true
+    }
+    keys.onMove = mine
+    onDispose { if (keys.onMove === mine) keys.onMove = null }
+}
+
+private fun partsOf(open: List<LoadedChapter>): List<Part> = buildList {
+    open.forEachIndexed { i, chapter ->
+        if (i > 0) add(Part.Divider(chapter))
+        chapter.pages.forEach { add(Part.OfPage(it)) }
+    }
+    open.lastOrNull()?.let { add(Part.End(it)) }
+}
+
+@Composable
+private fun End(reader: Reader, chapter: LoadedChapter, pulledFar: Boolean, canPull: Boolean, onBack: () -> Unit) {
+    val next = reader.next(chapter)
+    EndPanel(
+        reader.series?.title.orEmpty(), chapter, next, next?.let(reader::readyAfter) ?: 0, pulledFar, canPull,
+        onNext = { next?.let { reader.read(it.chapter.id) } }, onBack = onBack,
+    )
+}
+
+@Composable
+private fun CantOpen(chapter: Chapter, trouble: OpenTrouble, modifier: Modifier, onAgain: () -> Unit, onBack: () -> Unit) {
+    val (title, more) = when (trouble) {
+        OpenTrouble.GONE -> "${chapter.label()} isn’t there any more" to "${chapter.fileName} was moved or deleted, or its memory card is out. What you read of it is kept."
+        OpenTrouble.NOT_A_COMIC -> "${chapter.label()} can’t be opened" to "${chapter.fileName} isn’t a ZIP or CBZ, whatever its name says."
+        OpenTrouble.LOCKED -> "${chapter.label()} needs a password" to "Yomu can’t open locked files. Save ${chapter.fileName} without a password first."
+        OpenTrouble.EMPTY -> "There are no pages in ${chapter.label().replaceFirstChar { it.lowercase() }}" to "Yomu looked for JPG, PNG, WebP, GIF and AVIF pictures in ${chapter.fileName}."
+        OpenTrouble.NOT_NOW -> "${chapter.label()} can’t be read right now" to "Its memory card or storage app didn’t answer, or this phone is full. ${chapter.fileName} may be fine."
+        OpenTrouble.UNREADABLE -> "${chapter.label()} can’t be read" to "${chapter.fileName} is damaged. Getting it again may help."
+    }
+    Column(modifier.widthIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 96.dp), Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NeedsYouMark(description = null)
+            Heading(title, lines = 4)
+        }
+        Text(more, Type.body, ink.second)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button("Try again", kind = ButtonKind.QUIET, onClick = onAgain)
+            Button("Back", kind = ButtonKind.QUIET, onClick = onBack)
+        }
+    }
+}
+
+/** Room for about ten screens of pages, and less on a phone with little memory. */
+private fun memoryFor(manager: ActivityManager?): Long {
+    val info = ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }
+    return if (manager?.isLowRamDevice == true) 48L shl 20 else (info.totalMem / 24).coerceIn(80L shl 20, 256L shl 20)
+}
+
+@Composable
+private fun HideSystemBars(hidden: Boolean, mayUndo: () -> Boolean) {
+    val view = LocalView.current
+    val window = (view.context as? Activity)?.window ?: return
+    DisposableEffect(window) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        onDispose { if (mayUndo()) controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    LaunchedEffect(window, hidden) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        if (hidden) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
+@Composable
+private fun StayAwakeAndUpright(awake: Boolean, upright: Boolean, mayUndo: () -> Boolean) {
+    val view = LocalView.current
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
+        onDispose { if (mayUndo()) view.keepScreenOn = false }
+    }
+    val activity = view.context as? Activity ?: return
+    DisposableEffect(upright) {
+        // A tablet lies or stands as it likes, there is room for the strip either way.
+        val small = activity.resources.configuration.smallestScreenWidthDp < 600
+        if (upright && small) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose { if (mayUndo()) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+}

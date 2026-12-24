@@ -1,0 +1,32 @@
+# How Yomu works
+
+## Modules
+
+`comic/` knows comics and nothing of Android: what a file name says, what is in a ZIP file, how large a picture is and whether it is whole. `app/` has the library, the reader and everything on the screen. `source-api/` says what a place to get comics from has to offer, for the versions that will download.
+
+## From a folder to Ready
+
+1. `Library.addFolder` lists the folder that was picked. `findSeries` turns folder and file names into series, volumes and chapters. Numbers stay text, because 10.1 and 10.10 are two chapters. A folder called "Volume 2" belongs to the series above it.
+2. Every chapter is checked in the background, two at a time. `check` reads each page to its last byte: checksum, the end mark of the picture, a real decode at a small size. A hole in the page numbers counts as a missing page.
+3. The result is one of four: ready, some pages missing or damaged, can't be opened, or the file is gone. A card or server that stops answering in the middle counts as gone, not as damage, and is looked at again later. What is wrong with which page is stored, so the reader can show a note at that place at once and at the right height.
+4. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added, so a renamed file or series takes its old place and keeps what was read. A file is known by its document, not by its address, because the address depends on the folder that was picked.
+
+Yomu has its own ZIP reader. Android's needs a path, which picked files don't have, and it says no to a whole file for one bad entry. Ours takes the pages that are whole and says which ones aren't. Sizes in a file are only claims: nothing sets memory aside before the claim is checked against how much is really there.
+
+## The strip
+
+A webtoon chapter can be 100,000 pixels high. `StripLayout` knows the height of every page before one is decoded, from the check. So the scroll never jumps, and a place is a page and a part of it, not a number of pixels.
+
+`Pictures` cuts pages into tiles 1,024 lines high and as wide as the screen needs. It decodes what is on the screen first, then what comes next in the direction of the finger, and lets go of what is far away. The budget is a share of the memory that Android gives the app. Tiles are drawn without a gap, because their edges are rounded once, for the whole strip.
+
+Pages, for manga, use the same tiles in a pager.
+
+## Your place
+
+`Progress` is apart from the chapter's file. It stays when a series leaves the library or a file disappears, and it is there again when they come back. It is written when the scroll rests, when the app leaves the screen and when the chapter changes.
+
+It goes along when Android moves the apps from one phone straight to the next, from Android 9 on. It is left out of Android's backup on Google's servers, so uninstalling Yomu deletes it.
+
+## Tests
+
+`comic/` has plain tests, among them thousands of files broken at random: each must give a result, never a crash. `app/` runs the real app on the PC with Robolectric, on a stand-in for the phone's storage. `ShotsTest` takes a picture of every screen for a person to look at.

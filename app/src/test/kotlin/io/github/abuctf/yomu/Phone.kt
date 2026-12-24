@@ -1,0 +1,164 @@
+package io.github.abuctf.yomu
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.KeyEvent
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Progress
+import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.look.Look
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.robolectric.RuntimeEnvironment
+import java.io.Closeable
+import java.io.File
+
+/** The app with a graph that a test gives it. */
+class TestApp : YomuApp() {
+    override lateinit var graph: Graph
+}
+
+/** The whole app on a phone of any size, with the comics that are in [card]. */
+@OptIn(ExperimentalRoborazziApi::class)
+class Phone(private val compose: ComposeTestRule, val card: File) : Closeable {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val db = Db.inMemory(context)
+    val graph = Graph(context, db, scope, graphicsMemory = false)
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    fun size(width: Int, height: Int, text: Float = 1f, look: Look = Look.NIGHT, language: String = "en") {
+        val density = if (width >= 600) "hdpi" else "xhdpi"
+        RuntimeEnvironment.setQualifiers("$language-w${width}dp-h${height}dp-${if (width > height) "land" else "port"}-$density")
+        RuntimeEnvironment.setFontScale(text)
+        graph.settings.change { it.copy(look = look) }
+        compose.waitForIdle()
+    }
+
+    fun addComics() = runBlocking {
+        graph.library.addFolder(TestStorage.show(card))
+        withTimeout(30_000) { graph.library.shelf.first { shelf -> shelf.isNotEmpty() && shelf.none { it.unchecked > 0 } } }
+        Unit
+    }
+
+    fun series(title: String): Series = runBlocking { graph.library.shelf.first().first { it.series.title == title }.series }
+    fun chapters(title: String): List<Chapter> = runBlocking { graph.library.chaptersNow(series(title).id) }
+
+    fun read(title: String, chapter: Int, page: Int, part: Double, finished: Boolean = false) = runBlocking {
+        graph.library.keepPlace(series(title), chapters(title)[chapter], page, 0.4, part, finished)
+        graph.library.opened(series(title).id)
+    }
+
+    fun progress(title: String, chapter: Int): Progress? = runBlocking { graph.library.progress(series(title), chapters(title)[chapter]) }
+
+    /** Android closed the app to get memory, and the user comes back to it. */
+    fun restart() {
+        scenario!!.recreate()
+        settle()
+    }
+
+    fun key(code: Int) {
+        scenario!!.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)) }
+        scenario!!.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
+        settle()
+    }
+
+    fun back() {
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        settle()
+    }
+
+    /** Leaves the app for another one, and comes back. */
+    fun leave() {
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        settle()
+    }
+
+    fun screen(): Bitmap {
+        settle()
+        val file = File("build/shots/check.png")
+        captureScreenRoboImage(file.path)
+        return BitmapFactory.decodeFile(file.path)
+    }
+
+    fun open(file: Uri) {
+        ApplicationProvider.getApplicationContext<TestApp>().graph = graph
+        scenario = ActivityScenario.launch(Intent(Intent.ACTION_VIEW, file, context, MainActivity::class.java))
+        settle()
+    }
+
+    /** Another app hands over a file while Yomu is open. */
+    fun handOver(file: Uri) {
+        scenario!!.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, Intent(Intent.ACTION_VIEW, file, context, MainActivity::class.java)) }
+        settle(12)
+    }
+
+    fun <T> ask(block: (MainActivity) -> T): T {
+        var answer: T? = null
+        scenario!!.onActivity { answer = block(it) }
+        return answer!!
+    }
+
+    fun start() {
+        ApplicationProvider.getApplicationContext<TestApp>().graph = graph
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        settle()
+    }
+
+    /** Pictures are read on other threads, and the place is written down a moment after the page rests. Waits for both. */
+    fun settle(times: Int = 8) = repeat(times) {
+        compose.waitForIdle()
+        Thread.sleep(40)
+        compose.mainClock.advanceTimeBy(120)
+    }
+
+    /** Taps on the only thing with this text, or on the [first] one of several. */
+    fun tap(text: String, first: Boolean = false) {
+        waitFor(text)
+        (if (first) compose.onAllNodesWithText(text, substring = true)[0] else compose.onNodeWithText(text)).performClick()
+        settle()
+    }
+
+    fun press(description: String) {
+        compose.onNodeWithContentDescription(description).performClick()
+        settle()
+    }
+
+    fun sees(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() ||
+        compose.onAllNodesWithContentDescription(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    fun waitFor(text: String) = compose.waitUntil(10_000) { sees(text) }
+
+    fun shoot(name: String) {
+        settle()
+        captureScreenRoboImage("build/shots/$name.png")
+    }
+
+    override fun close() {
+        scenario?.close()
+        scope.cancel()
+        db.close()
+    }
+}

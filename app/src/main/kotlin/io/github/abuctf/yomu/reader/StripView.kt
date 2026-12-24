@@ -1,0 +1,204 @@
+package io.github.abuctf.yomu.reader
+
+import android.graphics.Paint
+import android.graphics.Rect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.look.Night
+import kotlinx.coroutines.flow.distinctUntilChanged
+import yomu.comic.Tiles
+
+/** The widest a strip gets on its own. On a tablet a wider one is only larger, not easier to read. */
+private val WIDEST = 600.dp
+
+/**
+ * A webtoon: pages one below the other without a line between them.
+ *
+ * Pages are drawn, not laid out. Moving only draws again, which leaves the phone time to do it on every frame. Only
+ * what has text or buttons, such as a card for a missing page, is laid out, and it moves along.
+ */
+@Composable
+fun StripView(
+    state: StripState,
+    pictures: Pictures,
+    modifier: Modifier = Modifier,
+    onTap: (Offset, IntSize) -> Unit,
+    onPulledFar: () -> Unit,
+    onControls: () -> Unit,
+    panel: @Composable (Part) -> Unit,
+) {
+    val tap by rememberUpdatedState(onTap)
+    val pulledFar by rememberUpdatedState(onPulledFar)
+    val touch = LocalHapticFeedback.current
+
+    // Read what is on the screen and what comes next.
+    LaunchedEffect(state, pictures) {
+        snapshotFlow { state.wantKey to state.parts }.distinctUntilChanged().collect { pictures.want(state.wantedTiles(ahead = 4.0, behind = 1.5)) }
+    }
+    // A page that turns out to be broken, or larger than it said, moves what is below it.
+    LaunchedEffect(state) {
+        snapshotFlow { state.parts.map { (it as? Part.OfPage)?.page?.note } }.collect { state.pageChanged() }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.isPulledFar }.collect { if (it) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+    }
+    DisposableEffect(state) { onDispose { state.stop() } }
+
+    val withPanels by remember(state) {
+        derivedStateOf {
+            state.partsInView(extraScreens = 1.0).mapNotNull { i ->
+                val part = state.parts.getOrNull(i) ?: return@mapNotNull null
+                if (part is Part.OfPage && part.page.note.trouble == null) null else i to part
+            }
+        }
+    }
+    val pageNow by remember(state) { derivedStateOf { state.pageInView() } }
+
+    Layout(
+        content = {
+            for ((i, part) in withPanels) key(part) {
+                Box(Modifier.layoutId(i)) { panel(part) }
+            }
+        },
+        modifier = modifier
+            .clipToBounds()
+            .semantics {
+                pageNow?.let { contentDescription = "Page ${it.number} of ${it.chapter.pages.size}" }
+                verticalScrollAxisRange = ScrollAxisRange({ state.offset.toFloat() }, { state.lowest.toFloat() })
+                scrollBy { _, y -> state.scrollNow(y) != 0f }
+                onClick("Show or hide the controls") {
+                    onControls()
+                    true
+                }
+            }
+            .pointerInput(state) {
+                readGestures(
+                    onDrag = state::drag,
+                    onZoom = state::zoomBy,
+                    onLetGo = {
+                        val far = state.isPulledFar
+                        state.letGo(it)
+                        if (far) pulledFar()
+                    },
+                    onDown = state::stop,
+                    onTap = { tap(it, size) },
+                    onDoubleTap = state::toggleZoom,
+                )
+            }
+            .pointerInput(state) {
+                // A mouse wheel, on a tablet or a Chromebook.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type != PointerEventType.Scroll) continue
+                        state.scrollNow(event.changes.sumOf { it.scrollDelta.y.toDouble() }.toFloat() * 64.dp.toPx())
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .drawBehind { drawPages(state, pictures) },
+    ) { measurables, constraints ->
+        val view = IntSize(constraints.maxWidth, constraints.maxHeight)
+        val width = minOf(view.width, WIDEST.roundToPx())
+        state.resize(view, width)
+        val panels = measurables.map { measurable ->
+            val i = measurable.layoutId as Int
+            val part = state.parts.getOrNull(i)
+            val overPage = part is Part.OfPage && part.page.note.size != null
+            val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
+            if (part != null && !overPage) state.measured(part, placeable.height)
+            Triple(i, placeable, overPage)
+        }
+        layout(view.width, view.height) {
+            for ((i, placeable, overPage) in panels) {
+                if (i >= state.layout.count) continue
+                // A note about a page that is there in part sits at the bottom of it.
+                val y = if (overPage) state.bottom(i) - placeable.height * state.zoom else state.top(i)
+                placeable.placeWithLayer(state.left.toInt(), y.toInt()) {
+                    scaleX = state.zoom
+                    scaleY = state.zoom
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
+            }
+        }
+    }
+}
+
+private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+private val waiting = Night.raised
+
+private fun DrawScope.drawPages(state: StripState, pictures: Pictures) {
+    pictures.arrived
+    if (state.layout.count != state.parts.size) return
+    val left = state.left
+    val right = left + state.width * state.zoom
+    for (i in state.partsInView()) {
+        val page = (state.parts[i] as? Part.OfPage)?.page ?: continue
+        val size = page.note.size ?: continue
+        drawPage(page, size, left, right, Pictures.shrinkFor(size, state.width * state.zoom.toDouble()), pictures) { row ->
+            state.edge(i, Tiles.edge(row, size.height, state.layout.heightOf(i)))
+        }
+    }
+}
+
+private val from = Rect()
+private val to = Rect()
+
+/** Draws the pieces of a page that are on the screen. [edgeAt] says where a row of the picture is. */
+internal inline fun DrawScope.drawPage(page: Page, size: yomu.comic.ImageSize, left: Float, right: Float, shrink: Int, pictures: Pictures, edgeAt: (Int) -> Float) {
+    for (tile in 0 until Tiles.count(size.height)) {
+        val rows = Tiles.rows(tile, size.height)
+        val top = edgeAt(rows.first)
+        val bottom = edgeAt(rows.last + 1)
+        if (bottom <= 0f || top >= this.size.height) continue
+        val picture = pictures.get(Tile(page, tile, shrink))
+        if (picture == null) drawWaiting(left, top, right, bottom) else drawPiece(picture, left, top, right, bottom)
+    }
+}
+
+@PublishedApi
+internal fun DrawScope.drawWaiting(left: Float, top: Float, right: Float, bottom: Float) =
+    drawRect(waiting, Offset(left, top), Size(right - left, bottom - top))
+
+@PublishedApi
+internal fun DrawScope.drawPiece(picture: android.graphics.Bitmap, left: Float, top: Float, right: Float, bottom: Float) {
+    from.set(0, 0, picture.width, picture.height)
+    to.set(Math.round(left), top.toInt(), Math.round(right), bottom.toInt())
+    drawIntoCanvas { it.nativeCanvas.drawBitmap(picture, from, to, smooth) }
+}
+
+/** Behind everything in the reader. */
+internal val Black = Color(0xFF000000)
