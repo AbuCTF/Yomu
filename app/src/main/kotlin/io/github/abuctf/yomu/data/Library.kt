@@ -521,6 +521,7 @@ class Library(
 
     /** A folder on a server can still be loading, and half of its pages would look like a whole chapter. */
     suspend fun openWhole(chapter: Chapter): OpenChapter {
+        if (chapter.kind == Kind.DOWNLOAD) files.startDownloads()
         repeat(4) {
             val opened = files.open(chapter)
             if (opened.whole) return opened

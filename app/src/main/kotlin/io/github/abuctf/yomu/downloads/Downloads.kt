@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.downloads
 
+import android.database.sqlite.SQLiteException
 import androidx.room.withTransaction
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Db
@@ -14,6 +15,7 @@ import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.canDecode
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import yomu.comic.ImageSize
 import yomu.comic.Shape
 import yomu.comic.imageSize
@@ -130,7 +133,7 @@ class Downloads(
         engine.start()
         isStarted = true
         library.onBadDownload = { chapter -> scope.launch { quietly { repairOnce(chapter) } } }
-        scope.launch { engine.chapters.collect(::follow) }
+        scope.launch { engine.chapters.collect { quietly { follow(it) } } }
         scope.launch { dao.count().distinctUntilChanged().collect { quietly { dropStrangers() } } }
         scope.launch { hardware.net.collect { if (it.wifi || !it.online) mobileOnce.value = false } }
     }
@@ -165,13 +168,13 @@ class Downloads(
             arrived = nowWhole.keys - whole
             left = (before - nowHere.keys).map { it.place }
         }
-        here = nowHere.keys
-        whole = nowWhole.keys
-        if (arrived.isEmpty() && left.isEmpty()) return
-        db.withTransaction {
+        if (arrived.isNotEmpty() || left.isNotEmpty()) db.withTransaction {
             for (key in arrived) dao.arrived(key.place, nowWhole.getValue(key).bytes)
             left.chunked(500).forEach { dao.left(it) }
         }
+        // Not before it is written. On a full phone that can fail, and then the next word from the downloader tries again.
+        here = nowHere.keys
+        whole = nowWhole.keys
         if (arrived.isNotEmpty()) library.check()
     }
 
@@ -223,12 +226,13 @@ class Downloads(
         if (!series.rights.mayDownload) throw SourceException(Problem.NOT_ALLOWED, "Its maker hasn’t said that it may be downloaded")
         val list = source.chapters(card.key) ?: ChapterList(emptyList())
         if (list.chapters.isEmpty()) throw SourceException(Problem.GONE, "There are no chapters to download")
-        val known = dao.origin(card.key.source, card.key.series)?.seriesId ?: rows.seriesByKey(seriesKey(series.card.title))?.id
+        val known = dao.origin(card.key.source, card.key.series)?.seriesId ?: findHome(series.card.title, source.name).second
         val here = if (known == null) emptySet() else {
             val before = rows.chapters(known)
             val change = listing(known, before, list.chapters, 0)
             val after = (before.associateBy { it.id } + change.update.associateBy { it.id }).values + change.insert
-            val away = after.filter { it.state == State.AWAY }.mapNotNullTo(HashSet()) { it.download }
+            val going = leaving.value
+            val away = after.filter { it.state == State.AWAY || it.id in going }.mapNotNullTo(HashSet()) { it.download }
             list.chapters.map { it.key }.filterTo(HashSet()) { it !in away }
         }
         Offer(source.name, series, list, here)
@@ -237,50 +241,70 @@ class Downloads(
     /** Puts the series into the library and starts to download what was chosen. Returns the id of the series. */
     suspend fun take(offer: Offer, keep: Keep, newToo: Boolean, picked: Set<ChapterKey> = emptySet()): Long = withContext(Dispatchers.IO) {
         ready()
-        val id = db.withTransaction { save(offer, keep, newToo) }
-        scope.launch { saveCover(id, offer.series.card.cover) }
-        val away = rows.chapters(id).filter { it.state == State.AWAY }
+        val saved = written { db.withTransaction { save(offer, keep, newToo) } }
+        val id = saved.series
+        scope.launch { quietly { saveCover(id, offer.series.card.cover) } }
+        settle(saved)
         when (keep) {
-            Keep.ALL -> get(id, unreadFirst(id, away))
-            Keep.NEXT -> topUp(id)
-            Keep.PICKED -> get(id, away.filter { it.download in picked })
+            Keep.ALL -> get(id, unreadFirst(id, away(id)))
+            Keep.NEXT -> topUp(id, asked = true)
+            Keep.PICKED -> get(id, away(id).filter { it.download in picked })
         }
         id
     }
 
-    private suspend fun save(offer: Offer, keep: Keep, newToo: Boolean): Long {
+    /** What isn't on the phone, or won't be in a moment. */
+    private suspend fun away(seriesId: Long): List<Chapter> = leaving.value.let { going -> rows.chapters(seriesId).filter { it.state == State.AWAY || it.id in going } }
+
+    /** What a list changed: the chapters that are [new], and the ones that have another name at their source than before. */
+    private class Saved(val series: Long, val new: List<String>, val moved: Map<Long, ChapterKey>)
+
+    /** Tells the downloader. Never inside of a transaction, because it writes into the same database, and both would wait forever. */
+    private suspend fun settle(saved: Saved) {
+        val wanted = saved.moved.filterValues { engine.chapters.value[it]?.state == Stage.WANTED }
+        if (wanted.isNotEmpty()) get(saved.series, rows.chapters(saved.series).filter { it.id in wanted })
+        dropStrangers()
+    }
+
+    private suspend fun save(offer: Offer, keep: Keep, newToo: Boolean): Saved {
         val (key, series) = offer.key to offer.series
         val before = dao.origin(key.source, key.series)
         val id = before?.seriesId ?: homeOf(series.card.title, offer.sourceName)
+        // Who picks a few more chapters of a series that is followed doesn't want to end that.
+        val goesOn = keep == Keep.PICKED && before != null && rows.series(id)?.hidden == false
         rows.hide(id, false)
         dao.save(
             Origin(
                 id, key.source, key.series, offer.sourceName, series.authors.joinToString(", "), series.finished, series.rights.credit, series.rights.licenseUrl,
-                keep, newToo, offer.list.marker, now(),
+                if (goesOn) before.keep else keep, if (goesOn) before.newToo else newToo, offer.list.marker, now(),
             ),
         )
         series.layout?.let { rows.guessShape(id, if (it == Layout.VERTICAL) Shape.STRIP else Shape.PAGES, it == Layout.RIGHT_TO_LEFT) }
-        save(id, offer.list)
-        return id
+        return save(id, offer.list)
     }
 
     /** A series of this title that is only in files goes on with the source. Another source keeps to itself. */
-    private suspend fun homeOf(title: String, sourceName: String): Long {
+    private suspend fun homeOf(title: String, sourceName: String): Long = findHome(title, sourceName).let { (name, id) -> id ?: rows.insert(Series(key = seriesKey(name), title = name, addedAt = now())) }
+
+    /** Under which name, and in which series if there is one already. */
+    private suspend fun findHome(title: String, sourceName: String): Pair<String, Long?> {
         val names = sequenceOf(title, "$title ($sourceName)") + generateSequence(2) { it + 1 }.map { "$title ($sourceName $it)" }
         for (name in names) {
-            val there = rows.seriesByKey(seriesKey(name)) ?: return rows.insert(Series(key = seriesKey(name), title = name, addedAt = now()))
-            if (dao.origin(there.id) == null) return there.id
+            val there = rows.seriesByKey(seriesKey(name)) ?: return name to null
+            if (dao.origin(there.id) == null) return name to there.id
         }
         error("names never end")
     }
 
-    /** Returns the chapters that are new. */
-    private suspend fun save(seriesId: Long, list: ChapterList): List<String> {
-        val change = listing(seriesId, rows.chapters(seriesId), list.chapters, now())
+    private suspend fun save(seriesId: Long, list: ChapterList): Saved {
+        val before = rows.chapters(seriesId)
+        val change = listing(seriesId, before, list.chapters, now())
         for (row in change.delete) rows.deleteChapter(row.id)
         if (change.update.isNotEmpty()) rows.update(change.update)
         if (change.insert.isNotEmpty()) rows.insert(change.insert)
-        return change.insert.map { it.place }
+        val old = before.associateBy { it.id }
+        val moved = change.update.mapNotNull { row -> old[row.id]?.takeIf { it.place != row.place }?.download?.let { row.id to it } }.toMap()
+        return Saved(seriesId, change.insert.map { it.place }, moved)
     }
 
     private suspend fun saveCover(seriesId: Long, cover: PageRef?) {
@@ -297,35 +321,63 @@ class Downloads(
         if (chapters.isEmpty()) return
         ready()
         val series = rows.series(seriesId) ?: return
-        chapters.map { it.id }.chunked(500).forEach { dao.drop(it, false) }
-        engine.add(chapters.mapNotNull { it.label(series) })
+        val ids = chapters.map { it.id }
+        changing.withLock {
+            stay(ids)
+            written { ids.chunked(500).forEach { dao.drop(it, false) } }
+            engine.add(chapters.mapNotNull { it.label(series) })
+        }
     }
+
+    /** Only one at a time takes chapters away or asks for them, so that the last word counts. */
+    private val changing = Mutex()
+
+    /** Somebody wants them after all, before they were really gone. */
+    private fun stay(ids: List<Long>) = _leaving.update { it - ids.toSet() }
 
     private suspend fun unreadFirst(seriesId: Long, chapters: List<Chapter>): List<Chapter> {
         val read = rows.chapterRows(seriesId).first().filter { it.isRead }.mapTo(HashSet()) { it.chapter.id }
         return chapters.sortedBy { it.id in read }
     }
 
-    /** Sees to it that the next [AHEAD] chapters that aren't read yet are here, or on their way. */
-    private suspend fun topUp(seriesId: Long) {
+    /** Sees to it that the next [AHEAD] chapters that aren't read yet are here, or on their way. What was removed only comes back if somebody has [asked] for it. */
+    private suspend fun topUp(seriesId: Long, asked: Boolean = false) {
+        val going = leaving.value
         val next = rows.chapterRows(seriesId).first().let { all -> all.drop(all.indexOfLast { it.isRead } + 1) }.filter { !it.isRead }.take(AHEAD).map { it.chapter }
-        get(seriesId, next.filter { it.state == State.AWAY && !it.dropped && engine.chapters.value[it.download]?.state.let { stage -> stage == null || stage == Stage.MISSING } })
+        get(
+            seriesId,
+            next.filter {
+                val stage = engine.chapters.value[it.download]?.state
+                asked && it.id in going || it.state == State.AWAY && (asked || !it.dropped) && (stage == null || stage == Stage.MISSING)
+            },
+        )
     }
 
-    suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean) {
-        dao.choose(seriesId, keep, newToo)
-        val away = rows.chapters(seriesId).filter { it.state == State.AWAY }
+    /** What was read and then removed comes back only with [again], for a button that has counted it. */
+    suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean, again: Boolean = false) {
+        written { dao.choose(seriesId, keep, newToo) }
         when (keep) {
-            Keep.ALL -> get(seriesId, unreadFirst(seriesId, away))
-            Keep.NEXT -> topUp(seriesId)
+            Keep.ALL -> {
+                val going = leaving.value
+                val read = rows.chapterRows(seriesId).first().filter { it.isRead }.mapTo(HashSet()) { it.chapter.id }
+                get(seriesId, away(seriesId).filter { again || it.id !in read || !it.dropped && it.id !in going }.sortedBy { it.id in read })
+            }
+            Keep.NEXT -> topUp(seriesId, asked = true)
             Keep.PICKED -> {}
         }
+    }
+
+    /** Only for what comes from now on. Nothing starts because of it. */
+    suspend fun followNew(seriesId: Long, yes: Boolean) {
+        val origin = dao.origin(seriesId) ?: return
+        written { dao.choose(seriesId, origin.keep, yes) }
     }
 
     // Reading
 
     /** Somebody opened this chapter. The next ones go before everything else, so that they are ready in time. */
     suspend fun reading(seriesId: Long, chapterId: Long) {
+        stay(listOf(chapterId))
         val origin = dao.origin(seriesId) ?: return
         ready()
         val series = rows.series(seriesId) ?: return
@@ -343,8 +395,11 @@ class Downloads(
     suspend fun open(chapter: Chapter) {
         ready()
         val label = chapter.label(rows.series(chapter.seriesId) ?: return) ?: return
-        dao.drop(listOf(chapter.id), false)
-        engine.open(label, onMobile = false)
+        changing.withLock {
+            stay(listOf(chapter.id))
+            written { dao.drop(listOf(chapter.id), false) }
+            engine.open(label, onMobile = false)
+        }
     }
 
     fun close(chapter: Chapter) {
@@ -356,20 +411,26 @@ class Downloads(
 
     private val looking = Mutex()
 
-    /** Asks the sources for new chapters, each one at most every few hours unless someone wants to know [rightNow]. Returns how many there are. */
+    /**
+     * Asks the sources for new chapters, each one at most every few hours unless someone wants to know [rightNow].
+     * Returns how many there are. For [only] one series it throws what its source throws.
+     */
     suspend fun lookForNew(only: Long? = null, rightNow: Boolean = false): Int = looking.withLock {
         ready()
         var count = 0
+        // Whoever doesn't answer for one series won't for the next one, and each time takes a while.
+        val silent = HashSet<String>()
         for (origin in dao.origins()) {
             if (only != null && origin.seriesId != only || !rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
-            if (rows.series(origin.seriesId)?.hidden != false) continue
+            if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent) continue
             count += try {
                 lookForNew(origin)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (only != null) throw e
                 // The server is off, or the phone offline. The next time, then.
-                if (only != null) throw IOException("${origin.sourceName} didn’t answer")
+                if (e is IOException) silent += origin.source
                 0
             }
         }
@@ -377,21 +438,34 @@ class Downloads(
     }
 
     private suspend fun lookForNew(origin: Origin): Int {
-        val source = sources[origin.source] ?: return 0
+        val source = sources[origin.source] ?: throw SourceException(Problem.SIGN_IN, "${origin.sourceName} isn’t connected any more")
         val line = hardware.net.value
         if (if (source.limits.local) !line.wifi else !line.online) throw IOException("offline")
-        val list = withContext(Dispatchers.IO) { withTimeout(60_000) { source.chapters(SeriesKey(origin.source, origin.series), origin.marker) } }
-        var new = emptyList<String>()
-        db.withTransaction {
-            // Someone may have chosen something else in the meantime.
-            val latest = dao.origin(origin.seriesId) ?: return@withTransaction
-            // Without a single chapter something is wrong over there. Nothing is thrown away because of that.
-            if (list != null && list.chapters.isNotEmpty()) new = save(origin.seriesId, list)
-            dao.save(latest.copy(lookedAt = now(), marker = if (list == null || list.chapters.isEmpty()) latest.marker else list.marker))
+        // With the marker the source says nothing if its list is the same. But a file that is gone could come from it again.
+        val marker = origin.marker.takeIf { rows.chapters(origin.seriesId).none { it.kind != Kind.DOWNLOAD && (it.state == State.GONE || it.state == State.BROKEN) } }
+        var list: ChapterList? = null
+        withTimeoutOrNull(LIST_MS) {
+            list = withContext(Dispatchers.IO) { source.chapters(SeriesKey(origin.source, origin.series), marker) }
+            true
+        } ?: throw IOException("too slow")
+        val found = list?.takeIf { it.chapters.isNotEmpty() }
+        var saved: Saved? = null
+        written {
+            db.withTransaction {
+                // Someone may have chosen something else in the meantime.
+                val latest = dao.origin(origin.seriesId) ?: return@withTransaction
+                // Without a single chapter something is wrong over there. Nothing is thrown away because of that.
+                if (found != null) saved = save(origin.seriesId, found)
+                dao.save(latest.copy(lookedAt = now(), marker = if (found == null) latest.marker else found.marker))
+            }
         }
+        saved?.let { settle(it) }
+        val places = saved?.new.orEmpty().toHashSet()
+        // One that was gone from the list for a while and is back isn't new to someone who has read it.
+        val new = if (places.isEmpty()) emptyList() else rows.chapterRows(origin.seriesId).first().filter { it.chapter.place in places && !it.isRead }.map { it.chapter }
         val latest = dao.origin(origin.seriesId) ?: return 0
         if (latest.newToo) when (latest.keep) {
-            Keep.ALL -> get(origin.seriesId, new.chunked(500).flatMap { dao.chaptersAt(it) }.sortedBy { it.position })
+            Keep.ALL -> get(origin.seriesId, new)
             Keep.NEXT -> topUp(origin.seriesId)
             Keep.PICKED -> {}
         }
@@ -403,10 +477,24 @@ class Downloads(
     /** Takes them off the phone, or out of the queue. What was read of them stays. */
     suspend fun remove(chapters: List<Chapter>) {
         ready()
+        changing.withLock { removeNow(chapters) }
+    }
+
+    private suspend fun removeNow(chapters: List<Chapter>) {
         val downloads = chapters.filter { it.kind == Kind.DOWNLOAD }
-        downloads.map { it.id }.chunked(500).forEach { dao.drop(it, true) }
-        downloads.map { it.seriesId }.distinct().forEach { dao.forgetMarker(it) }
-        engine.delete(downloads.mapNotNull { it.download })
+        suspend fun note() {
+            downloads.map { it.id }.chunked(500).forEach { dao.drop(it, true) }
+            downloads.map { it.seriesId }.distinct().forEach { dao.forgetMarker(it) }
+        }
+        val keys = downloads.mapNotNull { it.download }
+        try {
+            note()
+        } catch (_: SQLiteException) {
+            // The phone is so full that not even this fits. Then the room comes first.
+            engine.delete(keys)
+            return written { note() }
+        }
+        engine.delete(keys)
     }
 
     private val _leaving = MutableStateFlow<Set<Long>>(emptySet())
@@ -416,23 +504,32 @@ class Downloads(
 
     inner class Leaving(private val chapters: List<Chapter>) {
         private val ids = chapters.map { it.id }
-        private var isOver = false
+        private val isOver = AtomicBoolean()
 
         init {
             _leaving.update { it + ids }
+            // The line with "Undo" can go without a word, together with the screen it was on.
+            scope.launch {
+                delay(UNDO_MS)
+                finish()
+            }
         }
 
-        fun undo() = end {}
-        fun finish() = end { scope.launch { quietly { remove(chapters) } } }
+        fun undo() {
+            if (isOver.compareAndSet(false, true)) stay(ids)
+        }
 
-        private fun end(what: () -> Unit) {
-            if (isOver) return
-            isOver = true
-            what()
-            // The rows say so themselves a moment later.
+        fun finish() {
+            if (!isOver.compareAndSet(false, true)) return
             scope.launch {
+                quietly {
+                    ready()
+                    // Without the ones that somebody has opened or asked for since.
+                    changing.withLock { removeNow(chapters.filter { it.id in leaving.value }) }
+                }
+                // The rows say so themselves a moment later.
                 delay(1000)
-                _leaving.update { it - ids.toSet() }
+                stay(ids)
             }
         }
     }
@@ -440,12 +537,25 @@ class Downloads(
     /** Takes them away as soon as [Leaving.finish] is called. If the app is closed before that, they stay. */
     fun removeSoon(chapters: List<Chapter>) = Leaving(chapters)
 
-    /** Nothing more of this series is downloaded. What is here stays. Returns what was on its way. */
-    suspend fun stop(seriesId: Long): List<Chapter> {
+    /** What is on its way of this series doesn't come. What is here stays. With [forGood] nothing more comes by itself later on. Returns what was on its way. */
+    suspend fun stop(seriesId: Long, forGood: Boolean = false): List<Chapter> {
         ready()
-        val waiting = rows.chapters(seriesId).filter { engine.chapters.value[it.download]?.state == Stage.WANTED }
-        engine.delete(waiting.mapNotNull { it.download })
-        return waiting
+        changing.withLock {
+            val waiting = rows.chapters(seriesId).filter { engine.chapters.value[it.download]?.state == Stage.WANTED }
+            // Or the next look for new chapters would bring them back.
+            written {
+                waiting.map { it.id }.chunked(500).forEach { dao.drop(it, true) }
+                if (forGood) dao.choose(seriesId, Keep.PICKED, false)
+            }
+            engine.delete(waiting.mapNotNull { it.download })
+            return waiting
+        }
+    }
+
+    /** Takes back a [stop] for good. */
+    suspend fun goOn(before: Origin, waiting: List<Chapter>) {
+        written { dao.choose(before.seriesId, before.keep, before.newToo) }
+        get(before.seriesId, waiting)
     }
 
     /** These come first, before everything that somebody isn't reading right now. */
@@ -475,6 +585,15 @@ class Downloads(
         block()
     } catch (_: IOException) {
         // The phone is full. The downloader says so itself, where the downloads are.
+    } catch (_: SQLiteException) {
+        // The same, said by the database.
+    }
+
+    /** The database has its own word for a full phone, and everybody else says [IOException]. */
+    private suspend fun <T> written(block: suspend () -> T): T = try {
+        block()
+    } catch (e: SQLiteException) {
+        throw IOException(e)
     }
 
     companion object {
@@ -484,6 +603,12 @@ class Downloads(
         /** As many as go before everything else while someone reads. */
         const val NEXT_UP = 5
         private const val LOOK_EVERY = 6 * 3_600_000L
+
+        /** A catalog on a slow server can have many pages. */
+        private const val LIST_MS = 3 * 60_000L
+
+        /** Longer than any line at the bottom stays. */
+        const val UNDO_MS = 30_000L
     }
 }
 

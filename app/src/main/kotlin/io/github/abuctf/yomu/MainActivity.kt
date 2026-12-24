@@ -156,6 +156,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
         notice?.onGone?.invoke()
         notice = new
     }
+    LaunchedEffect(graph) { graph.isFull.collect { show(Notice("Your phone is full. Free some room and try again.")) } }
     // Each time someone comes back to the app, there may be new chapters in the folders. Not more than once in a minute.
     var lookedAt by remember { mutableLongStateOf(0L) }
     LifecycleStartEffect(graph) {

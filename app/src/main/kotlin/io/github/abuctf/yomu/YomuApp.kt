@@ -2,9 +2,11 @@ package io.github.abuctf.yomu
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import io.github.abuctf.yomu.background.Background
 import io.github.abuctf.yomu.data.ComicFiles
 import io.github.abuctf.yomu.data.Covers
 import io.github.abuctf.yomu.data.Db
@@ -16,17 +18,20 @@ import io.github.abuctf.yomu.downloads.Line
 import io.github.abuctf.yomu.downloads.PhoneVault
 import io.github.abuctf.yomu.downloads.Sources
 import io.github.abuctf.yomu.downloads.Vault
-import io.github.abuctf.yomu.background.Background
 import io.github.abuctf.yomu.search.Finder
 import io.github.abuctf.yomu.search.SourcePictures
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.plus
 import okhttp3.OkHttpClient
 import yomu.engine.Clock
 import yomu.engine.FileDisk
@@ -40,7 +45,7 @@ import yomu.sources.search.TitleLookup
 class Graph(
     context: Context,
     db: Db = Db.open(context),
-    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     /** Pages go straight to the graphics chip. Tests draw without one. */
     val graphicsMemory: Boolean = true,
     /** Made only when something is downloaded or looked for. */
@@ -49,6 +54,10 @@ class Graph(
     everybodys: (OkHttpClient) -> List<ChapterSource> = { listOf(PepperCarrotSource(it)) },
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
 ) {
+    /** Something couldn't be written, because the phone is full. Whoever started it doesn't have to think of that. */
+    val isFull = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val scope: CoroutineScope = scope + CoroutineExceptionHandler { _, e -> if (e is IOException || e is SQLiteException) isFull.tryEmit(Unit) else throw e }
+
     val settings = Settings(context)
     private val files = ComicFiles(context)
     val library = Library(context, db, files, Covers(context), scope)
@@ -69,6 +78,7 @@ class Graph(
 
     init {
         files.downloads = { downloads.pages(it) }
+        files.startDownloads = { downloads.start() }
     }
 }
 

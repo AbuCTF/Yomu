@@ -80,6 +80,9 @@ class ComicFiles(private val context: Context) {
     /** The pages of a download, by the chapter's place. The downloader says where they are, because they can move. */
     var downloads: (place: String) -> List<DownloadedPage> = { emptyList() }
 
+    /** Has to be over before [downloads] is asked, or it knows of nothing yet. Then every download would look as if it were gone. */
+    var startDownloads: suspend () -> Unit = {}
+
     fun open(chapter: Chapter): OpenChapter = open(chapter.kind, chapter.place, chapter.bytes)
 
     /** [bytes] is how large the file should be, or not above 0 if nobody knows. */

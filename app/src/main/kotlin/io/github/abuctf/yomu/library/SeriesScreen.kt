@@ -72,6 +72,7 @@ import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.removeWithUndo
+import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.look.ArrivingMark
 import io.github.abuctf.yomu.look.Button
@@ -99,6 +100,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import yomu.engine.Status
+import yomu.source.SourceException
 
 @Composable
 fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit) {
@@ -185,7 +187,9 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
                                             0 -> "No new chapters"
                                             else -> countWords(count, "new chapter")
                                         }
-                                    } catch (e: IOException) {
+                                    } catch (e: SourceException) {
+                                        e.sourceWords()
+                                    } catch (_: IOException) {
                                         "${from.sourceName} didn’t answer"
                                     },
                                 ),
@@ -200,8 +204,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
                     if (rows.any { statusOf(it) != null }) LinkRow("Stop its downloads", more = "What is here stays") {
                         ask = More.NOTHING
                         graph.scope.launch {
-                            val waiting = graph.downloads.stop(id)
-                            onNotice(Notice("Nothing more of ${now.title} is downloaded", "Undo") { graph.scope.launch { graph.downloads.get(id, waiting) } })
+                            val waiting = graph.downloads.stop(id, forGood = true)
+                            onNotice(Notice("Nothing more of ${now.title} is downloaded", "Undo") { graph.scope.launch { graph.downloads.goOn(from, waiting) } })
                         }
                     }
                 }
@@ -240,9 +244,9 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
                     Heading("Keep ready", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                     for (keep in Keep.entries) PickRow(keep.label, from.keep == keep, more = keep.about) {
                         ask = More.NOTHING
-                        graph.scope.launch { graph.downloads.choose(id, keep, from.newToo) }
+                        if (keep != from.keep) graph.scope.launch { graph.downloads.choose(id, keep, from.newToo) }
                     }
-                    if (from.finished != true && from.keep != Keep.PICKED) SwitchRow("Get new chapters too", from.newToo) { on -> graph.scope.launch { graph.downloads.choose(id, from.keep, on) } }
+                    if (from.finished != true && from.keep != Keep.PICKED) SwitchRow("Get new chapters too", from.newToo) { on -> graph.scope.launch { graph.downloads.followNew(id, on) } }
                 }
             }
         }
@@ -257,7 +261,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
                 },
                 onTake = { keep, newToo ->
                     ask = More.NOTHING
-                    graph.scope.launch { graph.downloads.choose(id, keep, newToo) }
+                    graph.scope.launch { graph.downloads.choose(id, keep, newToo, again = true) }
                 },
                 onClose = { ask = More.NOTHING },
             )

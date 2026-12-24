@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
@@ -16,6 +17,7 @@ import io.github.abuctf.yomu.downloads.downloadAt
 import io.github.abuctf.yomu.downloads.listing
 import io.github.abuctf.yomu.downloads.place
 import java.io.IOException
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,10 +32,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import yomu.comic.Shape
 import yomu.engine.Net
-import yomu.engine.Why
 import yomu.engine.State as Stage
-import yomu.source.ChapterKey
+import yomu.engine.Why
 import yomu.source.Chapter as Offered
+import yomu.source.ChapterKey
 
 @RunWith(AndroidJUnit4::class)
 class DownloadsTest {
@@ -48,11 +50,11 @@ class DownloadsTest {
     private val downloads get() = graph.downloads
     private val library get() = graph.library
 
-    private fun start(name: String = "test.db") {
+    private fun start(name: String = "test.db", folder: String = "chapters", more: List<TestSource> = emptyList()) {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         db = Db.open(context, name)
-        phone = TestHardware(temporary.root.resolve("chapters").apply { mkdirs() })
-        graph = testGraph(context, db, scope, phone, source)
+        phone = TestHardware(temporary.root.resolve(folder).apply { mkdirs() })
+        graph = testGraph(context, db, scope, phone, source, *more.toTypedArray())
         scope.launch { downloads.work() }
     }
 
@@ -250,6 +252,19 @@ class DownloadsTest {
     }
 
     @Test
+    fun `a chapter that is ready can be opened in the first moment of the app`() = test {
+        start()
+        source.put("Salt Tower", *chapters(1))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        allReady(id)
+        repeat(5) {
+            shutDown()
+            start()
+            library.openWhole(rows(id).single().chapter).use { opened -> assertThat(opened.slots).hasSize(2) }
+        }
+    }
+
+    @Test
     fun `files that disappeared are noticed at the start`() = test {
         start()
         source.put("Salt Tower", *chapters(2))
@@ -279,6 +294,264 @@ class DownloadsTest {
         source.swapped.clear()
         downloads.engine.retry(listOf(rows(id).single().chapter.download!!))
         allReady(id)
+    }
+
+    @Test
+    fun `what is asked for again while it can still be taken back stays`() = test {
+        start()
+        source.put("Salt Tower", *chapters(5))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val rows = allReady(id).map { it.chapter }
+        source.asked.clear()
+        val going = downloads.removeSoon(rows)
+        // Whoever looks at the source in the meantime can have them all again.
+        assertThat(offer("salt").here).isEmpty()
+        downloads.get(id, listOf(rows[0]))
+        downloads.open(rows[1])
+        downloads.reading(id, rows[2].id)
+        assertThat(downloads.leaving.value).containsExactly(rows[3].id, rows[4].id)
+        going.finish()
+        val after = until(id) { now -> now.count { it.chapter.state == State.AWAY } == 2 }
+        assertThat(after.map { it.chapter.state == State.READY }).containsExactly(true, true, true, false, false).inOrder()
+        withTimeout(5000) { downloads.leaving.first { it.isEmpty() } }
+        assertThat(phone.folder.walk().count { it.extension == "jpg" }).isEqualTo(6)
+        // Asked for in the very moment in which they go.
+        downloads.removeSoon(rows.take(3)).finish()
+        downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        assertThat(allReady(id)).hasSize(5)
+    }
+
+    @Test
+    fun `undo brings them back at once`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val rows = allReady(id).map { it.chapter }
+        val going = downloads.removeSoon(rows)
+        going.undo()
+        assertThat(downloads.leaving.value).isEmpty()
+        going.finish()
+        delay(300)
+        assertThat(rows(id).map { it.chapter.state }).containsExactly(State.READY, State.READY)
+    }
+
+    @Test
+    fun `what was read and removed only comes back through a button that counts it`() = test {
+        start()
+        source.put("Salt Tower", *chapters(4))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val rows = allReady(id).map { it.chapter }
+        library.setRead(library.seriesNow(id)!!, rows.take(2), true)
+        downloads.remove(rows.take(3))
+        until(id) { now -> now.count { it.chapter.state == State.AWAY } == 3 }
+        source.asked.clear()
+        downloads.followNew(id, false)
+        downloads.followNew(id, true)
+        assertThat(downloads.origin(id).first()!!.newToo).isTrue()
+        delay(300)
+        assertThat(source.asked).isEmpty()
+        // "Next 20" in the sheet: the one that isn't read.
+        downloads.choose(id, Keep.NEXT, newToo = true)
+        until(id) { it[2].chapter.state == State.READY }
+        downloads.choose(id, Keep.ALL, newToo = true)
+        delay(300)
+        assertThat(rows(id).map { it.chapter.state == State.READY }).containsExactly(false, false, true, true).inOrder()
+        downloads.choose(id, Keep.ALL, newToo = true, again = true)
+        allReady(id)
+    }
+
+    @Test
+    fun `downloads that were stopped don't start again by themselves`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(24).map { (name, pages) -> name to pages.take(1) }.toTypedArray())
+        source.most = 0
+        val id = downloads.take(offer("moss"), Keep.NEXT, newToo = true)
+        withTimeout(5000) { downloads.status.first { it.size == 20 } }
+        assertThat(downloads.stop(id)).hasSize(20)
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value).isEmpty()
+
+        // For good means that reading doesn't bring the ones after them either.
+        val before = downloads.origin(id).first()!!
+        downloads.choose(id, Keep.NEXT, newToo = true)
+        withTimeout(5000) { downloads.status.first { it.size == 20 } }
+        val waiting = downloads.stop(id, forGood = true)
+        library.setRead(library.seriesNow(id)!!, rows(id).take(3).map { it.chapter }, true)
+        downloads.reading(id, rows(id)[3].chapter.id)
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value).isEmpty()
+        assertThat(downloads.origin(id).first()!!.keep).isEqualTo(Keep.PICKED)
+        source.most = Int.MAX_VALUE
+        downloads.goOn(before, waiting)
+        assertThat(downloads.origin(id).first()!!.keep).isEqualTo(Keep.NEXT)
+        until(id) { now -> now.count { it.chapter.state == State.READY } == 20 }
+    }
+
+    @Test
+    fun `chapters that get other names at their source are the same chapters`() = test {
+        start()
+        source.put("Salt Tower", *chapters(4))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val rows = allReady(id).map { it.chapter }
+        library.setRead(library.seriesNow(id)!!, rows.take(2), true)
+        downloads.remove(rows.take(2))
+        until(id) { now -> now.count { it.chapter.state == State.AWAY } == 2 }
+        source.asked.clear()
+        source.put("Salt Tower", *Array(4) { "${it + 1}. Uploaded again ${it + 1}" to strip.take(2).map { page -> page.named("again $it") } })
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+        // For a while the list is without the two that were read, and then it has them again.
+        val all = source.series.getValue("Salt Tower")
+        source.series["Salt Tower"] = all.drop(2)
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+        source.series["Salt Tower"] = all
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+        delay(300)
+        assertThat(source.asked).isEmpty()
+        assertThat(rows(id).map { it.isRead }).containsExactly(true, true, false, false).inOrder()
+    }
+
+    @Test
+    fun `a chapter that waits in the queue comes under its new name`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        source.most = 0
+        val offer = offer("salt")
+        val id = downloads.take(offer, Keep.PICKED, newToo = true, picked = setOf(offer.list.chapters[1].key))
+        withTimeout(5000) { downloads.status.first { it.size == 1 } }
+        source.put("Salt Tower", *Array(3) { "${it + 1}. Uploaded again" to strip.take(2).map { page -> page.named("again $it") } })
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value.keys.map { it.chapter }).containsExactly("salt-tower-2.-uploaded-again")
+        source.most = Int.MAX_VALUE
+        until(id) { it[1].chapter.state == State.READY }
+        assertThat(rows(id).map { it.chapter.state == State.READY }).containsExactly(false, true, false).inOrder()
+    }
+
+    @Test
+    fun `a series of the same name at another source is offered whole`() = test {
+        start()
+        val home = TestSource("home", "My server")
+        try {
+            shutDown()
+            start(more = listOf(home))
+            source.put("Salt Tower", *chapters(2))
+            home.put("Salt Tower", *chapters(3))
+            val first = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+            allReady(first)
+            val other = downloads.look(home.search("salt").items.single())
+            assertThat(other.here).isEmpty()
+            assertThat(downloads.take(other, Keep.PICKED, newToo = false)).isNotEqualTo(first)
+        } finally {
+            home.close()
+        }
+    }
+
+    @Test
+    fun `picking a few more doesn't end what was chosen for the series`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        val rows = allReady(id).map { it.chapter }
+        downloads.remove(rows.take(2))
+        until(id) { now -> now.count { it.chapter.state == State.AWAY } == 2 }
+        val offer = offer("salt")
+        downloads.take(offer, Keep.PICKED, newToo = false, picked = setOf(offer.list.chapters[0].key))
+        until(id) { it[0].chapter.state == State.READY }
+        assertThat(downloads.origin(id).first()!!.let { it.keep to it.newToo }).isEqualTo(Keep.ALL to true)
+        // A series that was taken out of the library starts anew.
+        library.remove(id)
+        downloads.take(offer, Keep.PICKED, newToo = false, picked = setOf(offer.list.chapters[1].key))
+        assertThat(downloads.origin(id).first()!!.let { it.keep to it.newToo }).isEqualTo(Keep.PICKED to false)
+    }
+
+    @Test
+    fun `a chapter whose file is gone can come from its source again`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        source.most = 0
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = true)
+        val card = temporary.newFolder("Comics")
+        val file = card.putCbz("Salt Tower/Salt Tower 002.cbz", *numbered(strip))
+        library.addFolder(TestStorage.show(card))
+        until(id) { it[1].chapter.kind == Kind.ZIP && it[1].chapter.state == State.READY }
+        file.delete()
+        library.lookAgain()
+        until(id) { it[1].chapter.state == State.GONE }
+        // Its list is the same as the last time.
+        downloads.lookForNew(rightNow = true)
+        assertThat(rows(id)[1].chapter.let { it.kind to it.state }).isEqualTo(Kind.DOWNLOAD to State.AWAY)
+    }
+
+    @Test
+    fun `whoever asks for new chapters of one series hears why there is no answer`() = test {
+        start()
+        source.put("Salt Tower", *chapters(1))
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = true)
+        source.trouble = yomu.source.SourceException(yomu.source.Problem.SIGN_IN, "Sign in to this server again")
+        assertThat(runCatching { downloads.lookForNew(only = id, rightNow = true) }.exceptionOrNull()).hasMessageThat().isEqualTo("Sign in to this server again")
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+    }
+
+    /** Everything that can go wrong, in an order that nobody thought of. The number in a message is what brings it back. */
+    @Test
+    fun `after a bad evening every page is the one that the source has`() = test {
+        for (seed in 1..6) {
+            val random = Random(seed)
+            source.put("Salt Tower", *List(8) { day -> "${day + 1}. Day ${day + 1}" to List(3) { page -> strip[page].named("$seed $day $page") } }.toTypedArray())
+            start("bad $seed.db", "bad $seed")
+            val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+            val items = source.series.getValue("Salt Tower")
+            fun anyPage() = "${items.random(random).id}/${random.nextInt(3) + 1}"
+            val done = ArrayList<String>()
+            repeat(50) {
+                when (val what = random.nextInt(10)) {
+                    0, 1 -> source.cut += anyPage()
+                    2 -> source.refused[anyPage()] = listOf(500, 503, 403, 404, 429).random(random)
+                    3 -> source.swapped[anyPage()] = if (random.nextBoolean()) "<html>Come back later</html>".toByteArray() else strip[0].copyOf(strip[0].size / 3)
+                    4 -> phone.net.value = Net(online = random.nextBoolean())
+                    5 -> {
+                        shutDown()
+                        start("bad $seed.db", "bad $seed")
+                    }
+                    6 -> rows(id).random(random).chapter.let { chapter ->
+                        downloads.open(chapter)
+                        library.keepPlace(library.seriesNow(id)!!, chapter, 1, 0.5, 0.5, finished = false)
+                        if (random.nextBoolean()) downloads.close(chapter)
+                    }
+                    7 -> downloads.pause(random.nextBoolean())
+                    8 -> source.speed = listOf(0L, 0L, 400_000L).random(random)
+                    9 -> {
+                        source.cut.clear()
+                        source.refused.clear()
+                        source.swapped.clear()
+                    }
+                    else -> error("$what")
+                }.also { _ -> done += "." }
+                // Whatever is called ready is ready, in the middle of all this as well.
+                for (row in rows(id)) if (row.chapter.state == State.READY) library.openWhole(row.chapter).use { opened ->
+                    val pages = opened.slots.map { (it as yomu.comic.Slot.File).file.read() }
+                    assertWithMessage("$seed after ${done.size}, chapter ${row.chapter.number}").that(pages.map { it.contentHashCode() }).isEqualTo(items[row.chapter.position].pages.map { it.contentHashCode() })
+                }
+                delay(random.nextLong(10, 120))
+            }
+            source.cut.clear()
+            source.refused.clear()
+            source.swapped.clear()
+            source.speed = 0
+            phone.net.value = Net(online = true)
+            downloads.pause(false)
+            downloads.retry(downloads.status.value.keys)
+            val rows = try {
+                allReady(id)
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                throw AssertionError("$seed: ${rows(id).map { it.chapter.state }} ${downloads.status.value.values.map { "${it.state} ${it.done} of ${it.total} ${it.why}" }}", e)
+            }
+            for (row in rows) library.openWhole(row.chapter).use { opened ->
+                assertWithMessage("$seed, chapter ${row.chapter.number}").that(opened.slots.map { (it as yomu.comic.Slot.File).file.read().contentHashCode() }).isEqualTo(items[row.chapter.position].pages.map { it.contentHashCode() })
+            }
+            assertWithMessage("$seed: nothing is left lying around").that(phone.folder.resolve("staging").listFiles().orEmpty().toList()).isEmpty()
+            shutDown()
+        }
+        start("after.db", "after")
     }
 
     @Test
@@ -316,11 +589,12 @@ class DownloadsTest {
         assertThat(first.map { it.key }).containsExactly("1", "2", "2 other version", "epilogue").inOrder()
         assertThat(first.map { it.title }).containsExactly("Rain", null, "Other version", "Epilogue").inOrder()
 
-        // Uploaded again under new names, with another title and a chapter in between.
+        // Uploaded again under new names, with another title and a chapter in between. The second one is still the second one.
         val again = listing(1, first, listOf(offered("a", "1", "Chapter 1 - The rain"), offered("z", "1.5"), offered("b2", "2"), offered("d", null, "Epilogue")), 0)
-        assertThat(again.delete.map { it.key }).containsExactly("2", "2 other version")
-        assertThat(again.insert.map { it.key to it.position }).containsExactly("1.5" to 1, "2" to 2)
-        assertThat(again.update.map { it.key to it.title }).containsExactly("1" to "The rain")
+        assertThat(again.delete.map { it.key }).containsExactly("2 other version")
+        assertThat(again.insert.map { it.key to it.position }).containsExactly("1.5" to 1)
+        assertThat(again.update.map { it.key to it.title }).containsExactly("1" to "The rain", "2" to null)
+        assertThat(again.update.last().let { it.id to it.download!!.chapter }).isEqualTo(first[1].id to "b2")
 
         // The old one is still on the phone. One of it is enough.
         val ready = first.map { if (it.key == "2") it.copy(state = State.READY) else it }

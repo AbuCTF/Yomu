@@ -50,7 +50,8 @@ fun roomNow(graph: Graph): Room {
 /** Starts it, and says so at the bottom of whatever screen comes next. */
 fun startDownload(graph: Graph, offer: Offer, keep: Keep, newToo: Boolean, picked: Set<ChapterKey>, onSeries: (Long) -> Unit, onNotice: (Notice) -> Unit) {
     graph.finder.drop()
-    graph.settings.change { it.copy(keep = if (keep == Keep.PICKED) it.keep else keep, newToo = newToo) }
+    // Somebody who picks says nothing about the next series.
+    if (keep != Keep.PICKED) graph.settings.change { it.copy(keep = keep, newToo = newToo) }
     graph.scope.launch {
         try {
             val id = graph.downloads.take(offer, keep, newToo, picked)

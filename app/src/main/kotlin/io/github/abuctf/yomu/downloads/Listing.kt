@@ -37,8 +37,9 @@ internal class Listing(val delete: List<Chapter>, val update: List<Chapter>, val
 internal fun listing(seriesId: Long, known: List<Chapter>, offered: List<Offered>, now: Long): Listing {
     val byPlace = known.filter { it.kind == Kind.DOWNLOAD }.associateBy { it.place }
     val places = offered.mapTo(HashSet()) { it.key.place }
-    val delete = known.filter { it.kind == Kind.DOWNLOAD && it.state == State.AWAY && it.place !in places }
-    val gone = delete.mapTo(HashSet()) { it.id }
+    // The source calls them something else now, or doesn't have them any more. Nothing of them is on the phone.
+    val lost = known.filter { it.kind == Kind.DOWNLOAD && it.state == State.AWAY && it.place !in places }.associateByTo(HashMap()) { it.key }
+    val gone = lost.values.mapTo(HashSet()) { it.id }
     val byKey = HashMap<String, Chapter>()
     known.filter { it.id !in gone }.associateByTo(byKey) { it.key }
 
@@ -80,6 +81,12 @@ internal fun listing(seriesId: Long, known: List<Chapter>, offered: List<Offered
             put(i, there)
             continue
         }
+        // The same with nothing here. It stays the same chapter, also for someone who has read it and taken it off the phone.
+        val same = if (there == null && key !in byKey) lost.remove(key) else null
+        if (same != null) {
+            put(i, same.copy(place = place, volume = name.volume, number = name.number, title = name.title, fileName = item.title, bytes = item.bytes ?: 0, pages = item.pageCount ?: 0))
+            continue
+        }
         val ownKey = "$key ${item.title.lowercase()}"
         val free = (sequenceOf(key, ownKey) + generateSequence(2) { it + 1 }.map { "$ownKey $it" }).first { it !in byKey }
         put(
@@ -93,7 +100,7 @@ internal fun listing(seriesId: Long, known: List<Chapter>, offered: List<Offered
 
     val before = known.associateBy { it.id }
     val placed = merge(order.filterNotNull(), known.filter { it.id !in gone && it.key !in taken }).mapIndexed { i, row -> if (row.position == i) row else row.copy(position = i) }
-    return Listing(delete, placed.filter { it.id != 0L && it != before[it.id] }, placed.filter { it.id == 0L })
+    return Listing(lost.values.toList(), placed.filter { it.id != 0L && it != before[it.id] }, placed.filter { it.id == 0L })
 }
 
 /** Puts [others] between chapters whose order is known: each before the first one with a higher number. */
