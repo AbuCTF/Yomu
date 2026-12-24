@@ -293,8 +293,8 @@ private fun NowCard(graph: Graph, now: Status, row: SeriesRow?, sourceName: Stri
                 push()
             }
         }
-        if (now.total > 0) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (now.inMegabytes) PageGrid(now.done, 0, now.total, Modifier, "${now.pageWords()} are here") else PageGrid(now.done, if (now.active) 2 else 0, now.total)
+        if (now.pageWords() != null) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (now.total == 0) Unit else if (now.inMegabytes) PageGrid(now.done, 0, now.total, Modifier, "${now.pageWords()} are here") else PageGrid(now.done, if (now.active) 2 else 0, now.total)
             // Where it waits, the words above say how many there are.
             if (why == null) Row {
                 Text(if (now.inMegabytes) "${now.pageWords()}, all its pages in one file" else "${now.pageWords()} checked", Type.small, modifier = Modifier.weight(1f))

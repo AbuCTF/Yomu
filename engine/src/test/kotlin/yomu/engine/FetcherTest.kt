@@ -1,30 +1,42 @@
 package yomu.engine
 
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody
 import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import yomu.source.ArchiveRef
 import yomu.source.PageRef
-import java.time.Duration
-import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class FetcherTest {
     private val server = MockWebServer().apply { start() }
@@ -179,5 +191,46 @@ class FetcherTest {
 
     @Test fun `it says how much has arrived`() {
         server.enqueue(MockResponse.Builder().body(Buffer().write(picture)).build()); var n = 0L; runBlocking { fetcher.get(PageRef(server.url("/1.png").toString())) { n = it } }; assertEquals(picture.size.toLong(), n)
+    }
+
+    private fun get(f: HttpFetcher, answer: MockResponse) = get(answer, f)
+    private fun slow(every: Long, bytes: Long = 2000) = MockResponse.Builder().body(Buffer().write(picture)).throttleBody(bytes, every, TimeUnit.MILLISECONDS).build()
+
+    @Test fun `the app's own time limits do not cut a slow page`() {
+        val app = OkHttpClient.Builder().callTimeout(Duration.ofMillis(400)).readTimeout(Duration.ofMillis(50)).build()
+        assertContentEquals(picture, assertIs<Reply.Body>(get(HttpFetcher(app, patience = Duration.ofSeconds(5)), slow(100))).bytes)
+    }
+
+    /** A body that comes in steps of this many bytes after this many milliseconds. */
+    private fun line(vararg steps: Pair<Int, Long>) = OkHttpClient.Builder().addInterceptor { chain ->
+        val all = Buffer().write(picture); var i = 0
+        val source = object : Source { override fun read(sink: Buffer, byteCount: Long): Long { if (all.exhausted()) return -1; val (n, wait) = steps[minOf(i++, steps.size - 1)]; Thread.sleep(wait); return all.read(sink, n.toLong()) }; override fun timeout() = Timeout.NONE; override fun close() {} }.buffer()
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(object : ResponseBody() { override fun contentType(): MediaType? = null; override fun contentLength() = picture.size.toLong(); override fun source(): BufferedSource = source }).build()
+    }.build()
+
+    @Test fun `the speed is measured anew every minute`() {
+        // steady and just fast enough: 10,000 bytes a second, and 5000 are asked for
+        assertIs<Reply.Body>(runBlocking { HttpFetcher(line(1000 to 100L), slowest = 5000, patience = Duration.ofMillis(300)).get(PageRef("http://x/1.png")) })
+        // a quick start does not make up for a line that only drips afterwards
+        assertIs<Reply.Line>(runBlocking { HttpFetcher(line(8000 to 0L, 8000 to 0L, 100 to 50L), slowest = 5000, patience = Duration.ofMillis(300)).get(PageRef("http://x/1.png")) })
+    }
+
+    @Test fun `a disk that fails while a file arrives does not leave the request hanging`() {
+        server.enqueue(MockResponse.Builder().body(Buffer().write(picture)).build())
+        assertIs<Reply.Line>(assertNotNull(runBlocking { withTimeoutOrNull(5000) { HttpFetcher(OkHttpClient()).piece(ArchiveRef(server.url("/1.cbz").toString()), 0, 1000, null) { _, _, _ -> throw IOException("no space left on device") } } }, "never came back"))
+    }
+
+    @Test fun `the date of a file marks its version when there is no better mark`() {
+        server.enqueue(MockResponse.Builder().code(206).setHeader("Content-Range", "bytes 0-999/${picture.size}").setHeader("Last-Modified", "Wed, 21 Oct 2015 07:28:00 GMT").body(Buffer().write(picture, 0, 1000)).build())
+        assertEquals("Wed, 21 Oct 2015 07:28:00 GMT", assertIs<Reply.Piece>(runBlocking { HttpFetcher(OkHttpClient()).piece(ArchiveRef(server.url("/1.cbz").toString()), 0, 1000, null) { _, _, _ -> } }).tag)
+    }
+
+    @Test fun `a page that unpacks to more than fits is refused`() {
+        val z = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(ByteArray(100_000)) } }.toByteArray()
+        assertIs<Reply.No>(get(HttpFetcher(OkHttpClient(), maxBytes = 10_000), MockResponse.Builder().body(Buffer().write(z)).setHeader("Content-Encoding", "gzip").build()))
+    }
+
+    @Test fun `a page of an absurd size is refused, and is not the line's fault`() {
+        assertIs<Reply.No>(get(HttpFetcher(OkHttpClient()), MockResponse.Builder().body(Buffer().write(picture)).setHeader("Content-Length", 3_000_000_000L).build()))
     }
 }

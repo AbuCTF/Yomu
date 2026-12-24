@@ -106,6 +106,8 @@ data class Packed(
     val here: Boolean = false,
     /** How often it was fetched and turned out to be damaged. */
     val damaged: Int = 0,
+    /** Length and mark of a file that is of no use, so that it is not fetched again only to find that out. */
+    val useless: String? = null,
 ) {
     val whole get() = changes >= 2
 }
@@ -177,6 +179,7 @@ class Book(private val ledger: Ledger) {
     var sources: Map<String, SourceRow> = emptyMap(); private set
     private val notes = HashMap<String, String>()
     private val waiting = HashMap<String, String?>()
+    private val held = HashSet<String>()
 
     fun load() {
         val all = ledger.all()
@@ -195,6 +198,12 @@ class Book(private val ledger: Ledger) {
         write(new.entries.associate { (id, row) -> CHAPTER + id to json.encodeToString(row) }); rows = rows + new
     }
 
+    /** Changes a row in memory only. It goes along with the next write. For work that can be done again if it is lost. */
+    fun hold(id: String, row: Row) { rows = rows + (id to row); held += id }
+
+    /** Writes what is held, before something is done that cannot be done again. */
+    fun release() { if (held.isNotEmpty()) write(emptyMap()) }
+
     fun forget(ids: Collection<String>) { if (ids.isNotEmpty()) { write(ids.associate { CHAPTER + it to null }); rows = rows - ids.toSet() } }
 
     fun put(source: String, row: SourceRow) {
@@ -210,8 +219,9 @@ class Book(private val ledger: Ledger) {
 
     /** Whatever a database throws, to the engine it is trouble with the disk. */
     private fun write(changes: Map<String, String?>) {
-        try { ledger.write(waiting + changes) } catch (e: RuntimeException) { throw IOException("the database: ${e.message}", e) }
-        waiting.clear()
+        val late = held.filter { CHAPTER + it !in changes && it in rows }.associate { CHAPTER + it to json.encodeToString(rows.getValue(it)) }
+        try { ledger.write(waiting + late + changes) } catch (e: RuntimeException) { throw IOException("the database: ${e.message}", e) }
+        waiting.clear(); held.clear()
     }
 
     private companion object { const val CHAPTER = "c/"; const val SOURCE = "s/"; const val NOTE = "n/" }

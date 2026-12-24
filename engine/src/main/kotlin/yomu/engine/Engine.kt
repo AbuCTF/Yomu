@@ -95,6 +95,8 @@ data class Rules(
     val repeats: Int = 3,
     /** A chapter that comes as one file is fetched in pieces of this size, so that a cut costs one piece. */
     val piece: Int = 1 shl 20,
+    /** When a file that comes in one go is cut, this much lost data weighs as much as one more cut. */
+    val cutWeighs: Long = 16L shl 20,
 )
 
 /** A CBZ or ZIP file that has arrived. The app connects this to openComic in the sources module. */
@@ -111,7 +113,7 @@ data class Status(
     val label: Label,
     val state: State,
     val done: Int,
-    /** 0 until the page list is known. */
+    /** 0 until it is known. */
     val total: Int,
     /** The chapter comes as one file, and [done] and [total] count megabytes for now. */
     val inMegabytes: Boolean = false,
@@ -128,7 +130,7 @@ data class Status(
     val place: Long = 0,
 )
 
-/** A page as the reader needs it. [path] is relative to the engine's folder; null means there is nothing to show yet, or ever if [flaw] is GONE. */
+/** A page as the reader needs it. [path] is relative to the engine's folder; null means there is nothing to show yet, or ever if there is a [flaw]. */
 data class Shown(val path: String?, val width: Int, val height: Int, val flaw: Flaw?)
 
 /** Nothing can be done right now, for these reasons. [until] is the time of day to try again, or null if only something outside can change it. */
@@ -219,6 +221,7 @@ class Engine(
         val row = book.rows[id]?.takeIf { it.state == State.WANTED || it.state == State.READY } ?: ask(label, Lane.OPENED, 0, onMobile)
         book.put(id, if (row.needsWork) row.copy(lane = Lane.OPENED, place = 0, onMobile = row.onMobile || onMobile).again() else row)
         forgetWaits(id); forgetLine(id)
+        if (book.sources[label.source]?.why == Why.LINE_TOO_BAD) book.put(label.source, SourceRow())
     }
 
     suspend fun close(key: ChapterKey) = on {
@@ -226,20 +229,20 @@ class Engine(
         store.reading -= id
         val row = book.rows[id] ?: return@on
         if (row.lane == Lane.OPENED) book.put(id, row.copy(lane = Lane.NEXT_UP))
-        if (row.state == State.READY) store.attempt { store.sweep(id) }
+        if (row.state == State.READY && !row.busy) store.attempt { store.sweep(id) } // a repair that waits may have pages in there
     }
 
     /** Puts these waiting chapters before all others that wait in bulk, in this order. */
     suspend fun first(keys: List<ChapterKey>) = on {
         val rows = keys.mapNotNull { k -> book.rows[k.id]?.takeIf { it.state == State.WANTED }?.let { k.id to it } }
-        val top = (book.rows.values.filter { it.state == State.WANTED && it.lane == Lane.BULK }.minOfOrNull { it.place } ?: 0) - rows.size
-        book.put(rows.withIndex().associate { (i, r) -> r.first to r.second.copy(place = top + i, lane = minOf(r.second.lane, Lane.BULK)).again() })
+        val top = (book.rows.values.filter { it.state == State.WANTED }.minOfOrNull { it.place } ?: 0) - rows.size
+        book.put(rows.withIndex().associate { (i, r) -> r.first to r.second.copy(place = top + i).again() })
     }
 
     /** Cancels or deletes. A page that is still on its way is thrown away. */
     suspend fun delete(keys: Collection<ChapterKey>) = on {
         val ids = keys.map { it.id }
-        for (id in ids) { land(id); if (box?.first == id) shut(); lists -= id; checked -= id; forgetWaits(id); forgetLine(id) }
+        for (id in ids) { land(id); forgetFile(id); lists -= id; blamed -= id; checked -= id; forgetWaits(id); forgetLine(id) }
         try { store.markDeleted(ids) } catch (_: IOException) { // most likely no room for even that, so make some first
             for (id in ids) store.attempt { store.clear(id) }; store.markDeleted(ids)
         }
@@ -259,14 +262,18 @@ class Engine(
 
     /** The user does not want to wait: forget every pause of these chapters and of their sources. */
     suspend fun retry(keys: Collection<ChapterKey>) = on {
+        diskWait = 0; diskWaits = 0
         for (key in keys) {
-            book.rows[key.id]?.let { book.put(key.id, it.again()) }; forgetWaits(key.id); forgetLine(key.id)
+            book.rows[key.id]?.let { book.put(key.id, it.again().copy(packed = it.packed?.copy(useless = null))) }; forgetWaits(key.id); forgetLine(key.id)
             if (book.sources[key.source] != null) book.put(key.source, SourceRow())
         }
     }
 
     /** The user has signed in again. */
-    suspend fun signedIn(source: String) = on { book.sources[source]?.let { book.put(source, it.copy(why = Why.SERVER_BUSY)) } } // a wait the server asked for still counts
+    suspend fun signedIn(source: String) = on {
+        for ((id, l) in lists) if (book.rows[id]?.label?.source == source) l.stale = true // its addresses may hold the old key
+        book.sources[source]?.let { book.put(source, it.copy(why = Why.SERVER_BUSY)) } // a wait the server asked for still counts
+    }
 
     /** Stops everything except the chapter somebody has open. Remembered until it is taken back. */
     suspend fun pause(yes: Boolean) = on { book.note("paused", if (yes) "yes" else "no"); _paused.value = yes }
@@ -365,8 +372,11 @@ class Engine(
     private val silent = HashMap<String, Int>()
     /** Chapters that got no answer several times, passed over to see whether another one does. */
     private val skipped = LinkedHashSet<String>()
+    private val skippedAt = HashMap<String, Long>()
     /** Chapters that were silent while another one got an answer. The second time, it is the chapter and not the line. */
     private val doubted = HashSet<String>()
+    /** Chapters that got nothing but refusals or cuts the last time. The others of their source go first until one of their own pages arrives. */
+    private val blamed = HashSet<String>()
     private var diskWait = 0L
     private var diskWaits = 0
     private var diskWhy = Why.DISK_FULL
@@ -392,6 +402,7 @@ class Engine(
                     if (net.value != lastNet) { lastNet = net.value; newLine() }
                     if (lastNet.online && lastNet.wifi != lastWifi) { // another line, and perhaps a better one
                         lastWifi = lastNet.wifi; book.put(book.rows.filterValues { it.why == Why.LINE_TOO_BAD }.mapValues { (_, r) -> r.again().copy(asideFor = 0) })
+                        for ((s, b) in book.sources) if (b.why == Why.LINE_TOO_BAD) book.put(s, SourceRow())
                     }
                     while (true) {
                         val l = inbox.removeFirstOrNull() ?: break
@@ -403,12 +414,13 @@ class Engine(
                     for (f in flights.toList()) { val why = book.rows[f.id]?.let(::barrier); if (why != null && why != Why.NO_CONNECTION) land(f) }
                     (store.unsettled() - unreadable).firstOrNull()?.let { try { store.verify(it, gapsToo = false) } catch (_: IOException) { unreadable += it } }
                     wake = fill()
-                } catch (e: Exception) {
-                    onError(e); checked.clear(); waitForDisk(); wake = diskWait; failed = true
+                } catch (e: Throwable) { // also too little memory: no chapter may end all downloads
+                    onError(e as? Exception ?: RuntimeException(e)); checked.clear(); waitForDisk(); wake = diskWait; failed = true
                 }
                 publish()
                 val settling = !failed && (store.unsettled() - unreadable).isNotEmpty(); val flying = flights.isNotEmpty(); val now = clock.running()
-                _rest.value = if (settling || flying) null else Rest(if (wake == Long.MAX_VALUE) null else clock.wall() + (wake - now).coerceAtLeast(0), waiting.values.mapTo(HashSet()) { it.first })
+                _rest.value = if (settling || flights.any { !dead(it.source) || it.arrived > 0 }) null else Rest( // looking whether a dead server is back is no work
+                    if (wake == Long.MAX_VALUE) null else clock.wall() + (wake - now).coerceAtLeast(0), waiting.values.mapTo(HashSet()) { it.first })
                 if (settling) yield() else withTimeoutOrNull((wake - now).coerceIn(1, if (flying) rules.beat else rules.look)) { signal.receive() }
                 frozen = flying && clock.running() - now > rules.beat + rules.frozen
             }
@@ -433,10 +445,16 @@ class Engine(
             s.limits.local -> if (n.wifi) null else Why.NEEDS_WIFI
             !n.online -> Why.NO_CONNECTION
             !n.metered || row.onMobile -> null
-            row.lane == Lane.NEXT_UP && settings.value.nextUpOnMobile == true -> if (mobileToday() < settings.value.mobileBytesPerDay) null else Why.DAILY_LIMIT
+            row.lane == Lane.NEXT_UP && settings.value.nextUpOnMobile == true -> {
+                val atOnce = row.packed?.takeIf { it.whole }?.size?.coerceAtLeast(0) ?: 0; val limit = settings.value.mobileBytesPerDay
+                if (atOnce >= limit) Why.NEEDS_WIFI else if (mobileToday() + atOnce >= limit) Why.DAILY_LIMIT else null
+            }
             else -> Why.NEEDS_WIFI
         }
     }
+
+    /** Whether what this chapter fetches counts towards the daily limit on mobile data. */
+    private fun counts(row: Row) = net.value.metered && row.lane == Lane.NEXT_UP && !row.onMobile
 
     private sealed interface Step
     /** Something changed: look at the same chapter again. */
@@ -449,10 +467,12 @@ class Engine(
     /** Starts as many requests as the rules allow. Returns when to look again, in running time. */
     private fun fill(): Long {
         waiting.clear()
-        // Once every chapter of a source has been silent, they start from the top, whatever the other sources are doing.
-        for ((from, ids) in skipped.groupBy { book.rows[it]?.label?.source }) if (flights.none { it.source == from } && book.rows.none { (id, r) -> r.label.source == from && r.needsWork && id !in skipped && r.asideUntil <= clock.wall() && barrier(r) == null }) { skipped -= ids.toSet(); silent -= ids.toSet() }
+        for ((id, r) in book.rows) if (r.untidy && !r.needsWork && id !in store.reading) store.attempt { store.sweep(id) } // it did not work right after the repair
+        // Once every chapter of a source has been silent, they start from the top, whatever the other sources are doing. The others may be far behind, so not later than in five minutes.
+        for ((from, ids) in skipped.groupBy { book.rows[it]?.label?.source }) if (flights.none { it.source == from } && (clock.running() - (skippedAt[from] ?: 0) > rules.pauseFirst ||
+            book.rows.none { (id, r) -> r.label.source == from && r.needsWork && id !in skipped && r.asideUntil <= clock.wall() && barrier(r) == null })) { skipped -= ids.toSet(); silent -= ids.toSet() }
         var wake = Long.MAX_VALUE
-        for ((id, _) in book.rows.entries.filter { it.value.needsWork }.sortedWith(compareBy({ it.value.lane }, { it.value.place }, { it.key }))) {
+        for ((id, _) in book.rows.entries.filter { it.value.needsWork }.sortedWith(compareBy({ it.value.lane }, { it.key in blamed }, { it.value.place }, { it.key }))) {
             var step = advance(id)
             while (step == Again) step = advance(id)
             if (step is Pass) wake = minOf(wake, step.until)
@@ -466,18 +486,24 @@ class Engine(
         val now = clock.running(); val wall = clock.wall()
         fun blocked(why: Why, until: Long? = null): Step { waiting[id] = why to until; return Pass(if (until == null) Long.MAX_VALUE else now + until - wall) }
 
-        if (row.packed?.here == true && diskWait <= now && row.asideUntil <= wall) return unpack(id, row) // needs no network
+        if (row.packed != null && diskWait <= now && row.asideUntil <= wall) { // what is left to do needs no network
+            if (row.packed.here) return unpack(id, row)
+            if (row.packed.size >= 0 && missing(row).isEmpty()) { try { if (check(id)) return Again } catch (_: IOException) { diskTrouble(id); return Hold(diskWait) }; return finish(id, row, null) }
+        }
         barrier(row)?.let { return blocked(it, if (it == Why.DAILY_LIMIT) LocalDate.ofEpochDay(day() + 1).atStartOfDay(clock.zone()).toInstant().toEpochMilli() else null) }
-        if (row.asideUntil > wall + rules.asideLongest) { book.put(id, row.copy(asideUntil = wall + rules.asideFirst)); return Again } // the phone's clock was wrong
+        val aside = if (row.asideFor > 0) row.asideFor else rules.asideLongest
+        if (row.asideUntil > wall + aside) { book.put(id, row.copy(asideUntil = wall + aside)); return Again } // the phone's clock was set back
         if (row.asideUntil > wall) return blocked(row.why ?: Why.PAGE_REFUSED, row.asideUntil)
         if (row.asideUntil > 0) { book.put(id, row.copy(asideUntil = 0, why = null)); return Again }
         val from = row.label.source; val s = source(from)!!
         val block = book.sources[from]
         if (block?.why == Why.SIGN_IN) return blocked(Why.SIGN_IN)
-        if (block != null && block.blockedUntil > wall + rules.asideLongest) { book.put(from, block.copy(blockedUntil = wall + rules.busyFirst)); return Again }
+        if (block != null && block.blockedUntil > wall + block.blockedFor) { book.put(from, block.copy(blockedUntil = wall + block.blockedFor)); return Again }
         if (block != null && block.blockedUntil > wall) return blocked(block.why ?: Why.SERVER_BUSY, block.blockedUntil)
-        val need = rules.spareDisk + (row.packed?.size?.coerceAtLeast(0) ?: 0) * 2 // the file, and its pages beside it
-        if (diskWait <= now && disk.free() < need) { diskWait = now + rules.busyFirst; diskWhy = Why.DISK_FULL }
+        val need = rules.spareDisk + (row.packed?.let { it.size.coerceAtLeast(0) * 2 - row.staged.values.sumOf { p -> p.bytes.toLong() } } ?: 0) // the rest of the file, and its pages beside it
+        val free = if (diskWait <= now) disk.free() else Long.MAX_VALUE
+        if (free < rules.spareDisk) { diskWait = now + rules.busyFirst; diskWhy = Why.DISK_FULL }
+        else if (free < need) return blocked(Why.DISK_FULL, wall + rules.busyFirst) // only this one is too big
         if (diskWait > now) { waiting[id] = diskWhy to null; return Hold(diskWait) }
         val line = lineWait[from] ?: 0; val silence = if (s.limits.local) Why.SERVER_NOT_REACHABLE else Why.NO_CONNECTION
         if (id in skipped) return blocked(silence)
@@ -492,7 +518,6 @@ class Engine(
         nextRequest[from]?.let { if (it > now) return Hold(it) }
 
         val mine = flights.filter { it.id == id }
-        if (mine.any { it.index == LIST }) return Hold()
         val missing = missing(row)
         val listing = lists[id]
         if (listing == null || listing.stale || listing.size != row.list.size) {
@@ -500,7 +525,7 @@ class Engine(
             if (tired(row, LIST)) {
                 // Every page is here, only the last look at the list fails. Once more in an hour, then it is saved without.
                 if (missing.isEmpty() && row.list.isNotEmpty() && row.asideFor > 0) return finish(id, row, null)
-                fail(id, Why.PAGE_REFUSED); return Again
+                fail(id, Why.PAGE_REFUSED, if (missing.isEmpty() && row.list.isNotEmpty()) rules.asideFirst else 0); return Again
             }
             pageWait[id to LIST]?.let { if (it > now) return Hold(it) }
             val archives = if (openArchive != null) s as? ArchiveSource else null
@@ -519,8 +544,11 @@ class Engine(
         when {
             troubles.all { it.cuts >= cuts(row) } -> stepAside(id, Why.LINE_TOO_BAD)
             // Broken pictures, and no fault of the server. One more look in an hour, and then when it is time to take them as they are.
-            troubles.all { it.brokenSha != null } -> stepAside(id, Why.PAGE_REFUSED, if (row.asideFor == 0L) 0 else (troubles.maxOf { it.brokenSince } + rules.sameBrokenAfter - wall).coerceIn(0, rules.asideLongest))
-            else -> fail(id, if (troubles.all { it.lostSince > 0 }) Why.PAGES_GONE else Why.PAGE_REFUSED)
+            troubles.all { it.brokenSha != null } -> { val since = troubles.maxOf { it.brokenSince }; stepAside(id, Why.PAGE_REFUSED, if (abs(wall - since) < rules.asideFirst) rules.asideFirst else (since + rules.sameBrokenAfter - wall).coerceIn(0, rules.asideLongest)) }
+            // Nothing of it came, so it may well be the server. A chapter that comes as one file has only this one "page".
+            row.state != State.READY && row.staged.isEmpty() && left.size == listing.size && troubles.none { it.lostSince > 0 } -> fail(id, Why.PAGE_REFUSED)
+            // A few pages of a chapter say nothing about the source.
+            else -> stepAside(id, if (troubles.all { it.lostSince > 0 }) Why.PAGES_GONE else Why.PAGE_REFUSED)
         }
         return Again
     }
@@ -532,14 +560,15 @@ class Engine(
 
     private fun missing(row: Row) = (if (row.state == State.READY && !row.renew) row.fix.sorted() else row.list.indices.toList()).filter { it !in row.staged }
 
-    private fun tired(row: Row, index: Int) = row.trouble[index]?.let { it.tries >= rules.tries || it.cuts >= cuts(row) } == true
+    private fun tired(row: Row, index: Int) = row.trouble[index]?.let { it.tries >= tries(row) || it.cuts >= cuts(row) } == true
+    private fun tries(row: Row) = if (row.asideFor > 0) rules.tries / 2 else rules.tries
     /** Fewer once it has stepped aside for that, because every cut costs data. */
     private fun cuts(row: Row) = if (row.asideFor > 0) rules.cuts / 4 else rules.cuts
     private fun dead(source: String) = (lineTrouble[source] ?: 0) >= 3
 
     private fun launch(id: String, row: Row, index: Int, request: suspend (arrived: (Long) -> Unit) -> Any) {
         val from = row.label.source
-        val f = Flight(id, from, index, clock.running(), net.value.metered && row.lane == Lane.NEXT_UP && !row.onMobile)
+        val f = Flight(id, from, index, clock.running(), counts(row))
         nextRequest[from] = clock.running() + (1000 / source(from)!!.limits.requestsPerSecond.coerceAtLeast(0.001)).toLong()
         if (flights.isEmpty()) measured = clock.running()
         flights += f
@@ -555,19 +584,24 @@ class Engine(
         }
     }
 
-    private fun handle(f: Flight, reply: Any) {
+    private fun handle(f: Flight, answer: Any) {
         val row = book.rows[f.id] ?: return
+        val reply = if (answer is Reply.Body && !answer.sure && answer.bytes.isEmpty()) Reply.Line("closed before anything came") else answer
         if (reply !is Reply.Line && reply !is IOException) answered(f)
         if (reply is List<*> || reply is ArchiveRef || reply is Reply.Body || reply is Reply.Piece || reply is Reply.Whole) lastGood = clock.running()
         when (reply) {
             is List<*> -> @Suppress("UNCHECKED_CAST") listed(f.id, row, reply as List<PageRef>)
             is ArchiveRef -> archived(f.id, row, reply)
-            is Reply.Body -> body(f, row, reply.bytes, reply.sure)
+            is Reply.Body -> if (row.packed == null) body(f, row, reply.bytes, reply.sure) else refused(f, row)
             is Reply.Piece -> piece(f, row, reply)
             is Reply.Whole -> whole(f, row, reply)
-            is Reply.Changed -> otherFile(f, row)
+            is Reply.TooBig -> tooBig(f, row, reply.size)
+            is Reply.Changed -> { // it costs all that is here, so only if it says so twice
+                val t = row.trouble[f.index] ?: Trouble()
+                if (row.staged.isEmpty() || row.trouble.values.any { it.askedAgain }) otherFile(f, row) else { book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(askedAgain = true)))); pageWait[f.id to f.index] = clock.running() + backoff(0) }
+            }
             is Reply.No -> no(f, row, reply)
-            is Reply.Line -> line(f, row, reply.bytes)
+            is Reply.Line -> line(f, row, reply.bytes, reply.part?.fresh ?: 0)
             is IOException -> line(f, row, 0)
             is SourceException -> when (reply.problem) {
                 Problem.SIGN_IN -> signIn(f.source)
@@ -589,17 +623,18 @@ class Engine(
         else -> stepAside(id, Why.PAGES_GONE)
     } }
 
-    private fun listed(id: String, before: Row, refs: List<PageRef>) {
-        if (refs.isEmpty()) return if (missing(before).isEmpty() && before.list.isNotEmpty()) gone(id, before) else fail(id, Why.PAGES_GONE)
+    private fun listed(id: String, was: Row, refs: List<PageRef>) {
+        if (refs.isEmpty()) return if (missing(was).isEmpty() && was.list.isNotEmpty()) gone(id, was) else stepAside(id, Why.PAGES_GONE)
+        val before = if (was.packed == null) was else { forgetFile(id); store.drop(id); was.copy(packed = null, renew = false, list = emptyList(), staged = emptyMap(), trouble = emptyMap()) } // it used to be one file
         val row = before.copy(trouble = before.trouble - LIST)
         val wants = refs.map { Want(it.name, it.bytes, it.sha256?.lowercase(), it.width, it.height) }
         lists[id] = Listing(refs.size, clock.running(), looks = lists[id]?.looks ?: 0) { i, arrived -> fetcher.get(refs[i], arrived) }
         if (row.state == State.READY && !row.renew) {
-            if (same(manifest(id)?.pages.orEmpty().map { it.name }, wants.map { it.name }, grown = false)) { book.put(id, row.copy(list = wants)); return }
+            if (same(manifest(id)?.pages.orEmpty().map { it.name }, wants.map { it.name })) { book.put(id, row.copy(list = wants)); return }
             store.drop(id)
             book.put(id, row.copy(list = wants, staged = emptyMap(), renew = true, suspect = emptyMap())); return
         }
-        val same = same(row.list.map { it.name }, wants.map { it.name }, grown = true)
+        val same = same(row.list.map { it.name }, wants.map { it.name })
         // Pages whose name is still in the same place are good. The files of the others go when the chapter is saved.
         fun stays(i: Int) = same || row.list.getOrNull(i)?.name.let { it != null && it == wants.getOrNull(i)?.name }
         book.put(id, row.copy(list = wants, staged = row.staged.filterKeys(::stays), trouble = row.trouble.filterKeys(::stays)))
@@ -614,23 +649,41 @@ class Engine(
         }
         book.put(id, row)
         lists[id] = Listing(row.list.size, clock.running()) { index, arrived ->
-            val p = book.rows.getValue(id).packed!!
+            val now = book.rows.getValue(id); val p = now.packed!!; val have = parts[id to index]; val done = have?.bytes?.size ?: 0
+            // The longest file that may come in one go: its pages need as much room again, and reading ahead has to keep to the limit of the day.
+            val most = minOf(Int.MAX_VALUE.toLong(), (disk.free() - rules.spareDisk) / 2, if (counts(now)) settings.value.mobileBytesPerDay - mobileToday() else Long.MAX_VALUE).coerceAtLeast(0)
             store.startZip(id)
-            fetcher.piece(ref, index.toLong() * rules.piece, if (p.whole) null else rules.piece, p.tag, arrived) { at, bytes, count ->
+            val reply = fetcher.piece(ref, index.toLong() * rules.piece + done, if (p.whole) null else rules.piece - done, p.tag ?: have?.tag, arrived, most) { at, bytes, count ->
                 try { disk.writeAt(store.zip(id), at, bytes, count) } catch (e: IOException) { zipFailed = true; throw e }
             }
+            val new = reply as? Reply.Piece ?: (reply as? Reply.Line)?.part ?: return@Listing reply
+            if (have != null && (new.size != have.size || new.tag != null && new.tag != have.tag)) { parts -= id to index; return@Listing Reply.Changed }
+            val all = if (have == null) new else Reply.Piece(have.bytes + new.bytes, new.size, have.tag, new.fresh)
+            if (reply is Reply.Piece) { parts -= id to index; all } else { parts[id to index] = all; reply }
         }
     }
 
+    /** The good beginnings of pieces that were cut. The next request goes on behind them. In memory, so only a few. */
+    private val parts = object : LinkedHashMap<Pair<String, Int>, Reply.Piece>() { override fun removeEldestEntry(eldest: Map.Entry<Pair<String, Int>, Reply.Piece>) = size > 4 }
+    /** What is known in memory about the file of a chapter. */
+    private fun forgetFile(id: String) { if (box?.first == id) shut(); parts.keys.removeAll { it.first == id } }
+
+    /** All of it at once would be more than there is room for, or than the day's limit allows. Now that its size is known, it waits for that. */
+    private fun tooBig(f: Flight, row: Row, size: Long) {
+        if (f.counts) addMobile(f.arrived)
+        if (size > Int.MAX_VALUE) stepAside(f.id, Why.FILE_DAMAGED, rules.asideLongest * 7) else row.packed?.let { book.put(f.id, row.copy(packed = it.copy(size = size, changes = 2))) }
+    }
+
     private fun piece(f: Flight, row: Row, r: Reply.Piece) {
-        if (f.counts) addMobile(r.bytes.size.toLong())
+        if (f.counts) addMobile(r.fresh.toLong())
         val packed = row.packed ?: return
-        if (packed.size >= 0 && (r.size != packed.size || r.tag != packed.tag)) return otherFile(f, row)
+        if (packed.size >= 0 && (r.size != packed.size || r.tag != null && r.tag != packed.tag)) return otherFile(f, row) // some leave out the mark if it is still the same
         if (f.index == 0 && r.bytes.firstOrNull() == '<'.code.toByte()) return refused(f, row) // a sign-in page
-        ok(f); paced(f, r.bytes.size)
+        ok(f); paced(f, r.fresh)
         if (packed.size < 0) {
+            if (packed.useless != null && packed.useless == "${r.size} ${r.tag}") { land(f.id); damagedFile(f.id, row.copy(packed = packed.copy(size = r.size, tag = r.tag))); return }
             val pieces = ((r.size + rules.piece - 1) / rules.piece).toInt()
-            book.put(f.id, row.copy(packed = packed.copy(size = r.size, tag = r.tag), list = List(pieces) { Want() }))
+            book.put(f.id, book.rows.getValue(f.id).copy(packed = packed.copy(size = r.size, tag = r.tag), list = List(pieces) { Want() }))
             lists[f.id]?.let { l -> lists[f.id] = Listing(pieces, l.at, l.landed, l.looks, l.stale, l.fetch) }
         }
         try { store.stagePiece(f.id, f.index, r.bytes); book.jot("progress", clock.wall().toString()); written(f.id) } catch (_: IOException) { diskTrouble(f.id) }
@@ -640,15 +693,17 @@ class Engine(
     private fun whole(f: Flight, row: Row, r: Reply.Whole) {
         if (f.counts) addMobile(r.size)
         val packed = row.packed ?: return
+        // Something small that is no ZIP is an odd answer, such as a picture that says "not available". A damaged file would have to wait much longer.
+        try { if (r.size <= rules.piece && disk.readAt(store.zip(f.id), 0, minOf(2, r.size.toInt()))?.contentEquals(ZIP_MARK) != true) { if (row.staged.isEmpty()) store.drop(f.id); return refused(f, row) } } catch (_: IOException) { return diskTrouble(f.id) }
         ok(f); paced(f, r.size.toInt())
-        book.put(f.id, row.copy(packed = packed.copy(size = r.size), list = listOf(Want()), staged = mapOf(0 to Page(Store.ZIP, r.size.toInt(), r.sha256))))
+        book.put(f.id, book.rows.getValue(f.id).copy(packed = packed.copy(size = r.size), list = listOf(Want()), staged = mapOf(0 to Page(Store.ZIP, r.size.toInt(), r.sha256))))
         lists[f.id]?.let { l -> lists[f.id] = Listing(1, l.at, fetch = l.fetch) }
     }
 
     /** Pieces of two versions make no file, so start again. */
     private fun otherFile(f: Flight, row: Row) {
-        land(f.id); store.drop(f.id); lists -= f.id
-        refused(f, row.copy(packed = Packed(changes = (row.packed?.changes ?: 0) + 1, damaged = row.packed?.damaged ?: 0), list = listOf(Want()), staged = emptyMap()))
+        land(f.id); forgetFile(f.id); store.drop(f.id); lists -= f.id
+        refused(f, row.copy(packed = Packed(changes = (row.packed?.changes ?: 0) + 1, damaged = row.packed?.damaged ?: 0, useless = row.packed?.useless), list = listOf(Want()), staged = emptyMap()))
     }
 
     /** Set on the network thread: the disk failed, not the line. */
@@ -662,35 +717,47 @@ class Engine(
         try { if (check(id)) return Again } catch (_: IOException) { diskTrouble(id); return Hold(diskWait) }
         val index = row.list.indices.firstOrNull { it !in row.staged }
         if (index == null) {
-            val damaged = row.staged.count { it.value.file == null }
+            val damaged = row.staged.count { it.value.flaw == Flaw.GONE }
             if (damaged == 0 || damaged <= rules.gaps && damaged < row.list.size && row.packed!!.damaged > 0) { shut(); return finish(id, row, null) }
             return damagedFile(id, row)
         }
-        if (!store.hasZip(id)) { shut(); store.drop(id); book.put(id, row.copy(packed = Packed(damaged = row.packed!!.damaged), list = listOf(Want()), staged = emptyMap())); return Again }
+        if (!store.hasZip(id)) { forgetFile(id); store.drop(id); book.put(id, row.copy(packed = Packed(damaged = row.packed!!.damaged), list = listOf(Want()), staged = emptyMap())); return Again }
         lastGood = clock.running()
-        val bytes = try { opened(id).read(index) } catch (_: IOException) { shut(); diskTrouble(id); return Hold(diskWait) } catch (_: Exception) { return damagedFile(id, row) }
-        val check = bytes?.let(ImageCheck::check)
-        val name = row.list[index].name
+        val name = row.list[index].name; var tooLarge = false
+        val bytes = try { opened(id).read(index) } catch (_: OutOfMemoryError) { tooLarge = true; null } catch (_: IOException) {
+            shut(); if ((diskFails[id] ?: 0) >= 2) { diskFails -= id; return damagedFile(id, row) } // a bad spot under the file, so put it somewhere else
+            diskTrouble(id); return Hold(diskWait)
+        } catch (_: Exception) { return damagedFile(id, row) }
+        val again = index % 20 != 19 // a page can be taken out again, so the database need not hear of every one
         try {
-            if (check is Check.Whole) store.stage(id, index, check.format, bytes, Page(null, bytes.size, sha256(bytes), check.width, check.height, name, if (shows(bytes)) null else Flaw.CANNOT_SHOW))
-            else store.note(id, index, Page(null, name = name, flaw = Flaw.GONE))
+            if (bytes == null) store.note(id, index, Page(null, name = name, flaw = if (tooLarge) Flaw.CANNOT_SHOW else Flaw.GONE), again)
+            else { // The file's own checksum was right, so this is what the source has, odd or not.
+                val check = ImageCheck.check(bytes); val whole = check as? Check.Whole; val format = whole?.format ?: ImageCheck.sniff(bytes)
+                val flaw = if (whole == null && format != null) Flaw.DAMAGED else if (shows(bytes)) null else Flaw.CANNOT_SHOW
+                store.stage(id, index, format ?: "bin", bytes, Page(null, bytes.size, sha256(bytes), whole?.width ?: 0, whole?.height ?: 0, name, flaw), again)
+            }
         } catch (_: IOException) { diskTrouble(id); return Hold(diskWait) }
+        written(id)
         return Hold(clock.running())
     }
 
-    /** Fetched and damaged. Once more in an hour, in case it happened on the way. After that a few bad pages are accepted, and a hopeless file is tried once a day. */
+    /**
+     * Fetched and damaged. Once more in an hour, in case it happened on the way. After that a few bad pages are accepted, and a hopeless file
+     * is looked at again after a day, two, four, and then once a week. One piece is enough for that if the server marks its files.
+     */
     private fun damagedFile(id: String, row: Row): Step {
-        shut(); store.drop(id); val times = row.packed!!.damaged + 1
-        book.put(id, row.copy(packed = Packed(damaged = times), list = listOf(Want()), staged = emptyMap()))
-        stepAside(id, Why.FILE_DAMAGED, if (times > 1) rules.asideLongest else 0)
+        forgetFile(id); store.drop(id); val p = row.packed!!; val times = p.damaged + 1
+        val changes = if (p.tag == null) 2 else 0 // without a mark, the pieces may have come from several files
+        book.put(id, row.copy(packed = Packed(changes = changes, damaged = times, useless = if (times > 1 && p.tag != null) "${p.size} ${p.tag}" else null), list = listOf(Want()), staged = emptyMap()))
+        stepAside(id, Why.FILE_DAMAGED, if (times > 1) rules.asideLongest * (1 shl (times - 2).coerceAtMost(3)).coerceAtMost(7) else 0)
         return Again
     }
 
-    /** Whether page numbers still mean the same pages. Pages added at the end leave the rest where it was. */
-    private fun same(old: List<String?>, new: List<String?>, grown: Boolean): Boolean = when {
+    /** Whether page numbers still mean the same pages. */
+    private fun same(old: List<String?>, new: List<String?>): Boolean = when {
         old.isEmpty() -> true
         old.any { it == null } || new.any { it == null } -> old.size == new.size
-        else -> old == if (grown) new.take(old.size) else new
+        else -> old == new
     }
 
     private fun body(f: Flight, row: Row, bytes: ByteArray, sure: Boolean) {
@@ -732,6 +799,11 @@ class Engine(
         if (frozen) return
         val now = clock.running(); val took = now - f.since
         if (took > rules.slowPage) atOnce = 1 else if (took < rules.quickPage) atOnce = rules.atOnce
+        measure(bytes)
+    }
+
+    private fun measure(bytes: Int) {
+        val now = clock.running()
         val part = now - measured; val old = 0.5.pow(part / 60_000.0); measured = now
         paceBytes = paceBytes * old + bytes; paceTime = paceTime * old + part
     }
@@ -790,9 +862,10 @@ class Engine(
         if (inARow.any { it.first != f.id }) inARow.clear()
         if (inARow.isEmpty()) refusedSince[f.source] = clock.running()
         inARow += f.id to f.index
-        if (inARow.size < rules.inARow) return
+        val known = f.id in blamed || (book.sources[f.source]?.blockedFor ?: 0) > 0 // it was like this before the last pause, so a few are enough to tell
+        if (inARow.size < if (known) rules.inARow / 2 + 1 else rules.inARow) return
         // A server that restarts needs a moment. Slow down and see whether it lasts.
-        if (clock.running() - refusedSince.getValue(f.source) < rules.busyFirst) { nextRequest[f.source] = clock.running() + rules.busyFirst / 4; return }
+        if (!known && clock.running() - refusedSince.getValue(f.source) < rules.busyFirst) { nextRequest[f.source] = clock.running() + rules.busyFirst / 4; return }
         fail(f.id, why)
     }
 
@@ -802,37 +875,48 @@ class Engine(
     /** The chapter steps aside. If the one before it did too, with nothing good in between, it is the source that has a problem. */
     private fun fail(id: String, why: Why, atLeast: Long = 0) {
         val from = book.rows.getValue(id).label.source
-        land(id); stepAside(id, why, atLeast); refusedInARow -= from
+        stepAside(id, why, atLeast, all = true); refusedInARow -= from; blamed += id
         val last = chapterAtFault.put(from, id)
         if (last == null || last == id) return
         chapterAtFault -= from
         val was = book.sources[from]?.blockedFor ?: 0
-        val pause = if (was == 0L) rules.pauseFirst else (was * 2).coerceAtMost(rules.pauseLongest)
+        val pause = longer(was)
         for (x in listOf(last, id)) book.rows[x]?.let { book.put(x, it.copy(asideFor = 0)) } // not their fault, so the next time is a first time again
-        block(from, pause)
+        block(from, pause, if (why == Why.LINE_TOO_BAD) why else Why.SERVER_BUSY)
     }
 
-    /** Never shorter than what the server has asked for before. */
-    private fun block(from: String, pause: Long) = book.put(from, SourceRow(maxOf(clock.wall() + pause, book.sources[from]?.blockedUntil ?: 0), pause, Why.SERVER_BUSY))
+    /** Pauses for a server in trouble grow slowly: about a fifth of the time it has lasted, so that little is lost when it is back. */
+    private fun longer(pause: Long) = (pause * 5 / 4).coerceIn(rules.pauseFirst, rules.pauseLongest)
 
-    /** The line failed, not the server. Wait a little and start the page again; nothing is used up. */
-    private fun line(f: Flight, row: Row, arrived: Long) {
+    /** Never shorter than what the server has asked for before. */
+    private fun block(from: String, pause: Long, why: Why = Why.SERVER_BUSY) {
+        val longest = maxOf(pause, book.sources[from]?.let { minOf(it.blockedUntil - clock.wall(), it.blockedFor) } ?: 0)
+        book.put(from, SourceRow(clock.wall() + longest, longest, why))
+    }
+
+    /** The line failed, not the server. Wait a little and start the page again; nothing is used up. [kept] bytes need not be fetched again. */
+    private fun line(f: Flight, row: Row, arrived: Long, kept: Int = 0) {
         if (f.counts) addMobile(arrived)
         if (zipFailed) { zipFailed = false; return diskTrouble(f.id) }
         val n = if (arrived > 0) 1 else (lineTrouble[f.source] ?: 0) + 1; lineTrouble[f.source] = n
         if (arrived > 0) { silent -= f.id; if (clock.running() - f.since > rules.slowPage) atOnce = 1 } // two at once may be too much for it
+        measure(kept); if (kept > 0) lastGood = clock.running()
         val t = row.trouble[f.index] ?: Trouble()
         lineWait[f.source] = clock.running() + backoff(if (arrived > 0) t.cuts / 4 else n - 1)
-        if (arrived == 0L) { if (silent.merge(f.id, 1, Int::plus)!! >= rules.silences) skipped += f.id; return }
-        book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(cuts = t.cuts + 1))))
-        if (cutInARow.merge(f.id, 1, Int::plus)!! >= if (row.asideFor > 0) rules.cuts / 2 else rules.cuts) stepAside(f.id, Why.LINE_TOO_BAD) // every cut costs data
+        if (arrived == 0L) { if (silent.merge(f.id, 1, Int::plus)!! >= rules.silences) { skipped += f.id; skippedAt[f.source] = clock.running() }; return }
+        if (kept >= rules.piece / 64) return // it gets there, if slowly
+        // Every cut costs data, and with a file that comes in one go it can be a lot.
+        val inOneGo = row.packed != null && arrived > rules.piece; val weight = if (inOneGo) 1 + (arrived / rules.cutWeighs).toInt() else 1
+        book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(cuts = t.cuts + weight))))
+        if (cutInARow.merge(f.id, weight, Int::plus)!! >= if (inOneGo) cuts(row) else if (row.asideFor > 0) rules.cuts / 2 else rules.cuts) fail(f.id, Why.LINE_TOO_BAD, if (inOneGo) (row.asideFor * 2).coerceAtMost(rules.asideLongest) else 0)
     }
 
     /** The line works, whatever the answer was. */
     private fun answered(f: Flight) {
         lineTrouble -= f.source; lineWait -= f.source; doubted -= f.id; skipped -= f.id
+        // Page lists often come from another server than the pages, so they say nothing about a chapter that has its list.
         val shared = (silent.remove(f.id) ?: 0) > 0 // this one was silent too, so it was the line
-        for (id in skipped.toList()) if (id != f.id && book.rows[id]?.label?.source == f.source) {
+        for (id in skipped.toList()) if (id != f.id && (f.index != LIST || id !in lists) && book.rows[id]?.label?.source == f.source) {
             skipped -= id; silent -= id
             if (shared) doubted -= id else if (!doubted.add(id)) { doubted -= id; stepAside(id, Why.LINE_TOO_BAD) }
         }
@@ -840,7 +924,8 @@ class Engine(
 
     /** A good page. A page list does not count: a source can hand out fine lists and no pages. */
     private fun ok(f: Flight) {
-        refusedInARow -= f.source; chapterAtFault -= f.source; cutInARow -= f.id
+        refusedInARow -= f.source; chapterAtFault -= f.source; cutInARow -= f.id; blamed -= f.id
+        book.rows[f.id]?.let { if (it.asideFor > 0) book.put(f.id, it.copy(asideFor = 0)) }
         val began = clock.wall() - (clock.running() - f.since) // a page asked for before the pause says nothing about it
         book.sources[f.source]?.let { if (it.blockedFor > 0 && it.blockedUntil <= began) book.put(f.source, SourceRow()) }
     }
@@ -854,9 +939,11 @@ class Engine(
     }
 
     /** Lets the queue go on without this chapter: an hour at first, then longer each time, up to a day. For a bad line ten minutes at first, and then never more than an hour. */
-    private fun stepAside(id: String, why: Why, atLeast: Long = 0) {
+    private fun stepAside(id: String, why: Why, atLeast: Long = 0, all: Boolean = false) {
         val row = book.rows.getValue(id)
         val pause = maxOf(atLeast, when {
+            why == Why.PAGE_REFUSED && all -> longer(row.asideFor) // every page of it, so it may well be the server
+            why == Why.PAGE_REFUSED && row.asideFor == 0L -> rules.pauseFirst
             why == Why.LINE_TOO_BAD -> if (row.asideFor == 0L) rules.pauseFirst * 2 else rules.asideFirst
             else -> (row.asideFor * 2).coerceIn(rules.asideFirst, rules.asideLongest)
         })
@@ -871,7 +958,8 @@ class Engine(
 
     private fun finish(id: String, row: Row, listing: Listing?): Step {
         if (row.packed?.here == false) {
-            val names = try { opened(id).pages } catch (_: IOException) { diskTrouble(id); return Hold(diskWait) } catch (_: Exception) { return damagedFile(id, row) }
+            val names = try { opened(id).pages } catch (_: IOException) { shut(); diskTrouble(id); return Hold(diskWait) } catch (_: Exception) { emptyList() } catch (_: OutOfMemoryError) { emptyList() }
+            if (names.isEmpty()) return damagedFile(id, row)
             try { store.unpackFrom(id, names) } catch (_: IOException) { diskTrouble(id); return Hold(diskWait) }
             lists -= id; return Again
         }
@@ -911,11 +999,12 @@ class Engine(
         _chapters.value = book.rows.filterValues { it.state != State.DELETED }.entries.associate { (id, r) ->
             val w = if (hosts == 0 || id in active || !r.needsWork) null else waiting[id] ?: barrier(r)?.let { it to null } ?: r.why?.let { it to r.asideUntil }
                 ?: book.sources[r.label.source]?.takeIf { it.why == Why.SIGN_IN || it.blockedUntil > clock.wall() }?.let { (it.why ?: Why.SERVER_BUSY) to if (it.why == Why.SIGN_IN) null else it.blockedUntil }
-            val whole = r.state == State.READY
+            val whole = r.state == State.READY; val file = r.packed?.takeIf { !whole && !it.here }
+            fun pieces(bytes: Long) = ((bytes + rules.piece - 1) / rules.piece).toInt()
             r.label.key to Status(
                 r.label, r.state,
-                done = if (whole) r.pages - r.gaps else r.staged.count { it.value.file != null },
-                total = if (whole) r.pages else r.list.size, inMegabytes = !whole && r.packed?.here == false,
+                done = if (whole) r.pages - r.gaps else if (file != null) pieces(r.staged.values.sumOf { it.bytes.toLong() } + (flights.firstOrNull { it.id == id }?.arrived?.takeIf { it > rules.piece } ?: 0)) else r.staged.count { it.value.file != null },
+                total = if (whole) r.pages else if (file != null) pieces(file.size.coerceAtLeast(0)) else r.list.size, inMegabytes = file != null,
                 active = id in active, why = w?.first ?: r.why, until = if (w != null) w.second else r.asideUntil.takeIf { it > 0 },
                 bytes = if (whole) r.bytes else r.staged.values.sumOf { it.bytes.toLong() },
                 gaps = r.gaps, flawed = r.flawed, toFix = r.fix.size, lane = r.lane, place = r.place,
@@ -929,5 +1018,5 @@ class Engine(
         _pace.value = Pace(if (paceTime > 0) (paceBytes * 1000 / paceTime).toLong() else 0, left.toInt(), bytes.toLong(), book.note("progress")?.toLongOrNull() ?: 0)
     }
 
-    private companion object { const val LIST = -1; const val LATER = 1_000_000L }
+    private companion object { const val LIST = -1; const val LATER = 1_000_000L; val ZIP_MARK = "PK".toByteArray() }
 }

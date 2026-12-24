@@ -20,9 +20,9 @@ fun timeWords(ms: Long): String {
 
 fun countWords(count: Int, one: String, many: String = "${one}s"): String = if (count == 1) "1 $one" else "$count $many"
 
-/** "31 of 48 pages", or nothing as long as nobody knows how many there are. */
+/** "31 of 48 pages", or nothing as long as nobody knows how many there are. A file whose size its source doesn't say has "12 MB". */
 fun Status.pageWords(): String? = when {
-    total == 0 -> null
+    total == 0 -> if (inMegabytes && done > 0) "$done MB" else null
     inMegabytes -> "$done of $total MB"
     else -> "$done of $total pages"
 }

@@ -53,4 +53,28 @@ class ImageCheckTest {
         val rnd = Random(7); val heads = whole.values.map { it.copyOf(minOf(40, it.size)) }
         repeat(20_000) { ImageCheck.check(heads[it % heads.size].copyOf(rnd.nextInt(4, 41)) + rnd.nextBytes(rnd.nextInt(200))) }
     }
+
+    private val jpeg = Pictures.jpeg(page); private val gif = Pictures.encode(page, "gif"); private val avif = Pictures.avif()
+    private fun le(n: Int, bytes: Int = 4) = ByteArray(bytes) { (n shr (8 * it)).toByte() }
+    private fun ByteArray.find(s: String, from: Int = 0) = (from until size - s.length).first { i -> s.indices.all { this[i + it].toInt() and 255 == s[it].code } }
+    private fun webp(vararg chunks: Pair<String, ByteArray>): ByteArray { val body = "WEBP".toByteArray() + chunks.map { (t, d) -> t.toByteArray() + le(d.size) + d + ByteArray(d.size % 2) }.fold(ByteArray(0), ByteArray::plus); return "RIFF".toByteArray() + le(body.size) + body }
+    private val big = ByteArray(4) + le(799, 3) + le(1199, 3)
+
+    @Test fun `a frame without a picture in it is no page`() {
+        val scan = jpeg.find("\u00FF\u00DA"); val png = Pictures.png(1); val data = png.find("IDAT") - 4; val end = png.find("IEND") - 4
+        val empty = mapOf("jpeg" to jpeg.copyOf(scan) + byteArrayOf(-1, 0xD9.toByte()), "png" to png.copyOf(data) + png.copyOfRange(end, png.size), "gif" to gif.copyOf(13).also { it[10] = 0 } + byteArrayOf(0x3B), "webp" to webp("VP8X" to big, "EXIF" to ByteArray(8)))
+        for ((name, b) in empty) assertIs<Check.Corrupt>(ImageCheck.check(b), name)
+    }
+
+    @Test fun `less common pictures pass too`() {
+        val scan = jpeg.find("\u00FF\u00DA"); val stuffed = jpeg.find("\u00FF\u0000", scan)
+        assertIs<Check.Whole>(ImageCheck.check(jpeg.copyOf(scan) + byteArrayOf(-1, -1) + jpeg.copyOfRange(scan, jpeg.size)), "jpeg with filling before a marker")
+        assertIs<Check.Whole>(ImageCheck.check(jpeg.copyOf(stuffed) + byteArrayOf(-1) + jpeg.copyOfRange(stuffed, jpeg.size)), "jpeg with filling in the data")
+        val image = gif.find("\u002C\u0000\u0000\u0000\u0000") + 9; assertIs<Check.Whole>(ImageCheck.check(gif.copyOf(image) + byteArrayOf(0x87.toByte()) + ByteArray(768) + gif.copyOfRange(image + 1, gif.size)), "gif whose picture has its own colours")
+        val moving = assertIs<Check.Whole>(ImageCheck.check(webp("VP8X" to big, "ANIM" to ByteArray(6), "ANMF" to ByteArray(300))), "moving webp"); assertEquals(800 to 1200, moving.width to moving.height)
+        for ((brand, format) in mapOf("avis" to "avif", "mif1" to "avif", "heix" to "heic", "hevc" to "heic", "msf1" to "heic")) assertEquals(format, assertIs<Check.Whole>(ImageCheck.check(avif.copyOf().also { brand.toByteArray().copyInto(it, 8) }), brand).format)
+        val data = avif.find("mdat") - 4
+        assertIs<Check.Whole>(ImageCheck.check(avif.copyOf().also { ByteArray(4).copyInto(it, data) }), "avif whose data runs to the end")
+        assertIs<Check.Whole>(ImageCheck.check(avif.copyOf(data) + byteArrayOf(0, 0, 0, 1) + "mdat".toByteArray() + byteArrayOf(0, 0, 0, 0) + java.nio.ByteBuffer.allocate(4).putInt(916).array() + avif.copyOfRange(data + 8, avif.size)), "avif with a long length")
+    }
 }

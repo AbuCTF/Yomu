@@ -228,4 +228,4 @@ class HostTest {
     }
 }
 
-abstract class PagesOnly : Fetcher { override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, write: (at: Long, bytes: ByteArray, count: Int) -> Unit): Reply = error("no archives here") }
+abstract class PagesOnly : Fetcher { override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, most: Long, write: (at: Long, bytes: ByteArray, count: Int) -> Unit): Reply = error("no archives here") }

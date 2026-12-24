@@ -27,6 +27,12 @@ class StorageTest {
         e.add(all); delay(3 * DAY)
         assertEquals(listOf(null, null, null), all.map { r.wrong(e, it) }, "pages fetched: ${r.fetched.groupingBy { it.what }.eachCount()}, rest ${e.rest.value}")
     }
+    @Test fun `a failed flush at the very first start does not cost the library`() { for (fails in 1..3) rig { s ->
+        val r = s.r; val all = (1..3).map { r.source.chapter("$it", 5) }; var e = r.engine(); val h = host(e); var n = 0
+        s.disk.before = { op, p -> if (op == "syncDir" && p == "" && n++ < fails) throw IOException("EIO") }
+        e.add(all); delay(3 * DAY); assertEquals(listOf(null, null, null), all.map { r.wrong(e, it) })
+        s.world.dead = true; h.cancelAndJoin(); s.world.crash(Loss.POWER); r.boot++; e = r.engine(); e.start(); assertEquals(listOf(null, null, null), all.map { r.wrong(e, it) })
+    } }
     @Test fun `a failed database write after the move into the library costs nothing`() = rig { s ->
         val r = s.r; val all = (1..3).map { r.source.chapter("$it", 5) }; val e = r.engine(); host(e); var once = true
         s.ledger.before = { if (once && it.values.any { v -> v != null && "READY" in v }) { once = false; throw IOException("database or disk is full") } }

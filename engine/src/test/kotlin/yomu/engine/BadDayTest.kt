@@ -1,5 +1,13 @@
 package yomu.engine
 
+import java.io.IOException
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -9,14 +17,6 @@ import kotlinx.coroutines.test.runTest
 import yomu.source.Limits
 import yomu.source.Problem
 import yomu.source.SourceException
-import java.io.IOException
-import kotlin.random.Random
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.minutes
 
 /** Days on which something goes wrong for a while. Each of these once cost hours, a page or a lot of mobile data. */
 class BadDayTest {
@@ -210,4 +210,84 @@ class BadDayTest {
         val c = r.source.chapter("1", 5); val e = r.engine(); host(e); var n = 0; r.line = { when (++n) { 1 -> { delay(100); Reply.No(429, 2 * HOUR) }; 2 -> { delay(200); Reply.No(401) }; 3 -> Reply.No(401); else -> null } }
         e.add(listOf(c)); delay(MINUTE); e.signedIn("s"); delay(HOUR); assertTrue(n <= 3); assertEquals(Why.SERVER_BUSY, e.why(c)); r.until(3 * HOUR) { e.why(c) == Why.SIGN_IN || e.state(c) == State.READY }; e.signedIn("s"); r.until(3 * HOUR) { e.state(c) == State.READY }
     }
+
+    @Test fun `a server that works five minutes and refuses for twenty`() { val t = (0..24 step 4).map { phase -> var out = 0L; rig { r ->
+        val c = r.add("web", Limits(1.0, 2)).chapter("1", 40); val e = r.engine(); host(e); r.line = { if ((r.now + phase * MINUTE) % (25 * MINUTE) < 5 * MINUTE) null else Reply.No(502) }
+        e.add(listOf(c)); r.until(20 * DAY) { e.state(c) == State.READY }; out = r.now / MINUTE }; out }
+        assertTrue(t.all { it < 100 }, "a chapter that needs 1 minute took $t minutes") }
+
+    @Test fun `a server that refuses for 90 seconds does not cost an hour`() = rig { r ->
+        val c = r.add("web", Limits()).chapter("1", 30); val e = r.engine(); host(e); e.open(c); r.until { e.chapters.value[c.key]!!.done >= 5 }
+        val from = r.now; r.line = { if (r.now - from < 90 * SECOND) Reply.No(502) else null }; r.until(DAY) { e.state(c) == State.READY }
+        assertTrue(r.now - from < 15 * MINUTE, "the open chapter was whole after ${(r.now - from) / MINUTE} min") }
+
+    @Test fun `a server that refuses two of three requests`() { val t = (1..9).map { seed -> var out = 0L; rig { r ->
+        val c = r.add("web", Limits(1.0, 2)).chapter("1", 50); val rnd = Random(seed); val e = r.engine(); host(e); r.line = { if (rnd.nextInt(3) > 0) Reply.No(500) else null }
+        e.add(listOf(c)); r.until(9 * DAY) { e.state(c) == State.READY }; out = r.now / MINUTE }; out }
+        assertTrue(t.sorted()[4] < 30, "50 pages, 3 minutes of requests, took $t minutes") }
+
+    @Test fun `a source whose pages are always cut leaves the others their turn`() = rig { r ->
+        val a = r.add("a", Limits(1.0, 2)); val cut = (1..10).map { a.chapter("$it", 20) }; val good = (1..3).map { r.source.chapter("$it", 5) }; val e = r.engine(); host(e); var bytes = 0L
+        r.line = { if (it.source == "a") { delay(MINUTE); bytes += 120_000; Reply.Line("closed", 120_000) } else null } // 2 KB/s, and that server closes after a minute
+        e.add(cut + good); delay(5 * DAY); assertEquals(15, good.sumOf { e.chapters.value[it.key]!!.done }, "pages of the other source in five days, ${bytes / 1_000_000} MB used for nothing") }
+
+    @Test fun `chapters without pages do not close their source`() = rig { r ->
+        val empty = (1..8).map { r.source.chapter("e$it", 0) }; val good = r.source.chapter("good", 5); val e = r.engine(); host(e)
+        e.add(empty + good); delay(20 * DAY); assertEquals(State.READY, e.state(good), "after 20 days, ${e.why(good)}, ${r.source.asked.count { it.second == "good" }} requests for it, ${r.source.asked.size} for the others") }
+
+    @Test fun `chapters that are always refused do not close their source for ever`() = rig { r ->
+        val bad = (1..8).map { r.source.chapter("b$it", 8) }; val good = r.source.chapter("good", 5); val e = r.engine(); host(e); r.line = { if (it.chapter != "good") Reply.No(500) else null }
+        e.add(bad + good); delay(20 * DAY); assertEquals(State.READY, e.state(good), "after 20 days, ${e.why(good)}, ${r.source.asked.count { it.second == "good" }} requests for it, ${r.source.asked.size + r.fetched.size} for the others") }
+
+    @Test fun `two chapters with one bad page each do not close the source`() { val t = ArrayList<Long>(); val rnd = Random(4); rig { r ->
+        val bad = (1..2).map { r.source.chapter("$it", 5) }; val e = r.engine(); host(e); r.line = { if (!it.chapter.startsWith("new") && it.page == 2) Reply.No(500) else null }; e.add(bad)
+        repeat(20) { i -> delay(6 * HOUR + rnd.nextLong(2 * HOUR)); val n = r.source.chapter("new$i", 5); val at = r.now; e.open(n); r.until(DAY) { e.state(n) == State.READY }; t += (r.now - at) / MINUTE; e.close(n.key) } }
+        assertTrue(t.all { it < 3 }, "minutes from opening a good chapter to having it: ${t.sorted()}") }
+
+    @Test fun `the open chapter goes on when its server is back, with another one of that server far behind`() = rig { r ->
+        val a = r.add("a", Limits(1.0, 2)); val b = r.add("b", Limits(1.0, 2)); r.bytesPerSecond = 50
+        val open = a.chapter("open", 10); val later = a.chapter("later", 5); val bulk = (1..30).map { b.chapter("$it", 20) }; var down = true
+        a.before = { if (down) throw IOException("refused") else null }; val e = r.engine(); host(e); e.add(bulk + later); e.open(open); delay(HOUR / 2); down = false; val back = r.now
+        r.until(3 * DAY) { e.state(open) == State.READY }; assertTrue(r.now - back < 15 * MINUTE, "${(r.now - back) / MINUTE} min after its server was back") }
+
+    @Test fun `signing in once is enough`() = rig { r ->
+        val c = r.source.chapter("1", 10); val e = r.engine(); host(e); var session = 1; var valid = 1; val given = HashMap<Long, Int>(); var signIns = 0
+        r.source.before = { given[r.now + 50] = session; null } // the key is in the headers of the page list
+        r.line = { g -> if (given[g.listedAt] != valid) Reply.No(401) else null }; r.bytesPerSecond = 100; e.add(listOf(c)); r.until { e.chapters.value[c.key]!!.done >= 3 }; valid = 2
+        while (signIns < 20) { r.until(HOUR) { e.why(c) == Why.SIGN_IN || e.state(c) == State.READY }; if (e.state(c) == State.READY) break; delay(15 * SECOND); session = 2; signIns++; e.signedIn("s"); delay(300) }
+        assertEquals(1, signIns) }
+
+    private fun full(space: Long, size: Int) = rig {
+        val world = World(); fun used(d: World.D): Long = d.kids.values.sumOf { if (it is World.D) used(it) else (it as World.F).data.size.toLong() }
+        val r = Rig(this, world, Rules(piece = 1000, spareDisk = 10_000), disk = object : Disk by world.disk { override fun free() = space - used(world.root) }); val s = r.shelf("shelf"); val c = s.chapter("1", 10, size = size); val next = r.source.chapter("2", 3); val e = r.engine(); host(e)
+        e.add(listOf(c, next)); delay(DAY); val x = e.chapters.value[c.key]!!
+        assertEquals("READY READY", "${if (size > 5000) "READY" else e.state(c)} ${e.state(next)}", "file: ${x.done} of ${x.total} ${x.why}, ${space - used(world.root)} bytes free; next chapter: ${e.state(next)}") }
+
+    @Test fun `work comes back although several servers do not answer`() { val t = listOf(1, 3, 6).map { n -> var out = 0L; rig { r ->
+        val rnd = Random(1); val all = (1..n).map { r.add("x$it", Limits(1.0, 2)).also { s -> s.before = { delay(60_000 + rnd.nextLong(2000)); throw IOException("no answer") } }.chapter("1", 5) }
+        val e = r.engine(); e.add(all); val h = launch { e.work(MINUTE) }; while (h.isActive && r.now < 2 * DAY) delay(1000); out = r.now / MINUTE; h.cancel() }; out }
+        assertTrue(t.all { it < 30 }, "work(patience one minute) with 1, 3 and 6 dead servers came back after $t minutes") }
+
+    @Test fun `the open chapter is not the last one when the picture server was silent`() = rig { r ->
+        val w = r.add("web", Limits(1.0, 2)); val all = (1..8).map { w.chapter("$it", 30) }; val open = w.chapter("open", 60); val e = r.engine(); host(e); e.add(all); e.open(open); r.until { e.chapters.value[open.key]!!.done >= 5 }
+        var dead = false; r.line = { if (dead) { delay(30_000); Reply.Line("no answer") } else null }
+        for (i in 1..2) { dead = true; delay(20 * MINUTE); dead = false; if (i < 2) delay(5000) }; val back = r.now
+        r.until(DAY) { e.state(open) == State.READY }; assertTrue(r.now - back < 5 * MINUTE, "whole ${(r.now - back) / MINUTE} min after the server was back, after ${all.count { e.state(it) == State.READY }} of 8 others") }
+
+    @Test fun `a page that comes broken for ten minutes is looked at again in an hour`() { val t = listOf(false, true).map { first -> var out = 0L; rig { r ->
+        val c = r.source.chapter("1", 10); val e = r.engine(); host(e); var from = -1L; var n = 0
+        r.line = { g -> if (first && g.page == 9 && n++ < 20) Reply.Line("cut", 500) else if (g.page == 9) { if (from < 0) from = r.now; if (r.now - from < 10 * MINUTE) Reply.Body(r.source.chapters["1"]!![9].bytes.copyOf(500)) else null } else null }
+        e.add(listOf(c)); r.until(3 * DAY) { e.state(c) == State.READY }; out = (r.now - from) / MINUTE }; out }
+        assertTrue(t[1] <= t[0] + 10, "whole after ${t[0]} min; with 20 cuts before it: ${t[1]} min") }
+
+    @Test fun `retry goes on at once when the disk has room again`() = rig { r -> r.bytesPerSecond = 1000
+        val c = r.source.chapter("1", 6); val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.fetched.size >= 2 }; r.world.full = true; delay(3 * HOUR + 21 * MINUTE); r.world.full = false; val at = r.now
+        while (e.state(c) != State.READY) { e.retry(listOf(c.key)); e.open(c); delay(MINUTE) }; assertTrue(r.now - at < 2 * MINUTE, "whole ${(r.now - at) / MINUTE} min after there was room, with a retry every minute") }
+
+    @Test fun `a page added while downloading is not missed when the last look fails for a while`() { val t = listOf(false, true).map { cuts -> var out: String? = ""; rig { r ->
+        val c = r.source.chapter("1", 5); val e = r.engine(); host(e); var n = 0; var from = -1L
+        r.line = { g -> if (cuts && g.page == 4 && n++ < 20) { delay(1000); Reply.Line("cut", 500) } else { if (g.page == 4 && from < 0) { from = r.now; r.source.chapters["1"]!! += FakePage("late", Pictures.png(99)) }; null } }
+        r.source.before = { if (from >= 0 && r.now - from < 90 * SECOND) throw SourceException(Problem.BROKEN, "502") else null }
+        e.add(listOf(c)); delay(2 * DAY); out = r.wrong(e, c) }; out }
+        assertEquals(listOf<String?>(null, null), t, "without and with a bad line earlier") }
 }

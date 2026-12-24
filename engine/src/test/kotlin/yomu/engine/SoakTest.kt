@@ -53,7 +53,7 @@ class SoakTest {
                         4 -> Reply.Body(standIn)
                         else -> when (rnd.nextInt(12)) {
                             0 -> { delay(rnd.nextLong(70_000)); Reply.Line("cut", rnd.nextLong(5000)) }
-                            1 -> { delay(100); r.sources.getValue(g.source).chapters[g.chapter]?.getOrNull(g.page)?.let { Reply.Body(it.bytes.copyOf(rnd.nextInt(it.bytes.size))) } }
+                            1 -> { delay(100); r.sources.getValue(g.source).chapters[g.chapter]?.getOrNull(g.page)?.let { Reply.Body(it.bytes.copyOf(rnd.nextInt(it.bytes.size).let { n -> if (g.source == "shelf") n.coerceAtMost(1500) else n })) } } // in place of a file, something small
                             2 -> Reply.No(listOf(500, 403, 404).random(rnd))
                             3 -> error("a bug in the fetcher")
                             else -> null
@@ -75,7 +75,8 @@ class SoakTest {
             fun host() { hosts += launch { while (true) { try { e.work(if (rnd.nextBoolean()) Long.MAX_VALUE else 10 * MINUTE) } catch (x: IOException) { if (!failing) throw x }; delay(MINUTE) } } }
             val opened = HashSet<Label>()
             fun look() {
-                r.fetched.takeLast(300).let { l -> if (l.size == 300 && l.distinctBy { it.source + it.what }.size == 1 && l.last().at - l.first().at < DAY) bad("asks for the same page for ever: ${l.last().source} ${l.last().what}") }
+                // Once a minute is right for a server that does not answer.
+                r.fetched.takeLast(300).let { l -> if (l.size == 300 && l.distinctBy { it.source + it.what }.size == 1 && l.last().at - l.first().at < 3 * HOUR) bad("asks for the same page for ever: ${l.last().source} ${l.last().what}") }
                 // whatever is offered to the reader must be a page of that chapter, whole
                 for (l in all) if (l in opened || e.chapters.value[l.key]?.state == State.READY) for ((i, p) in e.pages(l.key).withIndex()) {
                     val bytes = p.path?.let { world.disk.read(it) } ?: continue

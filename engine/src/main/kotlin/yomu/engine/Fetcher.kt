@@ -26,11 +26,14 @@ sealed interface Reply {
     /** All the bytes the server promised. If it promised no number, [sure] is false: a cut looks like the end then. */
     class Body(val bytes: ByteArray, val sure: Boolean = true) : Reply
 
-    /** One piece of a file, which is [size] bytes long in all. */
-    class Piece(val bytes: ByteArray, val size: Long, val tag: String?) : Reply
+    /** One piece of a file, which is [size] bytes long in all. [fresh] is how much of it came with this answer. */
+    class Piece(val bytes: ByteArray, val size: Long, val tag: String?, val fresh: Int = bytes.size) : Reply
 
     /** All of a file. The bytes have been handed over already. */
     class Whole(val size: Long, val sha256: String) : Reply
+
+    /** All of a file would have come, and it is longer than was allowed. Nothing, or not much, was read. */
+    class TooBig(val size: Long) : Reply
 
     /** The file at the server is not the one the other pieces came from, or the server cannot do pieces after all. */
     data object Changed : Reply
@@ -38,8 +41,8 @@ sealed interface Reply {
     /** The server answered, but not with a page. */
     data class No(val status: Int, val retryAfterMs: Long? = null, val why: String = "HTTP $status") : Reply
 
-    /** Something went wrong on the way. [bytes] is how much had arrived: 0 means no connection, or a dead one. */
-    data class Line(val why: String, val bytes: Long = 0) : Reply
+    /** Something went wrong on the way. [bytes] is how much had arrived: 0 means no connection, or a dead one. [part] is the good beginning of a piece. */
+    data class Line(val why: String, val bytes: Long = 0, val part: Piece? = null) : Reply
 }
 
 interface Fetcher {
@@ -48,9 +51,10 @@ interface Fetcher {
 
     /**
      * Up to [count] bytes of a large file, from [at] on. A null [count] asks for all of it in one go.
-     * A server that cannot do pieces sends everything when asked for the first one. That goes to [write], as it arrives, on another thread.
+     * A server that cannot do pieces sends everything when asked for the first one. That goes to [write], as it arrives, on another thread,
+     * unless it is longer than [most].
      */
-    suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit = {}, write: (at: Long, bytes: ByteArray, count: Int) -> Unit): Reply
+    suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit = {}, most: Long = Int.MAX_VALUE.toLong(), write: (at: Long, bytes: ByteArray, count: Int) -> Unit): Reply
 }
 
 /** Tuned for a slow line: no limit on how long a page takes, only on how long nothing arrives. */
@@ -92,25 +96,29 @@ class HttpFetcher(
         if (plain.size > maxBytes) Reply.No(200, why = "too big") else Reply.Body(plain)
     }
 
-    override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, write: (Long, ByteArray, Int) -> Unit): Reply {
+    override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, most: Long, write: (Long, ByteArray, Int) -> Unit): Reply {
         val range = if (count == null) emptyMap() else mapOf("Range" to "bytes=$at-${at + count - 1}") + if (tag == null) emptyMap() else mapOf("If-Range" to tag)
         return ask(file.url, file.headers, range) { r ->
+            val packed = r.header("Content-Encoding").equals("gzip", true)
             when (r.code) {
                 206 -> {
-                    val (from, size) = RANGE.matchEntire(r.header("Content-Range").orEmpty())?.destructured?.let { (a, b) -> a.toLongOrNull() to b.toLongOrNull() } ?: (null to null)
-                    if (from != at || size == null || count == null) return@ask Reply.Changed
+                    val (from, to, size) = RANGE.matchEntire(r.header("Content-Range").orEmpty())?.destructured?.toList()?.map { it.toLongOrNull() } ?: listOf(null, null, null)
+                    // Another place, or more or less than was asked for: this server does not do pieces in a way that can be relied on.
+                    if (count == null || packed || from != at || size == null || to != minOf(at + count, size) - 1) return@ask Reply.Changed
                     val out = ByteArrayOutputStream(count)
-                    drain(r, count.toLong(), arrived) { b, n -> out.write(b, 0, n) }?.let { return@ask it }
-                    if (out.size().toLong() != minOf(count.toLong(), size - at)) Reply.Line("a short piece", out.size().toLong())
-                    else Reply.Piece(out.toByteArray(), size, r.header("ETag")?.takeIf { !it.startsWith("W/") } ?: r.header("Last-Modified"))
+                    val short = drain(r, count.toLong(), arrived) { b, n -> out.write(b, 0, n) }
+                    val piece = Reply.Piece(out.toByteArray(), size, listOf("ETag", "Last-Modified").firstNotNullOfOrNull { h -> r.header(h)?.takeIf { v -> !v.startsWith("W/") && v.all { it in ' '..'~' } } }) // others cannot be sent back
+                    if (piece.fresh.toLong() == to + 1 - at) piece else short as? Reply.No ?: Reply.Line((short as? Reply.Line)?.why ?: "a short piece", piece.fresh.toLong(), piece)
                 }
                 200 -> {
-                    if (at > 0) return@ask Reply.Changed
                     if (r.body.contentType()?.type == "text") return@ask Reply.No(200, why = "a web page")
+                    if (at > 0) return@ask Reply.Changed
+                    if (r.body.contentLength() > most) return@ask Reply.TooBig(r.body.contentLength())
                     val sha = MessageDigest.getInstance("SHA-256"); var n = 0L
-                    drain(r, Int.MAX_VALUE.toLong(), arrived) { b, count -> write(n, b, count); sha.update(b, 0, count); n += count } ?: Reply.Whole(n, hex(sha.digest()))
+                    val short = drain(r, most, arrived, packed) { b, count -> write(n, b, count); sha.update(b, 0, count); n += count }
+                    if (short is Reply.No) Reply.TooBig(most + 1) else short ?: Reply.Whole(n, hex(sha.digest()))
                 }
-                416 -> if (at > 0) Reply.Changed else no(r)
+                416 -> Reply.Changed
                 else -> no(r)
             }
         }
@@ -140,10 +148,10 @@ class HttpFetcher(
     private fun no(r: Response) = Reply.No(r.code, retryAfter(r))
 
     /** Reads to the end. Null means everything the server promised has arrived. */
-    private fun drain(r: Response, most: Long, arrive: (Long) -> Unit, take: (ByteArray, Int) -> Unit): Reply? {
-        val length = r.body.contentLength(); val buffer = ByteArray(64 shl 10)
+    private fun drain(r: Response, most: Long, arrive: (Long) -> Unit, packed: Boolean = false, take: (ByteArray, Int) -> Unit): Reply? {
+        val length = if (packed) -1 else r.body.contentLength(); val buffer = ByteArray(64 shl 10)
         var total = 0L; var since = System.nanoTime(); var arrived = 0L
-        val stream = r.body.byteStream()
+        val stream = r.body.byteStream().let { if (packed) GZIPInputStream(it) else it }
         while (true) {
             val n = try { stream.read(buffer) } catch (e: IOException) { return Reply.Line(e.message ?: "cut", total) }
             if (n < 0) break
@@ -175,7 +183,7 @@ class HttpFetcher(
         return out.toByteArray()
     }
 
-    private companion object { val RANGE = Regex("bytes (\\d+)-\\d+/(\\d+)") }
+    private companion object { val RANGE = Regex("bytes (\\d+)-(\\d+)/(\\d+)") }
 }
 
 /** Whether the user's key may go to [now] when it was meant for [first]: the same server, or the same one that has moved from http to https. */

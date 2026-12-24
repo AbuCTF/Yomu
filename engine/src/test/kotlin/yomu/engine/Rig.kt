@@ -60,11 +60,16 @@ class FakeShelf(id: String, private val rig: Rig, limits: Limits = Limits(100.0,
     override suspend fun archive(chapter: ChapterKey): ArchiveRef? {
         asked += rig.now to chapter.chapter
         before(chapter.chapter); delay(50)
+        if (asPages) return null
         return if (chapter.chapter in chapters) ArchiveRef("$id|${chapter.chapter}|0|${rig.now}") else throw SourceException(Problem.GONE, "no such chapter")
     }
-    override suspend fun pages(chapter: ChapterKey): List<PageRef> = throw SourceException(Problem.NOT_ALLOWED, "only to read online")
-    fun zip(chapter: String): ByteArray = zips.getOrPut(chapters.getValue(chapter).map { it.bytes }) {
-        ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { z -> z.setLevel(0); chapters.getValue(chapter).forEachIndexed { i, p -> z.putNextEntry(ZipEntry("page $i.png").apply { time = 0 }); z.write(p.bytes); z.closeEntry() } } }.toByteArray()
+    /** It has changed its mind and hands out single pages now. */
+    var asPages = false
+    override suspend fun pages(chapter: ChapterKey): List<PageRef> = if (asPages) super.pages(chapter) else throw SourceException(Problem.NOT_ALLOWED, "only to read online")
+    /** Puts the file together in another order each time, with the same length. */
+    var anew = false; private var turn = false
+    fun zip(chapter: String): ByteArray = (if (anew) HashMap() else zips).getOrPut(chapters.getValue(chapter).map { it.bytes }) {
+        turn = !turn; ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { z -> z.setLevel(0); chapters.getValue(chapter).withIndex().let { if (anew && turn) it.reversed() else it.toList() }.forEach { (i, p) -> z.putNextEntry(ZipEntry("page $i.png").apply { time = 0 }); z.write(p.bytes); z.closeEntry() } } }.toByteArray()
     }
 }
 
@@ -101,7 +106,7 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
     fun shelf(id: String, limits: Limits = Limits(100.0, 2)) = FakeShelf(id, this, limits).also { sources[id] = it }
     fun add(id: String, limits: Limits = Limits(100.0, 2)) = FakeSource(id, this, limits).also { sources[id] = it }
 
-    private val fetcher = object : Fetcher {
+    val fetcher = object : Fetcher {
         override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply {
             val (source, chapter, index, at) = page.url.split("|")
             val got = Got(now, source, chapter, index.toInt(), at.toLong(), arrived); fetched += got
@@ -111,14 +116,23 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
             return Reply.Body(p.bytes)
         }
 
-        override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, write: (Long, ByteArray, Int) -> Unit): Reply {
+        override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, most: Long, write: (Long, ByteArray, Int) -> Unit): Reply {
             val (source, chapter, _, listed) = file.url.split("|"); val shelf = sources.getValue(source) as FakeShelf
-            val got = Got(now, source, chapter, (at / rules.piece).toInt(), listed.toLong()); fetched += got
-            line(got)?.let { return it }
+            val got = Got(now, source, chapter, (at / rules.piece).toInt(), listed.toLong(), arrived); fetched += got
+            val odd = line(got)
+            if (odd is Reply.Line && odd.bytes > 0 && odd.part == null && shelf.ranges && count != null) { // the server had been sending the piece
+                val zip = shelf.zip(chapter); val from = at.toInt(); val mark = shelf.mark(); return if (tag != null && tag != mark) Reply.Changed else odd.copy(part = Reply.Piece(zip.copyOfRange(from, minOf(zip.size, from + minOf(odd.bytes.toInt(), count - 1))), zip.size.toLong(), mark))
+            }
+            if (odd is Reply.Body) return when { // as HttpFetcher has it
+                odd.bytes.firstOrNull() == '<'.code.toByte() -> Reply.No(200); at > 0 -> Reply.Changed
+                else -> { write(0, odd.bytes, odd.bytes.size); Reply.Whole(odd.bytes.size.toLong(), sha256(odd.bytes)) }
+            }
+            if (odd != null) return odd
             val zip = shelf.zip(chapter); val mark = shelf.mark()
             if (count == null || !shelf.ranges || tag != null && tag != mark) {
                 if (at > 0) return Reply.Changed
-                for (i in zip.indices step 700) { val n = minOf(700, zip.size - i); delay(n * 1000L / bytesPerSecond); write(i.toLong(), zip.copyOfRange(i, i + n), n) }
+                if (zip.size > most) return Reply.TooBig(zip.size.toLong())
+                for (i in zip.indices step 700) { val n = minOf(700, zip.size - i); delay(n * 1000L / bytesPerSecond); write(i.toLong(), zip.copyOfRange(i, i + n), n); arrived(i + n.toLong()) }
                 return Reply.Whole(zip.size.toLong(), sha256(zip))
             }
             val bytes = zip.copyOfRange(at.toInt(), minOf(zip.size, at.toInt() + count)); delay(bytes.size * 1000L / bytesPerSecond)

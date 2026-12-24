@@ -45,7 +45,6 @@ import yomu.engine.Clock
 import yomu.engine.Disk
 import yomu.engine.Engine
 import yomu.engine.Fetcher
-import yomu.engine.Flaw
 import yomu.engine.Label
 import yomu.engine.Ledger
 import yomu.engine.Net
@@ -200,7 +199,7 @@ class Downloads(
 
     /** For the reader and for the look at every page. A page without a file isn't here yet, or never will be. */
     fun pages(place: String): List<DownloadedPage> = downloadAt(place)?.let(engine::pages).orEmpty().map { page ->
-        DownloadedPage(page.path?.let { File(hardware.folder, it) }, if (page.width > 0 && page.height > 0) ImageSize(page.width, page.height) else null, isGone = page.flaw == Flaw.GONE)
+        DownloadedPage(page.path?.let { File(hardware.folder, it) }, if (page.width > 0 && page.height > 0) ImageSize(page.width, page.height) else null, isGone = page.path == null && page.flaw != null)
     }
 
     /** What the downloader says about one chapter. Null if it doesn't know it. */

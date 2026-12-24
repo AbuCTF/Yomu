@@ -330,4 +330,11 @@ class EngineTest {
         val c = r.source.chapter("1", 3); val e = r.engine(); host(e); var bad = true; r.line = { if (bad) Reply.No(500) else null }
         r.clockError = 3650 * DAY; e.add(listOf(c)); r.until(HOUR) { e.why(c) == Why.PAGE_REFUSED }; r.clockError = 0; bad = false; r.until(3 * DAY) { e.state(c) == State.READY }
     }
+
+    @Test fun `a wait does not get longer when the clock is set back`() = rig { r ->
+        val c = r.source.chapter("1", 3); val e = r.engine(); host(e); var busy = true; r.line = { if (busy) Reply.No(429, 5 * MINUTE) else null }
+        r.clockError = 20 * HOUR; e.add(listOf(c)); r.until(HOUR) { e.why(c) == Why.SERVER_BUSY }; r.clockError = 0; busy = false; r.until(7 * MINUTE) { e.state(c) == State.READY }
+        val d = r.source.chapter("2", 3); r.line = { Reply.No(500) }
+        r.clockError = 20 * HOUR; e.add(listOf(d)); r.until(HOUR) { e.why(d) == Why.PAGE_REFUSED }; r.clockError = 0; r.line = { null }; r.until(65 * MINUTE) { e.state(d) == State.READY }
+    }
 }

@@ -4,12 +4,13 @@ Downloads chapters on a bad line and keeps them whole. Plain Kotlin, JVM 17, no 
 
 ## What it promises
 
-- **A chapter marked READY is whole.** Every page was walked to the end of its file, matched the size and checksum if the source gave them, and was flushed to disk before the chapter moved into the library in one step.
-- **A dropped, cut or stalled page is never held against the server.** It is asked for again. Only a bad answer uses up one of six tries. A chapter that is cut twenty times in a row lets others go first for ten minutes, later for an hour.
+- **A chapter marked READY is whole.** Every page was walked to the end of its file, matched the size and checksum if the source gave them, and was flushed to disk before the chapter moved into the library in one step. The few exceptions below are marked and counted, as `flawed` or `gaps`.
+- **A dropped, cut or stalled page is never held against the server.** It is asked for again. Only a bad answer uses up one of six tries. A chapter that is cut twenty times in a row lets others go first for ten minutes, later for an hour. One that hears nothing at all gets another turn after five.
 - **A page is only given up if the source says it is gone, and says so again an hour later.** Up to three such pages become gaps in a READY chapter. More than that, and the chapter waits.
 - **One bad page costs one page.** A repair fetches that page and leaves the rest alone, and the old version stays readable until the new one is there.
-- **One bad chapter does not hold up the queue.** It steps aside for an hour, then longer, up to a day. A source that keeps refusing is left alone for five minutes, then longer, up to an hour. A time the server asks for is always kept.
-- **A chapter that comes as one CBZ is fetched in pieces of 1 MB,** so a cut costs one piece. If the server cannot do pieces, it is fetched in one go.
+- **One bad chapter does not hold up the queue.** If all of its pages are refused it steps aside for five minutes, then a little longer each time, up to an hour, and so does the source if the next chapter fares no better. If only a few pages are refused, it is five minutes, an hour, two hours, up to a day, and the source goes on. A time the server asks for is always kept.
+- **A chapter that comes as one CBZ is fetched in pieces of 1 MB,** and a piece that was cut goes on where it stopped. If the server cannot do pieces, the file is fetched in one go, up to 2 GB. Then each cut costs all of it, so the waits get longer the more it has cost, up to a day. A file that is damaged at the source is not fetched whole again and again.
+- **A page is kept as the source has it, even if it is odd.** A picture that never comes out whole is saved after a day, with a mark. In a CBZ whose own checksums say that nothing went wrong on the way, that happens at once.
 - **Nothing is downloaded that nobody asked for.** Files that were removed are reported as MISSING, not fetched again.
 
 What it cannot do: notice a flipped bit inside a JPEG when the source gives no checksum, or tell a "not available" picture from a real page unless it turns up in three places and a second try brings something else.
@@ -71,6 +72,8 @@ engine.pace                       // speed, and what is left
 
 `Shown.path` is relative to the folder: `File(root, path)`. Ask for `pages` again whenever the chapter's status changes, because a page moves once when its chapter becomes whole. If a file is gone when you open it, ask again. Show what `pages` gives at once and let `open` run beside it: `open` may have to wait for the engine's thread.
 
+A page with a `flaw` may still have a `path`: show it, and say that something is wrong with it. Without a `path`, show the flaw in its place. A page with neither has not arrived yet. `Status.total` is 0 until it is known. While `inMegabytes` is true, `done` and `total` count megabytes of the file, not pages, and with some servers the total stays 0 until the end.
+
 - **Once a call has begun, it runs to its end,** even if the screen that made it is closed. But a launch in a scope that is already over does nothing at all, so call `close` from a scope that lives as long as the app, not from `viewModelScope` in `onCleared`.
 - **The calls throw an IOException if the database cannot be written,** most likely because the phone is full. Catch it and say so. `delete` still works then.
 
@@ -103,9 +106,11 @@ Some phones freeze apps seconds after they leave the screen. The engine notices,
 `./gradlew :engine:test`. No internet, no stored pictures. They run on a pretend clock, so days pass in milliseconds.
 
 - `EngineTest`, `BadDayTest` and `HostTest` have the queue: the usual cases, the days on which something goes wrong for hours, and the calls from the app, partly on real threads.
-- `ArchiveTest` has the chapters that come as one file.
+- `SafeguardTest` has the small rules, one by one. They come from breaking the code on purpose in 519 places and writing a test for each mistake that went unnoticed.
+- `ArchiveTest`, `ArchiveTroubleTest` and `ArchiveServerTest` have the chapters that come as one file: the usual cases, everything that goes wrong with them, and odd servers, with the real fetcher and a real disk.
+- `FetcherTest` and `ImageCheckTest` have single answers of a server and single pictures, `FileDiskTest` the real file system.
 - `StorageTest` lets one flush, one read or the database fail at a bad moment.
 - `CrashTest` kills the app or cuts the power at every step on the disk, restarts, and checks what is left. It also switches each safeguard off to prove that it would notice. More rounds: `-Dyomu.rounds=20`.
-- `SoakTest` runs two days in which the line, the servers, the phone and the user all misbehave at random, and in a third of the runs the disk and the database too. More runs: `-Dyomu.soaks=5000`.
+- `SoakTest` runs two days in which the line, the servers, the phone and the user all misbehave at random, and in a third of the runs the disk and the database too. `ArchiveSoakTest` does the same with chapters that come as one file. More runs: `-Dyomu.soaks=3000`, and others with `-Dyomu.first=50000`. Run this after every change to the queue.
 
 Libraries: Kotlin, coroutines, kotlinx-serialization-json and OkHttp, and MockWebServer for the tests, all Apache-2.0. JUnit is EPL-2.0 and only used by the tests. Their versions are in [libs.versions.toml](../gradle/libs.versions.toml).
