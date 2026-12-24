@@ -69,7 +69,8 @@ class MainActivity : ComponentActivity() {
         // Clear on every version. Android 8 and 9 would paint the lower bar white, with the white buttons of a dark screen on it.
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handedOver = intent.fileToOpen()
+        // From the recent apps Android sends the last file again, and nobody asked for that.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handedOver = intent.fileToOpen()
         setContent { Yomu(graph, keys, handedOver) { handedOver = null } }
     }
 
@@ -138,7 +139,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit) {
                         )
                     }
                     entry<ToSeries> { key ->
-                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onBack = { back() }, onNotice = { notice = it })
+                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = { notice = it })
                     }
                     entry<ToReader> { key -> ReaderScreen(graph, key.seriesId, key.chapterId, keys, onBack = { back() }) }
                     entry<ToSettings> { SettingsScreen(graph, onBack = { back() }, onNotice = { notice = it }) }

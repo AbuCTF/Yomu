@@ -15,6 +15,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import yomu.comic.Shape
 
@@ -293,12 +295,20 @@ interface LibraryDao {
     suspend fun forgetRoot(uri: String)
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class], version = 1)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class], version = 2)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
 
     companion object {
-        fun open(context: Context): Db = Room.databaseBuilder(context, Db::class.java, "yomu.db").build()
+        fun open(context: Context): Db = Room.databaseBuilder(context, Db::class.java, "yomu.db").addMigrations(addTries).build()
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
+
+        /** v0.1.4 had the column already, under the old number. */
+        private val addTries = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val names = db.query("PRAGMA table_info(Chapter)").use { rows -> List(rows.count) { rows.moveToPosition(it); rows.getString(1) } }
+                if ("tries" !in names) db.execSQL("ALTER TABLE Chapter ADD COLUMN tries INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 }

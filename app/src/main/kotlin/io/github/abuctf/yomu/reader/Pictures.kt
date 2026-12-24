@@ -210,7 +210,10 @@ class Pictures(
             return null
         }
         val note = noteOf(bytes, ::canShow)
-        if (note != page.note && !page.chapter.closed) page.note = note
+        synchronized(lock) {
+            // If another piece of the page just had no room, the page keeps its card with "Try again".
+            if (note != page.note && page.note.trouble != PageTrouble.TOO_LARGE && !page.chapter.closed) page.note = note
+        }
         val size = note.size ?: return null
         val region = try {
             @Suppress("DEPRECATION")
@@ -221,7 +224,7 @@ class Pictures(
         return Reading(bytes, size, region?.takeIf { it.width == size.width && it.height == size.height })
     }
 
-    private fun Page.isBroken(trouble: PageTrouble) {
+    private fun Page.isBroken(trouble: PageTrouble) = synchronized(lock) {
         if (!chapter.closed) note = PageNote(null, trouble)
     }
 

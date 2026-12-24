@@ -406,4 +406,46 @@ class ReaderTest {
         phone.settle()
         assertThat(phone.sees("Chapters")).isTrue()
     }
+
+    private fun lookAgain() {
+        kotlinx.coroutines.runBlocking { phone.graph.library.lookAgain() }
+        phone.settle(12)
+    }
+
+    @Test
+    fun `a chapter that is moved to another series while it is open keeps its place there`() {
+        startAt(courier, 1, 2, 0.4)
+        val file = File(phone.card, courier).listFiles()!!.first { "bridge" in it.name }
+        TestStorage.move("$courier/${file.name}", "Salt Tower/${file.name}")
+        lookAgain()
+        drag(500f)
+        phone.leave()
+        assertThat(phone.chapters("Salt Tower").map { it.number }).containsExactly("1", "2", "2").inOrder()
+        val place = phone.progress("Salt Tower", 2)!!
+        assertThat(place.page).isAtLeast(2)
+        phone.restart()
+        phone.leave()
+        phone.progress("Salt Tower", 2)!!.let {
+            assertThat(it.page).isEqualTo(place.page)
+            assertThat(it.inPage).isWithin(0.004).of(place.inPage)
+        }
+        tapMiddle()
+        assertThat(phone.sees("Salt Tower, chapter 2")).isTrue()
+    }
+
+    @Test
+    fun `back from a series that isn't there any more leads to the library`() {
+        phone.addComics()
+        phone.start()
+        phone.tap(courier, first = true)
+        phone.waitFor("on this phone")
+        phone.tap("Read chapter 1", first = true)
+        phone.settle(12)
+        for (name in File(phone.card, courier).list()!!) TestStorage.move("$courier/$name", "Salt Tower/$name")
+        lookAgain()
+        phone.back()
+        phone.settle(12)
+        phone.waitFor("Kite Season")
+        assertThat(phone.sees(courier)).isFalse()
+    }
 }

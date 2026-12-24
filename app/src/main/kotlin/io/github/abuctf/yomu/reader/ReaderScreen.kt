@@ -136,6 +136,7 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
         if (here == 0L) reader.read(chapterId) else reader.read(here, comesBack = true)
         snapshotFlow { reader.current?.chapter?.id }.collect { if (it != null) here = it }
     }
+    LaunchedEffect(reader.isLost) { if (reader.isLost) onBack() }
     DisposableEffect(reader) { onDispose { reader.close() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { reader.save(withScene = true) }
 
@@ -157,6 +158,8 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
     }
     DisposableEffect(controls) {
         keys.onControls = controls
+        // The reader before this one may have left it on.
+        keys.isOnButton = false
         onDispose {
             if (keys.onControls === controls) {
                 keys.onControls = null

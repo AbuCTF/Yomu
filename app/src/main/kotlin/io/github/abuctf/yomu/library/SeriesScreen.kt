@@ -74,15 +74,18 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.WaitingMark
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Sheet
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(null)
-    // Its files can be moved into another series while it is open here.
-    var wasThere by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(series == null) { if (series != null) wasThere = true else if (wasThere) onBack() }
+    // Its files can be moved into another series while it is open here, or while a chapter of it is being read.
+    LaunchedEffect(id) {
+        library.series(id).first { it == null }
+        onGone()
+    }
     val loaded by produceState<List<ChapterRow>?>(null, id) { library.chapters(id).collect { value = it } }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }

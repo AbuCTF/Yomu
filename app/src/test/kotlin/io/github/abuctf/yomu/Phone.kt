@@ -26,10 +26,12 @@ import io.github.abuctf.yomu.look.Look
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.robolectric.RuntimeEnvironment
 import java.io.Closeable
 import java.io.File
@@ -169,7 +171,12 @@ class Phone(private val compose: ComposeTestRule, val card: File) : Closeable {
 
     override fun close() {
         scenario?.close()
-        scope.cancel()
+        scope.stop()
         db.close()
     }
+}
+
+/** Ends everything in it and waits for that, so that nothing asks a database that is closed already. */
+fun CoroutineScope.stop() = runBlocking {
+    withTimeoutOrNull(10_000) { this@stop.coroutineContext[Job]!!.cancelAndJoin() }
 }

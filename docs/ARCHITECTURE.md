@@ -15,11 +15,12 @@
 
 What was read must survive when someone renames, moves or copies comics. So all files that were found are matched to the known ones first, over the whole library, and only then are series and chapters written. `whichIsWhich` goes from the surest sign to the weakest:
 
-1. The same document. Not the same address, because that depends on the folder that was picked.
+1. The same document with the same size. Not the same address, because that depends on the folder that was picked.
 2. The same name and size as a file that is gone. Somebody moved it.
 3. The same number and size as a file that is gone, if it is the only one that fits. Somebody renamed it.
+4. The same document with another size. Somebody put a better file in its place.
 
-A file that nothing fits is new, or takes the place of a gone chapter with the same number. A series follows its files to a folder with another name. A single chapter that was moved goes to the other series and takes its place in it along. An exact copy on another card stays out until the first one is gone.
+A file that nothing fits is new, or takes the place of a gone chapter with the same number. A series follows its files to a folder with another name, if most of them are there. A single chapter that was moved goes to the other series and takes along what was read of it, also while it is open in the reader. A series that is only called "Chapter 12", because one file was picked, gives way to the folder with all of them. An exact copy on another card stays out until the first one is gone.
 
 Yomu has its own ZIP reader. Android's needs a path, which picked files don't have, and it says no to a whole file for one bad entry. Ours takes the pages that are whole and says which ones aren't. Sizes in a file are only claims: nothing sets memory aside before the claim is checked against how much is really there.
 

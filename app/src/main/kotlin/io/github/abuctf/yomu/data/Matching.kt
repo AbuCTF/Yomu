@@ -30,7 +30,9 @@ internal fun whichIsWhich(found: List<FoundFile>, known: List<KnownFile>): Map<S
 
     // The same document, wherever it is in the library. If it is there twice, the one that works.
     val byDocument = known.groupBy { documentOf(it.place) }
-    for (file in found) byDocument[file.document]?.minWithOrNull(compareBy({ it.state == State.GONE }, { it.hidden }, { it.seriesKey != file.seriesKey }))?.let { claim(file, it) }
+    fun FoundFile.sameDocument(fits: (KnownFile) -> Boolean) = byDocument[document].orEmpty().filter { it.id !in taken && fits(it) }
+        .minWithOrNull(compareBy({ it.state == State.GONE }, { it.hidden }, { it.seriesKey != seriesKey }))
+    for (file in found) file.sameDocument { it.bytes == file.bytes || it.bytes <= 0 || file.bytes <= 0 }?.let { claim(file, it) }
 
     // Somebody moved it: the same name and the same size.
     val gone = known.filter { it.state == State.GONE && it.bytes > 0 }
@@ -47,6 +49,9 @@ internal fun whichIsWhich(found: List<FoundFile>, known: List<KnownFile>): Map<S
         val row = byNumber[what]?.singleOrNull() ?: continue
         files.singleOrNull()?.let { claim(it, row) }
     }
+
+    // Another file under the old name: a better one, if the old one didn't turn up anywhere else.
+    for (file in found) if (file.document !in claims) file.sameDocument { true }?.let { claim(file, it) }
     return claims
 }
 

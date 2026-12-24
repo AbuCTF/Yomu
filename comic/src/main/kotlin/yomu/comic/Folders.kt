@@ -101,7 +101,10 @@ fun <T> inOrder(chapters: List<FoundChapter<T>>): List<FoundChapter<T>> {
     val (loose, inVolumes) = chapters.partition { it.name.volume == null }
     val again = inVolumes.mapNotNullTo(HashSet()) { it.name.number }
     val lowest = inVolumes.map { it.name.volume }.minWithOrNull(NumberOrder)
-    val isFirstSeason = lowest != null && NumberOrder.compare(lowest, "1") > 0 && loose.any { it.name.number in again }
+    val start = inVolumes.filter { it.name.volume == lowest }.mapNotNull { it.name.number }.minWithOrNull(NumberOrder)
+    val first = loose.mapNotNull { it.name.number }.minWithOrNull(NumberOrder)
+    val startsOver = start != null && (NumberOrder.compare(start, "1") <= 0 || NumberOrder.compare(first, start) <= 0)
+    val isFirstSeason = lowest != null && NumberOrder.compare(lowest, "1") > 0 && startsOver && loose.any { it.name.number in again }
     val order = compareBy<FoundChapter<T>, String?>(NumberOrder) { it.name.volume }.thenBy(NumberOrder) { it.name.number }.then(byName)
     return if (isFirstSeason) loose.sortedWith(order) + inVolumes.sortedWith(order) else chapters.sortedWith(order)
 }

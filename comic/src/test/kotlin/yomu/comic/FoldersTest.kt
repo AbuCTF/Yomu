@@ -69,6 +69,11 @@ class FoldersTest {
             .containsExactly("1.cbz", "2.cbz", "3.cbz", "1.cbz", "2.cbz").inOrder()
         assertThat(shelf(folder("Moss Kingdom", "v1 c1.cbz", "v1 c2.cbz", "v2 c1.cbz", "c9.cbz")).values.single())
             .containsExactly("v1 c1.cbz", "v1 c2.cbz", "v2 c1.cbz", "c9.cbz").inOrder()
+        // Volume 1 was never here, and one chapter is there twice.
+        assertThat(shelf(folder("Deep Line", "v2 c10.cbz", "v3 c11.cbz", "c11.cbz", "c12.cbz")).values.single())
+            .containsExactly("v2 c10.cbz", "v3 c11.cbz", "c11.cbz", "c12.cbz").inOrder()
+        assertThat(shelf(folder("Kite", "Season 2/1.cbz", "Season 2/5.cbz", "5.cbz", "6.cbz")).values.single())
+            .containsExactly("5.cbz", "6.cbz", "1.cbz", "5.cbz").inOrder()
     }
 
     @Test

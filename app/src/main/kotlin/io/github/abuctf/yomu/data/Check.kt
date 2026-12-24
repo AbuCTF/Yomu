@@ -120,18 +120,24 @@ fun OpenChapter.check(canShow: (ImageType) -> Boolean = { true }, canDecode: (By
         }
     }
     // A connection or the memory can be gone for a moment. So these pages get a second try, one chapter at a time.
-    var unread: IOException? = null
     if (again.isNotEmpty()) synchronized(alone) {
-        for ((i, file) in again) try {
-            notes[i] = file.look(canShow, canDecode)
-        } catch (_: NoRoomException) {
-            notes[i] = PageNote(null, PageTrouble.TOO_LARGE)
+        for ((i, file) in again) notes[i] = try {
+            file.look(canShow, canDecode)
+        } catch (e: NoRoomException) {
+            // The reader may have taken the memory. That says nothing about the page, so the chapter is looked at another time.
+            throw e
         } catch (e: IOException) {
-            unread = e
+            // If a page that could be read before still can be, the trouble is with this one and not with the whole card.
+            (good ?: throw e).head(1)
+            try {
+                file.look(canShow, canDecode)
+            } catch (e: NoRoomException) {
+                throw e
+            } catch (_: IOException) {
+                PageNote(null, PageTrouble.DAMAGED)
+            }
         }
     }
-    // If a page that could be read before still can be, the trouble is with the other page and not with the whole card.
-    unread?.let { (good ?: throw it).head(1) }
     return notes + if (cut) listOf(PageNote(null, PageTrouble.FILE_ENDS)) else emptyList()
 }
 

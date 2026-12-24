@@ -27,7 +27,7 @@ import yomu.comic.Shape
 
 /** What the reader is showing: the open chapters, and the place in the one that is being read. */
 @Stable
-class Reader(private val library: Library, val seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope) {
+class Reader(private val library: Library, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope) {
     var series by mutableStateOf<Series?>(null)
         private set
     var rows by mutableStateOf<List<ChapterRow>>(emptyList())
@@ -55,14 +55,35 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
     private var askedFor: Long? = null
     private var last: Saved? = null
 
+    /** The series whose chapters are in [rows]. */
+    private var home = 0L
+    private var following: Job? = null
+
+    /** The chapter that was asked for isn't in the library any more, under no name. */
+    var isLost by mutableStateOf(false)
+        private set
+
     private data class Saved(val chapter: Chapter, val page: Page, val place: Place, val part: Double, val finished: Boolean)
 
     val shape: Shape get() = series?.let { it.chosenShape ?: it.shape } ?: Shape.STRIP
 
     init {
-        // It can leave the library while it is being read, when its files were moved to another folder. The open file still works.
-        scope.launch { library.series(seriesId).collect { if (it != null) series = it } }
-        scope.launch { library.chapters(seriesId).collect { rows = it } }
+        follow(seriesId)
+    }
+
+    /** Files can be moved to another folder while they are being read. Then the reader goes along to the series they are in now. */
+    private fun follow(id: Long) {
+        if (id == home) return
+        home = id
+        following?.cancel()
+        following = scope.launch {
+            launch { library.series(id).collect { if (it != null) series = it } }
+            library.chapters(id).collect { now ->
+                val reading = current?.chapter?.id
+                val movedTo = if (reading == null || now.any { it.chapter.id == reading }) null else library.chapterNow(reading)?.seriesId
+                if (movedTo != null && movedTo != id) follow(movedTo) else rows = now
+            }
+        }
     }
 
     /**
@@ -75,14 +96,25 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
         opening?.cancel()
         askedFor = chapterId
         opening = scope.launch {
-            val chapter = library.chapterNow(chapterId) ?: return@launch
-            val series = library.seriesNow(seriesId) ?: return@launch
+            val chapter = library.chapterNow(chapterId)
+            if (chapter == null) {
+                isLost = current == null
+                return@launch
+            }
             save()
             val loaded = load(chapter) ?: return@launch
             try {
-                this@Reader.series = library.seriesNow(seriesId)
-                library.opened(seriesId)
-                val progress = library.progress(series, chapter)
+                // By its own row, because it may have been moved since someone tapped it.
+                val now = library.chapterNow(chapterId) ?: chapter
+                val series = library.seriesNow(now.seriesId)
+                if (series == null) {
+                    trouble = chapter to OpenTrouble.GONE
+                    return@launch
+                }
+                this@Reader.series = series
+                follow(series.id)
+                library.opened(series.id)
+                val progress = library.progress(series, now)
                 val place = if (progress == null || progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
                 val old = open
                 last = null
@@ -102,11 +134,11 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
         var opened: OpenChapter? = null
         val why = try {
             return withContext(Dispatchers.IO) {
-                val now = library.files.open(chapter).also { opened = it }
+                val now = library.openWhole(chapter).also { opened = it }
                 val known = PageNotes.read(chapter.notes).takeIf { chapter.state == State.READY || chapter.state == State.FLAWED }
                 val pages = now.slots.size + if (now.cut) 1 else 0
                 val notes = known?.takeIf { it.size == pages } ?: now.measure()
-                library.shapeSeen(seriesId, notes, now.info)
+                library.shapeSeen(chapter.seriesId, notes, now.info)
                 LoadedChapter(chapter, now, notes)
             }
         } catch (e: OpenException) {
@@ -125,8 +157,13 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
 
     fun rowOf(chapter: LoadedChapter): Int = rows.indexOfFirst { it.chapter.id == chapter.chapter.id }
 
-    fun next(after: LoadedChapter? = current): ChapterRow? = after?.let { rows.getOrNull(rowOf(it) + 1) }
-    fun previous(): ChapterRow? = current?.let { rows.getOrNull(rowOf(it) - 1) }
+    fun next(after: LoadedChapter? = current): ChapterRow? = beside(after, 1)
+    fun previous(): ChapterRow? = beside(current, -1)
+
+    private fun beside(chapter: LoadedChapter?, step: Int): ChapterRow? {
+        val at = chapter?.let(::rowOf) ?: return null
+        return if (at < 0) null else rows.getOrNull(at + step)
+    }
 
     fun readyAfter(row: ChapterRow): Int = rows.drop(rows.indexOf(row) + 1).takeWhile { it.chapter.state == State.READY || it.chapter.state == State.FLAWED }.size
 
@@ -185,8 +222,8 @@ class Reader(private val library: Library, val seriesId: Long, private val scope
         }
     }
 
-    fun choose(shape: Shape) = keepSetting { library.chooseShape(seriesId, shape) }
-    fun choose(rightToLeft: Boolean) = keepSetting { library.chooseDirection(seriesId, rightToLeft) }
+    fun choose(shape: Shape) = keepSetting { library.chooseShape(home, shape) }
+    fun choose(rightToLeft: Boolean) = keepSetting { library.chooseDirection(home, rightToLeft) }
 
     /** From strip to pages and back, at the same place. */
     fun stayHere() {

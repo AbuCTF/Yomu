@@ -16,7 +16,6 @@ import io.github.abuctf.yomu.reader.Tile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -48,7 +47,7 @@ class PicturesTest {
 
     @After
     fun close() {
-        scope.cancel()
+        scope.stop()
         chapter.close()
     }
 

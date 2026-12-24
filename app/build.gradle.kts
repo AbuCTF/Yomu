@@ -9,7 +9,7 @@ plugins {
 }
 
 // The only place with the version. The code is the same three numbers: 0.1.28 is 100028.
-val version = "0.1.4"
+val version = "0.1.5"
 val code = version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1 }
 
 android {
@@ -60,6 +60,10 @@ android {
             it.maxParallelForks = 3
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("roborazzi.test.record", "true")
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
         }
     }
 

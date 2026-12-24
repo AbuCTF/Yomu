@@ -60,7 +60,7 @@ interface PageFile {
  */
 class OpenChapter(val slots: List<Slot<PageFile>>, val cut: Boolean, val info: ComicInfo?, val whole: Boolean = true, private val owner: Closeable) : Closeable by owner
 
-/** Where a file or folder is, before it is known what it is. */
+/** Where a file or folder is, before it is known what it is. [bytes] is -1 if the storage app doesn't know its size (yet). */
 data class Doc(val uri: String, val bytes: Long)
 
 /** Everything that touches the files of the user. Yomu only ever reads them. */
@@ -69,7 +69,7 @@ class ComicFiles(private val context: Context) {
 
     fun open(chapter: Chapter): OpenChapter = open(chapter.kind, chapter.place, chapter.bytes)
 
-    /** [bytes] is how large the file should be, or 0 if nobody knows. */
+    /** [bytes] is how large the file should be, or not above 0 if nobody knows. */
     fun open(kind: Kind, place: String, bytes: Long = 0): OpenChapter = try {
         if (kind == Kind.ZIP) openZip(Uri.parse(place), bytes) else openFolder(Uri.parse(place))
     } catch (e: ZipException) {
@@ -162,7 +162,7 @@ class ComicFiles(private val context: Context) {
                 override fun head(count: Int) = stream(Uri.parse(file.ref.uri)).use { it.upTo(count) }
             }
         }
-        if (pages.isEmpty()) throw if (whole) OpenException(OpenTrouble.EMPTY, "no pictures inside") else IOException("still loading")
+        if (pages.isEmpty() && whole) throw OpenException(OpenTrouble.EMPTY, "no pictures inside")
         return OpenChapter(pagesOf(pages) { it.name }, cut = false, info = null, whole = whole, owner = {})
     }
 
@@ -199,7 +199,7 @@ class ComicFiles(private val context: Context) {
                 while (it.moveToNext()) {
                     val child = it.getString(0) ?: continue
                     val name = it.getString(1) ?: continue
-                    add(Child(DocumentsContract.buildDocumentUriUsingTree(tree, child), child, name, it.getString(2) == Document.MIME_TYPE_DIR, it.getLong(3)))
+                    add(Child(DocumentsContract.buildDocumentUriUsingTree(tree, child), child, name, it.getString(2) == Document.MIME_TYPE_DIR, if (it.isNull(3)) -1 else it.getLong(3)))
                 }
             }
             val failed = it.extras?.getString(DocumentsContract.EXTRA_ERROR) != null
@@ -225,8 +225,9 @@ class ComicFiles(private val context: Context) {
             // Of the pictures only the first one, or a large shelf would need more memory than there is.
             val (pictures, others) = files.partition { isImageFile(it.name) }
             val first = pictures.minWithOrNull { a, b -> NaturalOrder.compare(a.name, b.name) }
+            val bytes = if (children.whole && files.none { it.bytes < 0 }) files.sumOf { it.bytes } else -1
             return Folder(
-                name, Doc(uri.toString(), files.sumOf { it.bytes }),
+                name, Doc(uri.toString(), bytes),
                 if (depth >= DEEPEST || enough) emptyList() else folders.mapNotNull {
                     try {
                         visit(it.id, it.name, it.uri, depth + 1)
