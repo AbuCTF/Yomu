@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -391,19 +392,21 @@ fun Cover(picture: androidx.compose.ui.graphics.ImageBitmap?, title: String, mod
     }
 }
 
-/** A line of text at the bottom of the screen, with at most one thing to do about it. */
+/** A line of text at the bottom of the screen, with what can be done about it. The last of the [actions] is at the edge, below the thumb. */
 @Composable
-fun Toast(text: String, action: String?, onAction: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.ink).heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, Type.small, ink.ground, Modifier.weight(1f).padding(vertical = 12.dp))
-        if (action != null) {
-            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onAction).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                Text(action, Type.strong, ink.ground)
-            }
+fun Toast(text: String, actions: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
+    val button = @Composable { label: String, onClick: () -> Unit ->
+        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(label, Type.strong, ink.ground)
         }
+    }
+    val bar = modifier.widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.ink).heightIn(min = 56.dp)
+    if (actions.size < 2) Row(bar.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Type.small, ink.ground, Modifier.weight(1f).padding(vertical = 12.dp))
+        for ((label, onClick) in actions) button(label, onClick)
+    } else Column(bar.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp)) {
+        Text(text, Type.small, ink.ground, Modifier.padding(end = 12.dp))
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.End) { for ((label, onClick) in actions) button(label, onClick) }
     }
 }
 

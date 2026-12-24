@@ -26,7 +26,11 @@ fun downloadAt(place: String): ChapterKey? =
         ?.map { URLDecoder.decode(it, "UTF-8") }?.let { (source, series, chapter) -> ChapterKey(source, series, chapter) }
 
 /** What has to change in the library, so that a series has the chapters that its source lists. */
-internal class Listing(val delete: List<Chapter>, val update: List<Chapter>, val insert: List<Chapter>)
+internal class Listing(
+    val delete: List<Chapter>, val update: List<Chapter>, val insert: List<Chapter>,
+    /** The row of each chapter that was offered, in that order. One that is listed twice has it only once. */
+    val offered: List<Chapter?>,
+)
 
 /**
  * Brings together the chapters that are known and the ones that a source has.
@@ -100,7 +104,7 @@ internal fun listing(seriesId: Long, known: List<Chapter>, offered: List<Offered
 
     val before = known.associateBy { it.id }
     val placed = merge(order.filterNotNull(), known.filter { it.id !in gone && it.key !in taken }).mapIndexed { i, row -> if (row.position == i) row else row.copy(position = i) }
-    return Listing(lost.values.toList(), placed.filter { it.id != 0L && it != before[it.id] }, placed.filter { it.id == 0L })
+    return Listing(lost.values.toList(), placed.filter { it.id != 0L && it != before[it.id] }, placed.filter { it.id == 0L }, order.asList())
 }
 
 /** Puts [others] between chapters whose order is known: each before the first one with a higher number. */

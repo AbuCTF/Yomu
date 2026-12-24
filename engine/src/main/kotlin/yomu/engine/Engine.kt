@@ -128,6 +128,8 @@ data class Status(
     /** What comes first: by lane, and then by place. */
     val lane: Lane = Lane.BULK,
     val place: Long = 0,
+    /** Somebody has agreed to use mobile data for it. */
+    val onMobile: Boolean = false,
 )
 
 /** A page as the reader needs it. [path] is relative to the engine's folder; null means there is nothing to show yet, or ever if there is a [flaw]. */
@@ -1045,7 +1047,7 @@ class Engine(
                 total = if (whole) r.pages else if (file != null) pieces(file.size.coerceAtLeast(0)) else r.list.size, inMegabytes = file != null,
                 active = id in active, why = w?.first ?: r.why.takeIf { r.asideUntil > clock.wall() }, until = if (w != null) w.second else r.asideUntil.takeIf { it > clock.wall() },
                 bytes = if (whole) r.bytes else r.staged.values.sumOf { it.bytes.toLong() },
-                gaps = r.gaps, flawed = r.flawed, toFix = r.fix.size, lane = r.lane, place = r.place,
+                gaps = r.gaps, flawed = r.flawed, toFix = r.fix.size, lane = r.lane, place = r.place, onMobile = r.onMobile,
             )
         }
         val wanted = book.rows.values.filter { it.state == State.WANTED }

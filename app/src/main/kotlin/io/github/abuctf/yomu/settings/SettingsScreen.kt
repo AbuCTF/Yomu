@@ -28,14 +28,12 @@ import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
-import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.Downloads
+import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.library.AddSheet
-import io.github.abuctf.yomu.library.about
 import io.github.abuctf.yomu.library.rememberAdd
 import io.github.abuctf.yomu.library.sizeWords
-import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.Choice
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.IconButton
@@ -72,8 +70,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
 
             Section("Downloads")
             SwitchRow("Only on Wi-Fi", prefs.onlyWifi) { on -> change { it.copy(onlyWifi = on) } }
-            SwitchRow("Get new chapters too", prefs.newToo, more = "For the next series you download. Each series has its own switch") { on -> change { it.copy(newToo = on) } }
-            LinkRow("Keep ready", value = prefs.keep.words(prefs.ahead)) { ask = Ask.KEEP }
+            LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
             LinkRow("Keep running in the background", onClick = onKeepGoing)
             SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
 
@@ -136,10 +133,12 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.KEEP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-                Heading("Keep ready", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("For the next series you download", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-                for (keep in listOf(Keep.ALL, Keep.NEXT)) PickRow(keep.words(prefs.ahead), prefs.keep == keep, more = keep.about) { change { it.copy(keep = keep) } }
-                if (prefs.keep == Keep.NEXT) Counts(Downloads.COUNTS, prefs.ahead, start = 52.dp) { count -> change { it.copy(ahead = count) } }
+                Heading("Stay ahead", modifier = Modifier.padding(horizontal = 16.dp))
+                Text("The number that a new comic starts with when you download it. Yomu remembers what you choose for each one", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
+                Counts(Downloads.COUNTS, prefs.stayAhead, start = 16.dp) { count ->
+                    change { it.copy(stayAhead = count) }
+                    ask = Ask.NOTHING
+                }
             }
         }
         Ask.ADD -> AddSheet(add) { ask = Ask.NOTHING }

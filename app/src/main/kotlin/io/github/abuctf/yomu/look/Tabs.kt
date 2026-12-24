@@ -31,6 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +78,9 @@ fun safeArea(): PaddingValues {
 /** One of the main screens. The bar is below it on a phone, and at its side where the screen is wide or low. */
 @Composable
 fun TabFrame(now: Tab, busy: Boolean, onTab: (Tab) -> Unit, content: @Composable () -> Unit) {
+    // Who turns the phone or unfolds it still has the same screen before them, with the same sheet open.
+    val latest by rememberUpdatedState(content)
+    val screen = remember { movableContentOf { latest() } }
     Box(Modifier.fillMaxSize().background(ink.ground)) {
         val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         if (hasRail()) {
@@ -84,12 +91,12 @@ fun TabFrame(now: Tab, busy: Boolean, onTab: (Tab) -> Unit, content: @Composable
                     Arrangement.spacedBy(12.dp),
                 ) { for (tab in Tab.entries) TabButton(tab, tab == now, busy, Modifier.fillMaxWidth()) { onTab(tab) } }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(ink.line))
-                CompositionLocalProvider(LocalTaken provides Taken(start, 0.dp)) { Box(Modifier.weight(1f)) { content() } }
+                CompositionLocalProvider(LocalTaken provides Taken(start, 0.dp)) { Box(Modifier.weight(1f)) { screen() } }
             }
         } else {
             val bottom = bars.asPaddingValues().calculateBottomPadding()
             Column {
-                CompositionLocalProvider(LocalTaken provides Taken(0.dp, BAR + bottom)) { Box(Modifier.weight(1f)) { content() } }
+                CompositionLocalProvider(LocalTaken provides Taken(0.dp, BAR + bottom)) { Box(Modifier.weight(1f)) { screen() } }
                 Divider()
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 8.dp).selectableGroup()) {
                     for (tab in Tab.entries) TabButton(tab, tab == now, busy, Modifier.weight(1f)) { onTab(tab) }

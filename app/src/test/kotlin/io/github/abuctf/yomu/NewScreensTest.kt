@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -8,8 +9,11 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -89,11 +93,13 @@ class NewScreensTest {
         phone.shoot("results")
         all("results")
         phone.press("Download The Lantern Courier")
-        phone.waitFor("24 chapters")
+        phone.waitFor("Download 10 chapters")
         phone.shoot("sheet")
         all("sheet")
+        phone.tap("All 24")
+        phone.shoot("sheet-24")
         phone.tap("Download 24 chapters")
-        phone.waitFor("Downloading The Lantern Courier")
+        phone.waitFor("Downloading 24 chapters of The Lantern Courier")
         phone.shoot("taken")
         phone.tap("Library")
         phone.waitFor("The Lantern Courier")
@@ -132,11 +138,11 @@ class NewScreensTest {
         phone.shoot("comic")
         all("comic")
         phone.tap("Download")
-        phone.waitFor("All 6 chapters")
+        phone.waitFor("All 6")
         assertThat(phone.sees("Not for children")).isTrue()
         phone.shoot("comic-sheet")
         phone.tap("Download 6 chapters")
-        phone.waitFor("Downloading Lantern Street")
+        phone.waitFor("Downloading 6 chapters of Lantern Street")
         ready("Lantern Street", 6)
         phone.waitFor("Open")
         phone.shoot("comic-taken")
@@ -285,8 +291,7 @@ class NewScreensTest {
         phone.key(android.view.KeyEvent.KEYCODE_ESCAPE)
         phone.shoot("readme-search")
         phone.press("Download The Lantern Courier")
-        phone.tap("Keep the next 20 ready")
-        phone.press("The next 10")
+        phone.waitFor("Download 10 chapters")
         phone.shoot("readme-choose")
         phone.back()
         shelf.speed = 60_000
@@ -310,46 +315,103 @@ class NewScreensTest {
         phone.shoot("readme-next")
     }
 
-    @Test
-    fun `picking chapters by number`() {
-        phone.size(360, 800)
+    private fun choose(title: String, words: String) {
         phone.start()
         phone.tap("Search for a title")
-        phone.type("courier")
-        phone.waitFor("Download The Lantern Courier")
-        phone.press("Download The Lantern Courier")
-        phone.tap("Pick chapters")
+        phone.type(words)
+        phone.waitFor("Download $title")
+        phone.press("Download $title")
+        phone.waitFor("How many chapters?")
+        phone.waitFor("new chapters")
+    }
+
+    /** What is written in the field of that name. */
+    private fun written(field: String) = compose.onNodeWithContentDescription(field).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    @Test
+    fun `any number of chapters, by hand and typed`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        assertThat(written("How many new chapters")).isEqualTo("10")
+        assertThat(phone.sees("Chapters 1 to 10")).isTrue()
+        phone.press("One more")
+        assertThat(phone.sees("Download 11 chapters")).isTrue()
+        repeat(2) { phone.press("One fewer") }
+        assertThat(phone.sees("Download 9 chapters")).isTrue()
+        phone.tap("5")
+        assertThat(phone.sees("Chapters 1 to 5")).isTrue()
+        assertThat(phone.sees("Stay this far ahead")).isTrue()
+        phone.type("", into = "How many new chapters")
+        phone.type("7", into = "How many new chapters")
+        assertThat(phone.sees("Download 7 chapters")).isTrue()
+        // There are only so many. And everything leaves nothing to stay ahead of.
+        phone.type("900", into = "How many new chapters")
+        assertThat(phone.sees("Download 24 chapters")).isTrue()
+        assertThat(phone.sees("Stay this far ahead")).isFalse()
+        phone.type("1", into = "How many new chapters")
+        assertThat(phone.sees("Download 1 chapter")).isTrue()
+        assertThat(phone.sees("new chapter")).isTrue()
+        // A finger that stays there gets further with every step.
+        compose.onNodeWithContentDescription("One more").performTouchInput {
+            down(center)
+            advanceEventTime(3000)
+        }
+        compose.mainClock.advanceTimeBy(3000)
+        compose.onNodeWithContentDescription("One more").performTouchInput { up() }
+        assertThat(written("How many new chapters").toInt()).isAtLeast(20)
+    }
+
+    @Test
+    fun `exact chapters, from here to there and one by one`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        phone.tap("Pick exact ones")
+        phone.waitFor("Which chapters?")
         phone.shoot("pick")
         all("pick")
-        phone.tap("None")
-        assertThat(phone.sees("None picked")).isTrue()
+        assertThat(phone.sees("Download 10 chapters")).isTrue()
+        // The first tap is where it begins, and the second is where it ends.
+        phone.press("Chapter 3")
+        phone.press("Chapter 8")
+        assertThat(phone.sees("Download 6 chapters")).isTrue()
+        phone.tap("One by one")
+        phone.press("Chapter 5")
+        phone.press("Chapter 12")
+        assertThat(phone.sees("Download 6 chapters")).isTrue()
+        phone.shoot("pick-loose")
+        for (i in listOf(3, 4, 6, 7, 8, 12)) phone.press("Chapter $i")
+        assertThat(phone.sees("Nothing is chosen yet")).isTrue()
         phone.shoot("pick-none")
-        phone.tap("The wrong address", first = true)
-        assertThat(phone.sees("Download 1 chapter")).isTrue()
-        phone.tap("All")
-        assertThat(phone.sees("24 of 24 picked")).isTrue()
-        assertThat(phone.sees("Download 24 chapters")).isTrue()
+        phone.press("Chapter 2")
+        phone.press("Chapter 9")
+        // Android closes the app, and somebody comes back to it.
+        phone.restart()
+        assertThat(phone.sees("Download 2 chapters")).isTrue()
+        phone.press("Back")
+        assertThat(phone.sees("How many chapters?")).isTrue()
+        phone.tap("Pick exact ones")
+        phone.press("Chapter 2")
+        phone.press("Chapter 3")
+        phone.tap("Download 2 chapters")
+        phone.waitFor("Downloading 2 chapters of The Lantern Courier")
+        ready("The Lantern Courier", 2)
+        val origin = runBlocking { phone.graph.downloads.origins.first().single() }
+        assertThat(Triple(origin.keep, origin.newToo, origin.wished)).isEqualTo(Triple(Keep.PICKED, false, null))
+        phone.tap("Undo")
+        runBlocking { withTimeout(10_000) { phone.graph.library.shelf.first { it.isEmpty() } } }
     }
 
     @Test
     fun `as many of the next chapters as one wants, and single ones`() = test {
         phone.size(411, 1500)
-        phone.start()
-        phone.tap("Search for a title")
-        phone.type("courier")
-        phone.waitFor("Download The Lantern Courier")
-        phone.press("Download The Lantern Courier")
-        phone.waitFor("24 chapters")
-        phone.tap("Keep the next 20 ready")
-        phone.press("The next 5")
-        assertThat(phone.sees("Keep the next 5 ready")).isTrue()
+        choose("The Lantern Courier", "courier")
+        phone.tap("5")
         phone.shoot("sheet-next")
         phone.tap("Download 5 chapters")
-        phone.waitFor("Downloading The Lantern Courier")
-        assertThat(phone.graph.settings.prefs.value.ahead).isEqualTo(5)
+        phone.waitFor("Downloading 5 chapters of The Lantern Courier")
         phone.tap("Open")
         ready("The Lantern Courier", 5)
-        phone.waitFor("The next 5")
+        phone.waitFor("5 chapters")
         val id = phone.series("The Lantern Courier").id
         fun here() = runBlocking { phone.graph.library.chapters(id).first() }.filter { it.chapter.state == State.READY }.map { it.chapter.number }
         assertThat(here()).isEqualTo((1..5).map { "$it" })
@@ -361,18 +423,28 @@ class NewScreensTest {
         phone.waitFor("Download chapter 8")
         phone.shoot("series-picked")
 
-        phone.tap("Keep ready")
+        // The sheet counts from what is here, and knows the number of the last time.
+        phone.press("Download more of it")
+        phone.waitFor("more, 6 unread are here")
+        assertThat(written("How many new chapters")).isEqualTo("5")
+        assertThat(phone.sees("Chapters 6 to 11")).isTrue()
+        phone.shoot("sheet-more")
+        phone.back()
+
+        phone.start()
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Stay ahead")
         phone.shoot("keep")
         phone.press("The next 10")
         ready("The Lantern Courier", 10)
         assertThat(here()).isEqualTo((1..10).map { "$it" })
 
         shelf.most = 0
-        phone.tap("Keep ready")
+        phone.tap("Stay ahead")
         phone.tap("All chapters")
         withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
-        phone.tap("Keep ready")
-        phone.tap("Only what I pick")
+        phone.tap("Stay ahead")
+        phone.tap("Off")
         phone.waitFor("14 chapters are out of the queue")
         phone.shoot("series-fewer")
         phone.tap("Undo")
@@ -383,45 +455,264 @@ class NewScreensTest {
     @Test
     fun `typing the end of a range doesn't move its beginning`() {
         phone.size(360, 800)
-        phone.start()
-        phone.tap("Search for a title")
-        phone.type("courier")
-        phone.waitFor("Download The Lantern Courier")
-        phone.press("Download The Lantern Courier")
-        phone.tap("Pick chapters")
+        choose("The Lantern Courier", "courier")
+        phone.tap("Pick exact ones")
         phone.type("4", into = "From chapter")
         phone.type("1", into = "To chapter")
-        assertThat(phone.sees("Download 1 chapter")).isTrue()
         phone.type("12", into = "To chapter")
+        // What was typed counts once somebody goes on to something else.
+        phone.tap("From and to")
         assertThat(phone.sees("Download 9 chapters")).isTrue()
         // And the same the other way round.
         phone.type("2", into = "From chapter")
         phone.type("20", into = "From chapter")
+        phone.tap("From and to")
         assertThat(phone.sees("Download 1 chapter")).isTrue()
         phone.type("", into = "From chapter")
-        phone.type("10", into = "From chapter")
+        phone.type("18", into = "From chapter")
+        phone.tap("From and to")
         assertThat(phone.sees("Download 3 chapters")).isTrue()
     }
 
     @Test
+    fun `a number typed with a finger replaces the old one, and counts at once`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        phone.write("5", into = "How many new chapters")
+        assertThat(phone.sees("Download 5 chapters")).isTrue()
+        // A quick amount after that is the last word, also in the field.
+        phone.tap("10")
+        assertThat(written("How many new chapters")).isEqualTo("10")
+        assertThat(phone.sees("Download 10 chapters")).isTrue()
+        phone.tap("Pick exact ones")
+        phone.write("20", into = "To chapter")
+        assertThat(phone.sees("Download 20 chapters")).isTrue()
+        // It begins with what was typed, without anybody leaving the field first.
+        phone.tap("One by one")
+        assertThat(phone.sees("Download 20 chapters")).isTrue()
+        phone.press("Chapter 20")
+        assertThat(phone.sees("Download 19 chapters")).isTrue()
+        phone.tap("From and to")
+        // After the beginning was typed, a tap is for the end.
+        phone.write("4", into = "From chapter")
+        phone.press("Chapter 6")
+        assertThat(phone.sees("Download 3 chapters")).isTrue()
+        phone.write("12", into = "To chapter")
+        assertThat(phone.sees("Download 9 chapters")).isTrue()
+        // The same digit as the one that stands there is a digit too, wherever in the box the finger was.
+        phone.write("1", into = "From chapter", left = 24.dp)
+        assertThat(phone.sees("Download 12 chapters")).isTrue()
+        compose.onNodeWithContentDescription("From chapter").performImeAction()
+        phone.write("11", into = "From chapter", left = 24.dp)
+        assertThat(written("From chapter")).isEqualTo("11")
+        assertThat(phone.sees("Download 2 chapters")).isTrue()
+        compose.onNodeWithContentDescription("From chapter").performImeAction()
+        phone.write("4", into = "From chapter")
+        phone.tap("Download 9 chapters")
+        phone.waitFor("Downloading 9 chapters of The Lantern Courier")
+    }
+
+    @Test
+    fun `a list that changes while somebody picks`() = test {
+        val pages = samplePages("The last letter")
+        fun some(count: Int) = List(count) { "${it + 1}. Tea" to pages.map { page -> page.named("tea $it") } }.toTypedArray()
+        shelf.put("Salt Tower", *some(12))
+        phone.size(360, 800)
+        phone.start()
+        val offer = phone.graph.downloads.look(shelf.search("Salt Tower").items.first { it.title == "Salt Tower" })
+        phone.graph.downloads.begin(offer, setOf(offer.list.chapters[0].key), null)
+        ready("Salt Tower", 1)
+        phone.tap("Salt Tower", first = true)
+        phone.press("Download more of it")
+        phone.tap("Pick exact ones")
+        phone.tap("One by one")
+        assertThat(phone.sees("Download 10 chapters")).isTrue()
+        for (i in 2..11) phone.press("Chapter $i")
+        phone.press("Chapter 4")
+        phone.press("Chapter 7")
+        phone.press("Chapter 9")
+        assertThat(phone.sees("Download 3 chapters")).isTrue()
+        shelf.put("Salt Tower", *some(13))
+        phone.graph.downloads.lookForNew(rightNow = true)
+        phone.waitFor("Chapter 13")
+        assertThat(phone.sees("Download 3 chapters")).isTrue()
+        // A chapter that comes in the meantime isn't picked any more.
+        val id = phone.series("Salt Tower").id
+        phone.graph.downloads.get(id, phone.chapters("Salt Tower").slice(listOf(3)))
+        phone.waitFor("Download 2 chapters")
+        // And when all of them are here there is nothing left to pick.
+        phone.graph.downloads.get(id, phone.chapters("Salt Tower"))
+        ready("Salt Tower", 13)
+        phone.waitFor("All 13 chapters are on this phone already")
+    }
+
+    @Test
+    fun `what was picked stays when a tablet is turned`() = test {
+        phone.size(800, 1280)
+        phone.start()
+        phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" }), Keep.NEXT, newToo = false, ahead = 2)
+        ready("The Lantern Courier", 2)
+        phone.tap("The Lantern Courier", first = true)
+        phone.press("Download more of it")
+        phone.tap("Pick exact ones")
+        phone.press("Chapter 5")
+        phone.press("Chapter 8")
+        assertThat(phone.sees("Download 4 chapters")).isTrue()
+        phone.size(1280, 800)
+        phone.waitFor("Download 4 chapters")
+        phone.shoot("pick-turned")
+        phone.size(800, 1280)
+        phone.waitFor("Download 4 chapters")
+    }
+
+    @Test
+    fun `what was picked next to the library stays when the tablet is turned`() = test {
+        phone.size(1280, 800)
+        phone.start()
+        val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
+        phone.graph.downloads.begin(offer, offer.list.chapters.take(2).mapTo(HashSet()) { it.key }, null)
+        ready("The Lantern Courier", 2)
+        // Nobody has tapped on it. It is there because it is the last one.
+        phone.press("Download more of it")
+        phone.tap("Pick exact ones")
+        phone.press("Chapter 5")
+        phone.press("Chapter 8")
+        phone.waitFor("Download 4 chapters")
+        phone.size(800, 1280)
+        phone.waitFor("Download 4 chapters")
+        phone.tap("Download 4 chapters")
+        ready("The Lantern Courier", 6)
+    }
+
+    @Test
+    fun `a series that was read to its end begins with the exact chapters, and with its sources`() = test {
+        phone.size(360, 800)
+        phone.start()
+        val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
+        val id = phone.graph.downloads.begin(offer, setOf(offer.list.chapters[0].key), null).series
+        ready("The Lantern Courier", 1)
+        phone.graph.library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier"), true)
+        phone.graph.downloads.remove(phone.chapters("The Lantern Courier"))
+        phone.graph.library.remove(id)
+        phone.tap("Search for a title")
+        phone.type("courier")
+        phone.waitFor("Download The Lantern Courier")
+        phone.press("Download The Lantern Courier")
+        phone.waitFor("Which chapters?")
+        phone.shoot("pick-again")
+        assertThat(phone.sees("How many chapters?")).isFalse()
+        // There it is a series of its own, and nobody has read any of it.
+        phone.tap("My server")
+        phone.waitFor("How many chapters?")
+        phone.waitFor("All 22")
+    }
+
+    @Test
+    fun `picking on a phone that lies on its side`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        phone.size(740, 360)
+        compose.onNodeWithText("Pick exact ones").performScrollTo()
+        phone.tap("Pick exact ones")
+        phone.shoot("pick-low")
+        phone.write("22", into = "To chapter")
+        compose.onNodeWithContentDescription("To chapter").performImeAction()
+        phone.waitFor("Chapter 22")
+        phone.shoot("pick-low-typed")
+        assertThat(phone.sees("Download 22 chapters")).isTrue()
+        phone.press("Chapter 20")
+        assertThat(phone.sees("Download 3 chapters")).isTrue()
+    }
+
+    @Test
+    fun `a series that is here as a whole goes back into the library`() = test {
+        phone.size(360, 800)
+        phone.start()
+        val id = download("Lantern Street")
+        ready("Lantern Street", 6)
+        phone.tap("Search")
+        phone.type("lantern street")
+        phone.waitFor("Lantern Street")
+        phone.graph.library.remove(id)
+        phone.waitFor("Download Lantern Street")
+        phone.press("Download Lantern Street")
+        phone.waitFor("Lantern Street is in your library again")
+        assertThat(phone.graph.library.shelf.first().single().ready).isEqualTo(6)
+    }
+
+    @Test
     fun `what was chosen in the sheet stays when somebody takes another source`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        phone.tap("5")
+        phone.tap("Get new chapters too")
+        phone.tap("My server")
+        phone.waitFor("All 22")
+        assertThat(phone.sees("Download 5 chapters")).isTrue()
+        phone.tap("Download 5 chapters")
+        phone.waitFor("Downloading 5 chapters of The Lantern Courier")
+        val origin = runBlocking { phone.graph.downloads.origins.first().single() }
+        assertThat(origin.source).isEqualTo("home")
+        assertThat(origin.keep).isEqualTo(Keep.NEXT)
+        assertThat(origin.newToo).isFalse()
+        assertThat(origin.ahead to origin.wished).isEqualTo(5 to 5)
+    }
+
+    @Test
+    fun `three chapters or fewer come at once, and can be taken back`() = test {
+        shelf.put("Kite Season", *List(3) { "${it + 1}. Wind" to samplePages("The last letter").map { page -> page.named("kite $it") } }.toTypedArray())
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Search for a title")
+        phone.type("kite")
+        phone.waitFor("Download Kite Season")
+        phone.press("Download Kite Season")
+        phone.waitFor("Downloading 3 chapters of Kite Season")
+        assertThat(phone.sees("How many chapters?")).isFalse()
+        phone.shoot("few")
+        ready("Kite Season", 3)
+        phone.tap("Undo")
+        withTimeout(10_000) { phone.graph.downloads.status.first { it.isEmpty() } }
+        assertThat(phone.graph.library.shelf.first()).isEmpty()
+    }
+
+    @Test
+    fun `on mobile data somebody chooses for these chapters only`() = test {
+        phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        assertThat(phone.sees("Get new chapters too")).isFalse()
+        phone.shoot("sheet-mobile")
+        all("sheet-mobile")
+        phone.tap("Use mobile data")
+        phone.tap("Download 10 chapters")
+        phone.waitFor("Downloading 10 chapters of The Lantern Courier")
+        ready("The Lantern Courier", 10)
+        assertThat(phone.graph.settings.prefs.value.onlyWifi).isTrue()
+        // The next one waits, and one tap is enough for it.
+        shelf.put("Kite Season", "1. Wind" to samplePages("The last letter"))
+        phone.type("kite")
+        phone.waitFor("Download Kite Season")
+        phone.press("Download Kite Season")
+        phone.waitFor("Waiting for Wi-Fi with 1 chapter of Kite Season")
+        phone.shoot("few-mobile")
+        phone.tap("Use mobile data")
+        ready("Kite Season", 1)
+    }
+
+    @Test
+    fun `on a phone that is nearly full the sheet leads to the storage`() {
+        phone.hardware.room = 100L shl 20
         phone.size(360, 800)
         phone.start()
         phone.tap("Search for a title")
         phone.type("courier")
         phone.waitFor("Download The Lantern Courier")
         phone.press("Download The Lantern Courier")
-        phone.tap("Keep the next 20 ready")
-        phone.tap("Get new chapters too")
-        phone.tap("My server")
-        phone.waitFor("22 chapters")
-        assertThat(phone.sees("Download 20 chapters")).isTrue()
-        phone.tap("Download 20 chapters")
-        phone.waitFor("Downloading The Lantern Courier")
-        val origin = runBlocking { phone.graph.downloads.origins.first().single() }
-        assertThat(origin.source).isEqualTo("home")
-        assertThat(origin.keep).isEqualTo(Keep.NEXT)
-        assertThat(origin.newToo).isFalse()
+        phone.waitFor("Not enough space")
+        phone.shoot("sheet-full")
+        phone.tap("Open Storage")
+        phone.waitFor("Storage")
     }
 
     private suspend fun until(what: suspend () -> Boolean) = withTimeout(20_000) { while (!what()) kotlinx.coroutines.delay(20) }
@@ -466,7 +757,6 @@ class NewScreensTest {
             phone.shoot("server-shelf")
             val id = phone.graph.downloads.sources.servers.first().single().id
             phone.press("Download The Night Porter")
-            phone.tap("Download 3 chapters")
             ready("The Night Porter", 3)
 
             // The key was changed on the server, and the list that was kept belongs to the old one.
@@ -570,7 +860,7 @@ class NewScreensTest {
         phone.tap("New 0")
         phone.waitFor("No series has new chapters since you last read it")
         phone.shoot("library-new-none")
-        for ((row, inside) in listOf("Keep ready" to "For the next series you download", "Backup file" to "Save a backup file", "Add files or a folder" to "Pick a folder")) {
+        for ((row, inside) in listOf("Stay ahead" to "The number that a new comic starts with", "Backup file" to "Save a backup file", "Add files or a folder" to "Pick a folder")) {
             phone.press("Settings")
             assertThat(phone.sees("Never saved")).isTrue()
             compose.onNodeWithText(row).performScrollTo()

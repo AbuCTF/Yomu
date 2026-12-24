@@ -57,6 +57,7 @@ import io.github.abuctf.yomu.background.Notes
 import io.github.abuctf.yomu.downloads.DownloadsScreen
 import io.github.abuctf.yomu.downloads.StorageScreen
 import io.github.abuctf.yomu.library.LibraryScreen
+import io.github.abuctf.yomu.library.OpenSheets
 import io.github.abuctf.yomu.library.SeriesScreen
 import io.github.abuctf.yomu.look.BAR
 import io.github.abuctf.yomu.look.Look
@@ -71,7 +72,6 @@ import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
 import io.github.abuctf.yomu.search.ComicScreen
 import io.github.abuctf.yomu.search.KnownScreen
-import io.github.abuctf.yomu.search.Pick
 import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
 import io.github.abuctf.yomu.search.SourceScreen
@@ -106,9 +106,6 @@ import yomu.source.SeriesKey
 
 /** A new server, or signing in to one again. */
 @Serializable data class ToServer(val id: String? = null) : NavKey
-
-/** Which chapters to download: of a series in the library, or of the one that was just found if there is no [seriesId]. */
-@Serializable data class ToPick(val seriesId: Long? = null) : NavKey
 
 /** [handedOver] is when another app handed the file over. So the same file once more is a new reader. */
 @Serializable data class ToReader(val seriesId: Long, val chapterId: Long, val handedOver: Long = 0) : NavKey
@@ -146,8 +143,8 @@ class MainActivity : ComponentActivity() {
         keys.press(event, graph.settings.prefs.value.volumeKeys) || super.dispatchKeyEvent(event)
 }
 
-/** A line at the bottom of the screen for a few seconds. [onGone] comes when it has left without its action. */
-class Notice(val text: String, val action: String? = null, val onGone: () -> Unit = {}, val onAction: () -> Unit = {})
+/** A line at the bottom of the screen for a few seconds. [onGone] comes when it has left without its action. [other] is a second thing that can be done. */
+class Notice(val text: String, val action: String? = null, val onGone: () -> Unit = {}, val other: Pair<String, () -> Unit>? = null, val onAction: () -> Unit = {})
 
 private val NavKey?.tab get() = when (this) {
     ToLibrary -> Tab.LIBRARY
@@ -248,9 +245,10 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
             val toSeries = { id: Long -> go(ToSeries(id)) }
             // The series that was tapped next to the library. When a tablet is turned or folded and there is room for one of the two, it is this one.
             var beside by rememberSaveable { mutableStateOf<Long?>(null) }
+            val sheets = rememberSaveable(saver = OpenSheets.Saver) { OpenSheets() }
             val twoSides = hasTwoSides()
             LaunchedEffect(twoSides) {
-                val id = beside
+                val id = beside ?: sheets.open()
                 if (twoSides || id == null) return@LaunchedEffect
                 beside = null
                 val top = stack.last()
@@ -273,23 +271,23 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                 entryProvider = entryProvider {
                     entry<ToLibrary> {
                         TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, onPick = { go(ToPick(it)) }, onBeside = { beside = it })
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, onBeside = { beside = it })
                         }
                     }
                     entry<ToSearch> {
-                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onKnown = { go(ToKnown) }, onPick = { go(ToPick()) }, onNotice = ::show) }
+                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onKnown = { go(ToKnown) }, onStorage = { go(ToStorage) }, onNotice = ::show) }
                     }
                     entry<ToDownloads> {
                         TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
                     }
                     entry<ToSeries> { key ->
                         if (hasTwoSides()) TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, onPick = { go(ToPick(it)) }, open = key.id, onBeside = { beside = it })
-                        } else SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onPick = { go(ToPick(key.id)) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show)
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, open = key.id, onBeside = { beside = it })
+                        } else SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show, sheet = sheets.of(key.id))
                     }
                     entry<ToKnown> { KnownScreen(graph, onBack = { back() }) }
-                    entry<ToComic> { key -> ComicScreen(graph, SeriesKey(key.source, key.series), toSeries, toServer, onPick = { go(ToPick()) }, onBack = { back() }, onNotice = ::show) }
-                    entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onPick = { go(ToPick()) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToComic> { key -> ComicScreen(graph, SeriesKey(key.source, key.series), toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
+                    entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToServer> { key ->
                         ServerScreen(
                             graph, key.id,
@@ -300,7 +298,6 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                             onBack = { back() }, onNotice = ::show,
                         )
                     }
-                    entry<ToPick> { key -> Pick(graph, key.seriesId, toSeries, onBack = { if (stack.lastOrNull() == key) back() }, onNotice = ::show) }
                     entry<ToReader> { key ->
                         // Another series takes the place of this one, so that "back" doesn't lead through all of them.
                         ReaderScreen(
@@ -324,15 +321,17 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
             )
             notice?.let { now ->
                 LaunchedEffect(now) {
-                    delay(if (now.action == null) 5000 else 8000)
+                    delay(if (now.action == null) 5000 else 10_000)
                     notice = null
                     now.onGone()
                 }
                 Toast(
-                    now.text, now.action,
-                    onAction = {
-                        notice = null
-                        now.onAction()
+                    now.text,
+                    listOfNotNull(now.other, now.action?.let { it to now.onAction }).map { (label, act) ->
+                        label to {
+                            notice = null
+                            act()
+                        }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = barHeight).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )

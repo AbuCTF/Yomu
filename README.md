@@ -7,7 +7,7 @@
 | ![The library, with a series to go on with above the covers](docs/pictures/library.png) | ![A webtoon with the reader's bars](docs/pictures/reader.png) | ![The downloads, with every page of the chapter that is arriving](docs/pictures/downloads.png) |
 
 - **Ready means ready.** Yomu opens every page of a chapter before it says Ready. A missing page, a cut download or an error page saved as a picture is found before you read, and named.
-- **As much as you want.** All of a series, always the next 5 to 100 chapters, a range, or single ones. They come one after the other, also while you do something else. A slow or broken line costs no page that was already here, and the first pages can be read while the rest arrives.
+- **As many as you want.** The next 10 chapters, all of them, 12 to 30, or single ones. Yomu says how much room and time they need. It can stay that far ahead: finish a chapter, and the next one downloads. All of it also goes on while you do something else. A slow or broken line costs no page that was already here, and the first pages can be read while the rest arrives.
 - **Long strips, one smooth scroll.** Webtoon pages join without a gap, however many files they were cut into, and the next chapter follows with one pull. It can also scroll by itself.
 - **Pages too.** Manga opens page by page, from right to left if that is how it was drawn, or two side by side. Yomu sees which kind a series is, and you can change it.
 - **It keeps your place.** To the line, not to the page, also when you turn the phone or change how you read. Only you mark a chapter as not read.

@@ -25,6 +25,7 @@ import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
 import okio.Buffer
 import yomu.engine.Clock
+import yomu.engine.Disk
 import yomu.engine.FileDisk
 import yomu.engine.HttpFetcher
 import yomu.engine.Net
@@ -65,6 +66,19 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
 
     /** Nothing more is sent after so many pages, until a test raises it. */
     @Volatile var most = Int.MAX_VALUE
+        set(value) {
+            field = value
+            only = null
+        }
+
+    /** Nothing but these pages is sent, by "chapter/number". */
+    @Volatile private var only: Set<String>? = null
+
+    /** Lets the first [pages] of one chapter through, and holds the rest back. Which chapter gets its turn after a lot of silence is up to the downloader. */
+    fun letThrough(title: String, chapter: Int, pages: Int) {
+        most = Int.MAX_VALUE
+        only = series.getValue(title)[chapter - 1].let { item -> (1..pages).mapTo(HashSet()) { "${item.id}/$it" } }
+    }
 
     /** Bytes in a second, for each connection. 0 is as fast as it goes. */
     @Volatile var speed = 0L
@@ -87,7 +101,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
                     ?: series.values.flatten().firstOrNull { it.id == chapter }?.pages?.getOrNull(page.toInt() - 1) ?: return MockResponse(404)
                 if (chapter != "cover") asked += path
                 refused[path]?.let { return MockResponse(it) }
-                if (asked.size > most) return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+                if (asked.size > most || only?.contains(path) == false && chapter != "cover") return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
                 return MockResponse.Builder().addHeader("Content-Type", "image/jpeg").body(Buffer().write(bytes))
                     .apply { if (speed > 0) throttleBody(speed / 20, 50, TimeUnit.MILLISECONDS) }
                     .apply { if (path in cut) onResponseBody(SocketEffect.CloseSocket()) }.build()
@@ -150,14 +164,19 @@ class TestHardware(val folder: File, var http: OkHttpClient = OkHttpClient()) {
 
     /** How long until a page that its source has lost is asked for once more, and then given up. Only counts before the first download. */
     var second = 3_600_000L
+
+    /** What is free on the phone. Not what is free on the computer, or no two pictures would be the same. */
+    @Volatile var room = 38_000_000_000L
     val hardware by lazy { Hardware(
         net,
         object : Clock {
             override fun running() = System.nanoTime() / 1_000_000
             override fun wall() = System.currentTimeMillis()
         },
-        FileDisk(folder.toPath()), folder, 1, HttpFetcher(http),
-        Rules(firstWait = 50, longestWait = 200, pauseFirst = 300, busyFirst = 100, beat = 200, look = 300, spareDisk = 0, asideFirst = second),
+        object : Disk by FileDisk(folder.toPath()) {
+            override fun free() = room
+        }, folder, 1, HttpFetcher(http),
+        Rules(firstWait = 50, longestWait = 200, pauseFirst = 300, pauseLongest = 1000, busyFirst = 100, beat = 200, look = 300, spareDisk = 0, asideFirst = second),
     ) }
 }
 

@@ -97,7 +97,7 @@ private enum class Filter { ALL, READY, NEW, FINISHED }
 private enum class Ask { NOTHING, SORT, ADD }
 
 @Composable
-fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit, onPick: (Long) -> Unit = {}, open: Long? = null, onBeside: (Long) -> Unit = {}) {
+fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit, sheets: OpenSheets, onStorage: () -> Unit = {}, open: Long? = null, onBeside: (Long) -> Unit = {}) {
     if (!hasTwoSides()) return Shelf(graph, false, onSeries, onRead, onSettings, onSearch, onServer, onNotice)
     // On a tablet the series is next to the library: the one that was tapped, or the one that was read last.
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(null)
@@ -110,7 +110,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
         val safe = safeArea()
         val id = now.series.id
         Box(Modifier.weight(1f).padding(top = maxOf(24.dp, safe.calculateTopPadding()), end = 24.dp + safe.calculateEndPadding(LocalLayoutDirection.current)).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
-            key(id) { SeriesScreen(graph, id, onRead = { onRead(id, it) }, onPick = { onPick(id) }, onBack = {}, onGone = {}, onNotice, isBeside = true) }
+            key(id) { SeriesScreen(graph, id, onRead = { onRead(id, it) }, onStorage, onBack = {}, onGone = {}, onNotice, sheets.of(id), isBeside = true) }
         }
     }
 }

@@ -220,7 +220,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
                 menu = false
                 graph.scope.launch {
                     val waiting = downloads.stopAll()
-                    onNotice(Notice("${countWords(waiting.sumOf { it.second.size }, "download")} cancelled", "Undo") { graph.scope.launch { for ((id, chapters) in waiting) downloads.get(id, chapters) } })
+                    onNotice(Notice("${countWords(waiting.sumOf { it.second.size }, "download")} cancelled", "Undo") { graph.scope.launch { for ((id, chapters) in waiting) downloads.getBack(id, chapters) } })
                 }
             }
         }
@@ -366,7 +366,7 @@ private fun Lines(graph: Graph, lines: List<Waiting>, rows: Map<String, Pair<Ori
             val bytes by produceState<Long?>(null, line.key, line.chapters.size, row == null) {
                 if (origin != null && row != null) value = withContext(Dispatchers.Default) {
                     val keys = line.chapters.mapTo(HashSet()) { it.label.key }
-                    Plan.of(row.series, origin, graph.library.chapters(row.series.id).first()) { null }.run { bytes(chapters.filter { it.key in keys }) }
+                    Plan.of(origin, graph.library.chapters(row.series.id).first(), stayAhead = 1) { null }.run { bytes(chapters.filter { it.key in keys }) }
                 }
             }
             val isHeld = held == line.key

@@ -87,7 +87,7 @@ import yomu.sources.search.SearchState
 import yomu.sources.shelf.ShelfItem
 
 @Composable
-fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onKnown: () -> Unit, onPick: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onKnown: () -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit) {
     val finder = graph.finder
     val words by finder.words.collectAsStateWithLifecycle()
     val state by finder.state.collectAsStateWithLifecycle()
@@ -167,7 +167,7 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
         }
     }
     if (adding) AddSheet(add) { adding = false }
-    ChosenSheet(graph, onSeries, onServer, onPick, onNotice)
+    ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
 }
 
 /** Who gets to see what is typed here. Said before the first search, and where the search is. */

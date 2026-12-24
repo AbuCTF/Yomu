@@ -86,10 +86,9 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         val card: SeriesCard
         val cards: List<SeriesCard>
         val sourceName: String
-        val isPicking: Boolean get() = false
 
         class Asking(override val card: SeriesCard, override val cards: List<SeriesCard>, override val sourceName: String) : Chosen
-        class Here(override val card: SeriesCard, override val cards: List<SeriesCard>, override val sourceName: String, val offer: Offer, override val isPicking: Boolean = false) : Chosen
+        class Here(override val card: SeriesCard, override val cards: List<SeriesCard>, override val sourceName: String, val offer: Offer) : Chosen
         class Failed(override val card: SeriesCard, override val cards: List<SeriesCard>, override val sourceName: String, val why: Exception) : Chosen
     }
 
@@ -116,11 +115,6 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     fun drop() {
         asking?.cancel()
         _chosen.value = null
-    }
-
-    /** The sheet goes, and the screen to pick chapters comes. */
-    fun pick(yes: Boolean = true) {
-        (_chosen.value as? Chosen.Here)?.let { _chosen.value = Chosen.Here(it.card, it.cards, it.sourceName, it.offer, yes) }
     }
 
     // All that a source has

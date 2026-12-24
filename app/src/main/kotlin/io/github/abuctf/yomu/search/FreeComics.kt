@@ -102,7 +102,7 @@ internal val ShelfItem.around: Color? get() = cover?.color?.let { Color(0xFF0000
 
 /** One of them: what it is about, who made it, and what its license says. */
 @Composable
-fun ComicScreen(graph: Graph, key: SeriesKey, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onPick: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun ComicScreen(graph: Graph, key: SeriesKey, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val items = freeComics(graph)
     val item = items?.firstOrNull { it.key == key }
     LaunchedEffect(items) { if (items != null && item == null) onBack() }
@@ -137,7 +137,7 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onSeries: (Long) -> Unit, onServer
             rights.credit?.let { Text(it, Type.tiny, ink.third, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
         }
     }
-    ChosenSheet(graph, onSeries, onServer, onPick, onNotice)
+    ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
 }
 
 /** Titles that many people look for and that only their publishers have: what they are about, and the way there. Nothing here can be downloaded. */

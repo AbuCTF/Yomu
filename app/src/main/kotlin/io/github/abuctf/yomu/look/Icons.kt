@@ -31,6 +31,7 @@ object Icons {
     val light = lines("M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400" + ring(12f, 12f, 3.8f))
     val roll = lines("M12 4v12M7 11.500l5 5 5-5M7 20.500h1.500M11.250 20.500h1.500M15.500 20.500h1.500")
     val add = lines("M12 5v14M5 12h14")
+    val minus = lines("M5 12h14")
     val folder = lines("M3.500 6.500h6l2 2.500h9v10h-17Z")
     val file = lines("M6 20.500V3.500h8l4.500 4.500v12.500ZM14 3.500V8h4.500")
     val close = lines("M6 6l12 12M18 6 6 18")

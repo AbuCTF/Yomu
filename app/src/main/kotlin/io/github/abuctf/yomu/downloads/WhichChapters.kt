@@ -1,0 +1,383 @@
+package io.github.abuctf.yomu.downloads
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.look.Button
+import io.github.abuctf.yomu.look.ButtonKind
+import io.github.abuctf.yomu.look.Choice as Tabs
+import io.github.abuctf.yomu.look.Divider
+import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icon
+import io.github.abuctf.yomu.look.IconButton
+import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.ink
+import kotlin.math.abs
+import yomu.comic.NumberOrder
+import yomu.comic.numberLabel
+import yomu.source.ChapterKey
+
+/** What somebody has picked so far. The chapters go by [Plan.Item.id], because the list can get longer while it is open. */
+@Stable
+internal class Picking {
+    var byOne by mutableStateOf(false)
+
+    /** Null as long as nobody has moved one of them. */
+    var ends by mutableStateOf<Pair<String, String>?>(null)
+
+    /** The next tap on a chapter is for the end, and not for the beginning. */
+    var toIsNext by mutableStateOf(false)
+
+    /** Null until somebody taps on one of them. Before that it is what lies between the two ends. */
+    var loose by mutableStateOf<Set<String>?>(null)
+
+    fun anew(from: Pair<String, String>) {
+        byOne = false
+        ends = from
+        toIsNext = false
+        loose = null
+    }
+
+    fun save(): List<Any?> = listOf(byOne, toIsNext, ends?.first, ends?.second, loose?.let(::ArrayList))
+
+    fun restore(from: List<Any?>) {
+        byOne = from[0] == true
+        toIsNext = from[1] == true
+        ends = (from[2] as String?)?.let { it to from[3] as String }
+        loose = (from[4] as List<*>?)?.mapTo(LinkedHashSet()) { it as String }
+    }
+}
+
+/**
+ * The chapter that somebody means with the number they typed, or null.
+ * Every season can have a chapter 5. Then it is the first one that isn't before [notBefore], or else the one closest to [near].
+ */
+internal fun placeOf(all: List<Plan.Item>, typed: String, near: Int, notBefore: Int? = null): Int? {
+    val number = numberLabel(typed.trim().replace(',', '.').trim('.').ifEmpty { return null })
+    val those = all.indices.filter { all[it].number == number }
+    val from = notBefore ?: 0
+    if (notBefore != null) those.firstOrNull { it >= from }?.let { return it }
+    // More than there are is the last one, of the season that somebody is in.
+    val rest = (from..all.lastIndex).filter { all[it].number != null }
+    val most = rest.maxWithOrNull { a, b -> NumberOrder.compare(all[a].number, all[b].number) }
+    val isMore = most != null && number.toBigDecimalOrNull() != null && NumberOrder.compare(number, all[most].number) > 0
+    if (isMore && (notBefore != null || those.isEmpty())) return rest.filter { all[it].number == all[most].number }.minBy { abs(it - near) }
+    return those.minByOrNull { abs(it - near) }
+}
+
+/** "Which chapters?": from here to there, or one by one. It begins with the chapters [from] one to another. What is here can't be picked. Without a way back it is the first that somebody sees, and then the [title] and [more] are here. */
+@Composable
+internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, room: Room, waits: Boolean, onBack: (() -> Unit)?, onStorage: () -> Unit, title: String?, more: @Composable () -> Unit, onTake: (Set<ChapterKey>) -> Unit) {
+    val all = plan.chapters
+    val places = remember(all) { HashMap<String, Int>().apply { all.forEachIndexed { i, item -> putIfAbsent(item.id, i) } } }
+    // These read what is so now, and not what was drawn: a tap on a chapter also ends the typing, and that can have moved something.
+    fun endsNow(): Pair<Int, Int> {
+        val first = picking.ends?.let { places[it.first] } ?: return from
+        val last = picking.ends?.let { places[it.second] } ?: return from
+        return minOf(first, last) to maxOf(first, last)
+    }
+    fun pickedNow(): Set<Int> = (if (picking.byOne) picking.loose?.mapNotNull(places::get) else null).let { it ?: endsNow().run { first..second } }.filterTo(HashSet()) { !all[it].here }
+    fun put(first: Int, last: Int) {
+        picking.ends = all[first].id to all[last].id
+    }
+    val ends = endsNow()
+    val picked = remember(all, from, picking.byOne, picking.ends, picking.loose) { pickedNow() }
+    val focus = LocalFocusManager.current
+    /** The one to scroll to. */
+    var show by remember { mutableStateOf<Int?>(null) }
+    fun tap(i: Int) {
+        focus.clearFocus()
+        // That ended the typing, and the list has to stay where the finger is.
+        show = null
+        if (picking.byOne) {
+            val now = picking.loose ?: pickedNow().mapTo(LinkedHashSet()) { all[it].id }
+            picking.loose = all[i].id.let { if (it in now) now - it else now + it }
+        } else {
+            val (first, last) = endsNow()
+            if (picking.toIsNext) put(minOf(first, i), maxOf(first, i)) else put(i, maxOf(i, last))
+            picking.toIsNext = !picking.toIsNext
+        }
+    }
+    // Numbers fit on tiles. Names need a row of their own.
+    val hasTiles = remember(all) { all.count { it.number == null } * 5 <= all.size }
+    val step = if (all.size <= 60) all.size else if (all.size < 400) 50 else 100
+    val blocks = remember(all) { all.indices.chunked(step) }
+    var open by rememberSaveable(step, stateSaver = listSaver<Set<Int>, Int>({ it.toList() }, { it.toSet() })) { mutableStateOf(setOf(ends.first / step)) }
+
+    /** Where both were when somebody began to type. On the way to 120 there is a 1 and a 12, and those must not take the other one along for good. */
+    var before by remember { mutableStateOf(ends) }
+    fun type(isTo: Boolean, text: String) {
+        val (first, last) = before
+        val at = placeOf(all, text, near = if (isTo) last else first, notBefore = first.takeIf { isTo })
+        if (at == null) put(first, last) else if (isTo) put(minOf(first, at), at) else put(at, maxOf(at, last))
+    }
+    fun typed(isTo: Boolean) {
+        // The next tap on a chapter is for the other one.
+        picking.toIsNext = !isTo
+        val at = endsNow().let { if (isTo) it.second else it.first }
+        open = open + at / step
+        show = at
+    }
+
+    val head = @Composable {
+        if (onBack == null && title != null) Text(title, Type.small, ink.second, Modifier.padding(horizontal = 16.dp), lines = 2)
+        Row(Modifier.padding(start = if (onBack == null) 16.dp else 4.dp, end = 16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(Icons.back, "Back", onClick = onBack)
+            Heading("Which chapters?", Type.section)
+        }
+        if (onBack == null) more()
+        Tabs(listOf(Triple(false, "From and to", null), Triple(true, "One by one", null)), picking.byOne, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), ground = ink.pressed) { now ->
+            focus.clearFocus()
+            picking.byOne = now
+        }
+        if (!picking.byOne) Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
+            for (isTo in listOf(false, true)) End(
+                if (isTo) "To" else "From", all[if (isTo) ends.second else ends.first], picking.toIsNext == isTo, Modifier.weight(1f), onTurn = { picking.toIsNext = isTo },
+                onBegin = { before = endsNow() }, onType = { type(isTo, it) }, onDone = { typed(isTo) },
+            )
+        }
+    }
+    // On a phone that lies on its side there is no room for anything that stays where it is.
+    val isLow = LocalWindowInfo.current.containerDpSize.height < 480.dp
+    val shift = if (isLow) 1 else 0
+
+    Column(Modifier.fillMaxWidth()) {
+        if (!isLow) head()
+        BoxWithConstraints(Modifier.weight(1f, fill = false).padding(top = if (isLow) 0.dp else 8.dp)) {
+            val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+            val across = if (hasTiles) ((maxWidth - 32.dp + 8.dp) / (48.dp * scale + 8.dp)).toInt().coerceIn(3, 12) else 1
+            fun rowOf(i: Int) = shift + if (blocks.size == 1) i / across else (0 until i / step).sumOf { 1 + if (it in open) (blocks[it].size + across - 1) / across else 0 } + 1 + i % step / across
+            // The list begins where the first chosen one is, not at chapter 1.
+            val list = rememberLazyListState(if (isLow) 0 else (rowOf(ends.first) - 1).coerceAtLeast(0))
+            // Whoever types a number wants to see it.
+            LaunchedEffect(show) {
+                val row = rowOf(show ?: return@LaunchedEffect)
+                if (list.layoutInfo.run { visibleItemsInfo.none { it.index == row && it.offset >= 0 && it.offset + it.size <= viewportEndOffset } }) list.animateScrollToItem((row - 1).coerceAtLeast(0))
+                show = null
+            }
+            val side = if (hasTiles) 16.dp else 0.dp
+            LazyColumn(Modifier.fillMaxWidth(), list, PaddingValues(bottom = 8.dp)) {
+                if (isLow) item(key = "head") { Column(Modifier.padding(bottom = 8.dp)) { head() } }
+                blocks.forEachIndexed { number, block ->
+                    val isOpen = blocks.size == 1 || number in open
+                    if (blocks.size > 1) item(key = "block $number") {
+                        BlockLine(all, block, picked, isOpen) { open = if (isOpen) open - number else open + number }
+                    }
+                    if (isOpen) items(block.chunked(across), key = { it.first() }) { row ->
+                        if (hasTiles) Row(Modifier.padding(horizontal = side, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+                            for (i in row) Tile(all[i], i in picked, isEnd = !picking.byOne && (i == ends.first || i == ends.second), Modifier.weight(1f)) { tap(i) }
+                            repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                        } else PickLine(all[row.single()], row.single() in picked) { tap(row.single()) }
+                    }
+                }
+            }
+        }
+        val chosen = remember(all, picked) { picked.sorted().map { all[it] } }
+        val bytes = plan.bytes(chosen)
+        val isTooMuch = bytes != null && bytes > room.left - Plan.SPARE
+        val words = when {
+            chosen.isEmpty() -> "Nothing is chosen yet"
+            isTooMuch -> "That is ${sizeWords(bytes)}. ${sizeWords(room.free)} are free${if (room.promised > 0) ", ${sizeWords(room.promised)} of that for what is on its way" else ""}, and Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
+            else -> listOfNotNull(countWords(chosen.size, "chapter"), bytes?.let { "about ${sizeWords(it)}" }, "waiting for Wi-Fi".takeIf { waits }).joinToString(", ")
+        }
+        Text(words, Type.small, if (isTooMuch) ink.needsYou else ink.second, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
+        val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+        when {
+            chosen.isEmpty() -> Button("Pick a chapter first", end, kind = ButtonKind.QUIET, height = 56.dp) {}
+            isTooMuch -> Button("Open Storage", end, height = 56.dp, onClick = onStorage)
+            else -> Button("Download ${countWords(chosen.size, "chapter")}", end, height = 56.dp) { onTake(chosen.mapNotNullTo(HashSet()) { it.key }) }
+        }
+    }
+}
+
+/** A square with its number. The two ends of a range have a second frame inside. */
+@Composable
+private fun Tile(item: Plan.Item, on: Boolean, isEnd: Boolean, modifier: Modifier, onTap: () -> Unit) {
+    val state = stateWords(item, on)
+    val front = if (on) ink.onInk else if (item.here) ink.third else ink.ink
+    Box(
+        modifier.heightIn(min = 48.dp)
+            .background(if (on) ink.ink else if (item.here) ink.pressed else Color.Transparent)
+            .then(if (on || item.here) Modifier else Modifier.border(1.dp, ink.read))
+            .then(if (isEnd) Modifier.border(3.dp, if (on) ink.ink else ink.read).padding(3.dp).border(2.dp, if (on) ink.onInk else ink.read) else Modifier)
+            .toggleable(on, enabled = !item.here, role = Role.Checkbox) { onTap() }
+            .clearAndSetSemantics {
+                contentDescription = item.label
+                stateDescription = state
+            },
+        Alignment.Center,
+    ) { Text(item.number ?: item.label.take(3), Type.strong, front, lines = 1) }
+}
+
+private fun stateWords(item: Plan.Item, on: Boolean) = when {
+    item.coming != null -> "On its way"
+    item.here -> "On this phone"
+    on -> "Chosen"
+    item.read -> "Read"
+    else -> "Not chosen"
+}
+
+/** "101 to 200", with a bar that shows what is chosen in it. */
+@Composable
+private fun BlockLine(all: List<Plan.Item>, block: List<Int>, picked: Set<Int>, isOpen: Boolean, onTap: () -> Unit) = Column(Modifier.padding(horizontal = 16.dp)) {
+    val count = block.count { it in picked }
+    val name = (all[block.first()].number ?: "${block.first() + 1}") + " to " + (all[block.last()].number ?: "${block.last() + 1}")
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (isOpen) "Fold up" else "Unfold", onClick = onTap).heightIn(min = 52.dp)
+            .semantics(mergeDescendants = true) { stateDescription = if (count == 0) "Nothing chosen" else "$count chosen" },
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Text(name, Type.title, modifier = Modifier.widthIn(min = 116.dp))
+        val (front, line) = ink.ink to ink.read
+        Canvas(Modifier.weight(1f).height(12.dp)) {
+            val wide = size.width / block.size
+            block.forEachIndexed { i, at -> if (at in picked) drawRect(front, Offset(i * wide, 0f), Size(wide + 0.5f, size.height)) }
+            drawRect(line, style = Stroke(1.dp.toPx()))
+        }
+        Icon(if (isOpen) Icons.up else Icons.down, color = ink.second)
+    }
+    if (!isOpen) Divider()
+}
+
+/** For chapters that have names instead of numbers. */
+@Composable
+private fun PickLine(item: Plan.Item, on: Boolean, onTap: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(if (on) ink.pressed else Color.Transparent).toggleable(on, enabled = !item.here, role = Role.Checkbox) { onTap() }
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    ) {
+        val shape = RoundedCornerShape(6.dp)
+        Box(Modifier.size(24.dp).then(if (on) Modifier.background(ink.ink, shape) else Modifier.border(2.dp, if (item.here) ink.line else ink.third, shape)), Alignment.Center) { if (on) Icon(Icons.check, color = ink.onInk, size = 18.dp) }
+        Column(Modifier.weight(1f)) {
+            Text(item.title ?: item.label, Type.strong, if (item.here || item.read) ink.third else ink.ink, lines = 2)
+            val words = if (item.here) stateWords(item, false) else "Read".takeIf { item.read }
+            if (words != null) Text(words, Type.small, ink.second)
+        }
+    }
+}
+
+/** One end of the range, with its number to type over. The one with the strong frame is the one that a tap on a chapter moves. */
+@Composable
+private fun End(label: String, item: Plan.Item, isNext: Boolean, modifier: Modifier, onTurn: () -> Unit, onBegin: () -> Unit, onType: (String) -> Unit, onDone: () -> Unit) {
+    val now = item.number ?: item.title.orEmpty()
+    val field = remember { Typing(now) }
+    var typing by remember { mutableStateOf(false) }
+    var hasTyped by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(now, typing) { if (!typing) field.show(now) }
+    LaunchedEffect(typing) { if (typing) field.settle() }
+    val ask = remember { FocusRequester() }
+    val shape = RoundedCornerShape(12.dp)
+    val canType = item.number != null
+    val turn by rememberUpdatedState(onTurn)
+    Row(
+        // A finger can hit the whole box. A screen reader only gets the field in it, or the box if there is nothing to type.
+        modifier.clip(shape).border(if (isNext) 2.dp else 1.dp, if (isNext) ink.ink else ink.read, shape).pointerInput(canType) {
+            detectTapGestures {
+                turn()
+                if (canType) ask.requestFocus()
+            }
+        }.then(
+            if (canType) Modifier else Modifier.clearAndSetSemantics {
+                role = Role.RadioButton
+                selected = isNext
+                contentDescription = "$label chapter"
+                stateDescription = now
+                onClick {
+                    turn()
+                    true
+                }
+            },
+        ).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Text(label, color = ink.second, modifier = Modifier.clearAndSetSemantics {})
+        if (canType) BasicTextField(
+            field.value,
+            {
+                if (field.take(it)) {
+                    hasTyped = true
+                    onType(field.value.text)
+                }
+            },
+            Modifier.weight(1f).semantics {
+                contentDescription = "$label chapter"
+                stateDescription = field.value.text
+            }.focusRequester(ask).onFocusChanged {
+                if (it.isFocused && !typing) {
+                    hasTyped = false
+                    onTurn()
+                    onBegin()
+                    field.begin()
+                } else if (!it.isFocused && typing && hasTyped) onDone()
+                typing = it.isFocused
+            },
+            textStyle = Type.title.copy(color = ink.ink, textAlign = TextAlign.End), singleLine = true, cursorBrush = SolidColor(ink.ink),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
+        ) else Text(now, Type.strong, modifier = Modifier.weight(1f), lines = 2, align = TextAlign.End)
+    }
+}

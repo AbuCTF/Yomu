@@ -134,6 +134,8 @@ data class Origin(
     /** How many [Keep.NEXT] is about. */
     val ahead: Int = 20,
     val newToo: Boolean = true,
+    /** The number that was chosen the last time in "How many chapters?". Null as long as nobody did. */
+    val wished: Int? = null,
     /** Makes the next look for new chapters cheap. */
     val marker: String? = null,
     val lookedAt: Long = 0,
@@ -273,6 +275,9 @@ interface LibraryDao {
     @Query("SELECT * FROM Progress WHERE seriesKey = :series AND chapterKey = :chapter")
     suspend fun progress(series: String, chapter: String): Progress?
 
+    @Query("SELECT chapterKey FROM Progress WHERE seriesKey = :series AND finished")
+    suspend fun finished(series: String): List<String>
+
     @Upsert
     suspend fun save(progress: Progress)
 
@@ -390,6 +395,16 @@ interface DownloadDao {
     @Query("UPDATE Origin SET ahead = :ahead WHERE seriesId = :seriesId")
     suspend fun ahead(seriesId: Long, ahead: Int)
 
+    @Query("UPDATE Origin SET wished = :wished WHERE seriesId = :seriesId")
+    suspend fun wish(seriesId: Long, wished: Int?)
+
+    /** What came with a source, and the source. Files stay. */
+    @Query("DELETE FROM Origin WHERE seriesId = :seriesId")
+    suspend fun forget(seriesId: Long)
+
+    @Query("DELETE FROM Chapter WHERE seriesId = :seriesId AND kind = 'DOWNLOAD'")
+    suspend fun deleteDownloads(seriesId: Long)
+
     /** So that the next look brings the whole list again. */
     @Query("UPDATE Origin SET marker = NULL WHERE seriesId = :seriesId")
     suspend fun forgetMarker(seriesId: Long)
@@ -456,14 +471,14 @@ interface DownloadDao {
     }
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 4)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 5)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead).addCallback(careful).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished).addCallback(careful).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -497,6 +512,15 @@ abstract class Db : RoomDatabase() {
 
         private val addAhead = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE Origin ADD COLUMN ahead INTEGER NOT NULL DEFAULT 20")
+        }
+
+        private val addWished = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Origin ADD COLUMN wished INTEGER")
+                db.execSQL("UPDATE Origin SET wished = CASE keep WHEN 'NEXT' THEN ahead ELSE 10 END")
+                // From now on "Get new chapters too" holds for these as well, and nobody has asked them for that.
+                db.execSQL("UPDATE Origin SET newToo = 0 WHERE keep = 'PICKED'")
+            }
         }
     }
 }

@@ -31,10 +31,10 @@ data class Prefs(
     /** 0 is off. */
     val warmth: Float = 0f,
     val onlyWifi: Boolean = true,
-    /** What a new series starts with. */
-    val keep: Keep = Keep.ALL,
-    val ahead: Int = 20,
-    val newToo: Boolean = true,
+    /** How many chapters a new series starts with. */
+    val stayAhead: Int = 10,
+    /** What was chosen the last time there was only mobile data. */
+    val useMobile: Boolean = false,
     /** Ask MangaBaka as well when searching. It gets the typed words. */
     val lookup: Boolean = true,
     /** What was searched for, the last one first. */
@@ -45,7 +45,7 @@ data class Prefs(
     val savedAt: Long = 0,
 ) {
     /** They can come from a file that somebody has changed. */
-    fun sane() = copy(light = light.coerceIn(0f, 1f), warmth = warmth.coerceIn(0f, 1f), ahead = ahead.coerceIn(1, 1000))
+    fun sane() = copy(light = light.coerceIn(0f, 1f), warmth = warmth.coerceIn(0f, 1f), stayAhead = stayAhead.coerceIn(1, 1000))
 }
 
 /** What the user chose, on this phone. Read once at the start, so the first frame already has the right colors. */
@@ -71,9 +71,8 @@ class Settings(context: Context) {
             putFloat("light", new.light)
             putFloat("warmth", new.warmth)
             putBoolean("onlyWifi", new.onlyWifi)
-            putString("keep", new.keep.name)
-            putInt("ahead", new.ahead)
-            putBoolean("newToo", new.newToo)
+            putInt("stayAhead", new.stayAhead)
+            putBoolean("useMobile", new.useMobile)
             putBoolean("lookup", new.lookup)
             putString("searches", new.searches.joinToString("\n"))
             putBoolean("askedForNotes", new.askedForNotes)
@@ -97,9 +96,9 @@ class Settings(context: Context) {
             light = store.getFloat("light", base.light),
             warmth = store.getFloat("warmth", base.warmth),
             onlyWifi = store.getBoolean("onlyWifi", base.onlyWifi),
-            keep = pick("keep", base.keep),
-            ahead = store.getInt("ahead", base.ahead),
-            newToo = store.getBoolean("newToo", base.newToo),
+            // Up to v0.1.18 the number only meant something next to this word, and everybody else had 20 without having chosen it.
+            stayAhead = store.getInt("stayAhead", if (store.getString("keep", null) == Keep.NEXT.name) store.getInt("ahead", base.stayAhead) else base.stayAhead),
+            useMobile = store.getBoolean("useMobile", base.useMobile),
             lookup = store.getBoolean("lookup", base.lookup),
             searches = store.getString("searches", null).orEmpty().split('\n').filter { it.isNotEmpty() },
             askedForNotes = store.getBoolean("askedForNotes", false),

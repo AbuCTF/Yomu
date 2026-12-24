@@ -46,7 +46,7 @@ import yomu.source.SourceException
 
 /** Everything one source has, in its own order. */
 @Composable
-fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onPick: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
     val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val servers by remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(emptyList())
@@ -79,7 +79,7 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
             else if (state.items.isEmpty() && state.isWhole) item(key = "none") { Text("There is nothing on it yet", color = ink.second, modifier = Modifier.padding(16.dp)) }
         }
     }
-    ChosenSheet(graph, onSeries, onServer, onPick, onNotice)
+    ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
     if (menu && server != null) Sheet({ menu = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Heading(server.name, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))

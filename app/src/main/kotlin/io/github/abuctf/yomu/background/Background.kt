@@ -25,6 +25,7 @@ import androidx.work.WorkerParameters
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.YomuApp
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.needsYou
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -84,12 +85,15 @@ class Background(private val context: Context, private val graph: Graph) {
         downloads.start()
         coroutineScope {
             launch { combine(downloads.origins, wifiOnly) { origins, wifi -> origins.any { it.newToo } to wifi }.distinctUntilChanged().collect { (some, wifi) -> lookDaily(some, wifi) } }
-            combine(downloads.status, downloads.engine.paused, wifiOnly) { all, paused, wifi -> Triple(!paused && all.values.any { it.canGoOn }, all.values.any { it.active }, wifi) }
+            combine(downloads.status, downloads.engine.paused, wifiOnly) { all, paused, wifi -> Triple(!paused && all.values.any { it.canGoOn }, all.values.any { it.active }, wifi && !all.values.mayUseMobile()) }
                 .distinctUntilChanged().collect { (some, _, wifi) -> if (some) startLong(wifi) }
         }
     }
 
     private val wifiOnly: Flow<Boolean> get() = combine(graph.settings.prefs, downloads.mobileOnce) { prefs, once -> prefs.onlyWifi && !once }.distinctUntilChanged()
+
+    /** For at least one of them somebody has said yes to mobile data. The others go on waiting for Wi-Fi, whatever network there is. */
+    private fun Collection<Status>.mayUseMobile() = any { it.onMobile && it.canGoOn && downloads.sources[it.label.source]?.limits?.local != true }
 
     private fun startLong(wifi: Boolean) {
         if (Build.VERSION.SDK_INT >= 34) {
@@ -172,10 +176,15 @@ class Background(private val context: Context, private val graph: Graph) {
                 val mine = all.values.filter { it.label.source == origin.source && it.label.series == origin.series }
                 // While it is paused nothing can go on, and that doesn't make anything ready.
                 if (row.unchecked > 0 || downloads.engine.paused.value || mine.any { it.canGoOn }) continue
-                val arrived = row.ready - (told[origin.seriesId] ?: 0)
+                if (row.ready <= (told[origin.seriesId] ?: 0)) continue
+                val rows = graph.library.chapters(origin.seriesId).first()
+                // The downloader knows of the last chapter a moment before the library does. Until then the number would be too small.
+                if (rows.any { it.chapter.state == State.NEW || it.chapter.state == State.AWAY && it.chapter.download?.let { key -> all[key] }?.let { now -> now.state == yomu.engine.State.READY && now.toFix == 0 } == true }) continue
+                val ready = rows.count { it.chapter.state == State.READY && !it.isRead }
+                val arrived = ready - (told[origin.seriesId] ?: 0)
                 if (arrived <= 0) continue
-                told[origin.seriesId] = row.ready
-                if (!isSeen.value && origin.seriesId !in cancelled.value) notes.ready(origin.seriesId, row.series.title, graph.library.chapters(origin.seriesId).first(), arrived, missing = mine.count { it.state == yomu.engine.State.WANTED })
+                told[origin.seriesId] = ready
+                if (!isSeen.value && origin.seriesId !in cancelled.value) notes.ready(origin.seriesId, row.series.title, rows, arrived, missing = mine.count { it.state == yomu.engine.State.WANTED })
             }
             delay(300)
         }
@@ -201,7 +210,7 @@ class Background(private val context: Context, private val graph: Graph) {
     /** [whys] are what the downloader said at its end. [lostNetwork] is what Android has seen a moment before the downloader does. */
     fun tellWaiting(whys: Set<Why> = emptySet(), lostNetwork: Boolean = false) {
         val left = downloads.status.value.values.filter { it.canGoOn }
-        val needsWifi = lostNetwork && graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value || whys == setOf(Why.NEEDS_WIFI) || left.all { it.why == Why.NEEDS_WIFI }
+        val needsWifi = lostNetwork && graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value && !left.mayUseMobile() || whys == setOf(Why.NEEDS_WIFI) || left.all { it.why == Why.NEEDS_WIFI }
         if (left.isEmpty() || isSeen.value || !needsWifi) return
         // A server at home can't be reached over mobile data, whatever somebody presses.
         notes.waitsForWifi(left.size, canUseMobile = left.any { downloads.sources[it.label.source]?.limits?.local == false })
@@ -209,7 +218,7 @@ class Background(private val context: Context, private val graph: Graph) {
 
     private fun later(rest: Rest, fromWorker: Boolean = false) {
         // Others can go on over mobile data while the chapters from a server at home wait.
-        val wifi = rest.whys == setOf(Why.NEEDS_WIFI) || graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value
+        val wifi = rest.whys == setOf(Why.NEEDS_WIFI) || graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value && !downloads.status.value.values.mayUseMobile()
         val delay = ((rest.until ?: 0) - System.currentTimeMillis()).coerceIn(0, TimeUnit.HOURS.toMillis(24))
         val request = OneTimeWorkRequestBuilder<CatchUp>().setConstraints(Constraints(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)).setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
         // A worker that replaced its own name would stop itself.
@@ -245,7 +254,7 @@ class Background(private val context: Context, private val graph: Graph) {
     suspend fun undoCancel(chapters: List<Long>) {
         notes.forgetCancelled()
         cancelled.value = emptySet()
-        for ((series, some) in chapters.mapNotNull { graph.library.chapterNow(it) }.groupBy { it.seriesId }) downloads.get(series, some)
+        for ((series, some) in chapters.mapNotNull { graph.library.chapterNow(it) }.groupBy { it.seriesId }) downloads.getBack(series, some)
         later(Rest(null))
     }
 

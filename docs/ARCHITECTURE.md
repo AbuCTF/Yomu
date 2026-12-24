@@ -19,7 +19,7 @@ Before anybody searches, the search tab shows the comics that Yomu knows from th
 
 1. `Finder` asks every source at once, 600 ms after the last letter. One that is slow or off says so on its own line and holds up nobody.
 2. `Downloads.look` asks for the chapters of one series, and the sheet shows what they are and how large. A source that doesn't say its comics may be downloaded gets no button.
-3. `Downloads.take` writes the series and all its chapters into the library, and hands the chosen ones to the engine. A series of the same title that so far only had files goes on with the source: a chapter that is here as a file isn't fetched again.
+3. `Downloads.begin` writes the series and all its chapters into the library, and hands the chosen ones to the engine. It says what it did, so that `takeBack` can undo exactly that. A series of the same title that so far only had files goes on with the source: a chapter that is here as a file isn't fetched again.
 4. The engine gets the chapters page by page and checks each one. When the last page is here, the row is NEW, and Yomu looks at every page of it the same way as at a file. Only then it is ready.
 5. A chapter that somebody removes goes back to AWAY. It is off the screen at once, and off the phone when the line with "Undo" has left. What was read of it stays.
 

@@ -78,11 +78,6 @@ class ArrivingTest {
     private fun state(title: String, number: Int): State = chapter(title, number).state
     private fun here(title: String, number: Int): Int = graph.downloads.status.value[chapter(title, number).download!!]?.done ?: 0
 
-    /** Lets so many more pages through, and then holds the rest back again. */
-    private fun letThrough(pages: Int) {
-        source.most = source.asked.size + pages
-    }
-
     private fun down(times: Int = 1) = repeat(times) { phone.key(KeyEvent.KEYCODE_PAGE_DOWN) }
 
     @Test
@@ -98,7 +93,7 @@ class ArrivingTest {
         phone.waitFor("0 of 6 pages are here")
         phone.shoot("arriving-none")
 
-        letThrough(3)
+        source.letThrough("The Lantern Courier", 1, pages = 3)
         until { here("The Lantern Courier", 1) >= 2 }
         phone.settle()
         assertWithMessage("the first page took the place of the panel").that(phone.sees("Chapter 1 is on its way")).isFalse()
@@ -243,7 +238,7 @@ class ArrivingTest {
         phone.tap("Kite Season", first = true)
         phone.waitFor("Chapter 1 is on its way")
         phone.tap("Chapter 1 is on its way")
-        letThrough(5)
+        source.letThrough("Kite Season", 1, pages = 5)
         until { here("Kite Season", 1) >= 3 }
         until {
             down()
@@ -270,7 +265,7 @@ class ArrivingTest {
         source.most = 0
         phone.tap("Kite Season", first = true)
         phone.tap("First wind", first = true)
-        letThrough(3)
+        source.letThrough("Kite Season", 1, pages = 3)
         until { here("Kite Season", 1) >= 2 }
         phone.settle()
         assertThat(phone.sees("is on its way")).isTrue()

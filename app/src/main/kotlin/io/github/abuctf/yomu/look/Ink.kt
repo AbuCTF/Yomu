@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.abuctf.yomu.R
 
@@ -91,6 +93,10 @@ private fun style(size: Int, line: Int, weight: Int, width: Float = 100f): TextS
 
 @Immutable
 object Type {
+    /** The one number that a sheet is about. The second is for four digits. */
+    val count = style(104, 86, 800, 62f)
+    val countSmall = style(84, 76, 800, 62f)
+    val section = style(26, 28, 740, 68f)
     val screen = style(28, 32, 650, 80f)
     val title = style(20, 24, 620, 84f)
     val strong = style(16, 24, 560)
@@ -99,6 +105,13 @@ object Type {
     val chip = style(14, 20, 560)
     val small = style(14, 20, 400)
     val tiny = style(12, 16, 500)
+}
+
+/** The same style, but it only follows a larger text size on the phone up to [most] times. For what is large already. */
+@Composable
+fun TextStyle.upTo(most: Float): TextStyle = with(LocalDensity.current) {
+    val size = (fontSize.value * most).dp
+    if (fontSize.toDp() <= size) this@upTo else copy(fontSize = size.toSp(), lineHeight = (lineHeight.value * most).dp.toSp())
 }
 
 val LocalInk = staticCompositionLocalOf { Night }

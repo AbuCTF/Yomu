@@ -277,6 +277,7 @@ class Reader(private val library: Library, private val downloads: () -> Download
         val series = series ?: return
         keep.launch {
             library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, now.finished)
+            if (now.finished && now.chapter.download != null) downloads().readOn(series.id)
             if (withScene) withContext(Dispatchers.IO + NonCancellable) {
                 now.page.file?.takeIf { now.page.note.size != null }?.let { file ->
                     runCatching { library.covers.saveScene(series.id, file.read(), now.place.inPage) }

@@ -37,7 +37,12 @@ class UpdateTest {
             for (i in 1..2) db.execSQL("INSERT INTO Chapter (id, seriesId, `key`, position, number, fileName, kind, place, bytes, state, pages, notes, addedAt) VALUES ($i, 7, '$i', $i, '$i', 'Salt Tower $i.cbz', 'ZIP', 'content://card/$i', 100, 'READY', 6, '', 5)")
             db.execSQL("INSERT INTO Progress (seriesKey, chapterKey, page, inPage, part, finished, at) VALUES ('salt tower', '1', 4, 0.25, 0.7, 0, 9)")
             db.execSQL("INSERT INTO Root (uri, name, addedAt) VALUES ('content://card', 'Comics', 5)")
-            if (version >= 3) db.execSQL("INSERT INTO Origin (seriesId, source, series, sourceName, authors, keep, newToo, lookedAt) VALUES (7, 'shelf', 'salt', 'Open Shelf', '', 'NEXT', 0, 5)")
+            if (version >= 3) {
+                db.execSQL("INSERT INTO Series (id, `key`, title, shape, rightToLeft, cover, addedAt, openedAt, hidden) VALUES (8, 'moss kingdom', 'Moss Kingdom', 'STRIP', 0, 1, 5, 9, 1)")
+                for ((id, keep, newToo) in listOf(Triple(7, "NEXT", 0), Triple(8, "PICKED", 1))) {
+                    db.execSQL("INSERT INTO Origin (seriesId, source, series, sourceName, authors, keep, newToo, lookedAt${if (version >= 4) ", ahead" else ""}) VALUES ($id, 'shelf', 'series $id', 'Open Shelf', '', '$keep', $newToo, 5${if (version >= 4) ", 50" else ""})")
+                }
+            }
             db.version = version
         }
     }
@@ -61,8 +66,12 @@ class UpdateTest {
                 if (version < 3) assertThat(origin).isNull() else {
                     assertThat(origin!!.keep).isEqualTo(Keep.NEXT)
                     // It was always 20 before there was a choice.
-                    assertThat(origin.ahead).isEqualTo(20)
+                    assertThat(origin.ahead).isEqualTo(if (version < 4) 20 else 50)
                     assertThat(origin.newToo).isFalse()
+                    assertThat(origin.wished).isEqualTo(origin.ahead)
+                    // Nobody who has picked single chapters gets new ones without having asked for them.
+                    val picked = db.downloads().origin(8)!!
+                    assertThat(Triple(picked.keep, picked.newToo, picked.wished)).isEqualTo(Triple(Keep.PICKED, false, 10))
                 }
                 assertThat(db.downloads().servers()).isEmpty()
                 assertThat(db.openHelper.readableDatabase.version).isEqualTo(newest)

@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.KeyEvent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -15,7 +17,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -191,7 +196,20 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         settle()
     }
 
+    /** With a finger and the keyboard, one key after the other. The cursor is where the finger was: in the middle, or so far [left] of the field. */
+    fun write(text: String, into: String, left: Dp? = null) {
+        compose.onNodeWithContentDescription(into).performTouchInput { click(if (left == null) center else Offset(-left.toPx(), centerY)) }
+        settle()
+        for (key in text) {
+            compose.onNodeWithContentDescription(into).performTextInput("$key")
+            settle(1)
+        }
+        settle()
+    }
+
     fun press(description: String) {
+        // A slow computer may still be drawing the screen that it is on.
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(description).performClick()
         settle()
     }

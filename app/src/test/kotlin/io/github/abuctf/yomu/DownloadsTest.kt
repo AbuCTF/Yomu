@@ -510,7 +510,7 @@ class DownloadsTest {
         downloads.remove(rows.take(2))
         until(id) { now -> now.count { it.chapter.state == State.AWAY } == 2 }
         val offer = offer("salt")
-        downloads.take(offer, Keep.PICKED, newToo = false, picked = setOf(offer.list.chapters[0].key))
+        downloads.begin(offer, setOf(offer.list.chapters[0].key), choice = null)
         until(id) { it[0].chapter.state == State.READY }
         assertThat(downloads.origin(id).first()!!.let { it.keep to it.newToo }).isEqualTo(Keep.ALL to true)
         // A series that was taken out of the library starts anew.
