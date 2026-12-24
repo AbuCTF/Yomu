@@ -87,11 +87,16 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
     val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val servers by remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(emptyList())
+    val opened by graph.downloads.sources.opened.collectAsStateWithLifecycle()
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
     LaunchedEffect(graph) { graph.downloads.start() }
+    fun look(source: String) {
+        finder.forgetShelf()
+        onSource(source)
+    }
 
     val safe = safeArea()
     val side = LocalLayoutDirection.current
@@ -123,10 +128,11 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
                 item(key = "server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") { onServer(null) } }
                 item(key = "look") { Section("Look around") }
                 items(servers, key = { "v ${it.id}" }) { server ->
-                    val open = graph.downloads.sources.isOpen(server.id)
-                    IconRow(Icons.server, server.name, if (open) "${server.kind.label}, ${server.host}" else "Sign in again", moreColor = if (open) ink.second else ink.needsYou) { if (open) onSource(server.id) else onServer(server.id) }
+                    // Right after the start nobody has looked yet, and then nothing is wrong with it.
+                    val open = opened?.contains(server.id) != false
+                    IconRow(Icons.server, server.name, if (open) "${server.kind.label}, ${server.host}" else "Sign in again", moreColor = if (open) ink.second else ink.needsYou) { if (open) look(server.id) else onServer(server.id) }
                 }
-                items(graph.downloads.sources.everybodys, key = { "o ${it.id}" }) { source -> IconRow(Icons.book, source.name, "Free to read and to copy") { onSource(source.id) } }
+                items(graph.downloads.sources.everybodys, key = { "o ${it.id}" }) { source -> IconRow(Icons.book, source.name, "Free to read and to copy") { look(source.id) } }
                 item(key = "asks") { Asks(graph, prefs.lookup) }
             } else {
                 results(graph, state, words.trim(), shelf, origins, prefs.lookup, onSeries, onServer)

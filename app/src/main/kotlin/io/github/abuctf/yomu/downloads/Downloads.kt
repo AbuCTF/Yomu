@@ -141,9 +141,9 @@ class Downloads(
     suspend fun start() = ready()
 
     /** Downloads for as long as somebody waits for it. See [Engine.work]. */
-    suspend fun work(patienceMs: Long = Long.MAX_VALUE): Rest {
+    suspend fun work(patienceMs: Long = Long.MAX_VALUE, giveUpMs: Long = hardware.rules.giveUp): Rest {
         ready()
-        return engine.work(patienceMs)
+        return engine.work(patienceMs, giveUpMs)
     }
 
     // What the downloader says, written into the library
@@ -391,8 +391,13 @@ class Downloads(
         engine.nextUp(wanted.mapNotNull { it.label(series) })
     }
 
-    /** The reader has it open. What is missing goes first, and what is there can be read already. "Only on Wi-Fi" holds for it as well. */
-    suspend fun open(chapter: Chapter) {
+    /** Who has a chapter open. When a reader lets go of one, the next reader can have it already. */
+    private val holders = HashMap<ChapterKey, HashSet<Any>>()
+
+    /** The reader has it open, as [loaded]. What is missing goes first, and what is there can be read already. "Only on Wi-Fi" holds for it as well. */
+    suspend fun open(chapter: Chapter, loaded: Any) {
+        val key = chapter.download ?: return
+        synchronized(holders) { holders.getOrPut(key, ::HashSet) += loaded }
         ready()
         val label = chapter.label(rows.series(chapter.seriesId) ?: return) ?: return
         changing.withLock {
@@ -400,11 +405,16 @@ class Downloads(
             written { dao.drop(listOf(chapter.id), false) }
             engine.open(label, onMobile = false)
         }
+        // It was closed before the downloader had heard that it is open.
+        if (isFree(key)) engine.close(key)
     }
 
-    fun close(chapter: Chapter) {
+    private fun isFree(key: ChapterKey) = synchronized(holders) { key !in holders }
+
+    fun close(chapter: Chapter, loaded: Any) {
         val key = chapter.download ?: return
-        scope.launch { quietly { engine.close(key) } }
+        synchronized(holders) { holders[key]?.let { if (it.remove(loaded) && it.isEmpty()) holders -= key } }
+        if (isFree(key)) scope.launch { quietly { if (isFree(key)) engine.close(key) } }
     }
 
     // New chapters
@@ -605,7 +615,7 @@ class Downloads(
         private const val LOOK_EVERY = 6 * 3_600_000L
 
         /** A catalog on a slow server can have many pages. */
-        private const val LIST_MS = 3 * 60_000L
+        private const val LIST_MS = 2 * 60_000L
 
         /** Longer than any line at the bottom stays. */
         const val UNDO_MS = 30_000L

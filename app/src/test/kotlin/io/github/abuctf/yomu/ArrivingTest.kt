@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -39,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import yomu.comic.ImageSize
 import yomu.comic.Place
+import yomu.comic.Shape
 import yomu.comic.Slot
 import yomu.engine.Net
 
@@ -60,7 +62,7 @@ class ArrivingTest {
         val strip = samplePages("The last letter")
         source.put("The Lantern Courier", *List(12) { i -> "${i + 1}. ${NAMES[i % NAMES.size]}" to strip.map { it.named("$i") } }.toTypedArray())
         val book = samplePages("First wind")
-        source.put("Kite Season", *List(3) { i -> "${i + 1}. Wind ${i + 1}" to book.map { it.named("$i") } }.toTypedArray())
+        source.put("Kite Season", *List(3) { i -> "${i + 1}. ${listOf("First", "Second", "Third")[i]} wind" to book.map { it.named("$i") } }.toTypedArray())
         phone.size(360, 800)
     }
 
@@ -124,22 +126,88 @@ class ArrivingTest {
         assertThat(id).isGreaterThan(0)
     }
 
-    @Test
-    fun `a page that comes takes the place where it was announced, and nothing jumps`() {
+    /** A strip without a screen: 100 wide and 150 high, with pages of 200 and panels of 300. */
+    private class Strip {
         val chapter = LoadedChapter(Chapter(id = 1, seriesId = 1, position = 0, kind = Kind.DOWNLOAD, place = "yomu:a/b/c", fileName = "c", key = "1", addedAt = 0))
-        val file = object : PageFile {
+        val state = StripState(CoroutineScope(Dispatchers.Unconfined), exponentialDecay(), panelHeight = 300, pullDistance = 96f).apply { resize(IntSize(100, 150), 100) }
+        private val file = object : PageFile {
             override val name = "1.jpg"
             override fun read() = ByteArray(0)
             override fun head(count: Int) = ByteArray(0)
         }
+
         fun arrive(count: Int, late: Set<Int> = emptySet(), total: Int = 6) {
             val now = Arriving(List(count) { if (it in late) Slot.Missing(it + 1) else Slot.File(it + 1, file) }, late, total)
             chapter.arrived(now, chapter.newIn(now).associateWith { PageNote(ImageSize(100, 200).takeIf { _ -> it !in late }) })
         }
+
         fun parts() = chapter.pages.map { Part.OfPage(it) } + if (chapter.isArriving) Part.Arriving(chapter) else Part.End(chapter)
-        val state = StripState(CoroutineScope(Dispatchers.Unconfined), exponentialDecay(), panelHeight = 300, pullDistance = 96f)
+    }
+
+    @Test
+    fun `somebody who comes back stays where they are when more pages come`() = with(Strip()) {
+        arrive(3)
+        state.show(parts())
+        state.goTo(chapter, Place(2, 0.5))
+        val before = state.offset
+        assertThat(state.pageInView()?.number).isEqualTo(3)
+        for (count in 4..6) {
+            arrive(count)
+            state.show(parts())
+            assertWithMessage("with $count pages").that(state.offset).isEqualTo(before)
+        }
+    }
+
+    @Test
+    fun `the place somebody comes back to is taken as soon as its page is there`() = with(Strip()) {
         arrive(2)
-        state.resize(IntSize(100, 150), 100)
+        state.show(parts())
+        state.goTo(chapter, Place(3, 0.5))
+        assertThat(state.isShortOfPlace).isTrue()
+        arrive(3)
+        state.show(parts())
+        assertThat(state.isShortOfPlace).isTrue()
+        arrive(5)
+        state.show(parts())
+        assertThat(state.isShortOfPlace).isFalse()
+        assertThat(state.pageInView()?.number).isEqualTo(4)
+    }
+
+    @Test
+    fun `the first page can be the late one`() = with(Strip()) {
+        arrive(6, late = setOf(0))
+        state.show(parts())
+        state.goTo(chapter, Place.Start)
+        state.scrollNow(750f)
+        assertThat(state.pageInView()?.number).isEqualTo(4)
+        val top = state.top(3)
+        arrive(6)
+        state.show(parts())
+        assertThat(state.pageInView()?.number).isEqualTo(4)
+        assertThat(state.top(3)).isEqualTo(top)
+    }
+
+    @Test
+    fun `a late page begins where its card began, and only the whole chapter has an end`() = with(Strip()) {
+        arrive(6, late = setOf(1))
+        state.show(parts())
+        state.goTo(chapter, Place.Start)
+        state.scrollNow(2000f)
+        assertWithMessage("page 2 is still missing").that(state.hasSeenEnd(chapter)).isFalse()
+        state.scrollNow(-2000f)
+        // The card is from 200 to 500, and its middle is in the middle of the screen.
+        state.scrollNow(275f)
+        assertThat(state.top(1)).isEqualTo(-75f)
+        arrive(6)
+        state.show(parts())
+        assertThat(state.top(1)).isEqualTo(-75f)
+        state.scrollNow(2000f)
+        assertThat(state.hasSeenEnd(chapter)).isTrue()
+    }
+
+    @Test
+    fun `a page that comes takes the place where it was announced, and nothing jumps`() = with(Strip()) {
+        arrive(2)
         state.show(parts())
         state.goTo(chapter, Place.Start)
         assertThat(state.layout.height).isEqualTo(700)
@@ -188,6 +256,134 @@ class ArrivingTest {
         phone.settle()
         assertThat(phone.sees("is on its way")).isFalse()
         phone.shoot("arriving-book-after")
+    }
+
+    @Test
+    fun `a book goes on at the page where it was left, once that page is there`() = test {
+        take("kite")
+        phone.start()
+        until { state("Kite Season", 1) == State.READY }
+        val before = chapter("Kite Season", 1)
+        graph.library.keepPlace(graph.library.seriesNow(before.seriesId)!!, before, 3, 0.0, 0.6, finished = false)
+        graph.downloads.remove(listOf(before))
+        until { state("Kite Season", 1) == State.AWAY }
+        source.most = 0
+        phone.tap("Kite Season", first = true)
+        phone.tap("First wind", first = true)
+        letThrough(3)
+        until { here("Kite Season", 1) >= 2 }
+        phone.settle()
+        assertThat(phone.sees("is on its way")).isTrue()
+        assertWithMessage("nothing is written down before that").that(phone.progress("Kite Season", 0)?.page).isEqualTo(3)
+        source.most = Int.MAX_VALUE
+        until { state("Kite Season", 1) == State.READY }
+        phone.settle()
+        until {
+            phone.settle(1)
+            phone.sees("Page 4 of 8")
+        }
+        assertThat(phone.progress("Kite Season", 0)?.page).isEqualTo(3)
+        down(4)
+        until {
+            phone.settle(1)
+            phone.progress("Kite Season", 0)?.finished == true
+        }
+    }
+
+    @Test
+    fun `the last page of a book counts when it comes to somebody who waits for it`() = test {
+        source.most = 7
+        source.refused[source.series.getValue("Kite Season")[0].id + "/8"] = 503
+        take("kite")
+        phone.start()
+        phone.tap("Kite Season", first = true)
+        phone.tap("First wind", first = true)
+        until { here("Kite Season", 1) == 7 }
+        until {
+            down()
+            phone.sees("Page 8 is on its way")
+        }
+        // The panel is there before it is on the screen.
+        down()
+        phone.settle()
+        assertThat(phone.progress("Kite Season", 0)?.finished ?: false).isFalse()
+        source.refused.clear()
+        source.most = Int.MAX_VALUE
+        graph.downloads.retry(listOf(chapter("Kite Season", 1).download!!))
+        until { state("Kite Season", 1) == State.READY }
+        until {
+            phone.settle(1)
+            phone.progress("Kite Season", 0)?.finished == true
+        }
+    }
+
+    @Test
+    fun `a chapter that was read to its end counts once its late page is there`() = test {
+        val late = source.series.getValue("The Lantern Courier")[0].id + "/2"
+        source.refused[late] = 503
+        take("lantern")
+        phone.start()
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Read the 5 pages now")
+        until {
+            down()
+            phone.sees("Page 2 is on its way")
+        }
+        down(3)
+        phone.settle()
+        assertThat(phone.sees("Page 7 is on its way")).isFalse()
+        assertThat(phone.progress("The Lantern Courier", 0)?.finished ?: false).isFalse()
+        source.refused.clear()
+        graph.downloads.retry(listOf(chapter("The Lantern Courier", 1).download!!))
+        until { state("The Lantern Courier", 1) == State.READY }
+        until {
+            phone.settle(1)
+            phone.progress("The Lantern Courier", 0)?.finished == true
+        }
+    }
+
+    @Test
+    fun `a chapter stays open for the reader that has it now`() = test {
+        source.most = 0
+        take("kite")
+        val chapter = phone.chapters("Kite Season")[1]
+        fun lane() = graph.downloads.status.value.getValue(chapter.download!!).lane
+        graph.downloads.open(chapter, loaded = "first")
+        graph.downloads.open(chapter, loaded = "second")
+        graph.downloads.close(chapter, loaded = "first")
+        graph.downloads.close(chapter, loaded = "first")
+        delay(300)
+        assertThat(lane()).isEqualTo(yomu.engine.Lane.OPENED)
+        graph.downloads.close(chapter, loaded = "second")
+        until { lane() == yomu.engine.Lane.NEXT_UP }
+
+        // Closed so fast that the downloader hears of both at the same time.
+        repeat(50) { i ->
+            val opening = launch(Dispatchers.Default) { graph.downloads.open(chapter, loaded = i) }
+            if (i % 2 == 0) delay(1)
+            graph.downloads.close(chapter, loaded = i)
+            opening.join()
+            // In that order nobody could have closed it before it was open.
+            graph.downloads.close(chapter, loaded = i)
+        }
+        until { lane() == yomu.engine.Lane.NEXT_UP }
+    }
+
+    @Test
+    fun `three pages don't say for good that a strip in short pieces is a book`() = test {
+        val pieces = listOf(400, 500, 240, 850, 560, 270, 900, 520).mapIndexed { i, height -> blank(480, height).named("piece $i") }
+        source.put("Short Pieces", "1. One" to pieces)
+        source.most = 3
+        val id = take("short")
+        phone.start()
+        phone.tap("Short Pieces", first = true)
+        phone.tap("One", first = true)
+        until { here("Short Pieces", 1) == 3 }
+        phone.settle()
+        assertWithMessage("nobody knows yet").that(graph.library.seriesNow(id)!!.shape).isNull()
+        source.most = Int.MAX_VALUE
+        until { state("Short Pieces", 1) == State.READY }
+        until { graph.library.seriesNow(id)!!.shape == Shape.STRIP }
     }
 
     @Test
@@ -278,11 +474,15 @@ class ArrivingTest {
         until { graph.downloads.status.value[chapter("The Lantern Courier", 3).download!!]?.lane == yomu.engine.Lane.OPENED }
         until { graph.downloads.status.value[chapter("The Lantern Courier", 8).download!!]?.lane == yomu.engine.Lane.NEXT_UP }
         assertThat(graph.downloads.status.value[chapter("The Lantern Courier", 9).download!!]?.lane).isEqualTo(yomu.engine.Lane.BULK)
+        val before = source.asked.size
         source.most = Int.MAX_VALUE
         until { state("The Lantern Courier", 3) == State.READY }
         until { state("The Lantern Courier", 8) == State.READY }
-        val order = source.asked.map { it.substringBefore('/') }.distinct().filter { "kite" in it || "9" in it }
-        assertThat(order.size).isAtMost(1)
+        // Whatever comes after the last page of chapter 8 may be anything. One page may have been on its way already.
+        val asked = source.asked.drop(before).map { it.substringBefore('/') }
+        val order = asked.take(asked.indexOfLast { "courier-8" in it } + 1).distinct()
+        assertThat(order.filter { "courier" in it }).hasSize(6)
+        assertThat(order.filter { "courier" !in it }.size).isAtMost(1)
         phone.back()
         until { state("Kite Season", 3) == State.READY }
         assertThat(graph.library.unchecked.first()).isEqualTo(0)

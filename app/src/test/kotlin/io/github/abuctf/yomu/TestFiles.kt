@@ -154,3 +154,6 @@ fun numbered(pages: List<ByteArray>): Array<Pair<String, ByteArray>> = pages.map
 
 /** Runs a test that waits for things. JUnit wants a function that gives nothing back. */
 fun test(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Unit = kotlinx.coroutines.runBlocking { block() }
+
+/** A page with nothing on it, of any size. */
+fun blank(width: Int, height: Int): ByteArray = ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()

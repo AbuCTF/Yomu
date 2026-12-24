@@ -279,19 +279,21 @@ class Engine(
         val row = book.rows[key.id] ?: return emptyList()
         if (row.state != State.READY && row.packed?.here == false) return emptyList() // pieces of a file are not pages
         if (row.state == State.READY) return manifest(key.id)?.pages.orEmpty().map { Shown(it.file?.let { f -> "library/${key.id}/$f" }, it.width, it.height, it.flaw) }
+        // The last page is here, and its folder has moved. The row hears of that a moment later, or after the next start if the phone is full.
+        val folder = if (row.staged.isNotEmpty() && disk.exists("library/${key.id}")) "library" else "staging"
         return row.list.mapIndexed { i, w ->
             val p = row.staged[i]
-            Shown(p?.file?.let { "staging/${key.id}/$it" }, p?.width?.takeIf { it > 0 } ?: w.width ?: 0, p?.height?.takeIf { it > 0 } ?: w.height ?: 0, p?.flaw)
+            Shown(p?.file?.let { "$folder/${key.id}/$it" }, p?.width?.takeIf { it > 0 } ?: w.width ?: 0, p?.height?.takeIf { it > 0 } ?: w.height ?: 0, p?.flaw)
         }
     }
 
     /**
      * Keeps the engine running. The open app, the transfer job and the worker all call this, together if need be.
-     * Returns when nothing can be done for [patienceMs], or nothing has arrived for a quarter of an hour. The result says
-     * what it is waiting for. Cancel it to stop.
+     * Returns when nothing can be done for [patienceMs], or nothing has arrived for [giveUpMs]. The result says what it is
+     * waiting for. Whoever has less time than that has to say so, or nobody ever learns that a server is off. Cancel it to stop.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun work(patienceMs: Long = Long.MAX_VALUE): Rest {
+    suspend fun work(patienceMs: Long = Long.MAX_VALUE, giveUpMs: Long = rules.giveUp): Rest {
         var counted = false
         try {
             inside { hosts++; counted = true; if (hosts == 1) engine = scope.launch { loop() } }
@@ -301,7 +303,7 @@ class Engine(
                     if (r == null) return@mapLatest null
                     if (r.until != null && r.until - clock.wall() > patienceMs) return@mapLatest r to r
                     if (r.until == null) { delay(patienceMs); return@mapLatest r to r } // whatever it waits for may come any moment
-                    val limit = if (r.whys.isNotEmpty() && r.whys.all { it == Why.DISK_FULL || it == Why.DISK_ERROR }) patienceMs else maxOf(patienceMs, rules.giveUp)
+                    val limit = if (r.whys.isNotEmpty() && r.whys.all { it == Why.DISK_FULL || it == Why.DISK_ERROR }) patienceMs else maxOf(patienceMs, giveUpMs)
                     delay(limit - (clock.running() - withContext(dispatcher) { lastGood }))
                     r to r.copy(until = clock.wall() + rules.comeBack)
                 }.filterNotNull().first()

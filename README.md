@@ -16,6 +16,7 @@ Early version, Android 8 and newer, phones and tablets, in English. It doesn't r
 | | | |
 | --- | --- | --- |
 | ![The library, with a series to go on with and three covers](docs/pictures/library.png) | ![A series with its chapters](docs/pictures/series.png) | ![A webtoon with the reader's bars](docs/pictures/reader.png) |
+| ![A search, with what can be downloaded and where other titles are officially published](docs/pictures/search.png) | ![The downloads, with every page of the chapter that is arriving](docs/pictures/downloads.png) | ![The end of a chapter, and how far the next one is](docs/pictures/next.png) |
 
 The comics in the pictures were drawn for this repo, by [a script](scripts/DrawSamples.java).
 

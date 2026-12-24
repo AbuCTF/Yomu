@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +66,7 @@ private fun Added.Done.words(): String {
 
 @Composable
 fun AddSheet(add: AddActions, onClose: () -> Unit) = Sheet(onClose) {
-    Column(Modifier.padding(bottom = 24.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Heading("Add comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
         IconRow(Icons.folder, "Pick a folder", "One series or a whole shelf. New chapters in it show up by themselves", ground = ink.pressed) {
             onClose()

@@ -106,7 +106,10 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         return if (now == marker) null else ChapterList(items.map { Chapter(key.chapter(it.id), it.title, it.number, pageCount = it.pages.size, bytes = it.pages.sumOf { page -> page.size.toLong() }) }, now)
     }
 
-    override suspend fun browse(cursor: String?) = Paged(series.keys.sorted().map(::card))
+    /** The titles on each page of its list, and what leads to the next. */
+    var list: ((String?) -> Pair<List<String>, String?>)? = null
+
+    override suspend fun browse(cursor: String?) = list?.invoke(cursor)?.let { (titles, next) -> Paged(titles.map(::card), next) } ?: Paged(series.keys.sorted().map(::card))
 
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         trouble?.let { throw it }
@@ -161,3 +164,43 @@ class TestLookup : TitleLookup {
 
 fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup()): Graph =
     Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), everybodys = { sources.toList() }, lookup = { lookup })
+
+/** A Komga server at home with one series of three chapters. Its list begins with a page of nothing but a series that was thrown away. */
+class TestKomga(private val pages: List<ByteArray>) : Closeable {
+    @Volatile var key = "first-key"
+    private val server = MockWebServer()
+    val address: String get() = "http://${server.hostName}:${server.port}"
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.headers["X-API-Key"] != key) return MockResponse(401)
+                val path = request.url.pathSegments
+                return when {
+                    path.last() == "me" -> json("""{"roles":["FILE_DOWNLOAD","PAGE_STREAMING"]}""")
+                    path.takeLast(2) == listOf("series", "list") -> when {
+                        "fullTextSearch" in request.body?.utf8().orEmpty() -> json("""{"content":[$SERIES],"last":true}""")
+                        request.url.queryParameter("page") == "0" -> json("""{"content":[{"id":"S0","name":"Old","deleted":true}],"last":false}""")
+                        else -> json("""{"content":[$SERIES],"last":true}""")
+                    }
+                    path.takeLast(2) == listOf("books", "list") -> json("""{"content":[${(1..3).joinToString { book(it) }}],"last":true,"totalElements":3}""")
+                    path.takeLast(2) == listOf("series", "S1") -> json(SERIES)
+                    path.last() == "pages" -> json(pages.mapIndexed { i, page -> """{"number":${i + 1},"fileName":"${i + 1}.jpg","sizeBytes":${page.size}}""" }.joinToString(prefix = "[", postfix = "]"))
+                    path.getOrNull(path.size - 2) == "pages" -> MockResponse.Builder().addHeader("Content-Type", "image/jpeg").body(Buffer().write(pages[path.last().toInt() - 1])).build()
+                    path.getOrNull(path.size - 2) == "books" -> json(book(path.last().drop(1).toInt()))
+                    else -> MockResponse(404)
+                }
+            }
+        }
+        server.start()
+    }
+
+    private fun json(text: String) = MockResponse.Builder().addHeader("Content-Type", "application/json").body(text).build()
+    private fun book(number: Int) = """{"id":"B$number","name":"$number","media":{"status":"READY","mediaProfile":"DIVINA","pagesCount":${pages.size}},"metadata":{"title":"Night $number","number":"$number"}}"""
+
+    override fun close() = server.close()
+
+    private companion object {
+        const val SERIES = """{"id":"S1","name":"The Night Porter","booksCount":3,"metadata":{"title":"The Night Porter"}}"""
+    }
+}

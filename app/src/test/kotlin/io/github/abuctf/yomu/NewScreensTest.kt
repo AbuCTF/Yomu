@@ -1,7 +1,15 @@
 package io.github.abuctf.yomu
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Keep
@@ -32,12 +40,13 @@ class NewScreensTest {
 
     @Before
     fun setUp() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
         phone = Phone(compose, temporary.newFolder("Comics"), shelf, home)
         val strip = samplePages("The last letter")
         fun days(count: Int) = List(count) { "${it + 1}. ${listOf("The last letter", "The bridge is out", "The wrong address", "Rain on the roof")[it % 4]}" to strip.map { page -> page.named("$it") } }.toTypedArray()
         shelf.put("The Lantern Courier", *days(24))
         shelf.put("Lantern Street", *days(6))
-        home.put("The Lantern Courier", *days(20))
+        home.put("The Lantern Courier", *days(22))
         phone.lookup.titles += KnownTitle("1", "Lanterns Over Hwaseong", "화성의 등불", places = listOf(OfficialPlace("WEBTOON", "https://www.webtoons.com/en/", "en"), OfficialPlace("Tappytoon", "https://www.tappytoon.com/en/", "en")))
         phone.lookup.titles += KnownTitle("2", "The Lantern Keeper")
     }
@@ -190,6 +199,39 @@ class NewScreensTest {
         all("series-arriving")
     }
 
+    /** docs/pictures has copies of these. */
+    @Test
+    fun `the pictures of downloading in the README`() = test {
+        val other = samplePages("First wind")
+        shelf.put("Lantern Street", *List(6) { "${it + 1}. Street ${it + 1}" to other.map { page -> page.named("$it") } }.toTypedArray())
+        phone.size(360, 780)
+        phone.start()
+        phone.tap("Search for a title")
+        phone.type("lantern")
+        phone.waitFor("Tappytoon")
+        phone.waitFor("Lantern Street")
+        phone.key(android.view.KeyEvent.KEYCODE_ESCAPE)
+        phone.shoot("readme-search")
+        shelf.speed = 60_000
+        download("The Lantern Courier")
+        phone.tap("Downloads")
+        withTimeout(20_000) { phone.graph.downloads.status.first { all -> all.values.any { it.active && it.done in 2..4 } } }
+        phone.waitFor("/s")
+        phone.shoot("readme-downloads")
+        ready("The Lantern Courier", 1)
+        shelf.speed = 6_000
+        phone.tap("Library")
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Read chapter 1")
+        withTimeout(20_000) {
+            while (!phone.sees("The bridge is out")) phone.key(android.view.KeyEvent.KEYCODE_PAGE_DOWN)
+        }
+        repeat(3) { phone.key(android.view.KeyEvent.KEYCODE_PAGE_DOWN) }
+        phone.waitFor("Tell me when it’s ready")
+        phone.waitFor("2 of 6 pages are here")
+        phone.shoot("readme-next")
+    }
+
     @Test
     fun `picking chapters by number`() {
         phone.size(360, 800)
@@ -201,6 +243,160 @@ class NewScreensTest {
         phone.tap("Pick chapters")
         phone.shoot("pick")
         all("pick")
+    }
+
+    @Test
+    fun `typing the end of a range doesn't move its beginning`() {
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Search for a title")
+        phone.type("courier")
+        phone.waitFor("Download The Lantern Courier")
+        phone.press("Download The Lantern Courier")
+        phone.tap("Pick chapters")
+        phone.type("4", into = "From chapter")
+        phone.type("1", into = "To chapter")
+        assertThat(phone.sees("Download 1 chapter")).isTrue()
+        phone.type("12", into = "To chapter")
+        assertThat(phone.sees("Download 9 chapters")).isTrue()
+        // And the same the other way round.
+        phone.type("2", into = "From chapter")
+        phone.type("20", into = "From chapter")
+        assertThat(phone.sees("Download 1 chapter")).isTrue()
+        phone.type("", into = "From chapter")
+        phone.type("10", into = "From chapter")
+        assertThat(phone.sees("Download 3 chapters")).isTrue()
+    }
+
+    @Test
+    fun `what was chosen in the sheet stays when somebody takes another source`() {
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Search for a title")
+        phone.type("courier")
+        phone.waitFor("Download The Lantern Courier")
+        phone.press("Download The Lantern Courier")
+        phone.tap("Keep the next 20 ready")
+        phone.tap("Get new chapters too")
+        phone.tap("My server")
+        phone.waitFor("22 chapters")
+        assertThat(phone.sees("Download 20 chapters")).isTrue()
+        phone.tap("Download 20 chapters")
+        phone.waitFor("Downloading The Lantern Courier")
+        val origin = runBlocking { phone.graph.downloads.origins.first().single() }
+        assertThat(origin.source).isEqualTo("home")
+        assertThat(origin.keep).isEqualTo(Keep.NEXT)
+        assertThat(origin.newToo).isFalse()
+    }
+
+    private suspend fun until(what: suspend () -> Boolean) = withTimeout(20_000) { while (!what()) kotlinx.coroutines.delay(20) }
+
+    @Test
+    fun `a list goes on after a page with nothing new on it, and ends where it leads back`() = test {
+        val lists = mapOf(null to listOf("A", "B"), "1" to listOf("B"), "2" to emptyList(), "3" to listOf("C"), "4" to listOf("A"))
+        val next = mapOf(null to "1", "1" to "2", "2" to "3", "3" to "4", "4" to "1")
+        for (title in listOf("A", "B", "C")) home.put(title)
+        home.list = { cursor -> lists.getValue(cursor) to next[cursor] }
+        val shelf = phone.graph.finder.browse("home")
+        shelf.more()
+        until { !shelf.state.value.loading }
+        assertThat(shelf.state.value.items.map { it.title }).containsExactly("A", "B").inOrder()
+        assertThat(shelf.state.value.isWhole).isFalse()
+        shelf.more()
+        until { !shelf.state.value.loading }
+        assertThat(shelf.state.value.items.map { it.title }).containsExactly("A", "B", "C").inOrder()
+        shelf.more()
+        until { shelf.state.value.isWhole }
+        assertThat(shelf.state.value.items).hasSize(3)
+        assertThat(shelf.name).isEqualTo("My server")
+    }
+
+    @Test
+    fun `a server of one's own, from its address to its chapters, and after it changed its key`() = test {
+        TestKomga(samplePages("First wind")).use { komga ->
+            phone.size(360, 800)
+            phone.start()
+            phone.tap("Search")
+            phone.type("porter")
+            phone.waitFor("Nothing found for")
+            phone.press("Clear")
+            phone.tap("Connect your own server")
+            phone.type(komga.address, into = "Address")
+            phone.type(komga.key, into = "API key")
+            phone.type("Attic", into = "What to call it")
+            phone.tap("Connect")
+            phone.waitFor("Connected to Attic")
+            phone.waitFor("The Night Porter")
+            phone.shoot("server-shelf")
+            val id = phone.graph.downloads.sources.servers.first().single().id
+            phone.press("Download The Night Porter")
+            phone.tap("Download 3 chapters")
+            ready("The Night Porter", 3)
+
+            // The key was changed on the server, and the list that was kept belongs to the old one.
+            komga.key = "second-key"
+            phone.back()
+            phone.type("porter")
+            phone.waitFor("Sign in")
+            phone.tap("Sign in")
+            phone.type(komga.key, into = "API key")
+            phone.tap("Connect")
+            phone.waitFor("Connected to Attic")
+            phone.waitFor("The Night Porter")
+            assertThat(phone.graph.downloads.sources.servers.first().single().id).isEqualTo(id)
+            phone.back()
+            phone.waitFor("In your library, from Attic")
+        }
+    }
+
+    @Test
+    fun `a server that was disconnected can be connected again for the chapters that wait for it`() = test {
+        TestKomga(samplePages("First wind")).use { komga ->
+            val sources = phone.graph.downloads.sources
+            val (server, _) = sources.add(yomu.sources.ServerKind.KOMGA, "Attic", komga.address, yomu.sources.net.Credential.ApiKey(komga.key))
+            val offer = phone.graph.downloads.look(sources[server.id]!!.search("porter", null).items.single())
+            sources.forget(server.id)
+            phone.graph.downloads.take(offer, Keep.ALL, newToo = false)
+            phone.size(360, 800)
+            phone.start()
+            phone.tap("Downloads")
+            phone.waitFor("Chapters 1 to 3")
+            phone.shoot("downloads-sign-in")
+            phone.tap("Sign in")
+            phone.waitFor("Connect the server again that the waiting chapters come from.")
+            phone.shoot("server-again")
+            phone.type(komga.address, into = "Address")
+            phone.type(komga.key, into = "API key")
+            phone.tap("Connect")
+            ready("The Night Porter", 3)
+            assertThat(sources.servers.first().single().id).isEqualTo(server.id)
+        }
+    }
+
+    @Test
+    fun `every sheet can be scrolled on a small screen with large letters`() = test {
+        phone.size(360, 800)
+        phone.start()
+        download("Lantern Street")
+        ready("Lantern Street", 6)
+        phone.size(480, 320, text = 2f)
+        fun reaches(text: String) {
+            compose.onNodeWithText(text).performScrollTo()
+            compose.onNodeWithText(text).assertIsDisplayed()
+        }
+        phone.press("Sort")
+        reaches("Last added")
+        phone.tap("Last added")
+        phone.press("Settings")
+        compose.onNodeWithText("End of a chapter").performScrollTo()
+        phone.tap("End of a chapter")
+        reaches("Flow on")
+        phone.tap("Flow on")
+        compose.onNodeWithText("Storage").performScrollTo()
+        phone.tap("Storage")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lantern Street"))
+        phone.tap("Lantern Street", first = true)
+        reaches("Remove all 6 chapters")
     }
 
     @Test

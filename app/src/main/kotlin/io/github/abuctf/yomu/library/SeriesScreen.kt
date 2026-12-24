@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
@@ -240,7 +241,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
         }
         More.KEEP -> origin?.let { from ->
             Sheet({ ask = More.NOTHING }) {
-                Column(Modifier.selectableGroup().padding(bottom = 24.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                     Heading("Keep ready", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                     for (keep in Keep.entries) PickRow(keep.label, from.keep == keep, more = keep.about) {
                         ask = More.NOTHING
@@ -454,8 +455,10 @@ private fun ChapterRow.words(): Pair<String, Color?> {
 }
 
 /** What is wrong with a chapter, at most a few lines. */
-internal fun ChapterRow.troubles(): List<String> {
-    val notes = PageNotes.read(chapter.notes) ?: return listOf()
+internal fun ChapterRow.troubles(): List<String> = chapter.troubles()
+
+internal fun Chapter.troubles(): List<String> {
+    val notes = PageNotes.read(notes) ?: return listOf()
     val broken = notes.withIndex().filter { it.value.trouble != null && it.value.trouble != PageTrouble.FILE_ENDS }.map { (it.index + 1) to it.value.trouble!! }
     val ends = notes.lastOrNull()?.trouble == PageTrouble.FILE_ENDS
     return buildList {

@@ -20,6 +20,7 @@ import io.github.abuctf.yomu.downloads.Queue
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.words
+import io.github.abuctf.yomu.library.troubles
 import yomu.engine.Status
 
 /** What Yomu says outside of its own screens: what is arriving, that a series is ready, and that something waits for Wi-Fi. */
@@ -57,20 +58,20 @@ class Notes(private val context: Context) {
     fun show(note: Notification) = post(ARRIVING, null, note)
 
     /** Something is still missing, and only another network can bring it. */
-    fun waitsForWifi(count: Int) = post(
+    fun waitsForWifi(count: Int, canUseMobile: Boolean) = post(
         WAITING, null,
         note(QUIET).setContentTitle("Waiting for Wi-Fi").setContentText("${countWords(count, "chapter")} left. It carries on by itself.").setAutoCancel(true)
-            .setContentIntent(open(2) { putExtra(TO, DOWNLOADS) }).addAction(action("Use mobile data once", Press.MOBILE)).build(),
+            .setContentIntent(open(2) { putExtra(TO, DOWNLOADS) }).apply { if (canUseMobile) addAction(action("Use mobile data once", Press.MOBILE)) }.build(),
     )
 
-    /** [arrived] of its chapters came while nobody was looking. The others were here before. */
-    fun ready(seriesId: Long, title: String, rows: List<ChapterRow>, arrived: Int) {
+    /** [arrived] of its chapters came while nobody was looking. The others were here before. [missing] ones don't come by themselves. */
+    fun ready(seriesId: Long, title: String, rows: List<ChapterRow>, arrived: Int, missing: Int) {
         val here = rows.count { it.chapter.state != io.github.abuctf.yomu.data.State.AWAY }
         val words = countWords(arrived, "chapter")
         val verb = if (arrived == 1) "is" else "are"
         val next = rows.next()
-        val note = note(READY).setContentTitle("$title is ready").setAutoCancel(true)
-            .setContentText(if (arrived > 1 && arrived >= rows.size) "All $words are on your phone" else if (arrived >= here) "$words $verb on your phone" else "${words.replaceFirst(" ", " more ")} $verb on your phone")
+        val note = note(READY).setContentTitle(if (missing == 0) "$title is ready" else "$words of $title arrived").setAutoCancel(true)
+            .setContentText(if (missing > 0) "${countWords(missing, "chapter")} ${if (missing == 1) "needs" else "need"} you, see Downloads" else if (arrived > 1 && arrived >= rows.size) "All $words are on your phone" else if (arrived >= here) "$words $verb on your phone" else "${words.replaceFirst(" ", " more ")} $verb on your phone")
             .setContentIntent(open(3) { putExtra(SERIES, seriesId) })
         if (next != null && next.chapter.state != io.github.abuctf.yomu.data.State.AWAY) {
             note.addAction(Notification.Action.Builder(null, "Read ${next.chapter.lowLabel()}", open(4) { putExtra(SERIES, seriesId).putExtra(CHAPTER, next.chapter.id) }).build())
@@ -78,12 +79,17 @@ class Notes(private val context: Context) {
         post(READY_ID, "$seriesId", note.build())
     }
 
-    /** The one that somebody is waiting for. */
-    fun ready(chapter: Chapter, title: String) = post(
-        READY_ID, "chapter ${chapter.id}",
-        note(READY).setContentTitle("${chapter.label()} of $title is ready").setContentText("All ${countWords(chapter.pages, "page")} are on your phone").setAutoCancel(true)
-            .setContentIntent(open(5) { putExtra(SERIES, chapter.seriesId).putExtra(CHAPTER, chapter.id) }).build(),
-    )
+    /** The one that somebody is waiting for. It can have come with a page missing, and then "ready" would be too much. */
+    fun ready(chapter: Chapter, title: String) {
+        val isWhole = chapter.state == io.github.abuctf.yomu.data.State.READY
+        if (!isWhole && chapter.state != io.github.abuctf.yomu.data.State.FLAWED) return
+        val text = if (isWhole) "All ${countWords(chapter.pages, "page")} are on your phone" else chapter.troubles().joinToString(". ")
+        post(
+            READY_ID, "chapter ${chapter.id}",
+            note(READY).setContentTitle("${chapter.label()} of $title is ${if (isWhole) "ready" else "here"}").setContentText(text).setAutoCancel(true)
+                .setContentIntent(open(5) { putExtra(SERIES, chapter.seriesId).putExtra(CHAPTER, chapter.id) }).build(),
+        )
+    }
 
     /** Whoever has the app open sees all of this there. */
     fun clear() {
@@ -99,11 +105,11 @@ class Notes(private val context: Context) {
 
     private fun note(channel: String) = Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_note).setColor(0xFF1F7F72.toInt()).setOnlyAlertOnce(true)
 
-    /** [Intent.filterEquals] doesn't look at extras, so each kind needs a number, and each series an address. */
+    /** [Intent.filterEquals] doesn't look at extras, so each kind needs a number, and each series and chapter an address. */
     private fun open(kind: Int, extras: Intent.() -> Intent): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).setAction("open").extras().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val series = intent.getLongExtra(SERIES, 0)
-        if (series != 0L) intent.setAction("open $series")
+        if (series != 0L) intent.setAction("open $series ${intent.getLongExtra(CHAPTER, 0)}")
         return PendingIntent.getActivity(context, kind, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 

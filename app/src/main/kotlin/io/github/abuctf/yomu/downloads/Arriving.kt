@@ -96,7 +96,7 @@ fun NextArriving(graph: Graph, origin: Origin?, next: ChapterRow, onNext: () -> 
                 val label = if (now.state == yomu.engine.State.READY) "Read ${chapter.lowLabel()}" else if (pages > 0) "Read the ${countWords(pages, "page").removePrefix("1 ")} now" else "Go to ${chapter.lowLabel()}"
                 Column(Modifier.padding(top = 24.dp), Arrangement.spacedBy(8.dp)) {
                     Button(label, Modifier.fillMaxWidth(), if (pages > 0) Icons.play else null, height = 56.dp, onClick = onNext)
-                    TellMe(graph, chapter.id in waited) { on -> graph.background.waitedFor.update { if (on) it + chapter.id else it - chapter.id } }
+                    TellMe(graph, chapter.id in waited) { on -> graph.background.tellOf(chapter.id, on) }
                 }
             }
         }

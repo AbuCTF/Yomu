@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
@@ -19,8 +20,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class Beat(private val context: Context) {
     private val store = context.getSharedPreferences("background", Context.MODE_PRIVATE)
 
-    /** When the last download was cut off, until somebody has seen it. */
-    val stoppedAt = MutableStateFlow<Long?>(null)
+    /** [byUser] if Android says so. It says the same when an app is wiped away in the list of recent ones, so help is still welcome. */
+    data class Stop(val at: Long, val byUser: Boolean)
+
+    /** How the last download was cut off, until somebody has seen it. */
+    val stopped = MutableStateFlow<Stop?>(null)
 
     suspend fun during(block: suspend () -> Unit) {
         lookBack()
@@ -45,7 +49,7 @@ class Beat(private val context: Context) {
         val now = System.currentTimeMillis()
         if (last == 0L || now - last < LONG) return
         store.edit { remove(LAST) }
-        if (!hasReason(last)) stoppedAt.value = last
+        if (!hasReason(last)) stopped.value = Stop(last, Build.VERSION.SDK_INT >= 30 && endedBy(last, setOf(ApplicationExitInfo.REASON_USER_REQUESTED)))
     }
 
     /** The phone was switched off, Yomu was updated, or it crashed. No setting of the phone would help. */
@@ -53,10 +57,12 @@ class Beat(private val context: Context) {
         val started = System.currentTimeMillis() - SystemClock.elapsedRealtime()
         if (last < started) return true
         if (last < context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime) return true
-        if (Build.VERSION.SDK_INT < 30) return false
-        val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1)
-        return ends.any { it.timestamp >= last && it.reason in OWN_FAULT }
+        return Build.VERSION.SDK_INT >= 30 && endedBy(last, OWN_FAULT)
     }
+
+    @RequiresApi(30)
+    private fun endedBy(last: Long, reasons: Set<Int>): Boolean =
+        context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).any { it.timestamp >= last && it.reason in reasons }
 
     private companion object {
         const val LAST = "beat"

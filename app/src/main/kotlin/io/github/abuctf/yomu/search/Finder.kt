@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import yomu.source.ChapterSource
 import yomu.source.Problem
 import yomu.source.SeriesCard
 import yomu.source.SourceException
@@ -61,6 +62,11 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     fun go(words: String = typed.value.words) {
         typed.value = Typed(words.take(200), now = true, round = typed.value.round + 1)
         remember()
+    }
+
+    /** A server was added, or answers again. What was found without it isn't all. */
+    fun again() {
+        typed.value = typed.value.let { it.copy(now = true, round = it.round + 1) }
     }
 
     /** What led to something, or was finished with Enter, can be found again. */
@@ -120,23 +126,37 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     data class Shelf(val items: List<SeriesCard> = emptyList(), val loading: Boolean = false, val isWhole: Boolean = false, val why: Exception? = null)
 
     inner class Browse(val id: String) {
-        val name = downloads.sources[id]?.name.orEmpty()
+        val name: String get() = downloads.sources[id]?.name.orEmpty()
         private val _state = MutableStateFlow(Shelf())
         val state: StateFlow<Shelf> = _state
         private var next: String? = null
+        private val asked = HashSet<String?>()
+        private var source: ChapterSource? = null
         private var job: Job? = null
+
+        /** False after somebody signed in again, maybe as somebody else. */
+        val isCurrent: Boolean get() = source == null || source === downloads.sources[id]
 
         fun more() {
             if (job?.isActive == true || _state.value.isWhole) return
             _state.value = _state.value.copy(loading = true, why = null)
             job = scope.launch {
                 _state.value = try {
-                    val source = downloads.sources[id] ?: throw SourceException(Problem.SIGN_IN, "Sign in to this server again")
-                    val page = withContext(Dispatchers.IO) { source.browse(next) }
-                    next = page.next
-                    // A list can move while it is read, and then something comes twice.
-                    val items = (_state.value.items + page.items).distinctBy { it.key }
-                    Shelf(items, isWhole = page.next == null || page.items.isEmpty())
+                    downloads.start()
+                    val from = downloads.sources[id] ?: throw SourceException(Problem.SIGN_IN, "Sign in to this server again")
+                    source = from
+                    val had = _state.value.items
+                    var items = had
+                    do {
+                        val page = withContext(Dispatchers.IO) { from.browse(next) }
+                        asked += next
+                        next = page.next
+                        // A list can move while it is read, and then something comes twice.
+                        items = (items + page.items).distinctBy { it.key }
+                        // A page with nothing new on it isn't the end. One that leads back to an earlier page is.
+                        val isWhole = page.next == null || page.next in asked
+                    } while (!isWhole && items.size == had.size)
+                    Shelf(items, isWhole = next == null || next in asked)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -149,7 +169,12 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     private var browsing: Browse? = null
 
     /** The last one is kept, so that it is still there after a look at one of its series. */
-    fun browse(id: String): Browse = browsing?.takeIf { it.id == id && it.state.value.why == null } ?: Browse(id).also { browsing = it }
+    fun browse(id: String): Browse = browsing?.takeIf { it.id == id && it.isCurrent && it.state.value.why == null } ?: Browse(id).also { browsing = it }
+
+    /** Somebody who goes there anew wants to see what is there now. */
+    fun forgetShelf() {
+        browsing = null
+    }
 
     private companion object {
         /** Long enough that nobody is asked for every letter. */

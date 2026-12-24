@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,7 +111,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
     }
     val rows = all?.filter { it.series.id == chosen }.orEmpty()
     if (rows.isNotEmpty()) Sheet({ chosen = null }) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Heading(rows.first().series.title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
             val read = rows.filter { it.finished == true }
             if (read.isNotEmpty() && read.size < rows.size) LinkRow("Remove what you have read", more = "${countWords(read.size, "chapter")}, frees ${sizeWords(read.sumOf { it.bytes })}") {

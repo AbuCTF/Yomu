@@ -55,6 +55,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import yomu.sources.ServerKind
 import yomu.sources.SignIn
 import yomu.sources.net.Credential
+import yomu.sources.newServerId
 
 /** Adds a server, or signs in to one again. What is typed here isn't kept when Android closes the app, because it would write the password down. */
 @Composable
@@ -113,9 +114,10 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
                     withContext(Dispatchers.Main) { permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
                     return@launch
                 }
-                val old = before
-                val (server, check) = if (old != null) sources.add(kind, name, address.trim(), credential, old.id) else sources.add(kind, name, address.trim(), credential)
+                // One that was disconnected gets its old id again, or the chapters that wait for it would never find it.
+                val (server, check) = sources.add(kind, name, address.trim(), credential, id ?: newServerId())
                 graph.downloads.signedIn(server.id)
+                graph.finder.again()
                 onDone(server.id)
                 onNotice(Notice((listOf("Connected to ${server.name}") + check.warnings).joinToString(". ")))
             } catch (e: CancellationException) {
@@ -136,9 +138,10 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
                 way = it.signIns.first()
                 trouble = null
             }
+            if (before == null && id != null) Text("Connect the server again that the waiting chapters come from.")
             Text(kind.about, Type.small, ink.second)
             Field(address, { address = it }, "Address", hint = kind.example, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Uri, ImeAction.Next))
-            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Name and password", null)), way) { way = it }
+            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way) { way = it }
             if (way == SignIn.API_KEY) {
                 Field(key, { key = it }, "API key", secret = true, keys = SECRET, onDone = ::connect)
             } else {

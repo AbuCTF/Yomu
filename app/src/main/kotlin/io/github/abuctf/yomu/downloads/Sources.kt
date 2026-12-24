@@ -5,6 +5,8 @@ import io.github.abuctf.yomu.data.Server
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -26,16 +28,23 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
 
     val servers: Flow<List<Server>> = dao.serversFlow()
 
+    private val _opened = MutableStateFlow<Set<String>?>(null)
+
+    /** The ids of all that can be asked, or null before anybody has looked. A server can't after a move to a new phone, until the user has signed in again. */
+    val opened: StateFlow<Set<String>?> = _opened
+
+    private fun tell() {
+        _opened.value = open.keys.toSet()
+    }
+
     operator fun get(id: String): ChapterSource? = open[id]
 
     /** The user's own servers first. */
     fun all(): List<ChapterSource> = open.values.sortedWith(compareBy({ source -> everybodys.any { it.id == source.id } }, { it.name.lowercase() }))
 
-    /** Whether it can be asked. A server can't after a move to a new phone, until the user has signed in again. */
-    fun isOpen(id: String) = open.containsKey(id)
-
     suspend fun load() = withContext(Dispatchers.IO) {
-        for (server in dao.servers()) if (!isOpen(server.id)) secretOf(server)?.let { secret -> runCatching { open[server.id] = connect(server.id, server.kind, server.name, secret) } }
+        for (server in dao.servers()) if (!open.containsKey(server.id)) secretOf(server)?.let { secret -> runCatching { open[server.id] = connect(server.id, server.kind, server.name, secret) } }
+        tell()
     }
 
     /** Asks the server first, and saves it only if it answers. Throws what a source throws. */
@@ -48,6 +57,7 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
         val server = Server(id, kind, shown, host, vault.seal(Json.encodeToString(secret)), now())
         dao.save(server)
         open[id] = source
+        tell()
         server to check
     }
 
@@ -56,6 +66,7 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
 
     suspend fun forget(id: String) {
         open.remove(id)
+        tell()
         dao.forgetServer(id)
     }
 

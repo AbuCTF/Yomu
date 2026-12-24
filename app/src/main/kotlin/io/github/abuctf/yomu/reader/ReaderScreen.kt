@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +82,7 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.ink
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import yomu.comic.Place
 import yomu.comic.Shape
@@ -242,7 +244,7 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                             if (flow && at === reader.open.lastOrNull() && (part > 0.7 || at.pages.size - place.page < 4)) reader.flowOn()
                         }
                     }
-                    LaunchedEffect(state) { snapshotFlow { state.place() }.debounce(700).collect { reader.save() } }
+                    LaunchedEffect(state) { snapshotFlow { state.place() to state.chapterInView()?.let(state::hasSeenEnd) }.debounce(700).collect { reader.save() } }
                     MoveWithKeys(keys, state) { down -> state.step(if (down) 0.8f else -0.8f) }
                     where = {
                         val part = state.chapterInView()?.let { state.progress(it) * it.here }?.toFloat() ?: 0f
@@ -268,19 +270,34 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                     key(chapter) {
                         val order = reader.order
                         val pager = rememberPagerState(initialPage = order.place.page) { chapter.pages.size + 1 }
+                        fun missing(page: Int) = page.takeIf { chapter.isArriving && it >= chapter.pages.size }
+                        // The page somebody comes back to, as long as it isn't here. It ends when they turn a page themselves.
+                        var awaited by remember { mutableStateOf(missing(order.place.page)) }
                         val turn = { forward: Boolean ->
+                            awaited = null
                             scope.launch { pager.animateScrollToPage((pager.currentPage + if (forward) 1 else -1).coerceIn(0, chapter.pages.size)) }
                             Unit
                         }
                         val rightToLeft = reader.series?.rightToLeft == true
-                        LaunchedEffect(order) { pager.scrollToPage(order.place.page.coerceIn(0, chapter.pages.size)) }
+                        LaunchedEffect(order) {
+                            val page = order.place.page
+                            awaited = missing(page)
+                            pager.scrollToPage(page.coerceIn(0, chapter.pages.size))
+                            snapshotFlow { chapter.pages.size to chapter.isArriving }.takeWhile { awaited != null }.collect { (count, _) ->
+                                pager.scrollToPage(page.coerceIn(0, count))
+                                awaited = awaited?.let(::missing)
+                            }
+                        }
+                        LaunchedEffect(pager) { pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) awaited = null } }
                         LaunchedEffect(chapter) {
-                            snapshotFlow { pager.settledPage }.collect { page ->
-                                val last = chapter.pages.size - 1
+                            // A page can also change under the reader: the announcement turns into the page itself.
+                            snapshotFlow { Triple(pager.settledPage, chapter.pages.size, chapter.isArriving).takeIf { awaited == null } }.collect { now ->
+                                val (page, count, isArriving) = now ?: return@collect
+                                val last = count - 1
                                 // The place after the last page that is here belongs to one that isn't.
-                                if (chapter.isArriving && page > last) return@collect
+                                if (isArriving && page > last) return@collect
                                 val at = page.coerceAtMost(last)
-                                reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last)
+                                reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last && !isArriving)
                                 reader.save()
                             }
                         }
@@ -290,7 +307,10 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                             val page = pager.currentPage.coerceAtMost(count - 1)
                             Where(if (count <= 1) 1f else page / (count - 1f), "${page + 1}", "$count", "Page ${page + 1} of $count")
                         }
-                        seek = { to -> scope.launch { pager.scrollToPage(Math.round(to * (chapter.count - 1)).coerceAtMost(chapter.pages.size)) } }
+                        seek = { to ->
+                            awaited = null
+                            scope.launch { pager.scrollToPage(Math.round(to * (chapter.count - 1)).coerceAtMost(chapter.pages.size)) }
+                        }
                         PagesView(
                             pager, chapter, pictures, rightToLeft, Modifier.fillMaxSize(),
                             onTap = { at, size -> tap(at, size) { right -> turn(right != rightToLeft) } },

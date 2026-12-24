@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.core.content.edit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -34,11 +35,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import yomu.engine.Rest
@@ -57,8 +60,16 @@ class Background(private val context: Context, private val graph: Graph) {
     val notes by lazy { Notes(context) }
     val beat = Beat(context)
 
-    /** Chapters that somebody wants to hear of, each on its own. */
-    val waitedFor = MutableStateFlow<Set<Long>>(emptySet())
+    private val store = context.getSharedPreferences("background", Context.MODE_PRIVATE)
+    private val _waitedFor = MutableStateFlow<Set<Long>>(store.getStringSet(WAITED, null).orEmpty().mapNotNullTo(HashSet()) { it.toLongOrNull() })
+
+    /** Chapters that somebody wants to hear of, each on its own. Written down, because Android ends an app that only waits. */
+    val waitedFor: StateFlow<Set<Long>> = _waitedFor
+
+    fun tellOf(chapter: Long, yes: Boolean) {
+        val now = _waitedFor.updateAndGet { if (yes) it + chapter else it - chapter }
+        store.edit { putStringSet(WAITED, now.mapTo(HashSet()) { "$it" }) }
+    }
 
     private val isSeen get() = graph.isSeen
     private val work get() = WorkManager.getInstance(context)
@@ -85,7 +96,7 @@ class Background(private val context: Context, private val graph: Graph) {
             @Suppress("DEPRECATION")
             if (jobs.getPendingJob(TRANSFER)?.networkType == network) return
             val left = downloads.engine.pace.value.bytesLeft
-            val job = JobInfo.Builder(TRANSFER, ComponentName(context, TransferJob::class.java)).setUserInitiated(true).setRequiredNetworkType(network)
+            val job = JobInfo.Builder(TRANSFER, ComponentName(context, TransferJob::class.java)).setUserInitiated(true).setPersisted(true).setRequiredNetworkType(network)
                 .setEstimatedNetworkBytes(if (left > 0) left else JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), JobInfo.NETWORK_BYTES_UNKNOWN.toLong()).build()
             // It says no if the app has just left the screen. Then the plain way has to do.
             if (jobs.schedule(job) != JobScheduler.RESULT_SUCCESS) later(Rest(null))
@@ -97,14 +108,19 @@ class Background(private val context: Context, private val graph: Graph) {
         }
     }
 
-    /** Downloads until there is nothing to do for now, and tells whoever isn't looking what came of it. */
-    suspend fun run(say: (android.app.Notification) -> Unit): Rest? {
+    /** Downloads until there is nothing to do for now, and tells whoever isn't looking what came of it. [short] is for a worker that Android ends after ten minutes. */
+    suspend fun run(short: Boolean = false, say: (android.app.Notification) -> Unit): Rest? {
         var rest: Rest? = null
-        beat.during { rest = runNow(say) }
+        try {
+            beat.during { rest = runNow(short, say) }
+        } catch (_: java.io.IOException) {
+            // The phone is full, or its memory is damaged. Another try right now would end in the same way.
+            rest = Rest(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(30))
+        }
         return rest
     }
 
-    private suspend fun runNow(say: (android.app.Notification) -> Unit): Rest? = coroutineScope {
+    private suspend fun runNow(short: Boolean, say: (android.app.Notification) -> Unit): Rest? = coroutineScope {
         downloads.start()
         notes.stopWaiting()
         val before = graph.library.shelf.first().associate { it.series.id to it.ready }
@@ -117,7 +133,7 @@ class Background(private val context: Context, private val graph: Graph) {
         }
         val news = launch { tellReady(before) }
         val beating = launch { beat.go() }
-        val working = launch { rest = downloads.work(PATIENCE) }
+        val working = launch { rest = if (short) downloads.work(PATIENCE, SILENCE) else downloads.work(PATIENCE) }
         // Nobody has to wait for a minute of nothing after the last page.
         val end = launch {
             while (true) {
@@ -144,16 +160,18 @@ class Background(private val context: Context, private val graph: Graph) {
             for (id in waitedFor.value) {
                 val chapter = graph.library.chapterNow(id)
                 if (chapter != null && (chapter.state == State.AWAY || chapter.state == State.NEW)) continue
-                waitedFor.update { it - id }
+                tellOf(id, false)
                 if (chapter != null && !isSeen.value) notes.ready(chapter, graph.library.seriesNow(chapter.seriesId)?.title ?: continue)
             }
             for (origin in origins) {
                 val row = shelf.firstOrNull { it.series.id == origin.seriesId } ?: continue
-                if (row.unchecked > 0 || all.values.any { it.canGoOn && it.label.source == origin.source && it.label.series == origin.series }) continue
+                val mine = all.values.filter { it.label.source == origin.source && it.label.series == origin.series }
+                // While it is paused nothing can go on, and that doesn't make anything ready.
+                if (row.unchecked > 0 || downloads.engine.paused.value || mine.any { it.canGoOn }) continue
                 val arrived = row.ready - (told[origin.seriesId] ?: 0)
                 if (arrived <= 0) continue
                 told[origin.seriesId] = row.ready
-                if (!isSeen.value) notes.ready(origin.seriesId, row.series.title, graph.library.chapters(origin.seriesId).first(), arrived)
+                if (!isSeen.value) notes.ready(origin.seriesId, row.series.title, graph.library.chapters(origin.seriesId).first(), arrived, missing = mine.count { it.state == yomu.engine.State.WANTED })
             }
             delay(300)
         }
@@ -161,23 +179,33 @@ class Background(private val context: Context, private val graph: Graph) {
 
     /** What is left is tried again when it makes sense, for a few minutes each time. */
     fun after(rest: Rest?, fromWorker: Boolean = false) {
-        val left = downloads.status.value.values.filter { it.canGoOn }
-        if (left.isEmpty() || downloads.engine.paused.value) return
-        tellWaiting()
+        if (downloads.engine.paused.value) return
+        val all = downloads.status.value.values.filter { it.state == yomu.engine.State.WANTED || it.toFix > 0 }
+        fun minutes(count: Long) = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(count)
+        // Set aside for an hour or more, because their pages were refused. The screen says when it tries again, so it has to.
+        val aside = all.filter { !it.canGoOn }.mapNotNull { it.until }.minOrNull()?.coerceAtLeast(minutes(1))
+        if (all.none { it.canGoOn }) {
+            if (aside != null) later(Rest(aside), fromWorker)
+            return
+        }
+        tellWaiting(rest?.whys.orEmpty())
         // Without a time, only something outside can change it. The network that is asked for below is that, but it may not be all of it.
-        val soon = if (rest == null) 1L else 15L
-        later(rest?.takeIf { it.until != null } ?: Rest(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(soon), rest?.whys.orEmpty()), fromWorker)
+        val until = rest?.until ?: minutes(if (rest == null) 1 else 15)
+        later(Rest(if (aside != null) minOf(aside, until) else until, rest?.whys.orEmpty()), fromWorker)
     }
 
-    /** [lostNetwork] is what Android has seen a moment before the downloader does. */
-    fun tellWaiting(lostNetwork: Boolean = false) {
+    /** [whys] are what the downloader said at its end. [lostNetwork] is what Android has seen a moment before the downloader does. */
+    fun tellWaiting(whys: Set<Why> = emptySet(), lostNetwork: Boolean = false) {
         val left = downloads.status.value.values.filter { it.canGoOn }
-        val needsWifi = lostNetwork && graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value || left.all { it.why == Why.NEEDS_WIFI }
-        if (left.isNotEmpty() && !isSeen.value && needsWifi) notes.waitsForWifi(left.size)
+        val needsWifi = lostNetwork && graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value || whys == setOf(Why.NEEDS_WIFI) || left.all { it.why == Why.NEEDS_WIFI }
+        if (left.isEmpty() || isSeen.value || !needsWifi) return
+        // A server at home can't be reached over mobile data, whatever somebody presses.
+        notes.waitsForWifi(left.size, canUseMobile = left.any { downloads.sources[it.label.source]?.limits?.local == false })
     }
 
     private fun later(rest: Rest, fromWorker: Boolean = false) {
-        val wifi = Why.NEEDS_WIFI in rest.whys || graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value
+        // Others can go on over mobile data while the chapters from a server at home wait.
+        val wifi = rest.whys == setOf(Why.NEEDS_WIFI) || graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value
         val delay = ((rest.until ?: 0) - System.currentTimeMillis()).coerceIn(0, TimeUnit.HOURS.toMillis(24))
         val request = OneTimeWorkRequestBuilder<CatchUp>().setConstraints(Constraints(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)).setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
         // A worker that replaced its own name would stop itself.
@@ -205,9 +233,16 @@ class Background(private val context: Context, private val graph: Graph) {
     companion object {
         const val PATIENCE = 60_000L
         private const val TRANSFER = 1
+        private const val WAITED = "waited"
+
+        /** Shorter than [SHORT], so that a worker learns that a server is off, and doesn't come back every minute. */
+        private val SILENCE = TimeUnit.MINUTES.toMillis(5)
 
         /** Android ends a plain worker after ten minutes. */
         val SHORT = TimeUnit.MINUTES.toMillis(9)
+
+        /** What of that goes to the lists of chapters at most. */
+        val LOOK = TimeUnit.MINUTES.toMillis(3)
     }
 }
 
@@ -227,12 +262,7 @@ class TransferJob : JobService() {
         fun say(note: android.app.Notification) = setNotification(params, Notes.ARRIVING, note, JOB_END_NOTIFICATION_POLICY_REMOVE)
         say(background.notes.arriving())
         running = scope.launch {
-            val rest = try {
-                background.run(::say)
-            } catch (_: java.io.IOException) {
-                null
-            }
-            background.after(rest)
+            background.after(background.run(say = ::say))
             jobFinished(params, false)
         }
         return true
@@ -268,7 +298,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             false
         }
         var rest: Rest? = null
-        withTimeoutOrNull(if (long) Long.MAX_VALUE else Background.SHORT) { rest = background.run { if (long) background.notes.show(it) } }
+        withTimeoutOrNull(if (long) Long.MAX_VALUE else Background.SHORT) { rest = background.run(short = !long) { if (long) background.notes.show(it) } }
         background.after(rest)
         return Result.success()
     }
@@ -282,8 +312,8 @@ class CatchUp(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         val background = graph.background
         var rest: Rest? = null
         withTimeoutOrNull(Background.SHORT) {
-            graph.downloads.lookForNew()
-            rest = background.run {}
+            withTimeoutOrNull(Background.LOOK) { graph.downloads.lookForNew() }
+            rest = background.run(short = true) {}
         }
         background.after(rest, fromWorker = true)
         return Result.success()

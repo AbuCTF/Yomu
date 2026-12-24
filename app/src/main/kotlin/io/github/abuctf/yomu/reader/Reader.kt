@@ -17,6 +17,7 @@ import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
 import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.downloads.Downloads
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import yomu.comic.Place
 import yomu.comic.Shape
+import yomu.comic.shapeOf
 
 /** What the reader is showing: the open chapters, and the place in the one that is being read. */
 @Stable
@@ -68,7 +70,10 @@ class Reader(private val library: Library, private val downloads: () -> Download
 
     private data class Saved(val chapter: Chapter, val page: Page, val place: Place, val part: Double, val finished: Boolean)
 
-    val shape: Shape get() = series?.let { it.chosenShape ?: it.shape } ?: Shape.STRIP
+    /** What the first pages look like of a chapter that isn't whole yet. Only a whole one says it for good. */
+    private var guess by mutableStateOf<Shape?>(null)
+
+    val shape: Shape get() = series?.let { it.chosenShape ?: it.shape } ?: guess ?: Shape.STRIP
 
     init {
         follow(seriesId)
@@ -133,7 +138,7 @@ class Reader(private val library: Library, private val downloads: () -> Download
                 current = loaded
                 order = Order(order.count + 1, loaded, place)
                 old.forEach(::close)
-                lookAhead(now, isOpen = loaded.isArriving)
+                lookAhead(loaded, isOpen = chapter.state == State.AWAY)
             } finally {
                 // Another chapter was asked for before this one was there.
                 if (loaded !in open) close(loaded)
@@ -142,23 +147,23 @@ class Reader(private val library: Library, private val downloads: () -> Download
     }
 
     /** The next chapters go before all other downloads, so that they are here in time. */
-    private fun lookAhead(chapter: Chapter, isOpen: Boolean = false) {
+    private fun lookAhead(loaded: LoadedChapter, isOpen: Boolean = false) {
+        val chapter = loaded.chapter
         if (chapter.kind != Kind.DOWNLOAD) return
         keep.launch {
-            if (!isOpen) downloads().open(chapter)
+            if (!isOpen && !loaded.closed) downloads().open(chapter, loaded)
             downloads().reading(chapter.seriesId, chapter.id)
         }
     }
 
     private fun close(chapter: LoadedChapter) {
         chapter.close()
-        if (chapter.chapter.kind == Kind.DOWNLOAD) downloads().close(chapter.chapter)
+        if (chapter.chapter.kind == Kind.DOWNLOAD) downloads().close(chapter.chapter, loaded = chapter)
     }
 
     /** One that isn't whole yet. It goes before everything else now, and its pages come in while somebody reads the first ones. */
     private suspend fun loadArriving(chapter: Chapter): LoadedChapter {
         val loaded = LoadedChapter(chapter)
-        downloads().open(chapter)
         suspend fun look() {
             val (now, notes) = withContext(Dispatchers.IO) {
                 val now = library.arriving(chapter)
@@ -166,15 +171,32 @@ class Reader(private val library: Library, private val downloads: () -> Download
             }
             loaded.arrived(now, notes)
             // One page alone can be the cover, and says little.
-            if (loaded.pages.size >= 3 || !loaded.isArriving) library.shapeSeen(chapter.seriesId, loaded.pages.map { it.note }, null)
+            val all = loaded.pages.map { it.note }
+            if (!loaded.isArriving) library.shapeSeen(chapter.seriesId, all, null) else if (all.size >= 3) {
+                val before = shape
+                guess = shapeOf(all.mapNotNull { it.size }.ifEmpty { return })
+                if (shape != before) stayHere()
+            }
         }
-        look()
+        try {
+            downloads().open(chapter, loaded)
+            look()
+        } catch (e: Exception) {
+            // Somebody went on to something else before it was open. The downloader has heard of it all the same.
+            close(loaded)
+            throw e
+        }
         scope.launch { downloads().progress(chapter).takeWhile { !loaded.closed && loaded.isArriving }.collect { if (it != null) look() } }
         return loaded
     }
 
     private suspend fun load(chapter: Chapter): LoadedChapter? {
-        if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return loadArriving(chapter)
+        if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return try {
+            loadArriving(chapter)
+        } catch (_: IOException) {
+            trouble = chapter to OpenTrouble.NOT_NOW
+            null
+        }
         var opened: OpenChapter? = null
         val why = try {
             return withContext(Dispatchers.IO) {
@@ -237,7 +259,7 @@ class Reader(private val library: Library, private val downloads: () -> Download
             save()
             last = null
             current = chapter
-            lookAhead(chapter.chapter)
+            lookAhead(chapter)
         }
         // Nobody read anything if there is nothing to see. The place from before stays, for when the file is whole again.
         if (chapter.pages.none { it.note.size != null }) return

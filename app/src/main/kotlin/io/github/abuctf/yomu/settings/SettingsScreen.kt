@@ -98,7 +98,7 @@ fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit,
     when (ask) {
         Ask.NOTHING -> {}
         Ask.END -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.selectableGroup().padding(bottom = 24.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                 Heading("End of a chapter", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 PickRow("Pull to go on", !prefs.flow, more = "A panel says what comes next. Pull once more, or tap") {
                     change { it.copy(flow = false) }
@@ -111,7 +111,7 @@ fun SettingsScreen(graph: Graph, onStorage: () -> Unit, onKeepGoing: () -> Unit,
             }
         }
         Ask.BACKDROP -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.selectableGroup().padding(bottom = 24.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                 Heading("Background", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 PickRow("Black", prefs.backdrop == Backdrop.BLACK) {
                     change { it.copy(backdrop = Backdrop.BLACK) }

@@ -53,6 +53,9 @@ fun DownloadSheet(
     title: String, cover: ImageBitmap?, sourceName: String, plan: Plan?, trouble: Pair<String, String>?, room: Room, onlyWifi: Boolean,
     onOnlyWifi: (Boolean) -> Unit, onTrouble: () -> Unit, onPick: () -> Unit, onTake: (Keep, Boolean) -> Unit, onClose: () -> Unit, more: @Composable () -> Unit = {},
 ) = Sheet(onClose) {
+    // The plan changes while the sheet is open: a chapter arrives, or somebody takes another source. What was chosen stays.
+    var keep by remember { mutableStateOf<Keep?>(null) }
+    var newToo by remember { mutableStateOf<Boolean?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             Cover(cover, "", Modifier.width(48.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
@@ -69,26 +72,28 @@ fun DownloadSheet(
             }
             plan == null -> Text("Asking for its chapters", color = ink.second, modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp))
             plan.missing.isEmpty() -> Text("All ${countWords(plan.chapters.size, "chapter")} are on this phone already", color = ink.second, modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp))
-            else -> Ways(plan, room, onlyWifi, onOnlyWifi, onPick, onTake)
+            else -> Ways(plan, keep ?: plan.keep, { keep = it }, newToo ?: plan.newToo, { newToo = it }, room, onlyWifi, onOnlyWifi, onPick, onTake)
         }
     }
 }
 
 @Composable
-private fun Ways(plan: Plan, room: Room, onlyWifi: Boolean, onOnlyWifi: (Boolean) -> Unit, onPick: () -> Unit, onTake: (Keep, Boolean) -> Unit) {
-    val few = plan.chapters.size <= Downloads.AHEAD
-    var keep by remember(plan) { mutableStateOf(if (plan.keep == Keep.NEXT && !few && plan.next.isNotEmpty()) Keep.NEXT else Keep.ALL) }
-    var newToo by remember(plan) { mutableStateOf(plan.newToo) }
+private fun Ways(
+    plan: Plan, wished: Keep, onKeep: (Keep) -> Unit, newToo: Boolean, onNewToo: (Boolean) -> Unit, room: Room, onlyWifi: Boolean,
+    onOnlyWifi: (Boolean) -> Unit, onPick: () -> Unit, onTake: (Keep, Boolean) -> Unit,
+) {
+    val hasNext = plan.chapters.size > Downloads.AHEAD && plan.next.isNotEmpty()
+    val keep = if (wished == Keep.NEXT && hasNext) Keep.NEXT else Keep.ALL
     val count = plan.missing.size
     Column(Modifier.padding(horizontal = 8.dp).selectableGroup()) {
         val all = if (count == plan.chapters.size) "All ${countWords(count, "chapter")}" else if (count == 1) "The one that isn’t here" else "All $count that aren’t here"
-        Way(all, plan.first?.let { if (count == 1) it.label else "In order, from ${it.label.replaceFirstChar(Char::lowercase)}" }, plan.bytes(plan.missing), keep == Keep.ALL) { keep = Keep.ALL }
-        if (!few && plan.next.isNotEmpty()) Way("Keep the next ${Downloads.AHEAD} ready", "More arrive as you read", plan.bytes(plan.next), keep == Keep.NEXT) { keep = Keep.NEXT }
+        Way(all, plan.first?.let { if (count == 1) it.label else "In order, from ${it.label.replaceFirstChar(Char::lowercase)}" }, plan.bytes(plan.missing), keep == Keep.ALL) { onKeep(Keep.ALL) }
+        if (hasNext) Way("Keep the next ${Downloads.AHEAD} ready", "More arrive as you read", plan.bytes(plan.next), keep == Keep.NEXT) { onKeep(Keep.NEXT) }
         if (count > 1) Way("Pick chapters", "From and to, or one by one", null, false, onPick)
     }
     Divider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     SwitchRow("Only on Wi-Fi", onlyWifi, onChange = onOnlyWifi)
-    if (!plan.finished) SwitchRow("Get new chapters too", newToo) { newToo = it }
+    if (!plan.finished) SwitchRow("Get new chapters too", newToo, onChange = onNewToo)
     val chosen = if (keep == Keep.NEXT) plan.next else plan.missing
     TakeButton(plan, chosen, room, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { onTake(keep, newToo) }
 }

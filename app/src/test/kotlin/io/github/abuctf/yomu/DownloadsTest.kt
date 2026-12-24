@@ -240,7 +240,8 @@ class DownloadsTest {
         source.most = 3
         val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
         until(id) { it[0].chapter.state == State.READY }
-        withTimeout(5000) { while (source.asked.size < 6) delay(20) }
+        // Asked for isn't here yet: the third page has to be on the disk before the app goes.
+        withTimeout(10_000) { downloads.status.first { all -> all.values.filter { it.state == yomu.engine.State.WANTED }.sumOf { it.done } == 1 } }
         shutDown()
         val before = source.asked.size
         source.most = Int.MAX_VALUE
@@ -307,7 +308,7 @@ class DownloadsTest {
         // Whoever looks at the source in the meantime can have them all again.
         assertThat(offer("salt").here).isEmpty()
         downloads.get(id, listOf(rows[0]))
-        downloads.open(rows[1])
+        downloads.open(rows[1], loaded = 1)
         downloads.reading(id, rows[2].id)
         assertThat(downloads.leaving.value).containsExactly(rows[3].id, rows[4].id)
         going.finish()
@@ -513,9 +514,9 @@ class DownloadsTest {
                         start("bad $seed.db", "bad $seed")
                     }
                     6 -> rows(id).random(random).chapter.let { chapter ->
-                        downloads.open(chapter)
+                        downloads.open(chapter, loaded = 1)
                         library.keepPlace(library.seriesNow(id)!!, chapter, 1, 0.5, 0.5, finished = false)
-                        if (random.nextBoolean()) downloads.close(chapter)
+                        if (random.nextBoolean()) downloads.close(chapter, loaded = 1)
                     }
                     7 -> downloads.pause(random.nextBoolean())
                     8 -> source.speed = listOf(0L, 0L, 400_000L).random(random)

@@ -135,9 +135,11 @@ fun ChapterDivider(next: LoadedChapter) {
 /** Where the pages end that are here so far. The next one takes its place. */
 @Composable
 fun ArrivingPanel(graph: Graph, chapter: LoadedChapter, sourceName: String) {
+    // The ones at the end can all be here while one before them is late.
+    val missing = chapter.pages.firstOrNull { it.isLate }?.number?.takeIf { chapter.pages.size >= chapter.count } ?: (chapter.pages.size + 1)
     Column(Modifier.fillMaxWidth().background(ink.ground).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 32.dp)) {
         Heading(
-            if (chapter.pages.isEmpty()) "${chapter.chapter.label()} is on its way" else "Page ${chapter.pages.size + 1} is on its way",
+            if (chapter.pages.isEmpty()) "${chapter.chapter.label()} is on its way" else "Page $missing is on its way",
             Type.screen, modifier = Modifier.padding(bottom = 16.dp), lines = 4,
         )
         Arrival(graph, chapter.chapter, sourceName)

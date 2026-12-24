@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -89,6 +90,7 @@ fun PickScreen(plan: Plan, room: Room, onTake: (Set<ChapterKey>) -> Unit, onClos
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     val list = rememberLazyListState((ends.first - 1).coerceAtLeast(0))
+    val focus = LocalFocusManager.current
     Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
         Row(Modifier.padding(top = safe.calculateTopPadding()).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Icons.close, "Close", onClick = onClose)
@@ -98,10 +100,13 @@ fun PickScreen(plan: Plan, room: Room, onTake: (Set<ChapterKey>) -> Unit, onClos
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Scrolls along, so that the first and the last chapter can be seen before the button is pressed.
-                    End("From", all, ends.first, Modifier.weight(1f)) { choose(it, maxOf(it, ends.second)) }
-                    End("To", all, ends.second, Modifier.weight(1f)) { choose(minOf(it, ends.first), it) }
+                    End("From", all, ends.first, ends.second, Modifier.weight(1f)) { at, other -> choose(at, maxOf(at, other)) }
+                    End("To", all, ends.second, ends.first, Modifier.weight(1f)) { at, other -> choose(minOf(at, other), at) }
                 }
-                RangeSlider(all, ends.first, ends.second, Modifier.fillMaxWidth().padding(top = 4.dp)) { from, to -> choose(from, to) }
+                RangeSlider(all, ends.first, ends.second, Modifier.fillMaxWidth().padding(top = 4.dp)) { from, to ->
+                    focus.clearFocus()
+                    choose(from, to)
+                }
             }
             LaunchedEffect(ends) { if (list.layoutInfo.visibleItemsInfo.none { it.index == ends.first }) list.scrollToItem((ends.first - 1).coerceAtLeast(0)) }
             LazyColumn(Modifier.weight(1f), list, PaddingValues(bottom = 8.dp)) {
@@ -135,12 +140,16 @@ private fun PickLine(item: Plan.Item, on: Boolean, onChange: (Boolean) -> Unit) 
     }
 }
 
-/** One end of the range, with its number to type over. A chapter without a number shows its title, and the slider finds it. */
+/**
+ * One end of the range, with its number to type over. A chapter without a number shows its title, and the slider finds it.
+ * [onChange] also gets the [other] end as it was before anybody typed: on the way to 120 there is a 1, and that must not pull it along.
+ */
 @Composable
-private fun End(label: String, all: List<Plan.Item>, at: Int, modifier: Modifier, onChange: (Int) -> Unit) {
+private fun End(label: String, all: List<Plan.Item>, at: Int, other: Int, modifier: Modifier, onChange: (Int, Int) -> Unit) {
     val now = all.getOrNull(at)?.let { it.number ?: it.title }.orEmpty()
     var text by remember { mutableStateOf(TextFieldValue(now)) }
     var typing by remember { mutableStateOf(false) }
+    var held by remember { mutableIntStateOf(other) }
     LaunchedEffect(now, typing) { if (!typing) text = TextFieldValue(now) }
     val focus = LocalFocusManager.current
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(ink.pressed).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -151,9 +160,10 @@ private fun End(label: String, all: List<Plan.Item>, at: Int, modifier: Modifier
                 text = new
                 val number = new.text.trim()
                 val found = all.indexOfFirst { it.number == number }
-                if (found >= 0 && found != at) onChange(found)
+                if (found >= 0 && found != at) onChange(found, held)
             },
             Modifier.fillMaxWidth().semantics { contentDescription = "$label chapter" }.onFocusChanged {
+                if (it.isFocused && !typing) held = other
                 typing = it.isFocused
                 // So that the first digit replaces what stands there.
                 if (it.isFocused) text = text.copy(selection = TextRange(0, text.text.length))

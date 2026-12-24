@@ -141,7 +141,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     when (ask) {
         Ask.NOTHING -> {}
         Ask.SORT -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.selectableGroup().padding(bottom = 24.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                 Heading("Sort by", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 for (sort in Sort.entries) PickRow(sort.label, prefs.sort == sort) {
                     graph.settings.change { it.copy(sort = sort) }

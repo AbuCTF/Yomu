@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,9 +53,10 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.background.Beat
 import io.github.abuctf.yomu.data.SeriesRow
-import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.Button
@@ -79,7 +82,7 @@ import yomu.engine.State
 import yomu.engine.Status
 import yomu.engine.Why
 
-/** The waiting chapters of one series that follow each other in the queue, or one that needs somebody. */
+/** The waiting chapters of one series, or those of them that need somebody for the same reason. */
 class Waiting(val chapters: List<Status>) {
     val first = chapters.first()
     val key = first.label.key.run { "$source\n$series" }
@@ -106,7 +109,7 @@ class Queue(all: Collection<Status>) {
     val now: Status? = waiting.firstOrNull { it.active } ?: waiting.firstOrNull { it.why?.needsYou != true }
     private val rest = waiting.filter { it !== now }
     val next: List<Waiting> = rest.filter { it.why?.needsYou != true }.groupBy { it.label.source to it.label.series }.values.map(::Waiting)
-    val stuck: List<Waiting> = rest.filter { it.why?.needsYou == true }.map { Waiting(listOf(it)) }
+    val stuck: List<Waiting> = rest.filter { it.why?.needsYou == true }.groupBy { Triple(it.label.source, it.label.series, it.why) }.values.map(::Waiting)
     val isEmpty get() = waiting.isEmpty()
 }
 
@@ -133,7 +136,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     val paused by downloads.engine.paused.collectAsStateWithLifecycle()
     val origins by remember { downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val stoppedAt by graph.background.beat.stoppedAt.collectAsStateWithLifecycle()
+    val stopped by graph.background.beat.stopped.collectAsStateWithLifecycle()
     val queue = remember(status) { Queue(status.values) }
     val byKey = remember(origins, shelf) { origins.associate { "${it.source}\n${it.series}" to (it to shelf.firstOrNull { row -> row.series.id == it.seriesId }) } }
     var menu by remember { mutableStateOf(false) }
@@ -142,14 +145,14 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     LazyColumn(Modifier.fillMaxSize().background(ink.ground), contentPadding = edges) {
         item(key = "top") { TopBar("Downloads", null) { IconButton(Icons.more, "More") { menu = true } } }
         val now = queue.now
-        stoppedAt?.let { at ->
+        stopped?.let { stop ->
             item(key = "stopped") {
-                Stopped(at, isGoingOn = now?.active == true, onHelp = onKeepGoing, onNight = onNight) { graph.background.beat.stoppedAt.value = null }
+                Stopped(stop, isGoingOn = now?.active == true, onHelp = onKeepGoing, onNight = onNight) { graph.background.beat.stopped.value = null }
             }
         }
         item(key = "now") {
             Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp)) {
-                if (now == null) Text(if (queue.isEmpty) "Everything you asked for is here." else "The rest needs you.", color = ink.second, modifier = Modifier.padding(vertical = 8.dp))
+                if (now == null) Text(if (queue.isEmpty) "Everything you asked for is here." else "What is missing needs you.", color = ink.second, modifier = Modifier.padding(vertical = 8.dp))
                 else NowCard(graph, now, byKey[Waiting(listOf(now)).key]?.second, nameOf(now), pace, paused)
             }
         }
@@ -182,7 +185,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     }
 
     if (menu) Sheet({ menu = false }) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Heading("Downloads", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
             LinkRow("Storage", more = "What the downloads take up, and what you can remove") {
                 menu = false
@@ -212,11 +215,11 @@ private fun Section(title: String) = Heading(title, modifier = Modifier.padding(
 
 /** Some phones end what Android allows. Then it says what helps, and only then. */
 @Composable
-private fun Stopped(at: Long, isGoingOn: Boolean, onHelp: () -> Unit, onNight: () -> Unit, onClose: () -> Unit) {
+private fun Stopped(stop: Beat.Stop, isGoingOn: Boolean, onHelp: () -> Unit, onNight: () -> Unit, onClose: () -> Unit) {
     Column(Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(start = 16.dp, bottom = 16.dp)) {
         Row {
             Column(Modifier.weight(1f).padding(top = 16.dp), Arrangement.spacedBy(4.dp)) {
-                Heading("Your phone stopped this at ${clockWords(at)}", lines = 3)
+                Heading(if (stop.byUser) "The download was stopped at ${clockWords(stop.at)}" else "Your phone stopped this at ${clockWords(stop.at)}", lines = 3)
                 Text(if (isGoingOn) "Nothing was lost. It’s downloading again now." else "Nothing was lost.", Type.small, ink.second)
             }
             IconButton(Icons.close, "Close", color = ink.third, onClick = onClose)
@@ -385,7 +388,7 @@ private fun StuckLine(graph: Graph, line: Waiting, row: SeriesRow?, sourceName: 
             Text("${line.words()}: ${why.words(sourceName, line.first.until)}", Type.small, ink.needsYou, lines = 4)
         }
         when (why) {
-            Why.SIGN_IN, Why.SOURCE_MISSING -> Button("Sign in", kind = ButtonKind.QUIET) { onServer(line.first.label.source.takeIf { why == Why.SIGN_IN }) }
+            Why.SIGN_IN, Why.SOURCE_MISSING -> Button("Sign in", kind = ButtonKind.QUIET) { onServer(line.first.label.source) }
             Why.NOT_ALLOWED -> NeedsYouMark(description = null)
             else -> Button("Retry", kind = ButtonKind.QUIET) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
         }

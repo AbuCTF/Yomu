@@ -27,7 +27,7 @@ The address of a server and its key are encrypted with a key that never leaves t
 
 ## Reading what still arrives
 
-A chapter that is opened before it is whole goes to the front of all downloads, and the five after it come next. The reader gets the pages from the first one up to the first gap, and a panel after them says how far the rest is. A page that comes takes the place of the panel, and nothing above it moves. If four pages after a gap are here already, the missing one is late: the strip goes on below it, and the page is put in when it comes. Nobody has finished a chapter that isn't whole.
+A chapter that is opened before it is whole goes to the front of all downloads, and the five after it come next. The reader gets the pages from the first one up to the first gap, and a panel after them says how far the rest is. A page that comes takes the place of the panel, and nothing above it moves. If four pages after a gap are here already, the missing one is late: the strip goes on below it, and the page is put in when it comes. Nobody has finished a chapter that isn't whole. The first pages of a strip can look like those of a book, so what they look like only counts until the rest is here.
 
 "Only on Wi-Fi" also holds for a chapter that somebody opened. The panel offers mobile data instead.
 
@@ -66,4 +66,4 @@ It goes along when Android moves the apps from one phone straight to the next, f
 
 ## Tests
 
-`comic/` has plain tests, among them thousands of files broken at random: each must give a result, never a crash. `app/` runs the real app on the PC with Robolectric, on a stand-in for the phone's storage. Downloads come from a small server in the test, over a real connection that the test can slow down, cut and refuse. `ShotsTest` and `NewScreensTest` take a picture of every screen for a person to look at.
+`comic/` has plain tests, among them thousands of files broken at random: each must give a result, never a crash. `app/` runs the real app on the PC with Robolectric, on a stand-in for the phone's storage. Downloads come from a small server in the test, over a real connection that the test can slow down, cut and refuse. One test does all of that in a random order and closes the app in between, and in the end every page has to be the one that the source has. `ShotsTest` and `NewScreensTest` take a picture of every screen for a person to look at.

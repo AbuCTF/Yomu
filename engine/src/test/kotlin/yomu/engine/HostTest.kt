@@ -59,6 +59,23 @@ class HostTest {
         assertNotNull(withTimeoutOrNull(3 * HOUR) { e.work(MINUTE) }); assertNull(r.wrong(e, c))
     }
 
+    @Test fun `a worker with little time learns sooner that nobody answers`() = rig { r ->
+        val home = r.add("home", Limits(1.0, 2, local = true)); val c = home.chapter("1", 6); val e = r.engine(); e.add(listOf(c)); home.before = { delay(3000); throw IOException("no route to host") }
+        val rest = assertNotNull(withTimeoutOrNull(6 * MINUTE) { e.work(MINUTE, 5 * MINUTE) }); assertEquals(setOf(Why.SERVER_NOT_REACHABLE), rest.whys); assertTrue(rest.until!! - r.clock.wall() > 25 * MINUTE)
+    }
+
+    @Test fun `a page can be read in the moment in which its chapter becomes whole`() = rig { r ->
+        val c = r.source.chapter("1", 6); var e: Engine? = null; var looked = 0
+        e = r.withLedger(object : Ledger {
+            override fun all() = r.world.ledger.all()
+            override fun write(changes: Map<String, String?>) {
+                e?.pages(c.key)?.mapNotNull { it.path }?.forEach { looked++; assertTrue(r.disk.exists(it), it) }
+                r.world.ledger.write(changes)
+            }
+        })
+        host(e); e.add(listOf(c)); r.until { e.chapters.value[c.key]?.state == State.READY }; assertTrue(looked >= 6, "$looked"); assertTrue(r.errors.isEmpty(), "${r.errors}")
+    }
+
     @Test fun `rest names everything that would help`() = rig { r ->
         val other = r.add("t"); other.before = { throw SourceException(Problem.SIGN_IN, "x") }; val aside = r.source.chapter("a", 2)
         r.source.before = { if (it == "a") throw SourceException(Problem.NOT_ALLOWED, "x") else null }; r.net.value = Net(true, metered = true, wifi = false)

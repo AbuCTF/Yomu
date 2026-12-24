@@ -213,7 +213,7 @@ private fun ZoomPage(page: Page, state: ZoomState, pictures: Pictures, modifier:
         modifier
             .clipToBounds()
             .semantics {
-                contentDescription = "Page ${page.number} of ${page.chapter.pages.size}"
+                contentDescription = "Page ${page.number} of ${page.chapter.count}"
                 onClick("Show or hide the controls") {
                     onControls()
                     true
