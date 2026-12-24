@@ -27,15 +27,28 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: actions/cache@v6
+      - id: libraries
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
           key: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-
-      - run: ./gradlew test testDebugUnitTest assembleDebug lintDebug --console=plain
+          restore-keys: |
+            gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}-
+            gradle-
+      - id: gradle
+        run: ./gradlew test testDebugUnitTest assembleDebug lintDebug --console=plain
+      # Also after a run that failed. Otherwise the next one fetches everything again, and Maven Central says no to that after a while.
+      - if: ${{ !cancelled() && steps.libraries.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}${{ steps.gradle.outcome != 'success' && format('-{0}-{1}', github.run_id, github.run_attempt) || '' }}
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
