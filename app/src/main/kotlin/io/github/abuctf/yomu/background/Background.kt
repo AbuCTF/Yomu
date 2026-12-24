@@ -23,7 +23,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.YomuApp
+import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.downloads.needsYou
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,16 +33,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import yomu.engine.Rest
 import yomu.engine.Status
 import yomu.engine.Why
-import java.util.concurrent.TimeUnit
 
 /**
  * Keeps the downloads going while Yomu isn't on the screen, as far as Android allows it.
@@ -53,6 +56,9 @@ import java.util.concurrent.TimeUnit
 class Background(private val context: Context, private val graph: Graph) {
     val notes by lazy { Notes(context) }
     val beat = Beat(context)
+
+    /** Chapters that somebody wants to hear of, each on its own. */
+    val waitedFor = MutableStateFlow<Set<Long>>(emptySet())
 
     private val isSeen get() = graph.isSeen
     private val work get() = WorkManager.getInstance(context)
@@ -135,6 +141,12 @@ class Background(private val context: Context, private val graph: Graph) {
     private suspend fun tellReady(before: Map<Long, Int>) {
         val told = HashMap(before)
         combine(downloads.status, graph.library.shelf, downloads.origins, ::Triple).conflate().collect { (all, shelf, origins) ->
+            for (id in waitedFor.value) {
+                val chapter = graph.library.chapterNow(id)
+                if (chapter != null && (chapter.state == State.AWAY || chapter.state == State.NEW)) continue
+                waitedFor.update { it - id }
+                if (chapter != null && !isSeen.value) notes.ready(chapter, graph.library.seriesNow(chapter.seriesId)?.title ?: continue)
+            }
             for (origin in origins) {
                 val row = shelf.firstOrNull { it.series.id == origin.seriesId } ?: continue
                 if (row.unchecked > 0 || all.values.any { it.canGoOn && it.label.source == origin.source && it.label.series == origin.series }) continue

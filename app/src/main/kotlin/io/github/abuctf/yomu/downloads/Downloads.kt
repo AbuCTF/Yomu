@@ -17,6 +17,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,9 +25,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,23 +42,24 @@ import yomu.engine.Clock
 import yomu.engine.Disk
 import yomu.engine.Engine
 import yomu.engine.Fetcher
+import yomu.engine.Flaw
 import yomu.engine.Label
 import yomu.engine.Ledger
 import yomu.engine.Net
 import yomu.engine.Reply
 import yomu.engine.Rest
 import yomu.engine.Rules
-import yomu.engine.Status
 import yomu.engine.State as Stage
+import yomu.engine.Status
 import yomu.source.ChapterKey
 import yomu.source.ChapterList
 import yomu.source.Layout
 import yomu.source.PageRef
 import yomu.source.Problem
+import yomu.source.Series as OfferedSeries
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
-import yomu.source.Series as OfferedSeries
 
 /** What a source has of a series, for someone to choose from. [here] are its chapters that need no download, by their names at the source. */
 class Offer(val sourceName: String, val series: OfferedSeries, val list: ChapterList, val here: Set<ChapterKey>) {
@@ -194,8 +196,11 @@ class Downloads(
 
     /** For the reader and for the look at every page. A page without a file isn't here yet, or never will be. */
     fun pages(place: String): List<DownloadedPage> = downloadAt(place)?.let(engine::pages).orEmpty().map { page ->
-        DownloadedPage(page.path?.let { File(hardware.folder, it) }, if (page.width > 0 && page.height > 0) ImageSize(page.width, page.height) else null)
+        DownloadedPage(page.path?.let { File(hardware.folder, it) }, if (page.width > 0 && page.height > 0) ImageSize(page.width, page.height) else null, isGone = page.flaw == Flaw.GONE)
     }
+
+    /** What the downloader says about one chapter. Null if it doesn't know it. */
+    fun progress(chapter: Chapter): Flow<Status?> = chapter.download.let { key -> status.map { it[key] }.distinctUntilChanged() }
 
     /** Bytes that are left on the phone. Not on the main thread. */
     fun free(): Long = hardware.disk.free()
@@ -334,10 +339,12 @@ class Downloads(
         engine.nextUp(wanted.mapNotNull { it.label(series) })
     }
 
-    /** The reader has it open. What is missing goes first, and what is there can be read already. */
+    /** The reader has it open. What is missing goes first, and what is there can be read already. "Only on Wi-Fi" holds for it as well. */
     suspend fun open(chapter: Chapter) {
         ready()
-        engine.open(chapter.label(rows.series(chapter.seriesId) ?: return) ?: return)
+        val label = chapter.label(rows.series(chapter.seriesId) ?: return) ?: return
+        dao.drop(listOf(chapter.id), false)
+        engine.open(label, onMobile = false)
     }
 
     fun close(chapter: Chapter) {

@@ -137,7 +137,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onPick: () -> U
     BoxWithConstraints(Modifier.fillMaxSize().background(ink.ground)) {
         // Not on a phone that lies on its side: the head needs the height.
         val wide = maxWidth >= 840.dp && maxHeight >= 480.dp
-        val open = { row: ChapterRow -> if (row.chapter.state != State.AWAY) onRead(row.chapter.id) else graph.scope.launch { graph.downloads.first(id, listOf(row.chapter)) } }
+        val open = { row: ChapterRow -> onRead(row.chapter.id) }
         val head = @Composable { Head(graph, now, origin, rows, next, next?.let(::statusOf), onOpen = { open(it) }, onDownload = { ask = More.DOWNLOAD }, onKeep = { ask = More.KEEP }) }
         Column(edges) {
             TopBar(null, onBack, Modifier.padding(top = safe.calculateTopPadding())) { IconButton(Icons.more, "More", onClick = { ask = More.MORE }) }
@@ -356,8 +356,9 @@ private fun Head(
             Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 val chapter = next.chapter
                 val away = chapter.state == State.AWAY
-                val label = if (waits != null) "${chapter.label()} is on its way" else if (away) "Download ${chapter.lowLabel()}" else "${if (next.isStarted) "Continue" else "Read"} ${chapter.lowLabel()}"
-                Button(label, Modifier.weight(1f), if (away) Icons.download else Icons.play, if (waits != null) ButtonKind.QUIET else ButtonKind.MAIN, 56.dp) { onOpen(next) }
+                val pages = waits?.takeIf { !it.inMegabytes }?.done ?: 0
+                val label = if (pages > 0) "Read the ${countWords(pages, "page").removePrefix("1 ")} now" else if (waits != null) "${chapter.label()} is on its way" else if (away) "Download ${chapter.lowLabel()}" else "${if (next.isStarted) "Continue" else "Read"} ${chapter.lowLabel()}"
+                Button(label, Modifier.weight(1f), if (away && pages == 0) Icons.download else Icons.play, if (waits != null && pages == 0) ButtonKind.QUIET else ButtonKind.MAIN, 56.dp) { onOpen(next) }
                 if (more) Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed).clickable(role = Role.Button, onClick = onDownload), Alignment.Center) { Icon(Icons.download, "Download more of it") }
             }
         } else if (rows.isNotEmpty()) {

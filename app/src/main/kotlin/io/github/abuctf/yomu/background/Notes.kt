@@ -11,7 +11,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import io.github.abuctf.yomu.MainActivity
 import io.github.abuctf.yomu.R
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.downloads.Queue
@@ -75,6 +77,13 @@ class Notes(private val context: Context) {
         }
         post(READY_ID, "$seriesId", note.build())
     }
+
+    /** The one that somebody is waiting for. */
+    fun ready(chapter: Chapter, title: String) = post(
+        READY_ID, "chapter ${chapter.id}",
+        note(READY).setContentTitle("${chapter.label()} of $title is ready").setContentText("All ${countWords(chapter.pages, "page")} are on your phone").setAutoCancel(true)
+            .setContentIntent(open(5) { putExtra(SERIES, chapter.seriesId).putExtra(CHAPTER, chapter.id) }).build(),
+    )
 
     /** Whoever has the app open sees all of this there. */
     fun clear() {

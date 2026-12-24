@@ -33,6 +33,9 @@ sealed interface Part {
 
     /** After the last page. */
     class End(val chapter: LoadedChapter) : Part
+
+    /** After the last page that is here, while the others are on their way. */
+    class Arriving(val chapter: LoadedChapter) : Part
 }
 
 /** Where a strip is and how large it is shown. All movement goes through here. */
@@ -80,8 +83,18 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
 
     // What is in it
 
-    fun show(new: List<Part>) {
+    fun show(list: List<Part>) {
         val old = parts
+        // What was there already stays the same part, so that nothing has to be measured again.
+        val known = old.filterIsInstance<Part.OfPage>().associateByTo(IdentityHashMap()) { it.page }
+        val coming = old.lastOrNull() as? Part.Arriving
+        val new = list.map { part ->
+            when (part) {
+                is Part.OfPage -> known[part.page] ?: part
+                is Part.Arriving -> coming?.takeIf { it.chapter === part.chapter } ?: part
+                else -> part
+            }
+        }
         parts = new
         var from = 0
         sections = buildList {
@@ -97,7 +110,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
                 from = to + 1
             }
         }
-        if (old.firstOrNull().samePageAs(new.firstOrNull())) layOut() else {
+        if (old.firstOrNull().samePageAs(new.firstOrNull())) layOut(old) else {
             // Another chapter. What was measured of the last one is of no use.
             panels.clear()
             layout = StripLayout(IntArray(new.size) { heightOf(new[it]) })
@@ -137,15 +150,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         return if (size != null && width > 0) shownHeight(size, width) else panels[part] ?: panelHeight
     }
 
-    /** Lays everything out again, and keeps what is in the middle of the screen where it is. */
-    private fun layOut() {
+    /** Lays everything out again, and keeps what is in the middle of the screen where it is. [before] is what was there until now. */
+    private fun layOut(before: List<Part> = parts) {
         val old = layout
         val new = StripLayout(IntArray(parts.size) { heightOf(parts[it]) })
         if (old.count > 0 && new.count > 0 && view.height > 0) {
             val middle = offset + visibleHeight / 2
             val part = old.at(middle).coerceAtMost(new.count - 1)
             val inside = middle - old.top(part)
-            val moved = if (old.heightOf(part) == new.heightOf(part) || old.heightOf(part) == 0) inside else inside / old.heightOf(part) * new.heightOf(part)
+            // Pages that have come begin where it said that they were on their way.
+            val isInstead = before.getOrNull(part) is Part.Arriving && parts[part] !== before[part]
+            val moved = if (isInstead || old.heightOf(part) == new.heightOf(part) || old.heightOf(part) == 0) inside else inside / old.heightOf(part) * new.heightOf(part)
             layout = new
             // At the very top, new things below it change nothing.
             if (offset > 0) offset = (new.top(part) + moved - visibleHeight / 2).coerceIn(0.0, lowest)
@@ -176,6 +191,9 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         val section = section(chapter) ?: return false
         return offset + visibleHeight >= section.bottom - 1
     }
+
+    /** True as long as the place that somebody comes back to isn't here yet. Until then, nothing of this is where they were. */
+    val isShortOfPlace: Boolean get() = wish?.let { (chapter, place) -> chapter.isArriving && place.page >= chapter.pages.size } == true
 
     fun place(): Pair<LoadedChapter, Place>? {
         val chapter = chapterInView() ?: return null

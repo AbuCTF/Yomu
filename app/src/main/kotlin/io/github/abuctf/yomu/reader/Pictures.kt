@@ -9,13 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.abuctf.yomu.data.Arriving
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.OpenChapter
 import io.github.abuctf.yomu.data.PageFile
 import io.github.abuctf.yomu.data.PageNote
-import io.github.abuctf.yomu.data.asPageTrouble
 import io.github.abuctf.yomu.data.PageTrouble
+import io.github.abuctf.yomu.data.asPageTrouble
 import io.github.abuctf.yomu.data.noteOf
+import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,13 +29,41 @@ import yomu.comic.ImageType
 import yomu.comic.Slot
 import yomu.comic.Tiles
 import yomu.comic.ZipException
-import java.io.IOException
 
 /** A chapter that is open in the reader. */
-class LoadedChapter(val chapter: Chapter, private val opened: OpenChapter, notes: List<PageNote>) {
-    val pages: List<Page> = notes.mapIndexed { i, note ->
-        val slot = opened.slots.getOrNull(i)
-        Page(this, i, slot?.number ?: (i + 1), (slot as? Slot.File)?.file, note)
+class LoadedChapter private constructor(val chapter: Chapter, private val opened: OpenChapter?) {
+    constructor(chapter: Chapter, opened: OpenChapter, notes: List<PageNote>) : this(chapter, opened) {
+        pages = notes.mapIndexed { i, note -> pageOf(i, opened.slots.getOrNull(i), note) }
+    }
+
+    /** One that isn't whole yet. [arrived] brings its pages, one after the other. */
+    constructor(chapter: Chapter) : this(chapter, null) {
+        isArriving = true
+    }
+
+    /** Grows at its end while the chapter arrives. */
+    var pages: List<Page> by mutableStateOf(emptyList())
+        private set
+    var isArriving by mutableStateOf(false)
+        private set
+    private var total by mutableIntStateOf(0)
+
+    /** How many pages there are in all, as far as anybody knows. */
+    val count: Int get() = maxOf(total, pages.size)
+
+    /** How much of the chapter is what can be read of it so far. */
+    val here: Double get() = if (isArriving) pages.size.toDouble() / maxOf(total, pages.size + 1) else 1.0
+
+    private fun pageOf(i: Int, slot: Slot<PageFile>?, note: PageNote, isLate: Boolean = false) = Page(this, i, slot?.number ?: (i + 1), (slot as? Slot.File)?.file, note, isLate)
+
+    /** The pages that weren't here the last time. Everything else in it is as it was. */
+    fun newIn(now: Arriving): List<Int> = now.slots.indices.filter { i -> i >= pages.size || pages[i].isLate && i !in now.late }
+
+    /** [notes] says what the new pages are. */
+    fun arrived(now: Arriving, notes: Map<Int, PageNote>) {
+        if (notes.isNotEmpty()) pages = List(maxOf(pages.size, now.slots.size)) { i -> notes[i]?.let { pageOf(i, now.slots[i], it, isLate = i in now.late) } ?: pages[i] }
+        total = now.total
+        if (total > 0 && pages.size >= total && pages.none { it.isLate }) isArriving = false
     }
 
     @Volatile var closed = false
@@ -41,12 +71,12 @@ class LoadedChapter(val chapter: Chapter, private val opened: OpenChapter, notes
 
     fun close() {
         closed = true
-        runCatching { opened.close() }
+        runCatching { opened?.close() }
     }
 }
 
-/** One page. What is known about it can change while it is read: a page may turn out to be damaged. */
-class Page(val chapter: LoadedChapter, val index: Int, val number: Int, val file: PageFile?, note: PageNote) {
+/** One page. [isLate] if others have come before it, and it is still on its way. What is known about it can change while it is read: a page may turn out to be damaged. */
+class Page(val chapter: LoadedChapter, val index: Int, val number: Int, val file: PageFile?, note: PageNote, val isLate: Boolean = false) {
     var note by mutableStateOf(note)
 }
 

@@ -96,7 +96,7 @@ fun StripView(
         modifier = modifier
             .clipToBounds()
             .semantics {
-                pageNow?.let { contentDescription = "Page ${it.number} of ${it.chapter.pages.size}" }
+                pageNow?.let { contentDescription = "Page ${it.number} of ${it.chapter.count}" }
                 verticalScrollAxisRange = ScrollAxisRange({ state.offset.toFloat() }, { state.lowest.toFloat() })
                 scrollBy { _, y -> state.scrollNow(y) != 0f }
                 onClick("Show or hide the controls") {

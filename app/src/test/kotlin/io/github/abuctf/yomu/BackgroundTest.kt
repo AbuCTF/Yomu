@@ -136,7 +136,8 @@ class BackgroundTest {
         assertThat(shown().keys).containsExactly("Waiting for Wi-Fi")
         until { graph.downloads.status.value.values.none { it.active } }
         assertThat(shadowOf(job).isJobFinished).isFalse()
-        assertWithMessage("a proper end leaves nothing behind").that(context.getSharedPreferences("background", Context.MODE_PRIVATE).contains("beat")).isFalse()
+        // A proper end leaves nothing behind.
+        until { !context.getSharedPreferences("background", Context.MODE_PRIVATE).contains("beat") }
     }
 
     @Test

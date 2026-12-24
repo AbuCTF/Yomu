@@ -133,7 +133,6 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
     val paused by downloads.engine.paused.collectAsStateWithLifecycle()
     val origins by remember { downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val once by downloads.mobileOnce.collectAsStateWithLifecycle()
     val stoppedAt by graph.background.beat.stoppedAt.collectAsStateWithLifecycle()
     val queue = remember(status) { Queue(status.values) }
     val byKey = remember(origins, shelf) { origins.associate { "${it.source}\n${it.series}" to (it to shelf.firstOrNull { row -> row.series.id == it.seriesId }) } }
@@ -151,7 +150,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
         item(key = "now") {
             Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp)) {
                 if (now == null) Text(if (queue.isEmpty) "Everything you asked for is here." else "The rest needs you.", color = ink.second, modifier = Modifier.padding(vertical = 8.dp))
-                else NowCard(graph, now, byKey[Waiting(listOf(now)).key]?.second, nameOf(now), pace, paused, once, prefs.onlyWifi)
+                else NowCard(graph, now, byKey[Waiting(listOf(now)).key]?.second, nameOf(now), pace, paused)
             }
         }
         if (queue.stuck.isNotEmpty()) {
@@ -231,7 +230,7 @@ private fun Stopped(at: Long, isGoingOn: Boolean, onHelp: () -> Unit, onNight: (
 
 /** The chapter that is arriving, with every one of its pages. */
 @Composable
-private fun NowCard(graph: Graph, now: Status, row: SeriesRow?, sourceName: String, pace: Pace, paused: Boolean, once: Boolean, onlyWifi: Boolean) {
+private fun NowCard(graph: Graph, now: Status, row: SeriesRow?, sourceName: String, pace: Pace, paused: Boolean) {
     val covers = graph.library.covers
     val why = now.why.takeIf { !now.active }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(16.dp), Arrangement.spacedBy(16.dp)) {
@@ -260,15 +259,12 @@ private fun NowCard(graph: Graph, now: Status, row: SeriesRow?, sourceName: Stri
                 if (now.active && pace.bytesPerSecond > 0) Text("${sizeWords(pace.bytesPerSecond)}/s", Type.small, ink.second)
             }
         }
-        if (why == Why.NEEDS_WIFI && onlyWifi && !once) Button("Use mobile data once", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) { graph.downloads.mobileOnce.value = true }
-        if (why == Why.SERVER_BUSY || why == Why.SERVER_NOT_REACHABLE || why == Why.LINE_TOO_BAD || why == Why.DISK_ERROR) {
-            Button("Try now", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) { graph.scope.launch { graph.downloads.retry(listOf(now.label.key)) } }
-        }
+        if (!paused) PushOn(graph, now, paused = false)
     }
 }
 
 /** What is still to come of it, going by the pages that are here. */
-private fun Status.bytesLeft(): Long? = when {
+internal fun Status.bytesLeft(): Long? = when {
     total == 0 || done == 0 -> null
     inMegabytes -> (total - done) * 1_000_000L
     else -> bytes / done * (total - done)
@@ -397,7 +393,7 @@ private fun StuckLine(graph: Graph, line: Waiting, row: SeriesRow?, sourceName: 
 }
 
 @Composable
-private fun ReadyLine(graph: Graph, row: SeriesRow, modifier: Modifier, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit) {
+internal fun ReadyLine(graph: Graph, row: SeriesRow, modifier: Modifier, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit) {
     val covers = graph.library.covers
     val chapters by remember(row.series.id) { graph.library.chapters(row.series.id) }.collectAsStateWithLifecycle(emptyList())
     val next = chapters.next()?.takeIf { it.chapter.state != io.github.abuctf.yomu.data.State.AWAY } ?: chapters.firstOrNull { !it.isRead && it.chapter.state == io.github.abuctf.yomu.data.State.READY }

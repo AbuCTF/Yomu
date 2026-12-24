@@ -154,16 +154,16 @@ fun canDecode(bytes: ByteArray, size: ImageSize): Boolean {
 }
 
 /** Only the sizes, from the start of each page. Quick enough to do while someone waits for the chapter to open. */
-fun OpenChapter.measure(): List<PageNote> = slots.map { slot ->
-    when (slot) {
-        is Slot.File -> try {
-            val size = imageSize(slot.file.head(HEAD)) ?: imageSize(slot.file.head(HEAD * 32))
-            if (size != null) PageNote(size) else slot.file.check()
-        } catch (_: IOException) {
-            slot.file.check()
-        }
-        is Slot.Missing -> PageNote(null, PageTrouble.MISSING)
+fun OpenChapter.measure(): List<PageNote> = slots.map { it.measure() } + if (cut) listOf(PageNote(null, PageTrouble.FILE_ENDS)) else emptyList()
+
+fun Slot<PageFile>.measure(): PageNote = when (this) {
+    is Slot.File -> try {
+        val size = imageSize(file.head(HEAD)) ?: imageSize(file.head(HEAD * 32))
+        if (size != null) PageNote(size) else file.check()
+    } catch (_: IOException) {
+        file.check()
     }
-} + if (cut) listOf(PageNote(null, PageTrouble.FILE_ENDS)) else emptyList()
+    is Slot.Missing -> PageNote(null, PageTrouble.MISSING)
+}
 
 private const val HEAD = 32_768

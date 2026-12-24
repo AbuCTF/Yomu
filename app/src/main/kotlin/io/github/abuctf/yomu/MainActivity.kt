@@ -274,7 +274,21 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                         )
                     }
                     entry<ToPick> { key -> Pick(graph, key.seriesId, toSeries, onBack = { if (stack.lastOrNull() == key) back() }, onNotice = ::show) }
-                    entry<ToReader> { key -> ReaderScreen(graph, key.seriesId, key.chapterId, keys, onBack = { back() }) }
+                    entry<ToReader> { key ->
+                        // Another series takes the place of this one, so that "back" doesn't lead through all of them.
+                        ReaderScreen(
+                            graph, key.seriesId, key.chapterId, keys,
+                            onSeries = { id ->
+                                stack.remove(key)
+                                go(ToSeries(id))
+                            },
+                            onRead = { series, chapter ->
+                                stack.remove(key)
+                                go(ToReader(series, chapter))
+                            },
+                            onBack = { back() },
+                        )
+                    }
                     entry<ToSettings> { SettingsScreen(graph, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     entry<ToNight> { NightScreen(graph, onBack = { back() }) }

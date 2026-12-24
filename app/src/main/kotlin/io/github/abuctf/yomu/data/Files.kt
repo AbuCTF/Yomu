@@ -65,7 +65,13 @@ class OpenChapter(val slots: List<Slot<PageFile>>, val cut: Boolean, val info: C
 data class Doc(val uri: String, val bytes: Long)
 
 /** One page of a chapter that Yomu downloads. Without a [file] it isn't here yet, or its source has lost it. */
-class DownloadedPage(val file: File?, val size: ImageSize?)
+class DownloadedPage(val file: File?, val size: ImageSize?, val isGone: Boolean = false)
+
+/**
+ * What can be read of a chapter that is still on its way. [late] are pages that others have passed, by their place in
+ * the chapter. [total] is how many there will be, and 0 as long as nobody knows.
+ */
+class Arriving(val slots: List<Slot<PageFile>>, val late: Set<Int>, val total: Int)
 
 /** Everything that touches the files of the user. Yomu only ever reads them. */
 class ComicFiles(private val context: Context) {
@@ -163,6 +169,18 @@ class ComicFiles(private val context: Context) {
         val pages = downloads(place)
         if (pages.none { it.file != null }) throw FileNotFoundException(place)
         return OpenChapter(pages.mapIndexed { i, page -> if (page.file == null) Slot.Missing(i + 1) else Slot.File(i + 1, pageOf(place, i, page.file)) }, cut = false, info = null, owner = {})
+    }
+
+    /**
+     * The first pages of a chapter that isn't whole yet, up to the first one that is still on its way. One that takes
+     * much longer than those after it doesn't hold them up, and neither does one that its source has lost.
+     */
+    fun arriving(place: String): Arriving {
+        val all = downloads(place)
+        val last = all.indexOfLast { it.file != null }
+        val here = all.withIndex().takeWhile { (i, page) -> page.file != null || page.isGone || last - i >= PASSED }.map { it.value }
+        val slots = here.mapIndexed { i, page -> if (page.file == null) Slot.Missing(i + 1) else Slot.File(i + 1, pageOf(place, i, page.file)) }
+        return Arriving(slots, here.indices.filterTo(HashSet()) { here[it].file == null && !here[it].isGone }, all.size)
     }
 
     /** A page moves once, when its chapter becomes whole. Then the file is somewhere else, and the page is the same. */
@@ -373,6 +391,8 @@ class ComicFiles(private val context: Context) {
     }
 
     private companion object {
+        /** So many pages after it have come, and one that is still missing is late. They come two at a time, in their order. */
+        const val PASSED = 4
         const val DEEPEST = 5
         const val MOST_FILES = 500_000
 

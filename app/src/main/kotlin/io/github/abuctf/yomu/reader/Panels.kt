@@ -12,15 +12,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.fullTitle
+import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
+import io.github.abuctf.yomu.downloads.Arrival
+import io.github.abuctf.yomu.downloads.PushOn
+import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Divider
@@ -53,7 +62,8 @@ private val PageTrouble.canTryAgain get() = this == PageTrouble.DAMAGED || this 
 @Composable
 fun BrokenPage(page: Page, onTryAgain: () -> Unit) {
     val trouble = page.note.trouble ?: return
-    val (title, more) = words(trouble, page.number)
+    val isLost = trouble == PageTrouble.MISSING && page.chapter.chapter.kind == Kind.DOWNLOAD
+    val (title, more) = if (isLost) "Page ${page.number} is missing" to "The place it comes from doesn’t have it any more." else words(trouble, page.number)
     Column(Modifier.fillMaxWidth().background(ink.ground)) {
         Divider()
         Column(
@@ -68,6 +78,29 @@ fun BrokenPage(page: Page, onTryAgain: () -> Unit) {
             if (trouble.canTryAgain) {
                 Spacer(Modifier.height(4.dp))
                 Button("Try again", kind = ButtonKind.QUIET, onClick = onTryAgain)
+            }
+        }
+        Divider()
+    }
+}
+
+/** In the place of a page that others have passed on their way. */
+@Composable
+fun LatePage(graph: Graph, page: Page, sourceName: String) {
+    val status by remember(page.chapter) { graph.downloads.progress(page.chapter.chapter) }.collectAsStateWithLifecycle(null)
+    val paused by graph.downloads.engine.paused.collectAsStateWithLifecycle()
+    val why = status?.takeIf { !it.active && !paused }?.let { it.why?.words(sourceName, it.until) }
+    Column(Modifier.fillMaxWidth().background(ink.ground)) {
+        Divider()
+        Column(Modifier.fillMaxWidth().heightIn(min = 318.dp).padding(horizontal = 32.dp, vertical = 24.dp), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.clock)
+                Heading("Page ${page.number} is late", lines = 4)
+            }
+            Text(listOfNotNull(why?.let { "$it." }, "It will be here as soon as it comes, and you can read on.").joinToString(" "), color = ink.second)
+            status?.let {
+                Spacer(Modifier.height(4.dp))
+                PushOn(graph, it, paused)
             }
         }
         Divider()
@@ -96,6 +129,18 @@ fun ChapterDivider(next: LoadedChapter) {
     Column(Modifier.fillMaxWidth().background(ink.ground).heightIn(min = 88.dp).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.Center) {
         Text("Next", Type.small, ink.second)
         Heading(next.chapter.fullTitle())
+    }
+}
+
+/** Where the pages end that are here so far. The next one takes its place. */
+@Composable
+fun ArrivingPanel(graph: Graph, chapter: LoadedChapter, sourceName: String) {
+    Column(Modifier.fillMaxWidth().background(ink.ground).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 32.dp)) {
+        Heading(
+            if (chapter.pages.isEmpty()) "${chapter.chapter.label()} is on its way" else "Page ${chapter.pages.size + 1} is on its way",
+            Type.screen, modifier = Modifier.padding(bottom = 16.dp), lines = 4,
+        )
+        Arrival(graph, chapter.chapter, sourceName)
     }
 }
 

@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -64,7 +66,11 @@ import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.data.Backdrop
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.OpenTrouble
+import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.downloads.NextArriving
+import io.github.abuctf.yomu.downloads.ReadyElsewhere
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Heading
@@ -115,17 +121,20 @@ class Keys {
 }
 
 @Composable
-fun ReaderScreen(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onBack: () -> Unit) {
+fun ReaderScreen(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onBack: () -> Unit) {
     // The book says which way it is read, not the language of the phone.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { OpenReader(graph, seriesId, chapterId, keys, onBack) }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { OpenReader(graph, seriesId, chapterId, keys, onSeries, onRead, onBack) }
 }
 
 @OptIn(FlowPreview::class)
 @Composable
-private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onBack: () -> Unit) {
+private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val reader = remember(seriesId) { Reader(graph.library, seriesId, scope, graph.scope) }
+    val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope) }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
+    val home = reader.series?.id ?: seriesId
+    val origin by remember(home) { graph.library.origin(home) }.collectAsStateWithLifecycle(null)
+    val sourceName = origin?.sourceName ?: "The source"
     val context = LocalContext.current
     val density = LocalDensity.current
     val pictures = remember { Pictures(scope, memoryFor(context.getSystemService()), graph.graphicsMemory) }
@@ -201,7 +210,19 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
             var seek by remember { mutableStateOf<(Float) -> Unit>({}) }
 
             if (chapter != null && reader.series != null && trouble == null) {
-                if (shape == Shape.STRIP) {
+                if (chapter.pages.isEmpty() && chapter.isArriving) {
+                    // Not a single page yet, so there is nothing to scroll.
+                    val none = { _: Boolean -> }
+                    Column(
+                        Modifier.fillMaxSize().background(ink.ground).pointerInput(chapter) { detectTapGestures { tap(it, size, none) } }.verticalScroll(rememberScrollState()).padding(vertical = 64.dp),
+                        Arrangement.Center, Alignment.CenterHorizontally,
+                    ) {
+                        Column(Modifier.widthIn(max = 600.dp)) {
+                            ArrivingPanel(graph, chapter, sourceName)
+                            ReadyElsewhere(graph, home, onSeries, onRead)
+                        }
+                    }
+                } else if (shape == Shape.STRIP) {
                     val decay = splineBasedDecay<Float>(density)
                     val state = remember(reader) { StripState(scope, decay, with(density) { 320.dp.roundToPx() }, with(density) { 96.dp.toPx() }) }
                     val order = reader.order
@@ -210,35 +231,36 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         state.show(partsOf(reader.open))
                         state.goTo(at, order.place)
                     }
-                    LaunchedEffect(reader.open) {
+                    LaunchedEffect(reader.open, reader.open.map { it.pages }, reader.open.lastOrNull()?.isArriving) {
                         if (state.parts.isNotEmpty() && reader.open.firstOrNull() === (state.parts.first() as? Part.OfPage)?.page?.chapter) state.show(partsOf(reader.open))
                     }
                     val flow by rememberUpdatedState(prefs.flow)
                     LaunchedEffect(state) {
                         snapshotFlow { state.place()?.let { (at, place) -> Triple(at, place, state.progress(at)) } to state.chapterInView()?.let(state::hasSeenEnd) }.collect { (now, seen) ->
                             val (at, place, part) = now ?: return@collect
-                            if (state.view.height > 0) reader.isAt(at, place, part, finished = seen == true)
+                            if (state.view.height > 0 && !state.isShortOfPlace) reader.isAt(at, place, part, finished = seen == true)
                             if (flow && at === reader.open.lastOrNull() && (part > 0.7 || at.pages.size - place.page < 4)) reader.flowOn()
                         }
                     }
                     LaunchedEffect(state) { snapshotFlow { state.place() }.debounce(700).collect { reader.save() } }
                     MoveWithKeys(keys, state) { down -> state.step(if (down) 0.8f else -0.8f) }
                     where = {
-                        val part = state.chapterInView()?.let(state::progress)?.toFloat() ?: 0f
+                        val part = state.chapterInView()?.let { state.progress(it) * it.here }?.toFloat() ?: 0f
                         val percent = "${Math.round(part * 100)}%"
                         Where(part, null, percent, percent)
                     }
-                    seek = { to -> state.chapterInView()?.let { state.goTo(it, to.toDouble()) } }
+                    seek = { to -> state.chapterInView()?.let { state.goTo(it, to / it.here) } }
                     StripView(
                         state, pictures, Modifier.fillMaxSize(),
                         onTap = { at, size -> tap(at, size) { state.step(if (it) 0.8f else -0.8f) } },
-                        onPulledFar = { reader.next(reader.open.lastOrNull())?.let { reader.read(it.chapter.id) } },
+                        onPulledFar = { reader.open.lastOrNull()?.takeIf { !it.isArriving }?.let(reader::next)?.let { reader.read(it.chapter.id) } },
                         onControls = controls,
                     ) { part ->
                         when (part) {
-                            is Part.OfPage -> if (part.page.note.size == null) BrokenPage(part.page) { reader.tryAgain(part.page, pictures) } else BrokenPageNote(part.page)
+                            is Part.OfPage -> if (part.page.isLate) LatePage(graph, part.page, sourceName) else if (part.page.note.size == null) BrokenPage(part.page) { reader.tryAgain(part.page, pictures) } else BrokenPageNote(part.page)
                             is Part.Divider -> ChapterDivider(part.next)
-                            is Part.End -> End(reader, part.chapter, state.isPulledFar, canPull = true, onBack = onBack)
+                            is Part.End -> End(graph, origin, reader, part.chapter, state.isPulledFar, canPull = true, onSeries, onRead, onBack)
+                            is Part.Arriving -> ArrivingPanel(graph, part.chapter, sourceName)
                         }
                     }
                 } else {
@@ -255,6 +277,8 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         LaunchedEffect(chapter) {
                             snapshotFlow { pager.settledPage }.collect { page ->
                                 val last = chapter.pages.size - 1
+                                // The place after the last page that is here belongs to one that isn't.
+                                if (chapter.isArriving && page > last) return@collect
                                 val at = page.coerceAtMost(last)
                                 reader.isAt(chapter, Place(at, 0.0), if (last <= 0) 1.0 else at.toDouble() / last, finished = page >= last)
                                 reader.save()
@@ -262,19 +286,21 @@ private fun OpenReader(graph: Graph, seriesId: Long, chapterId: Long, keys: Keys
                         }
                         MoveWithKeys(keys, chapter) { down -> turn(down) }
                         where = {
-                            val count = chapter.pages.size
+                            val count = chapter.count
                             val page = pager.currentPage.coerceAtMost(count - 1)
                             Where(if (count <= 1) 1f else page / (count - 1f), "${page + 1}", "$count", "Page ${page + 1} of $count")
                         }
-                        seek = { to -> scope.launch { pager.scrollToPage(Math.round(to * (chapter.pages.size - 1))) } }
+                        seek = { to -> scope.launch { pager.scrollToPage(Math.round(to * (chapter.count - 1)).coerceAtMost(chapter.pages.size)) } }
                         PagesView(
                             pager, chapter, pictures, rightToLeft, Modifier.fillMaxSize(),
                             onTap = { at, size -> tap(at, size) { right -> turn(right != rightToLeft) } },
                             onControls = controls,
-                            panel = { page -> if (page.note.size == null) BrokenPage(page) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
+                            panel = { page -> if (page.isLate) LatePage(graph, page, sourceName) else if (page.note.size == null) BrokenPage(page) { reader.tryAgain(page, pictures) } else BrokenPageNote(page) },
                             end = {
                                 Column(Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
-                                    Box(Modifier.widthIn(max = 600.dp)) { End(reader, chapter, pulledFar = false, canPull = false, onBack = onBack) }
+                                    Box(Modifier.widthIn(max = 600.dp)) {
+                                        if (chapter.isArriving) ArrivingPanel(graph, chapter, sourceName) else End(graph, origin, reader, chapter, pulledFar = false, canPull = false, onSeries, onRead, onBack)
+                                    }
                                 }
                             },
                         )
@@ -345,12 +371,19 @@ private fun partsOf(open: List<LoadedChapter>): List<Part> = buildList {
         if (i > 0) add(Part.Divider(chapter))
         chapter.pages.forEach { add(Part.OfPage(it)) }
     }
-    open.lastOrNull()?.let { add(Part.End(it)) }
+    open.lastOrNull()?.let { add(if (it.isArriving) Part.Arriving(it) else Part.End(it)) }
 }
 
 @Composable
-private fun End(reader: Reader, chapter: LoadedChapter, pulledFar: Boolean, canPull: Boolean, onBack: () -> Unit) {
+private fun End(
+    graph: Graph, origin: Origin?, reader: Reader, chapter: LoadedChapter, pulledFar: Boolean, canPull: Boolean,
+    onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onBack: () -> Unit,
+) {
     val next = reader.next(chapter)
+    if (next != null && next.chapter.state == State.AWAY) {
+        NextArriving(graph, origin, next, onNext = { reader.read(next.chapter.id) }, onSeries, onRead)
+        return
+    }
     EndPanel(
         reader.series?.title.orEmpty(), chapter, next, next?.let(reader::readyAfter) ?: 0, pulledFar, canPull,
         onNext = { next?.let { reader.read(it.chapter.id) } }, onBack = onBack,

@@ -90,7 +90,8 @@ fun PagesView(
         modifier.onSizeChanged { view = it },
         beyondViewportPageCount = 1,
         reverseLayout = rightToLeft,
-        key = { chapter.pages.getOrNull(it)?.index ?: -1 },
+        // While pages are on their way, the last place turns into the next page. After that, it stays the last one.
+        key = { chapter.pages.getOrNull(it)?.index ?: if (chapter.isArriving) it else -1 },
     ) { i ->
         val page = chapter.pages.getOrNull(i)
         when {

@@ -25,6 +25,12 @@ New chapters are looked for when someone opens the app, for each series at most 
 
 The address of a server and its key are encrypted with a key that never leaves the phone's own key store. They are in no log and in no backup. Plain http is allowed, because most servers at home have nothing else.
 
+## Reading what still arrives
+
+A chapter that is opened before it is whole goes to the front of all downloads, and the five after it come next. The reader gets the pages from the first one up to the first gap, and a panel after them says how far the rest is. A page that comes takes the place of the panel, and nothing above it moves. If four pages after a gap are here already, the missing one is late: the strip goes on below it, and the page is put in when it comes. Nobody has finished a chapter that isn't whole.
+
+"Only on Wi-Fi" also holds for a chapter that somebody opened. The panel offers mobile data instead.
+
 ## While nobody looks
 
 Someone who opens the app gets everything there, so the downloads run in the app itself for as long as it is on the screen. For the time after that, `Background` asks Android as soon as there is something to do, because it only says yes while the app is open. From Android 14 on it is a transfer job, which may take as long as it needs, before that a worker with a notification. When there is nothing left to do for now, both end at once, and a plain worker comes back when the source can be asked again or the Wi-Fi is there.

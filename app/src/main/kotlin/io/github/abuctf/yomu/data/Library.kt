@@ -530,6 +530,9 @@ class Library(
         throw IOException("${chapter.fileName} is still loading")
     }
 
+    /** See [ComicFiles.arriving]. */
+    fun arriving(chapter: Chapter): Arriving = files.arriving(chapter.place)
+
     /** The first chapter that is looked at says how to read the series. */
     private suspend fun learn(chapter: Chapter, notes: List<PageNote>, opened: OpenChapter) = learning.withLock {
         shapeSeen(chapter.seriesId, notes, opened.info)

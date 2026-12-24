@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Library
 import io.github.abuctf.yomu.data.OpenChapter
 import io.github.abuctf.yomu.data.OpenException
@@ -15,11 +16,13 @@ import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
 import io.github.abuctf.yomu.data.measure
+import io.github.abuctf.yomu.downloads.Downloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import yomu.comic.Place
@@ -27,7 +30,7 @@ import yomu.comic.Shape
 
 /** What the reader is showing: the open chapters, and the place in the one that is being read. */
 @Stable
-class Reader(private val library: Library, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope) {
+class Reader(private val library: Library, private val downloads: () -> Downloads, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope) {
     var series by mutableStateOf<Series?>(null)
         private set
     var rows by mutableStateOf<List<ChapterRow>>(emptyList())
@@ -77,7 +80,14 @@ class Reader(private val library: Library, seriesId: Long, private val scope: Co
         home = id
         following?.cancel()
         following = scope.launch {
-            launch { library.series(id).collect { if (it != null) series = it } }
+            launch {
+                library.series(id).collect {
+                    val before = shape
+                    if (it != null) series = it
+                    // The first pages may have looked like a book, and then it is a strip.
+                    if (shape != before) stayHere()
+                }
+            }
             library.chapters(id).collect { now ->
                 val reading = current?.chapter?.id
                 val movedTo = if (reading == null || now.any { it.chapter.id == reading }) null else library.chapterNow(reading)?.seriesId
@@ -122,15 +132,49 @@ class Reader(private val library: Library, seriesId: Long, private val scope: Co
                 open = listOf(loaded)
                 current = loaded
                 order = Order(order.count + 1, loaded, place)
-                old.forEach { it.close() }
+                old.forEach(::close)
+                lookAhead(now, isOpen = loaded.isArriving)
             } finally {
                 // Another chapter was asked for before this one was there.
-                if (loaded !in open) loaded.close()
+                if (loaded !in open) close(loaded)
             }
         }
     }
 
+    /** The next chapters go before all other downloads, so that they are here in time. */
+    private fun lookAhead(chapter: Chapter, isOpen: Boolean = false) {
+        if (chapter.kind != Kind.DOWNLOAD) return
+        keep.launch {
+            if (!isOpen) downloads().open(chapter)
+            downloads().reading(chapter.seriesId, chapter.id)
+        }
+    }
+
+    private fun close(chapter: LoadedChapter) {
+        chapter.close()
+        if (chapter.chapter.kind == Kind.DOWNLOAD) downloads().close(chapter.chapter)
+    }
+
+    /** One that isn't whole yet. It goes before everything else now, and its pages come in while somebody reads the first ones. */
+    private suspend fun loadArriving(chapter: Chapter): LoadedChapter {
+        val loaded = LoadedChapter(chapter)
+        downloads().open(chapter)
+        suspend fun look() {
+            val (now, notes) = withContext(Dispatchers.IO) {
+                val now = library.arriving(chapter)
+                now to loaded.newIn(now).associateWith { now.slots[it].measure() }
+            }
+            loaded.arrived(now, notes)
+            // One page alone can be the cover, and says little.
+            if (loaded.pages.size >= 3 || !loaded.isArriving) library.shapeSeen(chapter.seriesId, loaded.pages.map { it.note }, null)
+        }
+        look()
+        scope.launch { downloads().progress(chapter).takeWhile { !loaded.closed && loaded.isArriving }.collect { if (it != null) look() } }
+        return loaded
+    }
+
     private suspend fun load(chapter: Chapter): LoadedChapter? {
+        if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return loadArriving(chapter)
         var opened: OpenChapter? = null
         val why = try {
             return withContext(Dispatchers.IO) {
@@ -171,7 +215,8 @@ class Reader(private val library: Library, seriesId: Long, private val scope: Co
     fun flowOn() {
         val after = open.lastOrNull() ?: return
         val next = next(after)?.chapter ?: return
-        if (opening?.isActive == true || next.state == State.GONE || next.state == State.BROKEN) return
+        // The panel at the end of this one says how far the next one is, if it is still on its way.
+        if (opening?.isActive == true || after.isArriving || next.state == State.GONE || next.state == State.BROKEN || next.state == State.AWAY) return
         askedFor = null
         opening = scope.launch {
             val loaded = load(next)
@@ -192,11 +237,13 @@ class Reader(private val library: Library, seriesId: Long, private val scope: Co
             save()
             last = null
             current = chapter
+            lookAhead(chapter.chapter)
         }
         // Nobody read anything if there is nothing to see. The place from before stays, for when the file is whole again.
         if (chapter.pages.none { it.note.size != null }) return
         val page = chapter.pages.getOrNull(place.page) ?: return
-        last = Saved(chapter.chapter, page, place, part, finished)
+        // Nobody has read to the end of something that isn't all here.
+        last = Saved(chapter.chapter, page, place, part * chapter.here, finished && !chapter.isArriving)
     }
 
     /** Writes down the place. It goes on even when the reader is closed right after it. */
@@ -242,7 +289,7 @@ class Reader(private val library: Library, seriesId: Long, private val scope: Co
         keep.launch(Dispatchers.IO) {
             // The picture of the place is still being read from it.
             kotlinx.coroutines.delay(1500)
-            old.forEach { it.close() }
+            old.forEach(::close)
         }
     }
 }

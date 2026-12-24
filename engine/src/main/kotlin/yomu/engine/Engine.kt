@@ -210,14 +210,14 @@ class Engine(
         return row.copy(label = label, lane = if (sooner) lane else row.lane, place = if (sooner) place else row.place, onMobile = row.onMobile || onMobile)
     }
 
-    /** Somebody is looking at this chapter. If it is not whole, it goes first, and what is there can already be read. */
-    suspend fun open(label: Label) = on {
+    /** Somebody is looking at this chapter. If it is not whole, it goes first, and what is there can already be read. [onMobile] as in [add]. */
+    suspend fun open(label: Label, onMobile: Boolean = true) = on {
         val id = label.key.id
         store.reading += id
         store.glance(id)
         if (book.rows[id]?.state == State.WANTED) store.attempt { check(id) }
-        val row = book.rows[id]?.takeIf { it.state == State.WANTED || it.state == State.READY } ?: ask(label, Lane.OPENED, 0, true)
-        book.put(id, if (row.needsWork) row.copy(lane = Lane.OPENED, place = 0, onMobile = true).again() else row)
+        val row = book.rows[id]?.takeIf { it.state == State.WANTED || it.state == State.READY } ?: ask(label, Lane.OPENED, 0, onMobile)
+        book.put(id, if (row.needsWork) row.copy(lane = Lane.OPENED, place = 0, onMobile = row.onMobile || onMobile).again() else row)
         forgetWaits(id); forgetLine(id)
     }
 
