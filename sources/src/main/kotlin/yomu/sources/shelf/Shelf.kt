@@ -10,10 +10,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -42,13 +38,14 @@ import yomu.sources.search.KnownTitle
  */
 class Shelf(
     internal val client: OkHttpClient,
-    private val folder: File? = null,
+    folder: File? = null,
     private val live: List<ChapterSource> = emptyList(),
     private val inside: Inside = Inside(),
     private val addresses: List<HttpUrl> = ADDRESSES,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val clients = addresses.map { SourceClient(client, it, limits = Limits(requestsPerSecond = 4.0, atOnce = 2), maxBytes = 8L shl 20) }
+    private val kept = Kept(folder)
     private val refreshing = Mutex()
     private val reading = ConcurrentHashMap<String, Mutex>()
     private val lists = ConcurrentHashMap<String, SeriesFile>()
@@ -56,9 +53,8 @@ class Shelf(
     private class Read(val file: ListFile, val places: List<Place>, val entries: Map<SeriesKey, Entry>, val items: List<ShelfItem>, val elsewhere: List<KnownTitle>)
 
     private val own: Read? by lazy { parse(inside.read(LIST)) }
-    private val insidePages: Map<String, Map<String, List<String>>> by lazy { inside.read(INSIDE)?.let { decode(it, INSIDE_TYPE) }.orEmpty() }
     private val latest: MutableStateFlow<Read?> by lazy {
-        val saved = parse(kept(LIST))
+        val saved = parse(kept.read(LIST))
         // After an update the list in the app can be the newer one.
         MutableStateFlow(listOfNotNull(saved, own).maxByOrNull { it.file.made })
     }
@@ -90,15 +86,15 @@ class Shelf(
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         refreshing.withLock {
             val time = now()
-            val until = quietUntil ?: kept(ASKED)?.decodeToString()?.trim()?.toLongOrNull() ?: 0
+            val until = quietUntil ?: kept.read(ASKED)?.decodeToString()?.trim()?.toLongOrNull() ?: 0
             // Further away than it can be means that the phone's clock was wrong.
             if (until - time in 1..PAUSE) return@withLock false
             var answered = true
             val bytes = try { fetch(LIST) } catch (_: IOException) { answered = false; null } catch (_: SourceException) { null }
-            quietUntil = (time + if (answered) PAUSE else SOON).also { keep(ASKED, it.toString().encodeToByteArray()) }
+            quietUntil = (time + if (answered) PAUSE else SOON).also { kept.write(ASKED, it.toString().encodeToByteArray()) }
             val found = parse(bytes ?: return@withLock false)
             if (found == null || found.items.isEmpty() || found.file.made <= latest.value?.file?.made.orEmpty()) return@withLock false
-            keep(LIST, bytes)
+            kept.write(LIST, bytes)
             // The downloader was given the sources when the app started. A new site gets its turn the next time.
             val open = sources.map { it.id }.toSet()
             latest.value = found
@@ -118,15 +114,18 @@ class Shelf(
         reading.getOrPut(id, ::Mutex).withLock {
             lists[id]?.let { return@withLock it }
             var older: SeriesFile? = null
-            for (find in listOf({ kept(path) }, { inside.read(path) })) {
+            for (find in listOf({ kept.read(path) }, { inside.read(path) })) {
                 val list = usable(find()) ?: continue
                 if (list.rev == entry?.rev) return@withLock list.also { lists[id] = it }
-                older = older ?: list
+                // Neither is the newest one. Lists get longer, so the longer one is the newer one.
+                older = listOfNotNull(older, list).maxBy { it.chapters.size }
             }
             try {
                 val bytes = fetch(path)
                 val list = usable(bytes) ?: throw SourceException(Problem.BROKEN, "Could not read the chapters")
-                keep(path, bytes)
+                // A copy on the internet can be older than the one that is here.
+                older?.takeIf { list.rev != entry?.rev && it.chapters.size > list.chapters.size }?.let { return@withLock it }
+                kept.write(path, bytes)
                 lists[id] = list
                 list
             } catch (e: IOException) {
@@ -137,11 +136,7 @@ class Shelf(
         }
     }
 
-    internal fun insidePages(chapter: ChapterKey): List<PageRef>? {
-        val lines = insidePages[chapter.series]?.get(chapter.chapter) ?: return null
-        val base = inside.address("inside/${chapter.series}/${chapter.chapter}/")
-        return lines.mapNotNull { Line(it).page(base, exact = true, headers = emptyMap()) }.takeIf { it.size == lines.size && it.isNotEmpty() }
-    }
+    internal fun insidePages(chapter: ChapterKey): List<PageRef>? = inside.pages(chapter)
 
     private fun parse(bytes: ByteArray?): Read? {
         val file = bytes?.let { decode(it, ListFile.serializer()) }?.takeIf { it.format == FORMAT } ?: return null
@@ -160,9 +155,10 @@ class Shelf(
                 moods = entry.moods.filter { it in MOODS }.distinct().take(2),
                 cover = cover,
                 scene = entry.scene?.let(::art),
+                light = entry.light?.light(),
                 chapterBytes = entry.chapters?.takeIf { it > 0 }?.let { count -> entry.bytes?.div(count) },
                 changed = entry.changedOn,
-                inside = insidePages[entry.id]?.size ?: 0,
+                inside = inside.count(key),
                 mature = entry.mature,
                 mayCrop = entry.mayCrop,
             )
@@ -192,28 +188,10 @@ class Shelf(
         throw trouble ?: IOException("There is no address for the list")
     }
 
-    private fun <T> decode(bytes: ByteArray, type: KSerializer<T>): T? = runCatching { SourceClient.lenient.decodeFromString(type, bytes.decodeToString()) }.getOrNull()
-
-    private fun kept(path: String): ByteArray? = folder?.let { File(it, path) }?.takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
-
-    /** All of it or nothing. If there is no room, it is fetched again the next time. */
-    private fun keep(path: String, bytes: ByteArray) {
-        val file = File(folder ?: return, path)
-        val part = File(file.path + ".part")
-        try {
-            file.parentFile?.mkdirs()
-            part.writeBytes(bytes)
-            if (!part.renameTo(file)) part.delete()
-        } catch (_: IOException) {
-            part.delete()
-        }
-    }
-
     companion object {
         /** A branch of Yomu's repository that a job on GitHub keeps up to date, and a second way to the same files. */
         val ADDRESSES = listOf("https://raw.githubusercontent.com/AbuCTF/Yomu/shelf/", "https://cdn.jsdelivr.net/gh/AbuCTF/Yomu@shelf/").map { it.toHttpUrl() }
         private const val LIST = "list.json"
-        private const val INSIDE = "inside.json"
         private const val ASKED = "asked"
         private val MOODS = setOf("Funny", "Quiet", "Dark", "Far away")
         private const val PAUSE = 12L * 3600 * 1000
@@ -223,6 +201,5 @@ class Shelf(
 
         /** It becomes a file name. */
         private val ID = Regex("[a-z0-9][a-z0-9-]{0,60}")
-        private val INSIDE_TYPE = MapSerializer(String.serializer(), MapSerializer(String.serializer(), ListSerializer(String.serializer())))
     }
 }

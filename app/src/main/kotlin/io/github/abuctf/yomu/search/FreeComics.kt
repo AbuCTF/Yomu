@@ -97,6 +97,9 @@ internal fun LazyListScope.comicGrid(graph: Graph, items: List<ShelfItem>, genre
 internal fun ShelfCover(graph: Graph, item: ShelfItem, modifier: Modifier) =
     Cover(graph.pictures.picture(item.cover?.page), item.series.card.title, modifier.aspectRatio(2 / 3f), whole = !item.mayCrop)
 
+/** Most licenses ask to say what was changed. One that allows no changes still allows a smaller copy. */
+internal fun ShelfItem.changeWords() = if (mayCrop) "Pictures made smaller, cover cut to shape." else "Pictures made smaller."
+
 /** One of them: what it is about, who made it, and what its license says. */
 @Composable
 fun ComicScreen(graph: Graph, key: SeriesKey, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
@@ -132,7 +135,7 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onSeries: (Long) -> Unit, onServer
             val rights = series.rights
             rights.licenseUrl?.let { page -> LinkRow("License", value = rights.license) { browser.show(page) } }
             series.webUrl?.let { page -> LinkRow("Its own site") { browser.show(page) } }
-            rights.credit?.let { Text(it, Type.tiny, ink.third, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            rights.credit?.let { Text("$it. ${item.changeWords()}", Type.tiny, ink.third, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
         }
     }
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)

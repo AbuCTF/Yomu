@@ -5,6 +5,7 @@
 build/
 .gradle/
 .kotlin/
+__pycache__/
 *.apk
 *.aab
 

@@ -8,3 +8,5 @@
 | [OkHttp](https://github.com/square/okhttp) and [Okio](https://github.com/square/okio), in `sources/` and `engine/` | Square and contributors | Apache License 2.0 |
 
 The icons and the comics in `samples/` were drawn for Yomu and are under its own [MIT License](../LICENSE).
+
+The real comics that come with the app belong to the people who made them. [CREDITS.md](../sources/src/main/resources/yomu/shelf/CREDITS.md) names each one with its license.

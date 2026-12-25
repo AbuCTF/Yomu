@@ -1,6 +1,8 @@
 package yomu.sources.open
 
+import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -24,6 +26,9 @@ import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.marker
 import yomu.sources.net.SourceClient
+import yomu.sources.shelf.Inside
+import yomu.sources.shelf.Kept
+import yomu.sources.shelf.decode
 
 /**
  * Pepper&Carrot by David Revoy, https://www.peppercarrot.com. CC BY 4.0.
@@ -32,6 +37,9 @@ import yomu.sources.net.SourceClient
  * language, so the series id is the site's own language code.
  *
  * @param sharp the large files, about ten times the download. Off suits phones and slow lines.
+ * @param inside has the first episodes and the index as it was when the app was made, for a first start without a connection
+ * @param folder the newest index is kept there
+ * @param patience how many milliseconds a screen waits for the site before it shows the index that is there
  */
 class PepperCarrotSource(
     client: OkHttpClient,
@@ -39,15 +47,20 @@ class PepperCarrotSource(
     private val languages: List<String> = listOf("en"),
     private val sharp: Boolean = false,
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 1),
+    private val inside: Inside? = null,
+    folder: File? = null,
+    private val patience: Long = 5_000,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : ChapterSource {
     override val id = "peppercarrot"
     override val name = "Pepper&Carrot"
 
     private val client = SourceClient(client, site, limits = limits)
     private val files = site.newBuilder().addPathSegment("0_sources").build()
+    private val kept = Kept(folder)
 
     override suspend fun browse(cursor: String?): Paged<SeriesCard> {
-        val episodes = episodes()
+        val episodes = newestOrKnown()
         return Paged(languages.map { card(it, episodes) }.filter { it.chapterCount != 0 })
     }
 
@@ -59,7 +72,7 @@ class PepperCarrotSource(
     }
 
     override suspend fun series(key: SeriesKey): Series = Series(
-        card = card(key.series, episodes()),
+        card = card(key.series, newestOrKnown()),
         rights = Rights(
             Permission.OPEN_LICENSE,
             license = "CC-BY-4.0",
@@ -76,7 +89,8 @@ class PepperCarrotSource(
     )
 
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
-        val chapters = episodes().filter { key.series in it.languages }.map { episode ->
+        // Somebody who has a list already is better off with "could not look" than with an older one.
+        val chapters = (if (marker == null) newestOrKnown() else episodes()).filter { key.series in it.languages }.map { episode ->
             Chapter(
                 key = key.chapter(episode.name),
                 title = episode.title,
@@ -88,7 +102,13 @@ class PepperCarrotSource(
         return ChapterList(chapters, chapters.marker()).takeIf { it.marker != marker }
     }
 
+    override fun isInside(chapter: ChapterKey): Boolean = pagesInside(chapter) != null
+
+    /** Those are the small files. */
+    private fun pagesInside(chapter: ChapterKey) = if (sharp) null else inside?.pages(chapter)
+
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {
+        pagesInside(chapter)?.let { return it }
         val episode = episodes().firstOrNull { it.name == chapter.chapter && chapter.series in it.languages }
             ?: throw SourceException(Problem.GONE, "This episode is not available in this language")
         // A chapter with a hole in it must not count as complete.
@@ -118,20 +138,45 @@ class PepperCarrotSource(
 
     /** The fuller index names every file. The older, documented one is enough when it is missing. */
     private suspend fun episodes(): List<Episode> {
-        val list = ListSerializer(Episode.serializer())
         val index = try {
-            client.json(files.newBuilder().addPathSegment("episodes-v1.json").build(), list, what = "the episode list")
+            client.json(files.newBuilder().addPathSegment(INDEX).build(), LIST, what = "the episode list").also { if (inOrder(it).isNotEmpty()) keep(it) }
         } catch (e: SourceException) {
             // Not for a passing fault: the older index gives other pages, and a download in progress would mix the two.
             if (e.problem != Problem.GONE) throw e
             client.running("The Pepper&Carrot site") {
-                client.json(files.newBuilder().addPathSegment("episodes.json").build(), list, what = "the episode list")
+                client.json(files.newBuilder().addPathSegment("episodes.json").build(), LIST, what = "the episode list")
             }
         }
-        return index.filter { it.number > 0 }.sortedBy { it.number }
+        return inOrder(index)
     }
 
+    /** After a site that didn't answer, the next look at the same screen doesn't wait for it once more. */
+    @Volatile private var quietUntil = 0L
+
+    /** For a look at what there is, an index from the last time will do when the site can't be reached or takes its time. */
+    private suspend fun newestOrKnown(): List<Episode> {
+        val known = known() ?: return episodes()
+        if (quietUntil - now() in 1..QUIET) return known
+        val found = try {
+            withTimeoutOrNull(patience) { episodes() }
+        } catch (_: IOException) { null } catch (_: SourceException) { null }
+        if (found.isNullOrEmpty()) quietUntil = now() + QUIET
+        return found?.ifEmpty { null } ?: known
+    }
+
+    /** The one from the last time or the one from the app, which can be the newer one after an update. */
+    private fun known(): List<Episode>? = listOfNotNull(kept.read(KEPT), inside?.read("inside/$id/$INDEX"))
+        .mapNotNull { decode(it, LIST) }.map(::inOrder).filter { it.isNotEmpty() }.maxByOrNull { it.size }
+
+    private fun keep(index: List<Episode>) = kept.write(KEPT, SourceClient.lenient.encodeToString(LIST, index).encodeToByteArray())
+
+    private fun inOrder(index: List<Episode>) = index.filter { it.number > 0 }.sortedBy { it.number }
+
     private companion object {
+        const val INDEX = "episodes-v1.json"
+        const val KEPT = "peppercarrot.json"
+        const val QUIET = 60_000L
+        val LIST = ListSerializer(Episode.serializer())
         val SEARCH_WORDS = listOf("pepper", "carrot", "peppercarrot", "david", "revoy")
     }
 }

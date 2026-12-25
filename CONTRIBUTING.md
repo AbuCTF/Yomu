@@ -9,7 +9,7 @@
 ## What belongs in here
 
 - No scraper for sites that show comics without a license, and no downloader for any link that someone pastes. Yomu is for files you have and for places that allow it.
-- No page of a real comic, not even in a test. The samples are drawn by a script.
+- No page of a real comic in a test. The samples are drawn by a script. The few chapters that come with the app are under CC0, CC BY or CC BY-SA, and only made smaller, with their credit beside them.
 - Only libraries under MIT or Apache 2.0.
 - No analytics, no crash reports sent anywhere.
 

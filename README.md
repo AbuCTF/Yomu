@@ -67,14 +67,14 @@ no sources for scan sites and no box to paste a link into, and there won't be.
 | Comic | By | License |
 |-------|----|---------|
 | [Pepper&amp;Carrot](https://www.peppercarrot.com/) | David Revoy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [MiniFantasyTheater](https://www.peppercarrot.com/en/miniFantasyTheater/index.html) | David Revoy | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | [Gaia](https://www.sandraandwoo.com/gaia/) | Oliver Knörzer and Puri Andini | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) |
 | [The Adventurous Scarlet Carolus](https://www.scarletcomic.com/) | Oliver Knörzer and Elli Puukangas | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) |
 | [Vattu](https://www.rice-boy.com/vattu/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
+| [3rd Voice](https://www.rice-boy.com/3rdvoice/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
 | [Rice Boy](https://www.rice-boy.com/rb/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
 | [Order of Tales](https://www.rice-boy.com/oot/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
-| [3rd Voice](https://www.rice-boy.com/3rdvoice/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
 | [Futuristic Tales of the Here and Now](https://craphound.com/futuristictales/) | Cory Doctorow, Paul Pope, Sam Kieth and Ben Templesmith | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
-| [MiniFantasyTheater](https://www.peppercarrot.com/en/miniFantasyTheater/index.html) | David Revoy | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | [Coded Resistance](https://www.eff.org/deeplinks/2023/02/coded-resistance-comic) | Alexis Hancock and Chelsea Saunders | [CC BY](https://creativecommons.org/licenses/by/4.0/) |
 | [Therefore Repent!](https://jimmunroe.net/) | Jim Munroe and Salgood Sam | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) |
 | [Theft! A History of Music](https://cspd.law.duke.edu/musiccomic) | James Boyle, Jennifer Jenkins and Keith Aoki | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
@@ -93,7 +93,8 @@ names the page that gives the permission.
 |------|---------------|
 | The words you search for | To your own servers, and to [MangaBaka](https://mangabaka.org), which knows other names and official links. One switch turns MangaBaka off |
 | A look for a newer list of free comics | To GitHub, or jsDelivr's copy of it, when you open the search. Twice a day at most |
-| Requests for the covers and pages of free comics | To the comics' own sites |
+| Requests for the pages of free comics | To the comics' own sites. The first chapters of three comics are in the app |
+| Requests for their covers | To GitHub, or to jsDelivr's copy of it. Three comics have theirs in the app |
 
 what you read stays with you. It isn't in Google's backup either.
 

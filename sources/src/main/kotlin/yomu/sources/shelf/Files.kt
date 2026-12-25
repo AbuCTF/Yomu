@@ -71,6 +71,7 @@ internal class Entry(
     val web: String? = null,
     val cover: Art? = null,
     val scene: Art? = null,
+    val light: Lamps? = null,
     val chapters: Int? = null,
     val bytes: Long? = null,
     val changed: String? = null,
@@ -151,8 +152,6 @@ internal class Elsewhere(
 internal class Art(
     val file: String? = null,
     val url: String? = null,
-    val hue: Float? = null,
-    val strength: Float? = null,
     val x: Float = 0.5f,
     val y: Float = 0.5f,
     val width: Int? = null,
@@ -160,9 +159,16 @@ internal class Art(
 ) {
     fun at(address: String) = Picture(
         PageRef(address, name = file, width = width, height = height),
-        if (hue == null || strength == null) null else Tone(hue.mod(360f), strength.coerceIn(0f, 0.4f)),
         x.coerceIn(0f, 1f), y.coerceIn(0f, 1f),
     )
+}
+
+@Serializable
+internal class Lamps(val rule: Int = 0, val page: Float = 0f, val pageStrength: Float = 0f, val lamp: Float = 0f, val lampStrength: Float = 0f) {
+    fun light() = if (rule < 1) null else Light(page.mod(360f), strength(pageStrength), lamp.mod(360f), strength(lampStrength), rule)
+
+    /** More than any screen can show would only be a mistake in the list. */
+    private fun strength(value: Float) = value.coerceIn(0f, 0.4f)
 }
 
 /** `series/<id>.json`: the chapters of one series and all their pages. */
@@ -239,6 +245,8 @@ internal class Line(text: String) {
         )
     }
 }
+
+internal fun <T> decode(bytes: ByteArray, type: KSerializer<T>): T? = runCatching { SourceClient.lenient.decodeFromString(type, bytes.decodeToString()) }.getOrNull()
 
 internal fun <T> JsonElement.read(type: KSerializer<T>): T? = runCatching { SourceClient.lenient.decodeFromJsonElement(type, this) }.getOrNull()
 

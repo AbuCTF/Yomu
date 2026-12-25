@@ -95,7 +95,76 @@
     "Far away"
    ],
    "cover": {
-    "url": "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01.jpg"
+    "file": "covers/peppercarrot-68d84e47.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/peppercarrot-scene-6048fc22.webp",
+    "x": 0.55,
+    "y": 0.3,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 243,
+    "pageStrength": 0.121,
+    "lamp": 81,
+    "lampStrength": 0.151
+   }
+  },
+  {
+   "id": "minifantasytheater",
+   "title": "MiniFantasyTheater",
+   "place": "minifantasytheater",
+   "also": [],
+   "authors": [
+    "David Revoy"
+   ],
+   "line": "Four pictures, one bad idea, and a dragon.",
+   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
+   "genres": [
+    "Comedy",
+    "Fantasy"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
+   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "moods": [
+    "Funny"
+   ],
+   "chapters": 9,
+   "rev": "f537d365e32c",
+   "bytes": 104778249,
+   "cover": {
+    "file": "covers/minifantasytheater-49a73d23.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/minifantasytheater-scene-d4684f58.webp",
+    "x": 0.65,
+    "y": 0.4,
+    "width": 853,
+    "height": 1280
+   },
+   "light": {
+    "rule": 1,
+    "page": 38,
+    "pageStrength": 0.06,
+    "lamp": 94,
+    "lampStrength": 0.125
    }
   },
   {
@@ -126,12 +195,31 @@
    "moods": [
     "Far away"
    ],
+   "mature": true,
    "chapters": 22,
    "rev": "77157f2a60a7",
    "bytes": 333264446,
    "changed": "2025-10-09",
    "cover": {
-    "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
+    "file": "covers/gaia-c3474507.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 467,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/gaia-scene-2807bca2.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 770,
+    "height": 1187
+   },
+   "light": {
+    "rule": 1,
+    "page": 235,
+    "pageStrength": 0.087,
+    "lamp": 128,
+    "lampStrength": 0.146
    }
   },
   {
@@ -169,7 +257,25 @@
    "bytes": 130308442,
    "changed": "2026-08-21",
    "cover": {
-    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/06/2024-06-27-a-sky-full-of-stars-cover.jpg"
+    "file": "covers/scarlet-61d63052.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 644
+   },
+   "scene": {
+    "file": "covers/scarlet-scene-a452253c.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 1000,
+    "height": 1342
+   },
+   "light": {
+    "rule": 1,
+    "page": 261,
+    "pageStrength": 0.091,
+    "lamp": 127,
+    "lampStrength": 0.125
    }
   },
   {
@@ -200,11 +306,82 @@
     "Quiet",
     "Far away"
    ],
+   "mature": true,
    "chapters": 30,
    "rev": "f2db286bbec9",
    "bytes": 933074744,
    "cover": {
-    "url": "https://www.rice-boy.com/vattu/001.png"
+    "file": "covers/vattu-8a7d1b36.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
+   },
+   "scene": {
+    "file": "covers/vattu-scene-3ddf64f0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 736,
+    "height": 1092
+   },
+   "light": {
+    "rule": 1,
+    "page": 24,
+    "pageStrength": 0.072,
+    "lamp": 106,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "3rd-voice",
+   "title": "3rd Voice",
+   "place": "rice-boy",
+   "also": [],
+   "authors": [
+    "Evan Dahm"
+   ],
+   "line": "A new world by the author of Vattu, and it is still being told.",
+   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
+   "genres": [
+    "Fantasy",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/3rdvoice/",
+   "moods": [
+    "Far away"
+   ],
+   "mature": true,
+   "chapters": 24,
+   "rev": "c28b989de7e4",
+   "bytes": 760210688,
+   "cover": {
+    "file": "covers/3rd-voice-46ab60f7.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
+   },
+   "scene": {
+    "file": "covers/3rd-voice-scene-bb5ec406.webp",
+    "x": 0.65,
+    "y": 0.4,
+    "width": 632,
+    "height": 645
+   },
+   "light": {
+    "rule": 1,
+    "page": 276,
+    "pageStrength": 0.072,
+    "lamp": 49,
+    "lampStrength": 0.125
    }
   },
   {
@@ -234,11 +411,30 @@
     "Quiet",
     "Far away"
    ],
+   "mature": true,
    "chapters": 11,
    "rev": "b355373ea3c5",
    "bytes": 213874649,
    "cover": {
-    "url": "https://www.rice-boy.com/rb/site/index.rb1.png"
+    "file": "covers/rice-boy-9c00d511.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
+   },
+   "scene": {
+    "file": "covers/rice-boy-scene-c873303e.webp",
+    "x": 0.35,
+    "y": 0.4,
+    "width": 712,
+    "height": 853
+   },
+   "light": {
+    "rule": 1,
+    "page": 47,
+    "pageStrength": 0.125,
+    "lamp": 47,
+    "lampStrength": 0.04
    }
   },
   {
@@ -273,40 +469,25 @@
    "rev": "4d23beeea90f",
    "bytes": 368098593,
    "cover": {
-    "url": "https://www.rice-boy.com/oot/001.png"
-   }
-  },
-  {
-   "id": "3rd-voice",
-   "title": "3rd Voice",
-   "place": "rice-boy",
-   "also": [],
-   "authors": [
-    "Evan Dahm"
-   ],
-   "line": "A new world by the author of Vattu, and it is still being told.",
-   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
-   "genres": [
-    "Fantasy",
-    "Adventure"
-   ],
-   "language": "en",
-   "layout": "left to right",
-   "finished": false,
-   "permission": "license",
-   "license": "CC BY-NC-SA 3.0 US",
-   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
-   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
-   "statedAt": "https://rice-boy.com/about.php",
-   "web": "https://www.rice-boy.com/3rdvoice/",
-   "moods": [
-    "Far away"
-   ],
-   "chapters": 24,
-   "rev": "c28b989de7e4",
-   "bytes": 760210688,
-   "cover": {
-    "url": "https://www.rice-boy.com/3rdvoice/001.png"
+    "file": "covers/order-of-tales-a0037dea.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
+   },
+   "scene": {
+    "file": "covers/order-of-tales-scene-28625906.webp",
+    "x": 0.55,
+    "y": 0.55,
+    "width": 744,
+    "height": 1107
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 0,
+    "lampStrength": 0
    }
   },
   {
@@ -341,44 +522,23 @@
    "moods": [
     "Dark"
    ],
+   "mature": true,
    "chapters": 1,
    "rev": "1100be01070d",
    "bytes": 30981367,
    "cover": {
-    "url": "https://archive.org/services/img/CoryDoctorowsFuturisticTalesOfTheHereAndNow/full/pct:300/0/default.jpg"
-   }
-  },
-  {
-   "id": "minifantasytheater",
-   "title": "MiniFantasyTheater",
-   "place": "minifantasytheater",
-   "also": [],
-   "authors": [
-    "David Revoy"
-   ],
-   "line": "Four pictures, one bad idea, and a dragon.",
-   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
-   "genres": [
-    "Comedy",
-    "Fantasy"
-   ],
-   "language": "en",
-   "layout": "strip",
-   "finished": false,
-   "permission": "license",
-   "license": "CC BY-SA 4.0",
-   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
-   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
-   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
-   "moods": [
-    "Funny"
-   ],
-   "chapters": 9,
-   "rev": "f537d365e32c",
-   "bytes": 104778249,
-   "cover": {
-    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_001a_miniFantasyTheater.jpg"
+    "file": "covers/futuristic-tales-f114a98c.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "light": {
+    "rule": 1,
+    "page": 98,
+    "pageStrength": 0.108,
+    "lamp": 68,
+    "lampStrength": 0.125
    }
   },
   {
@@ -406,11 +566,30 @@
    "credit": "Coded Resistance by Alexis Hancock and Chelsea Saunders, EFF and The Nib, CC BY",
    "statedAt": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
    "web": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
+   "mature": true,
    "chapters": 1,
    "rev": "34b2d0318815",
    "bytes": 14069672,
    "cover": {
-    "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg"
+    "file": "covers/coded-resistance-f3789782.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/coded-resistance-scene-976d3b2f.webp",
+    "x": 0.5,
+    "y": 0.3,
+    "width": 1080,
+    "height": 1102
+   },
+   "light": {
+    "rule": 1,
+    "page": 7,
+    "pageStrength": 0.094,
+    "lamp": 7,
+    "lampStrength": 0.04
    }
   },
   {
@@ -445,7 +624,18 @@
    "rev": "1c39336de608",
    "bytes": 40408002,
    "cover": {
-    "url": "https://archive.org/services/img/ThereforeRepent/full/pct:300/0/default.jpg"
+    "file": "covers/therefore-repent-a4d9972c.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 59,
+    "lampStrength": 0.125
    }
   },
   {
@@ -481,7 +671,18 @@
    "rev": "e5da3caec9b7",
    "bytes": 65581982,
    "cover": {
-    "url": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg"
+    "file": "covers/theft-18b67b7a.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 432,
+    "height": 648
+   },
+   "light": {
+    "rule": 1,
+    "page": 230,
+    "pageStrength": 0.121,
+    "lamp": 110,
+    "lampStrength": 0.15
    }
   },
   {
@@ -515,7 +716,18 @@
    "rev": "c4ab23180025",
    "bytes": 7312381,
    "cover": {
-    "url": "https://positivenegatives.org/wp-content/uploads/2016/02/01.jpg"
+    "file": "covers/fleeing-into-the-unknown-ccbb29eb.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 339
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 0,
+    "lampStrength": 0
    }
   },
   {
@@ -550,7 +762,18 @@
    "rev": "c46ba5e40531",
    "bytes": 11503559,
    "cover": {
-    "url": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_01.jpg"
+    "file": "covers/perilous-journey-191c3c41.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 340
+   },
+   "light": {
+    "rule": 1,
+    "page": 96,
+    "pageStrength": 0.045,
+    "lamp": 96,
+    "lampStrength": 0.04
    }
   },
   {
@@ -582,7 +805,18 @@
    "rev": "272142db6348",
    "bytes": 75351958,
    "cover": {
-    "url": "https://bonkersworld.net/img/2011-06-27_organizational_charts.png"
+    "file": "covers/bonkers-world-3aec47fc.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 676
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 57,
+    "lampStrength": 0.125
    }
   },
   {
@@ -617,7 +851,25 @@
    "rev": "0b2bea48d64a",
    "bytes": 9554441,
    "cover": {
-    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg"
+    "file": "covers/bound-by-law-6fae7965.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/bound-by-law-scene-eff37505.webp",
+    "x": 0.45,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1101
+   },
+   "light": {
+    "rule": 1,
+    "page": 77,
+    "pageStrength": 0.125,
+    "lamp": 232,
+    "lampStrength": 0.151
    }
   },
   {
@@ -651,7 +903,18 @@
    "rev": "7ee7a3d48343",
    "bytes": 5681499,
    "cover": {
-    "url": "https://federated.withgoogle.com/assets/comic/panel001.png"
+    "file": "covers/federated-learning-022350d1.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 480
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 76,
+    "lampStrength": 0.125
    }
   }
  ],
@@ -3615,5 +3878,5 @@
    ]
   }
  ],
- "made": "2026-12-24T22:33:33Z"
+ "made": "2026-12-25T03:41:50Z"
 }

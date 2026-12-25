@@ -1,13 +1,17 @@
 package yomu.sources.shelf
 
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -39,8 +43,8 @@ class ShelfTest {
         "covers/aurora-1.webp" to "a cover",
         "series/aurora.json" to AURORA,
         "series/mines.json" to MINES,
-        "inside.json" to """{"aurora": {"1": ["1.webp 7 1080x1920 ${"a".repeat(64)}", "2.webp"]}}""",
-        "inside/aurora/1/1.webp" to "page 1!",
+        "inside.json" to """{"harbour/aurora": {"1": ["1.webp 7 1080x1920 ${"a".repeat(64)}", "2.webp"]}}""",
+        "inside/harbour/aurora/1/1.webp" to "page 1!",
     )
     private var time = 0L
 
@@ -50,7 +54,7 @@ class ShelfTest {
         folder.deleteRecursively()
     }
 
-    private val inside = Inside { path -> app[path]?.byteInputStream() }
+    private val inside = Inside({ path -> app[path]?.byteInputStream() }, listOf(server.url("/one/"), server.url("/two/"))) { time }
 
     private fun shelf(live: List<ChapterSource> = emptyList(), folder: File? = this.folder) =
         Shelf(server.http, folder, live, inside, listOf(server.url("/one/"), server.url("/two/"))) { time }
@@ -92,13 +96,21 @@ class ShelfTest {
     }
 
     @Test
-    fun `a cover comes from the app and knows its color, its shape and what must stay in sight`() {
+    fun `a cover comes from the app and knows its shape and what must stay in sight`() {
         val cover = assertNotNull(shelf().items.value.first().cover)
         assertEquals("https://inside.yomu.invalid/covers/aurora-1.webp", cover.page.url)
-        assertEquals(Tone(250.1f, 0.064f), cover.tone)
         assertEquals(400 to 600, cover.page.width to cover.page.height)
         assertEquals(0.5f to 0.25f, cover.focusX to cover.focusY)
         assertEquals(cover.page, shelf().items.value.first().series.card.cover)
+    }
+
+    @Test
+    fun `a comic knows its light, and by which rule it was made`() {
+        val (aurora, mines) = shelf().items.value
+        assertEquals(Light(243f, 0.121f, 81f, 0.4f, rule = 1), aurora.light, "nothing that no screen can show")
+        assertNull(mines.light, "nobody has made its cover yet")
+        app["list.json"] = list().replace("\"rule\": 1, ", "")
+        assertEquals(listOf(null, null), shelf().items.value.map { it.light }, "half a light doesn't cost the comic")
     }
 
     @Test
@@ -119,6 +131,80 @@ class ShelfTest {
         assertEquals(404, get("https://inside.yomu.invalid/covers%2F..%2Flist.json").first, "no way around")
         server.on("GET /else") { FakeServer.answer("from outside") }
         assertEquals(200 to "from outside", get(server.url("/else").toString()))
+    }
+
+    @Test
+    fun `a cover comes from the second address where a network blocks the first`() {
+        val http = server.http.newBuilder().addInterceptor(inside).build()
+        fun get(path: String) = http.newCall(Request.Builder().url(server.url(path)).build()).execute().use { it.code to it.body.string() }
+        server.on("GET /two/covers/mines-1.webp") { FakeServer.answer("from the second") }
+        assertEquals(200 to "from the second", get("/one/covers/mines-1.webp"))
+        assertEquals(200 to "from the second", get("/one/covers/mines-1.webp"))
+        assertEquals(listOf("GET /one/covers/mines-1.webp", "GET /two/covers/mines-1.webp", "GET /two/covers/mines-1.webp"), server.paths, "the first is left alone for a while")
+        server.on("GET /one/covers/new.webp") { FakeServer.answer("from the first") }
+        assertEquals(200 to "from the first", get("/one/covers/new.webp"), "and still asked for what the second hasn't got")
+        time += 11L * 60 * 1000
+        get("/one/covers/mines-1.webp")
+        assertEquals(listOf("GET /one/covers/mines-1.webp", "GET /two/covers/mines-1.webp"), server.paths.takeLast(2))
+        assertEquals(404, get("/one/covers/none.webp").first)
+        assertEquals(404, get("/one/list.json").first, "only pictures: the shelf itself knows where the lists are")
+        assertFalse("GET /two/list.json" in server.paths)
+    }
+
+    @Test
+    fun `an address that says nothing is not waited for by every cover`() {
+        val http = server.http.newBuilder().readTimeout(700, TimeUnit.MILLISECONDS).addInterceptor(inside).build()
+        val request = Request.Builder().url(server.url("/one/covers/mines-1.webp")).build()
+        server.on("GET /one/covers/mines-1.webp") { FakeServer.answer("").newBuilder().headersDelay(20, TimeUnit.SECONDS).build() }
+        server.on("GET /two/covers/mines-1.webp") { FakeServer.answer("from the second") }
+        assertEquals("from the second", http.newCall(request).execute().use { it.body.string() })
+
+        // Somebody scrolls past it before that.
+        val patient = server.http.newBuilder().addInterceptor(Inside({ null }, listOf(server.url("/one/"), server.url("/two/"))) { time }).build()
+        val call = patient.newCall(request)
+        thread { Thread.sleep(2_000); call.cancel() }
+        assertFailsWith<IOException> { call.execute() }
+        val started = System.nanoTime()
+        assertEquals("from the second", patient.newCall(request).execute().use { it.body.string() })
+        assertTrue(System.nanoTime() - started < 5_000_000_000)
+    }
+
+    @Test
+    fun `only an address that starts like a cover's goes to the second address`() {
+        val http = server.http.newBuilder().addInterceptor(inside).build()
+        server.on("GET /home") { FakeServer.answer("from home") }
+        server.on("GET /two/covers/a%20b.webp") { FakeServer.answer(it.url.query.orEmpty()) }
+        fun get(path: String) = http.newCall(Request.Builder().url(server.url(path)).header("Authorization", "secret").build()).execute().use { it.body.string() }
+        assertEquals("from home", get("/home?of=${server.url("/one/covers/a.webp")}"))
+        assertEquals(listOf("GET /home"), server.paths)
+        assertEquals("v=2", get("/one/covers/a%20b.webp?v=2"))
+        get("/one/covers/")
+        assertEquals("GET /one/covers/", server.paths.last())
+    }
+
+    @Test
+    fun `an old copy on the internet does not replace a longer list`() = runBlocking {
+        val short = AURORA.replace("\"r1\"", "\"r0\"").substringBefore("{\"id\": \"2\"").trimEnd().removeSuffix(",") + "]}"
+        app["list.json"] = list().replace("\"rev\": \"r1\"", "\"rev\": \"r9\"")
+        app["series/aurora.json"] = AURORA
+        server.json("GET /one/series/aurora.json", short)
+        assertEquals(2, shelf().source("harbour").chapters(aurora)?.chapters?.size)
+        assertTrue("GET /one/series/aurora.json" in server.paths, "it was asked for")
+        assertFalse(File(folder, "series/aurora.json").exists())
+        server.json("GET /one/series/aurora.json", short.replace("\"r0\"", "\"r9\""))
+        assertEquals(1, shelf().source("harbour").chapters(aurora)?.chapters?.size, "the newest one counts, also when it is shorter")
+    }
+
+    @Test
+    fun `without a connection the longer one of two old lists is shown`() = runBlocking {
+        val short = AURORA.replace("\"r1\"", "\"r0\"").substringBefore("{\"id\": \"2\"").trimEnd().removeSuffix(",") + "]}"
+        File(folder, "series").mkdirs()
+        File(folder, "series/aurora.json").writeText(short)
+        app["list.json"] = list().replace("\"rev\": \"r1\"", "\"rev\": \"r9\"")
+        assertEquals(2, shelf().source("harbour").chapters(aurora)?.chapters?.size, "an update of the app brought the longer one")
+        File(folder, "series/aurora.json").writeText(AURORA.replace("\"r1\"", "\"r2\""))
+        app["series/aurora.json"] = short
+        assertEquals(2, shelf().source("harbour").chapters(aurora)?.chapters?.size)
     }
 
     @Test
@@ -199,7 +285,7 @@ class ShelfTest {
         assertTrue(source.isInside(aurora.chapter("1")))
         assertFalse(source.isInside(aurora.chapter("2")))
         val pages = source.pages(aurora.chapter("1"))
-        assertEquals("https://inside.yomu.invalid/inside/aurora/1/1.webp", pages[0].url)
+        assertEquals("https://inside.yomu.invalid/inside/harbour/aurora/1/1.webp", pages[0].url)
         assertEquals(7, pages[0].bytes)
         assertEquals(2, pages.size)
     }
@@ -404,7 +490,8 @@ class ShelfTest {
            "language": "en", "layout": "strip", "finished": false,
            "permission": "license", "license": "CC-BY-4.0", "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
            "credit": "Aurora Line by Mira Holt, CC BY 4.0", "statedAt": "https://aurora.example/about", "web": "https://aurora.example/",
-           "cover": {"file": "covers/aurora-1.webp", "hue": 250.1, "strength": 0.064, "y": 0.25, "width": 400, "height": 600},
+           "cover": {"file": "covers/aurora-1.webp", "y": 0.25, "width": 400, "height": 600},
+           "light": {"rule": 1, "page": 243, "pageStrength": 0.121, "lamp": 441, "lampStrength": 9},
            "chapters": 2, "bytes": 3000, "changed": "2026-12-20", "rev": "r1", "something": "new"},
           {"id": "mines", "title": "The Mines", "place": "archive", "genres": ["Horror", "Drama"], "permission": "public domain",
            "license": "Public domain in the US", "credit": "The Mines, 1947", "statedAt": "https://library.example/mines",

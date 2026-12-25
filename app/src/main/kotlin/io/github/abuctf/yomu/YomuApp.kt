@@ -55,7 +55,7 @@ class Graph(
     vault: Vault = PhoneVault(),
     /** What is inside the app, and comes without a connection. */
     inside: Inside = Inside(),
-    shelf: (OkHttpClient) -> Shelf = { Shelf(it, File(context.filesDir, "shelf"), live = listOf(PepperCarrotSource(it))) },
+    shelf: (OkHttpClient) -> Shelf = { http -> File(context.filesDir, "shelf").let { Shelf(http, it, live = listOf(PepperCarrotSource(http, inside = inside, folder = it)), inside = inside) } },
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
 ) {
     /** Something couldn't be written, because the phone is full. Whoever started it doesn't have to think of that. */

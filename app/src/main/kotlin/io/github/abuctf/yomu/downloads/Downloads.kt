@@ -591,11 +591,12 @@ class Downloads(
         val source = sources[origin.source] ?: throw SourceException(Problem.SIGN_IN, "${origin.sourceName} isn’t connected any more")
         val line = hardware.net.value
         if (if (source.limits.local) !line.wifi else !line.online) throw IOException("offline")
-        // With the marker the source says nothing if its list is the same. But a file that is gone could come from it again.
+        // With the marker the source says nothing if its list is the same. But a file that is gone could come from it again. An empty
+        // one asks for the whole list, and not for one that the source may have kept from an earlier day.
         val marker = origin.marker.takeIf { rows.chapters(origin.seriesId).none { it.kind != Kind.DOWNLOAD && (it.state == State.GONE || it.state == State.BROKEN) } }
         var list: ChapterList? = null
         withTimeoutOrNull(LIST_MS) {
-            list = withContext(Dispatchers.IO) { source.chapters(SeriesKey(origin.source, origin.series), marker) }
+            list = withContext(Dispatchers.IO) { source.chapters(SeriesKey(origin.source, origin.series), marker.orEmpty()) }
             true
         } ?: throw IOException("too slow")
         val found = list?.takeIf { it.chapters.isNotEmpty() }

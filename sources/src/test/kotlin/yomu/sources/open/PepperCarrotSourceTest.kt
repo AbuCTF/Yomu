@@ -1,20 +1,28 @@
 package yomu.sources.open
 
+import java.io.IOException
+import java.nio.file.Files
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import yomu.source.Permission
 import yomu.source.Problem
 import yomu.source.SeriesKey
+import yomu.source.SourceException
 import yomu.sources.FakeServer
 import yomu.sources.assertProblem
 import yomu.sources.checkContract
+import yomu.sources.shelf.Inside
 
 class PepperCarrotSourceTest {
     private val server = FakeServer()
@@ -151,6 +159,76 @@ class PepperCarrotSourceTest {
     fun `unchanged means null`() = runBlocking {
         val marker = assertNotNull(source().chapters(english)?.marker)
         assertNull(source().chapters(english, marker))
+    }
+
+    @Test
+    fun `the first start needs no connection, and what came with the app is there at once`() = runBlocking {
+        val app = mapOf(
+            "inside.json" to """{"peppercarrot/en": {"ep01_Potion-of-Flight": ["1.jpg 7 992x1300 ${"a".repeat(64)}", "2.jpg 7 992x1300"]}}""",
+            "inside/peppercarrot/episodes-v1.json" to INDEX,
+        )
+        val inside = Inside { path -> app[path]?.byteInputStream() }
+        val first = english.chapter("ep01_Potion-of-Flight")
+        val away = OkHttpClient.Builder().addInterceptor { throw IOException("no line") }.build()
+        val source = PepperCarrotSource(away, server.url(), limits = FakeServer.FAST, inside = inside)
+
+        val list = assertNotNull(source.chapters(english))
+        assertEquals(listOf("1", "4"), list.chapters.map { it.number })
+        assertEquals("Pepper&Carrot", source.series(english).card.title)
+        assertEquals(listOf(true, false), list.chapters.map { source.isInside(it.key) })
+        assertEquals(listOf("https://inside.yomu.invalid/inside/peppercarrot/en/ep01_Potion-of-Flight/1.jpg", "https://inside.yomu.invalid/inside/peppercarrot/en/ep01_Potion-of-Flight/2.jpg"), source.pages(first).map { it.url })
+        assertFailsWith<IOException> { source.pages(english.chapter("ep04_Stroke-of-genius")) }
+        assertFailsWith<IOException>("whoever has a list hears that nobody could look") { source.chapters(english, list.marker) }
+
+        assertEquals(list.marker, source().chapters(english)?.marker, "the same list from the site is nothing new")
+        assertFalse(PepperCarrotSource(away, server.url(), sharp = true, inside = inside).isInside(first), "the large files are not in the app")
+    }
+
+    @Test
+    fun `without a connection the index from the last time is good enough to look at`() = runBlocking {
+        val folder = Files.createTempDirectory("index").toFile()
+        try {
+            var online = true
+            val http = server.http.newBuilder().addInterceptor { if (online) it.proceed(it.request()) else throw IOException("no line") }.build()
+            fun source() = PepperCarrotSource(http, server.url(), limits = FakeServer.FAST, folder = folder)
+            val list = source().chapters(english)
+            online = false
+            assertEquals(list, source().chapters(english))
+            assertEquals(2, source().browse().items.single().chapterCount)
+            online = true
+            server.on("GET /0_sources/episodes-v1.json") { FakeServer.answer("", code = 503) }
+            assertEquals(list, source().chapters(english), "a busy site is no reason for an empty screen")
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a site that takes its time holds up the first screen once, and an empty answer changes nothing`(): Unit = runBlocking {
+        val folder = Files.createTempDirectory("index").toFile()
+        try {
+            var time = 0L
+            fun source() = PepperCarrotSource(server.http, server.url(), limits = FakeServer.FAST, folder = folder, patience = 300) { time }
+            val list = source().chapters(english)
+            server.on("GET /0_sources/episodes-v1.json") { FakeServer.answer(INDEX).newBuilder().headersDelay(20, TimeUnit.SECONDS).build() }
+            val source = source()
+            val started = System.nanoTime()
+            assertEquals(2, source.series(english).card.chapterCount)
+            assertEquals(list, source.chapters(english))
+            assertTrue(System.nanoTime() - started < 5_000_000_000, "nobody waits for twenty seconds")
+            assertEquals(2, server.paths.size, "once for the list, and once in vain")
+            server.json("GET /0_sources/episodes-v1.json", "[]")
+            assertEquals(list, source.chapters(english), "still quiet")
+            time += 61_000
+            assertEquals(list, source.chapters(english))
+            assertEquals(3, server.paths.size)
+            assertEquals(list, source().chapters(english), "the good index is still there")
+            server.on("GET /0_sources/episodes-v1.json") { FakeServer.answer("", code = 503) }
+            assertEquals(list, source().chapters(english))
+            assertFailsWith<SourceException>("somebody who has the list wants to know what is new") { source().chapters(english, marker = "") }
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     @Test

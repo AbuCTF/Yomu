@@ -24,7 +24,8 @@ interface ChapterSource : PageSource {
      *
      * An empty list for a series that had chapters is a fault at the source. Never delete anything because of it.
      *
-     * @param marker from the last [ChapterList], to make the check for new chapters cheap
+     * @param marker from the last [ChapterList], to make the check for new chapters cheap. Empty for all chapters as they are now. Null for
+     *   somebody who sees the series for the first time: a source that has an older list may give that one when it can't ask
      */
     suspend fun chapters(key: SeriesKey, marker: String? = null): ChapterList?
 

@@ -29,8 +29,10 @@ openComic(file).use { comic -> comic.unpack(folder) { page -> check(page) } }
 The comics that come with the app:
 
 ```kotlin
-val http = OkHttpClient.Builder().addInterceptor(Inside()).build()   // Inside: covers and chapters that are in the app
-val shelf = Shelf(http, File(filesDir, "shelf"), live = listOf(PepperCarrotSource(http)))
+val inside = Inside()                                     // covers and chapters that are in the app
+val http = OkHttpClient.Builder().addInterceptor(inside).build()
+val folder = File(filesDir, "shelf")
+val shelf = Shelf(http, folder, live = listOf(PepperCarrotSource(http, inside = inside, folder = folder)))
 shelf.items                                               // StateFlow<List<ShelfItem>>, in the order to show them
 shelf.genres()                                            // the most common one first
 shelf.elsewhere                                           // well-known titles, with official links and no download
@@ -56,11 +58,13 @@ shelf.refresh()                                           // when the screen ope
 The list is a set of files in `src/main/resources/yomu/shelf`, made by [scripts/shelf](../scripts/shelf) from `picks.json`, which is written by hand. There is one source for each site, so a site that is down does not stop the others. A newer list can come from the branch `shelf` of the repository, without a new version of the app.
 
 - Touch `items` or `sources` for the first time off the main thread. It reads the list.
-- `cover.tone` is the comic's own color, for the place until the cover is there and for what is around it. It is null until somebody has made the small covers. Covers in the app need no connection. While `Picture.page.url` is an address at the comic's own site, ask for it only when it comes into sight.
-- `mayCrop` is false for licenses that allow no changes. Show such a cover whole, with the color around it.
+- `light` has the four numbers of a comic's light and the number of the rule that made them. Where that isn't the app's own `ComicLight.RULE`, work them out from `scene`, or from the cover of a comic without one. It is null for a comic without a small cover.
+- `scene` is the large picture, higher than wide. It is up to 1080 wide and narrower where the comic's own pages are. `focusX` and `focusY` say what to keep in sight.
+- Covers in the app need no connection. While `Picture.page.url` is an address at the comic's own site, ask for it only when it comes into sight.
+- `mayCrop` is false for licenses that allow no changes. Show its cover and its scene whole, with the color around them. Such a scene has the title in it.
 - `mature` is true for comics with hard subjects. Say so before the first chapter.
 - `chapterBytes` is null while nobody has measured the pages. Leave the size out then, do not guess.
-- `ChapterSource.isInside(chapter)` is true for a chapter whose pages are in the app. Take it without a connection and do not count it as mobile data.
+- `ChapterSource.isInside(chapter)` is true for a chapter whose pages are in the app. Take it without a connection and do not count it as mobile data. `ShelfItem.inside` says how many a series has.
 - `elsewhere` has no pictures on purpose. The covers belong to the publishers.
 
 `MangaBakaLookup` is also a `TitleCharts`: `chart(Chart.POPULAR, TitleKind.MANHWA)` gives popular titles with covers, live from MangaBaka. The same switch, the same credit and the same pace as for the search. Never save or ship those covers. Its parameter names come from the service's documentation and have not been tried live.
