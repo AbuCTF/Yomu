@@ -12,6 +12,8 @@ data class ShelfItem(
     val line: String? = null,
     /** The most fitting one first. */
     val genres: List<String> = emptyList(),
+    /** At most two of Funny, Quiet, Dark and Far away. */
+    val moods: List<String> = emptyList(),
     val cover: Picture? = null,
     /** A picture out of the comic for a large card, without words in it. Most series have none. */
     val scene: Picture? = null,
@@ -30,8 +32,11 @@ data class ShelfItem(
 }
 
 /**
- * @property color what to paint until the picture is here, as 0xRRGGBB. Taken from the picture itself
+ * @property tone the comic's own color, taken from the picture, for what is around it and until it is here
  * @property focusX the spot that has to stay in sight when the picture is cut to another shape: 0 is left, 1 is right
  * @property focusY 0 is the top, 1 is the bottom
  */
-data class Picture(val page: PageRef, val color: Int? = null, val focusX: Float = 0.5f, val focusY: Float = 0.5f)
+data class Picture(val page: PageRef, val tone: Tone? = null, val focusX: Float = 0.5f, val focusY: Float = 0.5f)
+
+/** Hue in degrees and strength, both in OKLCH. A strength of 0 is black and white. */
+data class Tone(val hue: Float, val strength: Float)

@@ -7,6 +7,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -115,6 +118,10 @@ fun TextStyle.upTo(most: Float): TextStyle = with(LocalDensity.current) {
 }
 
 val LocalInk = staticCompositionLocalOf { Night }
+
+/** What a screen keeps at its lower edge. A message comes above it, and not over its buttons. */
+class LowerEdge { var height by mutableStateOf(0.dp) }
+val LocalLowerEdge = staticCompositionLocalOf { LowerEdge() }
 
 /** Short for the colors in use: `ink.ready`. */
 val ink: InkColors @Composable get() = LocalInk.current

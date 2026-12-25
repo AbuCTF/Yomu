@@ -29,7 +29,9 @@ class ShippedListTest {
             assertTrue(item.line!!.length in 20..90, "$name: ${item.line}")
             assertTrue(item.series.description!!.length in 60..600, name)
             assertTrue(item.genres.isNotEmpty(), name)
+            assertEquals(file.series.map { it.read(Entry.serializer())!! }.first { it.title == name }.moods, item.moods, name)
             assertNotNull(item.series.layout, name)
+            assertEquals(item.key.source == peppercarrot.id, item.chapterBytes == null, "$name: only what the app looks up itself has no size")
             assertNotNull(item.series.webUrl, name)
         }
     }

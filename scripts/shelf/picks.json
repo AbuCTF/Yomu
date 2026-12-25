@@ -114,7 +114,11 @@
     "recipe": "pepper_and_carrot",
     "language": "en",
     "live": true
-   }
+   },
+   "moods": [
+    "Funny",
+    "Far away"
+   ]
   },
   {
    "id": "gaia",
@@ -240,7 +244,10 @@
      "the-bipartite-mind": "The Bipartite Mind",
      "the-third-age": "The Third Age"
     }
-   }
+   },
+   "moods": [
+    "Far away"
+   ]
   },
   {
    "id": "scarlet",
@@ -285,6 +292,7 @@
      {
       "slug": "the-machine-of-eternal-summer",
       "days": [
+       "2024-02-05 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/01/2024-02-05-cover.jpg",
        "2024-01-29 001",
        "2024-02-01 002",
        "2024-02-08 003",
@@ -299,7 +307,7 @@
        "2024-03-21 012",
        "2024-03-25 013",
        "2024-03-28 014",
-       "2024-04-01 015",
+       "2024-04-01 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/03/2024-04-01-the-machine-of-eternal-summer-015.jpg",
        "2024-04-04 016",
        "2024-04-08 017",
        "2024-04-11 018",
@@ -364,7 +372,7 @@
        "2024-10-21 033",
        "2024-10-24 034",
        "2024-10-28 035",
-       "2024-10-31 036",
+       "2024-10-31 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/11/2024-10-31-a-sky-full-of-stars-036.jpg",
        "2024-11-04 037",
        "2024-11-07 038",
        "2024-11-11 039",
@@ -400,7 +408,7 @@
        "2025-02-27 069",
        "2025-03-03 070",
        "2025-03-06 071",
-       "2025-03-10 072",
+       "2025-03-10 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2025/03/2025-03-11-a-sky-full-of-stars-072.jpg",
        "2025-03-13 073",
        "2025-03-17 074",
        "2025-03-20 075",
@@ -481,7 +489,7 @@
        "2025-12-15 039",
        "2025-12-18 040",
        "2025-12-23 041",
-       "2025-12-28 042",
+       "2025-12-28 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2025/12/2025-12-29-machine-girl-042.jpg",
        "2026-01-01 043",
        "2026-01-06 044",
        "2026-01-09 045",
@@ -502,7 +510,7 @@
        "2026-03-23 060",
        "2026-03-30 061",
        "2026-04-09 062",
-       "2026-04-17 063",
+       "2026-04-17 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2026/04/2026-04-18-machine-girl-063.jpg",
        "2026-04-29 064",
        "2026-05-07 065",
        "2026-05-16 066",
@@ -510,7 +518,7 @@
        "2026-05-29 068",
        "2026-06-03 069",
        "2026-06-12 070",
-       "2026-06-21 071",
+       "2026-06-21 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2026/06/2026-06-22-machine-girl-071.jpg",
        "2026-06-25 072",
        "2026-07-01 073",
        "2026-07-12 074",
@@ -531,7 +539,7 @@
        "2026-10-14 006",
        "2026-10-19 007",
        "2026-10-23 008",
-       "2026-10-29 009",
+       "2026-10-29 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2026/10/2026-10-26-wunderkind-009.jpg",
        "2026-11-02 010",
        "2026-11-07 011",
        "2026-11-13 012",
@@ -549,7 +557,10 @@
      "a-sky-full-of-stars": "A Sky Full of Stars",
      "machine-girl": "Machine Girl"
     }
-   }
+   },
+   "moods": [
+    "Far away"
+   ]
   },
   {
    "id": "twokinds",
@@ -580,7 +591,10 @@
     "recipe": "twokinds",
     "index": "https://twokinds.keenspot.com/archive/",
     "picture": "cdn\\.twokinds\\.keenspot\\.com/comics/\\d+[^/]*$"
-   }
+   },
+   "moods": [
+    "Far away"
+   ]
   },
   {
    "id": "vattu",
@@ -631,7 +645,11 @@
      ]
     ],
     "split": 45
-   }
+   },
+   "moods": [
+    "Quiet",
+    "Far away"
+   ]
   },
   {
    "id": "rice-boy",
@@ -688,7 +706,11 @@
     "page": "https://www.rice-boy.com/rb/index.php?c={n:03}",
     "picture": "/rb/\\d+\\w*\\.(?:png|jpg|gif)$",
     "split": 45
-   }
+   },
+   "moods": [
+    "Quiet",
+    "Far away"
+   ]
   },
   {
    "id": "order-of-tales",
@@ -735,7 +757,11 @@
     "page": "https://www.rice-boy.com/oot/index.php?c={n:03}",
     "picture": "/oot/\\d+\\w*\\.(?:png|jpg|gif)$",
     "split": 45
-   }
+   },
+   "moods": [
+    "Quiet",
+    "Far away"
+   ]
   },
   {
    "id": "3rd-voice",
@@ -787,7 +813,10 @@
     "page": "https://www.rice-boy.com/3rdvoice/index.php?c={n:03}",
     "picture": "/3rdvoice/\\d+\\w*\\.(?:png|jpg|gif)$",
     "split": 45
-   }
+   },
+   "moods": [
+    "Far away"
+   ]
   },
   {
    "id": "wolfs-head",
@@ -883,7 +912,10 @@
       "pages": "-"
      }
     ]
-   }
+   },
+   "moods": [
+    "Dark"
+   ]
   },
   {
    "id": "minifantasytheater",
@@ -918,7 +950,10 @@
     "index": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/",
     "file": "en_(?P<strip>\\d{3})[a-z]_miniFantasyTheater\\.jpg",
     "together": 10
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "xkcd",
@@ -945,7 +980,10 @@
    "web": "https://xkcd.com/",
    "how": {
     "recipe": "xkcd"
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "turnoff-us",
@@ -976,7 +1014,10 @@
     "post": "https?://turnoff\\.us/geek/(?P<slug>[a-z0-9-]+)/",
     "picture": "/image/en/",
     "every": 25
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "coded-resistance",
@@ -1061,7 +1102,10 @@
       "pages": 163
      }
     ]
-   }
+   },
+   "moods": [
+    "Dark"
+   ]
   },
   {
    "id": "theft",
@@ -1101,7 +1145,10 @@
      "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_back.jpg"
     ],
     "split": 44
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "fleeing-into-the-unknown",
@@ -1137,7 +1184,10 @@
       "Fleeing into the Unknown"
      ]
     ]
-   }
+   },
+   "moods": [
+    "Dark"
+   ]
   },
   {
    "id": "perilous-journey",
@@ -1180,7 +1230,10 @@
       "last": 5
      }
     ]
-   }
+   },
+   "moods": [
+    "Dark"
+   ]
   },
   {
    "id": "bonkers-world",
@@ -1454,7 +1507,10 @@
       ]
      }
     ]
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "bound-by-law",
@@ -1493,7 +1549,10 @@
       "file": "https://law.duke.edu/centers/cspd/comics/digital/boundbylaw_jpgs.zip - -"
      }
     ]
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "federated-learning",
@@ -1529,7 +1588,10 @@
       "Federated Learning"
      ]
     ]
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   },
   {
    "id": "sandra-and-woo",
@@ -1562,7 +1624,10 @@
     "guess": "https://www.sandraandwoo.com/comics/{year}-{month}-{day}-{slug}.png",
     "picture": "sandraandwoo\\.com/comics/",
     "every": 50
-   }
+   },
+   "moods": [
+    "Funny"
+   ]
   }
  ],
  "elsewhere": [

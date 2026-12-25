@@ -79,10 +79,10 @@ class MakeTest(unittest.TestCase):
             self.make(make.Blind(), how | {"blind": [story | {"until": "2026-03-05"}]})
 
     def test_stories_without_a_rule_name_every_day(self):
-        how = BLOG | {"endings": ["png"], "guess": "https://tide.example/{year}/{month}/{slug}.jpg", "blind": [{"slug": "low-water", "days": ["2026-02-27 cover", "2026-03-05 001"]}]}
+        how = BLOG | {"endings": ["png"], "guess": "https://tide.example/{year}/{month}/{slug}.jpg", "blind": [{"slug": "low-water", "days": ["2026-02-27 cover", "2026-03-05 001", "2026-03-06 https://tide.example/2026/03/tide.png"]}]}
         _, file = self.make(make.Blind(), how)
         self.assertEqual(file["endings"], ["png"])
-        self.assertEqual((file["base"], file["chapters"][0]["pages"]), ("https://tide.example/2026/", ["02/low-water-cover.jpg", "03/low-water-001.jpg"]))
+        self.assertEqual((file["base"], file["chapters"][0]["pages"]), ("https://tide.example/2026/", ["02/low-water-cover.jpg", "03/low-water-001.jpg", "03/tide.png"]))
 
     def test_the_app_can_read_a_sites_own_list(self):
         entry = make.make(make.Blind(), PICK | {"how": {"recipe": "pepper_and_carrot", "live": True}, "cover": {"url": "https://tide.example/c.jpg"}}, self.out, False, [])
@@ -99,8 +99,8 @@ class MakeTest(unittest.TestCase):
         self.assertEqual([c["title"] for c in file["chapters"]], ["Low water", "High water"])
         self.assertEqual(file["base"], "https://tide.example/comics/")
         self.assertEqual([p.split(" ")[0] for p in file["chapters"][0]["pages"]], ["low-water-01.jpg", "low-water-02.jpg"])
-        address, size, shape, mark = file["chapters"][0]["pages"][0].split(" ")
-        self.assertEqual((int(size), shape, len(mark)), (len(drawn()), "600x900", 8))
+        address, size, shape = file["chapters"][0]["pages"][0].split(" ")
+        self.assertEqual((int(size), shape), (len(drawn()), "600x900"))
         self.assertEqual((entry["chapters"], entry["changed"]), (2, "2026-01-03"))
         self.assertEqual(entry["bytes"], 3 * len(drawn()))
         self.assertNotIn("how", entry)
@@ -138,19 +138,42 @@ class MakeTest(unittest.TestCase):
 
     def test_a_cover_is_cut_to_shape_unless_the_license_allows_no_changes(self):
         site = Site(blog())
-        site.pages["https://tide.example/wide.jpg"] = drawn(1200, 600, kind="PNG")
+        site.pages["https://tide.example/wide.jpg"] = drawn(1500, 750, kind="PNG")
         entry, _ = self.make(site, BLOG, cover={"url": "https://tide.example/wide.jpg"})
-        self.assertEqual((entry["cover"]["width"], entry["cover"]["height"]), (400, 600))
-        self.assertEqual(entry["cover"]["color"], "#1e3c5a")
+        self.assertEqual((entry["cover"]["width"], entry["cover"]["height"]), (480, 720))
+        self.assertEqual((entry["cover"]["hue"], entry["cover"]["strength"]), (250.1, 0.064))
         self.assertTrue((self.out / entry["cover"]["file"]).exists())
         entry, _ = self.make(site, BLOG, cover={"url": "https://tide.example/wide.jpg"}, license="CC-BY-NC-ND-3.0")
-        self.assertEqual((entry["cover"]["width"], entry["cover"]["height"]), (400, 200))
+        self.assertEqual((entry["cover"]["width"], entry["cover"]["height"]), (480, 240))
 
     def test_the_covers_go_to_the_first_and_the_last_part_only(self):
         how = {"recipe": "numbered", "last": 4, "guess": "https://v.example/{n}.png", "split": 2, "front": ["https://v.example/front.png"], "back": ["https://v.example/back.png"]}
         first, second = make.numbered(None, how, {})
         self.assertEqual(["https://v.example/front.png", "https://v.example/1.png", "https://v.example/2.png"], first["pages"])
         self.assertEqual(["https://v.example/3.png", "https://v.example/4.png", "https://v.example/back.png"], second["pages"])
+
+    def test_a_scene_stays_wide_and_only_a_run_with_access_makes_one(self):
+        site = Site({f"https://tide.example/{n}.jpg": drawn() for n in (1, 2)} | {"https://tide.example/wide.jpg": drawn(3200, 1600)})
+        how = {"recipe": "numbered", "last": 2, "guess": "https://tide.example/{n}.jpg"}
+        scene = {"url": "https://tide.example/wide.jpg", "focus": [0.7, 0.4]}
+        entry, _ = self.make(site, how, scene=scene, moods=["Quiet"])
+        self.assertEqual([entry["scene"][k] for k in ("width", "height", "x", "y")], [1600, 800, 0.7, 0.4])
+        self.assertEqual(entry["moods"], ["Quiet"])
+        entry, _ = self.make(make.Blind(), how, scene=scene)
+        self.assertNotIn("scene", entry)
+
+    def test_the_color_is_the_one_that_the_app_would_find(self):
+        # The numbers come from the app's own colorOf.
+        cases = [
+            (lambda i: (i * 7 % 256, i * 13 % 200, i * 29 % 256), (266.1, 0.11)),
+            (lambda i: (250, 240, 230) if i % 3 else (200, 40, 20), (30.9, 0.11)),
+            (lambda i: (200, 40, 30) if i < 40 else (0, 0, 0), (0, 0)),
+            (lambda i: (i % 256,) * 3, (0, 0)),
+        ]
+        for pixel, expected in cases:
+            picture = Image.new("RGB", (32, 32))
+            picture.putdata([pixel(i) for i in range(1024)])
+            self.assertEqual(make.color(picture), expected)
 
     def test_numbered_pages_are_split_where_the_chapters_start(self):
         pages = {f"https://v.example/{n:03}.png": drawn(kind="PNG") for n in range(1, 8)}
@@ -167,6 +190,12 @@ class MakeTest(unittest.TestCase):
         self.assertEqual((file["chapters"][0]["pages"], file["endings"], "bytes" in entry), (["1.jpg", "2.jpg"], ["png"], False))
         entry, file = self.make(make.Blind("https://v.example/1.jpg 700\nhttps://v.example/2.jpg missing\nhttps://v.example/2.png 800\n"), how)
         self.assertEqual((file["chapters"][0]["pages"], file.get("endings"), entry["bytes"]), (["1.jpg 700", "2.png 800"], None, 1500))
+
+    def test_a_book_in_one_file_gets_its_size_the_same_way(self):
+        how = {"recipe": "listed", "chapters": [{"id": "book", "title": "The whole book", "file": "https://v.example/book.zip - 20"}]}
+        entry, file = self.make(make.Blind("https://v.example/book.zip 9000"), how)
+        self.assertEqual((file["chapters"][0]["file"], entry["bytes"]), ("book.zip 9000 20", 9000))
+        self.assertEqual(self.make(make.Blind(), how)[1]["chapters"][0]["file"], "book.zip - 20")
 
     def test_a_chapter_with_a_page_that_is_missing_is_left_out(self):
         how = {"recipe": "numbered", "last": 4, "split": 2, "guess": "https://v.example/{n}.jpg", "endings": ["png"]}

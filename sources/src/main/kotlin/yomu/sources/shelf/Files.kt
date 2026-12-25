@@ -59,6 +59,7 @@ internal class Entry(
     val line: String? = null,
     val about: String? = null,
     val genres: List<String> = emptyList(),
+    val moods: List<String> = emptyList(),
     val language: String? = null,
     val layout: String? = null,
     val finished: Boolean? = null,
@@ -147,10 +148,20 @@ internal class Elsewhere(
  * @property url for a picture that is only at the comic's own site
  */
 @Serializable
-internal class Art(val file: String? = null, val url: String? = null, val color: String? = null, val x: Float = 0.5f, val y: Float = 0.5f, val width: Int? = null, val height: Int? = null) {
+internal class Art(
+    val file: String? = null,
+    val url: String? = null,
+    val hue: Float? = null,
+    val strength: Float? = null,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val width: Int? = null,
+    val height: Int? = null,
+) {
     fun at(address: String) = Picture(
         PageRef(address, name = file, width = width, height = height),
-        color?.removePrefix("#")?.takeIf { it.length == 6 }?.toIntOrNull(16), x.coerceIn(0f, 1f), y.coerceIn(0f, 1f),
+        if (hue == null || strength == null) null else Tone(hue.mod(360f), strength.coerceIn(0f, 0.4f)),
+        x.coerceIn(0f, 1f), y.coerceIn(0f, 1f),
     )
 }
 
@@ -191,14 +202,15 @@ internal class ChapterEntry(
             number = number,
             volume = volume,
             published = date(date)?.atStartOfDay()?.toInstant(ZoneOffset.UTC),
-            revision = fingerprint(parts.map { it.text }),
+            // Not the sizes: a page that somebody has measured in the meantime is still the same page.
+            revision = fingerprint(parts.map { it.identity }),
             pageCount = if (file != null) parts[0].count else pages.size,
             bytes = parts.map { it.bytes }.takeIf { null !in it }?.sumOf { it ?: 0 },
         )
     }
 }
 
-internal class Line(val text: String) {
+internal class Line(text: String) {
     private val words = text.split(' ')
     val address: String get() = words[0]
     val bytes: Long? get() = words.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 }
@@ -206,17 +218,19 @@ internal class Line(val text: String) {
     private val size get() = words.getOrNull(2)?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }
     private val sum get() = words.getOrNull(3)?.takeIf { it.length >= 8 }
 
+    /** Changes with the file, if the list has its checksum, and else only with its address. */
+    val identity: String get() = address + (sum?.let { "#" + it.take(8) } ?: "")
+
     /** The same page with other endings. Not once somebody has looked: then the address is right. */
     fun others(endings: List<String>): List<Line> = if (words.size > 1) emptyList() else endings.map { Line(address.substringBeforeLast('.') + "." + it) }
 
     /** Null for an address without encryption, whatever a list says. Only the tests have a [base] without. */
     fun url(base: HttpUrl): HttpUrl? = base.resolve(address)?.takeIf { it.isHttps || it.scheme == base.scheme && it.host == base.host }
 
-    /** The page is named after its address and what is in it, so that it is another page once the file has changed. */
     fun page(base: HttpUrl, exact: Boolean, headers: Map<String, String>): PageRef? = url(base)?.let { url ->
         PageRef(
             url = url.toString(),
-            name = address + (sum?.let { "#" + it.take(8) } ?: ""),
+            name = identity,
             headers = headers,
             bytes = bytes.takeIf { exact },
             sha256 = sum?.takeIf { exact && it.length == 64 },

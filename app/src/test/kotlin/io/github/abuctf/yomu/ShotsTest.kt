@@ -88,7 +88,7 @@ class ShotsTest {
         phone.size(320, 640)
         phone.shoot("library-again")
         phone.size(360, 800)
-        phone.tap("Chapter 2, 38% read")
+        phone.tap("Chapter 2, ", first = true)
         for ((name, width, height) in SIZES) {
             phone.size(width, height)
             phone.shoot("series-$name")

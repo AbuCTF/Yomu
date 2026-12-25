@@ -56,7 +56,7 @@ shelf.refresh()                                           // when the screen ope
 The list is a set of files in `src/main/resources/yomu/shelf`, made by [scripts/shelf](../scripts/shelf) from `picks.json`, which is written by hand. There is one source for each site, so a site that is down does not stop the others. A newer list can come from the branch `shelf` of the repository, without a new version of the app.
 
 - Touch `items` or `sources` for the first time off the main thread. It reads the list.
-- `cover.color` fills the place until the cover is there. Covers in the app need no connection. While `Picture.page.url` is an address at the comic's own site, ask for it only when it comes into sight.
+- `cover.tone` is the comic's own color, for the place until the cover is there and for what is around it. It is null until somebody has made the small covers. Covers in the app need no connection. While `Picture.page.url` is an address at the comic's own site, ask for it only when it comes into sight.
 - `mayCrop` is false for licenses that allow no changes. Show such a cover whole, with the color around it.
 - `mature` is true for comics with hard subjects. Say so before the first chapter.
 - `chapterBytes` is null while nobody has measured the pages. Leave the size out then, do not guess.

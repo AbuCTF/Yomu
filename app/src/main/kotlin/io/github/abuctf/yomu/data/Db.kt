@@ -139,7 +139,10 @@ data class Origin(
     /** Makes the next look for new chapters cheap. */
     val marker: String? = null,
     val lookedAt: Long = 0,
-)
+) {
+    /** False if the license allows no changes. Then its cover is shown whole. */
+    val mayCrop: Boolean get() = licenseUrl?.contains("-nd/") != true
+}
 
 /** A server the user added. What is needed to sign in is in [secret], sealed with a key that never leaves this phone. */
 @Entity

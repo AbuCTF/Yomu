@@ -67,12 +67,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** They are gone at once, and off the phone when the line at the bottom has left without "Undo". */
-fun removeWithUndo(graph: Graph, chapters: List<Chapter>, onNotice: (Notice) -> Unit) {
-    if (chapters.isEmpty()) return
-    val going = graph.downloads.removeSoon(chapters)
-    val what = chapters.singleOrNull()?.label() ?: countWords(chapters.size, "chapter")
-    onNotice(Notice("$what removed, ${sizeWords(chapters.sumOf { it.bytes })}", "Undo", onGone = going::finish) { going.undo() })
+/** They are gone at once, and off the phone when the line at the bottom has left without "Undo". Those in [stopped] were still on their way and have left the queue already: "Undo" brings them back too. */
+fun removeWithUndo(graph: Graph, chapters: List<Chapter>, onNotice: (Notice) -> Unit, stopped: List<Chapter> = emptyList()) {
+    val all = chapters + stopped
+    if (all.isEmpty()) return
+    val going = if (chapters.isEmpty()) null else graph.downloads.removeSoon(chapters)
+    val what = all.singleOrNull()?.label() ?: countWords(all.size, "chapter")
+    onNotice(Notice(if (going == null) "$what won’t come" else "$what removed, ${sizeWords(chapters.sumOf { it.bytes })}", "Undo", onGone = { going?.finish() }) {
+        going?.undo()
+        if (stopped.isNotEmpty()) graph.scope.launch { graph.downloads.getBack(stopped.first().seriesId, stopped) }
+    })
 }
 
 private enum class Order(val label: String) { LARGEST("Largest first"), READ("Most read first"), TITLE("By title") }

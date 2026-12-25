@@ -4,6 +4,7 @@
     python scripts/shelf/make.py OUT --only gaia     one of them, the others stay as they are
     python scripts/shelf/make.py OUT --again         look at every page again, not only at new ones
     python scripts/shelf/make.py OUT --blind         without the internet: only series whose addresses can be written down
+    python scripts/shelf/make.py OUT --blind --checked pages-checked.txt      the same, with sizes that somebody else has found
 
 picks.json is written by hand: which comic, who made it, which page says that it may be copied, and which recipe finds its
 pages. A recipe only reads the lists that a site shows everybody. This script asks for each new page once, slowly, looks
@@ -22,6 +23,7 @@ import datetime
 import hashlib
 import io
 import json
+import math
 import pathlib
 import re
 import sys
@@ -89,7 +91,7 @@ class Web:
             raise Trouble(f"{url}: not JSON")
 
     def look(self, url):
-        """The line that the app gets for a page: address, bytes, shape, and a mark that changes with the file."""
+        """The line that the app gets for a page: address, bytes and shape."""
         with self.get(url, headers={"Range": "bytes=0-65535"}, stream=True) as r:
             kind = r.headers.get("content-type", "")
             if kind.startswith("text/"):
@@ -101,12 +103,11 @@ class Web:
                 if shape(head) and len(head) >= 16384:
                     break
             size = shape(head)
-            mark = r.headers.get("etag") or r.headers.get("last-modified") or whole
         if size is None:
             size = shape(self.get(url).content)
         if size is None:
             raise Trouble(f"{url}: not a picture that Yomu can show")
-        return f"{whole if whole.isdigit() else '-'} {size[0]}x{size[1]} {hashlib.sha256(mark.encode()).hexdigest()[:8]}"
+        return f"{whole if whole.isdigit() else '-'} {size[0]}x{size[1]}"
 
 
 class Blind(Web):
@@ -294,13 +295,13 @@ def in_parts(how, chapters):
 def day_by_day(how):
     """Stories that ran with one page a day: the slug, the day of the first page, and the last number. The first page is a
     cover, number 0, unless `first` says something else. `odd` has what the address says instead of the plain number, and
-    "043-044" takes two numbers. Stories without a rule have every page in `days`: "2024-01-29 001"."""
+    "043-044" takes two numbers. Stories without a rule have every page in `days`: "2024-01-29 001", or an address in place of the number."""
     chapters = {}
     for story in how["blind"]:
         pages = chapters[story["slug"]] = []
 
         def add(day, name):
-            pages.append((day, how["guess"].format(year=day.year, month=f"{day:%m}", day=f"{day:%d}", slug=f"{story['slug']}-{name}")))
+            pages.append((day, name if "/" in name else how["guess"].format(year=day.year, month=f"{day:%m}", day=f"{day:%d}", slug=f"{story['slug']}-{name}")))
         for line in story.get("days", []):
             day, name = line.split(" ")
             add(datetime.date.fromisoformat(day), name)
@@ -316,7 +317,7 @@ def day_by_day(how):
         if day.isoformat() != story["until"]:
             raise Trouble(f"{story['slug']}: the next story starts on {story['until']}, not on {day}")
     for number, (id, title, pages) in enumerate(in_parts(how, chapters), 1):
-        yield {"id": id, "title": title, "number": str(number), "date": pages[0][0].isoformat(), "pages": [a for _, a in pages]}
+        yield {"id": id, "title": title, "number": str(number), "date": min(day for day, _ in pages).isoformat(), "pages": [a for _, a in pages]}
 
 
 @recipe
@@ -450,6 +451,9 @@ def chapters_of(web, pick, old, seen, again, report):
         if holes and not may_miss_some:
             report.append(f"- {pick['id']}, {chapter['title']}: left out, {len(holes)} of {len(holes) + len(lines)} pages are missing")
             continue
+        if isinstance(web, Blind) and "file" in chapter:
+            address, bytes, count = chapter["file"].split(" ")
+            chapter["file"] = f"{address} {web.look(address) or bytes} {count}"
         if lines or "file" in chapter:
             found.append(chapter | {"pages": lines})
     return found
@@ -465,41 +469,58 @@ def common(addresses):
     return start if start.count("/") > 2 else ""
 
 
-def art(web, source, name, out, keep_whole):
-    """A small cover: 2:3, or the whole picture if the license allows no changes. A smaller size is not a change."""
-    picture = Image.open(io.BytesIO(web.get(source["url"]).content))
-    picture = picture.convert("RGB")
+def art(web, source, name, out, keep_whole, room=(480, 720)):
+    """A small cover, 2:3, or a scene as wide as it comes. The whole picture if the license allows no changes: a smaller size is not a change."""
+    picture = Image.open(io.BytesIO(web.get(source["url"]).content)).convert("RGB")
     if box := source.get("box"):
         if keep_whole:
             raise Trouble(f"{name}: this license allows no cut")
         w, h = picture.size
         picture = picture.crop((int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)))
     x, y = source.get("focus", [0.5, 0.5])
-    if not keep_whole:
+    if room[0] < room[1] and not keep_whole:
         w, h = picture.size
         cut = (min(w, h * 2 / 3), min(h, w * 3 / 2))
         left, top = (w - cut[0]) * x, (h - cut[1]) * y
         picture = picture.crop((round(left), round(top), round(left + cut[0]), round(top + cut[1])))
         x = y = 0.5
-    picture.thumbnail((400, 600), Image.Resampling.LANCZOS)
+    picture.thumbnail(room, Image.Resampling.LANCZOS)
     data = io.BytesIO()
     picture.save(data, "WEBP", quality=80, method=6)
     path = f"covers/{name}-{hashlib.sha256(data.getvalue()).hexdigest()[:8]}.webp"
     (out / "covers").mkdir(exist_ok=True)
     (out / path).write_bytes(data.getvalue())
-    return {"file": path, "color": color(picture), "x": x, "y": y, "width": picture.width, "height": picture.height}
+    hue, strength = color(picture)
+    return {"file": path, "hue": hue, "strength": strength, "x": x, "y": y, "width": picture.width, "height": picture.height}
 
 
 def color(picture):
-    """The color that fills most of it, but rather a real one than black, white or gray."""
-    small = picture.resize((64, 64)).quantize(12)
-    palette = small.getpalette()
-    best = max(small.getcolors(), key=lambda c: c[0] * (0.15 + saturation(palette[c[1] * 3 : c[1] * 3 + 3])))
-    return "#%02x%02x%02x" % tuple(palette[best[1] * 3 : best[1] * 3 + 3])
-
-
-def saturation(rgb):
-    return (max(rgb) - min(rgb)) / max(max(rgb), 1)
+    """A comic's own color as the app has it: hue in degrees and strength, both in OKLCH. (0, 0) is black and white.
+    The same rule as colorOf in the app: of 24 hues, the one with the most color in it."""
+    def light(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    bins, colored = {}, 0
+    pixels = list(zip(*[iter(picture.convert("RGB").resize((32, 32)).tobytes())] * 3))
+    for r, g, b in pixels:
+        r, g, b = light(r), light(g), light(b)
+        l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+        m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+        s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+        lightness = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
+        east = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+        north = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+        chroma = math.hypot(east, north)
+        if not 0.15 <= lightness <= 0.95 or chroma < 0.04:
+            continue
+        colored += 1
+        kept = bins.setdefault(int(math.degrees(math.atan2(north, east)) % 360 // 15), [0, 0, 0, 0])
+        for i, v in enumerate((chroma, east, north, 1)):
+            kept[i] += v
+    if colored < len(pixels) * 0.05:
+        return 0, 0
+    weight, east, north, seen = max(bins.values())
+    return round(math.degrees(math.atan2(north, east)) % 360, 1), round(min(max(weight / seen, 0.04), 0.11), 3)
 
 
 def make(web, pick, out, again, report):
@@ -548,13 +569,15 @@ def make(web, pick, out, again, report):
     if "url" not in source:
         source = source | {"url": chapters[0].get("cover") or (chapters[0]["pages"][source.get("page", 0)][0] if chapters[0]["pages"] else None)}
     entry |= cover(web, pick, source, out)
+    if "scene" in pick and not isinstance(web, Blind):
+        entry["scene"] = art(web, pick["scene"], f"{id}-scene", out, "ND" in pick["license"], (1600, 1600))
     pages = sum(len(c["pages"]) for c in chapters)
     report.append(f"- **{pick['title']}**: {len(chapters)} chapters, {pages} pages, {sum(sizes) / 1e6:.0f} MB")
     return entry
 
 
 def without_notes(pick):
-    return {k: v for k, v in pick.items() if k not in ("how", "cover", "note")}
+    return {k: v for k, v in pick.items() if k not in ("how", "cover", "scene", "note")}
 
 
 def cover(web, pick, source, out):

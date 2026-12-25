@@ -60,6 +60,7 @@ import io.github.abuctf.yomu.library.LibraryScreen
 import io.github.abuctf.yomu.library.OpenSheets
 import io.github.abuctf.yomu.library.SeriesScreen
 import io.github.abuctf.yomu.look.BAR
+import io.github.abuctf.yomu.look.LocalLowerEdge
 import io.github.abuctf.yomu.look.Look
 import io.github.abuctf.yomu.look.Tab
 import io.github.abuctf.yomu.look.TabFrame
@@ -71,10 +72,12 @@ import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
 import io.github.abuctf.yomu.search.ComicScreen
+import io.github.abuctf.yomu.search.ComicsScreen
 import io.github.abuctf.yomu.search.KnownScreen
 import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
 import io.github.abuctf.yomu.search.SourceScreen
+import io.github.abuctf.yomu.search.TitleScreen
 import io.github.abuctf.yomu.settings.SettingsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -102,6 +105,8 @@ import yomu.source.SeriesKey
 /** All the series of one source. */
 @Serializable data class ToSource(val id: String) : NavKey
 @Serializable data object ToKnown : NavKey
+@Serializable data class ToTitle(val id: String) : NavKey
+@Serializable data object ToComics : NavKey
 @Serializable data class ToComic(val source: String, val series: String) : NavKey
 
 /** A new server, or signing in to one again. */
@@ -275,7 +280,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                         }
                     }
                     entry<ToSearch> {
-                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onKnown = { go(ToKnown) }, onStorage = { go(ToStorage) }, onNotice = ::show) }
+                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onComics = { go(ToComics) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onStorage = { go(ToStorage) }, onNotice = ::show) }
                     }
                     entry<ToDownloads> {
                         TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
@@ -283,9 +288,15 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                     entry<ToSeries> { key ->
                         if (hasTwoSides()) TabFrame(Tab.LIBRARY, busy, ::choose) {
                             LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, open = key.id, onBeside = { beside = it })
-                        } else SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show, sheet = sheets.of(key.id))
+                        } else {
+                            // Not for the page that is about to leave because a tablet was turned: another series takes its place, with what was chosen in it.
+                            LaunchedEffect(key.id) { if (stack.lastOrNull() == key) sheets.only(key.id) }
+                            SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show, sheet = sheets.of(key.id))
+                        }
                     }
                     entry<ToKnown> { KnownScreen(graph, onBack = { back() }) }
+                    entry<ToTitle> { key -> TitleScreen(graph, key.id, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }) }
+                    entry<ToComics> { ComicsScreen(graph, onOpen = { go(ToComic(it.source, it.series)) }, onBack = { back() }) }
                     entry<ToComic> { key -> ComicScreen(graph, SeriesKey(key.source, key.series), toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToServer> { key ->
@@ -333,7 +344,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                             act()
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = barHeight).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = maxOf(barHeight, LocalLowerEdge.current.height)).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }

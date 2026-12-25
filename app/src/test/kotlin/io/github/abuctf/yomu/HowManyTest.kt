@@ -13,14 +13,19 @@ import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.downloads.Choice
+import io.github.abuctf.yomu.downloads.Going
 import io.github.abuctf.yomu.downloads.Offer
 import io.github.abuctf.yomu.downloads.Plan
+import io.github.abuctf.yomu.downloads.Removal
 import io.github.abuctf.yomu.downloads.Room
 import io.github.abuctf.yomu.downloads.costWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.listing
 import io.github.abuctf.yomu.downloads.placeOf
 import io.github.abuctf.yomu.downloads.spanWords
+import io.github.abuctf.yomu.library.Handful
+import io.github.abuctf.yomu.library.More
+import io.github.abuctf.yomu.library.OpenSheets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -321,6 +326,17 @@ class HowManyTest {
         waiting(4)
         downloads.goOn(before, downloads.stop(id))
         assertThat(onMobile()).isEmpty()
+        // The same for a few that were picked out of the list.
+        val some = rows(id).take(3).map { it.chapter }
+        downloads.remove(some)
+        waiting(1)
+        downloads.get(id, some.take(1), onMobile = true)
+        downloads.get(id, some.drop(1))
+        waiting(4)
+        downloads.remove(some)
+        waiting(1)
+        downloads.getBack(id, some)
+        assertThat(onMobile()).isEqualTo(offer.first(1))
     }
 
     @Test
@@ -344,6 +360,116 @@ class HowManyTest {
         val half = all + Plan.Item(null, "24.5", null, 0, 0, here = false, read = false)
         assertThat(placeOf(half, "24,5", near = 0)).isEqualTo(24)
         assertThat(placeOf(listOf(Plan.Item(null, null, "Prologue", 0, 0, here = false, read = false)), "5", near = 0)).isNull()
+    }
+
+    /** What the sheet does with one of its ways to make room. */
+    private suspend fun waysToRemove(id: Long) = Removal.of(rows(id)).associate { way -> way.going to way.rows.map { it.chapter.number!!.toInt() } }
+
+    @Test
+    fun `the ways to make room`() = test {
+        source.put("Moss Kingdom", *chapters(24))
+        val offer = offer()
+        val id = downloads.begin(offer, offer.first(16), null).series
+        ready(id, 16)
+        assertThat(waysToRemove(id)).isEqualTo(mapOf(Going.LATER to (11..16).toList(), Going.EVERYTHING to (1..16).toList()))
+        library.setRead(library.seriesNow(id)!!, rows(id).take(3).map { it.chapter }, true)
+        assertThat(waysToRemove(id)).isEqualTo(mapOf(Going.READ to listOf(1, 2, 3), Going.LATER to listOf(1, 2, 3, 14, 15, 16), Going.EVERYTHING to (1..16).toList()))
+        // The one that somebody is in the middle of stays too, wherever it is.
+        library.keepPlace(library.seriesNow(id)!!, rows(id)[14].chapter, 0, 0.4, 0.4, false)
+        assertThat(waysToRemove(id)[Going.LATER]).isEqualTo(listOf(1, 2, 3, 14, 16))
+        library.setRead(library.seriesNow(id)!!, listOf(rows(id)[14].chapter), false)
+        // With nothing further on, "all but the next 10" is the same as what was read, and isn't said twice.
+        downloads.remove(rows(id).slice(13..15).map { it.chapter })
+        ready(id, 13)
+        assertThat(waysToRemove(id).keys).isEqualTo(setOf(Going.READ, Going.EVERYTHING))
+        library.setRead(library.seriesNow(id)!!, rows(id).take(13).map { it.chapter }, true)
+        assertThat(waysToRemove(id).keys).isEqualTo(setOf(Going.READ))
+        downloads.remove(rows(id).map { it.chapter })
+        ready(id, 0)
+        assertThat(waysToRemove(id)).isEmpty()
+    }
+
+    @Test
+    fun `all but the next 10 stays that way, and the others come again when somebody reads on`() = test {
+        source.put("Moss Kingdom", *chapters(24))
+        val offer = offer()
+        val id = downloads.begin(offer, offer.first(24), Choice(Keep.ALL, newToo = true, count = 24)).series
+        ready(id, 24)
+        library.setRead(library.seriesNow(id)!!, rows(id).take(2).map { it.chapter }, true)
+        val before = downloads.origin(id).first()!!
+        val way = Removal.of(rows(id)).first { it.going == Going.LATER }
+        val going = downloads.removeSoon(way.rows.map { it.chapter }, comeBack = way.rows.filter { !it.isRead }.mapTo(HashSet()) { it.chapter.id })
+        assertThat(downloads.stayAtMost(id, Removal.STAY)).isEmpty()
+        going.finish()
+        ready(id, 10)
+        delay(300)
+        assertThat(rows(id).map { it.chapter.state == State.READY }).isEqualTo(List(24) { it in 2..11 })
+        assertThat(downloads.origin(id).first()!!.let { Triple(it.keep, it.ahead, it.newToo) }).isEqualTo(Triple(Keep.NEXT, 10, true))
+        library.setRead(library.seriesNow(id)!!, rows(id).slice(2..2).map { it.chapter }, true)
+        downloads.readOn(id)
+        assertThat(ready(id, 11).map { it.chapter.state == State.READY }).isEqualTo(List(24) { it in 2..12 })
+        // And the choice from before comes back with "Undo", without a download that nobody asked for.
+        downloads.goOn(before, emptyList())
+        assertThat(downloads.origin(id).first()!!.keep).isEqualTo(Keep.ALL)
+        delay(300)
+        assertThat(rows(id).count { it.chapter.state == State.READY }).isEqualTo(11)
+    }
+
+    @Test
+    fun `what waits further on than the next 10 leaves the line, and comes back with Undo`() = test {
+        source.put("Moss Kingdom", *chapters(20))
+        source.most = 0
+        val offer = offer()
+        val id = downloads.begin(offer, offer.first(20), Choice(Keep.NEXT, newToo = false, count = 20)).series
+        waiting(20)
+        val before = downloads.origin(id).first()!!
+        val gone = downloads.stayAtMost(id, 10)
+        assertThat(gone.map { it.number }).isEqualTo((11..20).map { "$it" })
+        waiting(10)
+        assertThat(rows(id).count { it.chapter.dropped }).isEqualTo(0)
+        val after = downloads.origin(id).first()!!
+        downloads.goOn(before, gone, after)
+        waiting(20)
+        assertThat(downloads.origin(id).first()).isEqualTo(before)
+        // Whoever has chosen something else in the meantime keeps that.
+        val again = downloads.stayAtMost(id, 10)
+        downloads.followNew(id, true)
+        downloads.goOn(before, again, after)
+        waiting(20)
+        assertThat(downloads.origin(id).first()!!.let { it.ahead to it.newToo }).isEqualTo(10 to true)
+        // Who picks chapters by hand still does.
+        downloads.choose(id, Keep.PICKED, newToo = false)
+        downloads.stayAtMost(id, 10)
+        assertThat(downloads.origin(id).first()!!.keep).isEqualTo(Keep.PICKED)
+    }
+
+    @Test
+    fun `the words for what else can be picked`() {
+        fun rows(vararg names: Pair<String?, String?>) = names.mapIndexed { i, (volume, number) ->
+            ChapterRow(Chapter(id = i.toLong(), seriesId = 1, key = "$i", position = i, volume = volume, number = number, fileName = "Moss ${volume ?: "end"}.cbz", kind = Kind.ZIP, place = "$i", addedAt = 0), null, null, null, null, null)
+        }
+        fun words(all: List<ChapterRow>, vararg picked: Long) = Handful(all, picked.toSet()) { false }.gapWords
+        val volumes = rows("1" to null, "2" to null, "3" to null, null to null)
+        assertThat(words(volumes, 2)).isEqualTo("Also pick volume 1 to 2")
+        assertThat(words(volumes, 1)).isEqualTo("Also pick volume 1")
+        assertThat(words(volumes, 3)).isEqualTo("Also pick volume 1 to 3")
+        val again = rows("1" to "8", "1" to "9", "1" to "10", "2" to "1", "2" to "2")
+        assertThat(words(again, 0, 4)).isEqualTo("Also pick the 3 between")
+        assertThat(words(again, 0, 3)).isEqualTo("Also pick 9 to 10")
+        assertThat(words(again, 1)).isEqualTo("Also pick chapter 8")
+        assertThat(words(rows(null to null, "1" to null), 1)).isEqualTo("Also pick Moss end")
+    }
+
+    @Test
+    fun `whoever goes to another series is done with the one before`() {
+        val sheets = OpenSheets()
+        sheets.of(1).picked = setOf(3L)
+        sheets.of(2).ask = More.REMOVE
+        sheets.only(2)
+        assertThat(sheets.open()).isEqualTo(2)
+        assertThat(sheets.of(1).isOpen).isFalse()
+        sheets.only(5)
+        assertThat(sheets.open()).isNull()
     }
 
     private fun items(count: Int, bytes: Long = 0, read: Int = 0, here: IntRange = IntRange.EMPTY) = List(count) { Plan.Item(ChapterKey("shelf", "moss", "$it"), "${it + 1}", null, bytes, 0, it + 1 in here, it < read) }

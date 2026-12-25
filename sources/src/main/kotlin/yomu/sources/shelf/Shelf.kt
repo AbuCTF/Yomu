@@ -157,6 +157,7 @@ class Shelf(
                 series = entry.series(key, entry.rights() ?: return@mapNotNull null, cover?.page),
                 line = entry.line,
                 genres = entry.genres.filter { it.isNotBlank() }.distinct(),
+                moods = entry.moods.filter { it in MOODS }.distinct().take(2),
                 cover = cover,
                 scene = entry.scene?.let(::art),
                 chapterBytes = entry.chapters?.takeIf { it > 0 }?.let { count -> entry.bytes?.div(count) },
@@ -214,6 +215,7 @@ class Shelf(
         private const val LIST = "list.json"
         private const val INSIDE = "inside.json"
         private const val ASKED = "asked"
+        private val MOODS = setOf("Funny", "Quiet", "Dark", "Far away")
         private const val PAUSE = 12L * 3600 * 1000
 
         /** After a look that reached nobody. */

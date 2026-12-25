@@ -1,7 +1,9 @@
 package io.github.abuctf.yomu.downloads
 
+import io.github.abuctf.yomu.data.ChapterRow
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.ceil
 import yomu.engine.Status
 import yomu.engine.Why
 
@@ -19,6 +21,14 @@ fun timeWords(ms: Long): String {
 }
 
 fun countWords(count: Int, one: String, many: String = "${one}s"): String = if (count == 1) "1 $one" else "$count $many"
+
+/** "Read", "5 of 12 pages read", or nothing before the first page was turned. */
+fun ChapterRow.readWords(): String? = when {
+    isRead -> "Read"
+    !isStarted -> null
+    chapter.pages > 0 -> "${ceil((part ?: 0.0) * chapter.pages).toInt().coerceIn(1, chapter.pages)} of ${countWords(chapter.pages, "page")} read"
+    else -> "${Math.round((part ?: 0.0) * 100)}% read"
+}
 
 /** "31 of 48 pages", or nothing as long as nobody knows how many there are. A file whose size its source doesn't say has "12 MB". */
 fun Status.pageWords(): String? = when {

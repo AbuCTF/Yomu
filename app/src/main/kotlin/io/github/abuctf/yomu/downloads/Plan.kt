@@ -84,13 +84,15 @@ class Plan(
         )
 
         fun of(origin: Origin, rows: List<ChapterRow>, stayAhead: Int, isLocal: Boolean = false, coming: (ChapterRow) -> Status?): Plan =
-            Plan(rows.map { row -> row.chapter.item(row.isRead, coming(row)) }, origin.finished == true, origin.wished ?: stayAhead, origin.chosen(), isLocal)
+            Plan(rows.map { row -> row.item(coming(row)) }, origin.finished == true, origin.wished ?: stayAhead, origin.chosen(), isLocal)
 
         /** The one that nobody has touched is on [Keep.PICKED] without new chapters. */
         private fun Origin.chosen() = if (wished == null && keep == Keep.PICKED && !newToo) null else (keep != Keep.PICKED) to newToo
-
-        private fun Chapter.item(read: Boolean, coming: Status?) = Item(download, number, title ?: fileName.takeIf { number == null }, bytes, pages, here = coming != null || state != State.AWAY || download == null, read, coming)
     }
+}
+
+internal fun ChapterRow.item(coming: Status? = null) = chapter.run {
+    Plan.Item(download, number, title ?: fileName.takeIf { number == null }, bytes, pages, here = coming != null || state != State.AWAY || download == null, isRead, coming)
 }
 
 /**

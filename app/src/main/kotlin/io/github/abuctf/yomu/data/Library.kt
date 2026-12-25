@@ -543,7 +543,7 @@ class Library(
         val better = series.coverOf != 0L && series.coverOf != chapter.id && dao.firstChapter(series.id) == chapter.id
         if (series.cover == 0 || better || !covers.cover(series.id).exists()) {
             val page = opened.slots.filterIndexed { i, _ -> notes[i].size != null }.firstNotNullOfOrNull { (it as? Slot.File)?.file } ?: return@withLock
-            val saved = runCatching { covers.saveCover(series.id, page.read()) }.getOrDefault(false)
+            val saved = runCatching { covers.saveCover(series.id, page.read(), whole = db.downloads().origin(series.id)?.mayCrop == false) }.getOrDefault(false)
             if (saved) dao.coverChanged(series.id, chapter.id)
         }
     }

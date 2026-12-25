@@ -13,6 +13,7 @@ import io.github.abuctf.yomu.data.Prefs
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.canDecode
+import io.github.abuctf.yomu.data.next
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -399,8 +400,8 @@ class Downloads(
         if (cover == null || rows.series(seriesId)?.coverOf == 0L) return
         val bytes = picture(cover) ?: return
         // It may be out of the library again by now.
-        if (rows.series(seriesId) == null) return
-        if (library.covers.saveCover(seriesId, bytes)) rows.coverChanged(seriesId, 0)
+        val origin = dao.origin(seriesId) ?: return
+        if (library.covers.saveCover(seriesId, bytes, whole = !origin.mayCrop)) rows.coverChanged(seriesId, 0)
     }
 
     /** A small picture from a source, or null if it doesn't come. */
@@ -626,21 +627,21 @@ class Downloads(
         changing.withLock { removeNow(chapters) }
     }
 
-    private suspend fun removeNow(chapters: List<Chapter>) {
+    /** Those in [comeBack] come again by themselves when it is their turn. */
+    private suspend fun removeNow(chapters: List<Chapter>, comeBack: Set<Long> = emptySet()) {
         val downloads = chapters.filter { it.kind == Kind.DOWNLOAD }
         suspend fun note() {
-            downloads.map { it.id }.chunked(500).forEach { dao.drop(it, true) }
+            downloads.map { it.id }.filter { it !in comeBack }.chunked(500).forEach { dao.drop(it, true) }
             downloads.map { it.seriesId }.distinct().forEach { dao.forgetMarker(it) }
         }
-        val keys = downloads.mapNotNull { it.download }
         try {
             note()
         } catch (_: SQLiteException) {
             // The phone is so full that not even this fits. Then the room comes first.
-            engine.delete(keys)
+            cancel(downloads)
             return written { note() }
         }
-        engine.delete(keys)
+        cancel(downloads)
     }
 
     private val _leaving = MutableStateFlow<Set<Long>>(emptySet())
@@ -648,7 +649,7 @@ class Downloads(
     /** Chapters that are gone for whoever looks, and really gone once nobody can take that back any more. */
     val leaving: StateFlow<Set<Long>> = _leaving
 
-    inner class Leaving(private val chapters: List<Chapter>) {
+    inner class Leaving(private val chapters: List<Chapter>, private val comeBack: Set<Long>) {
         private val ids = chapters.map { it.id }
         private val isOver = AtomicBoolean()
 
@@ -671,7 +672,7 @@ class Downloads(
                 quietly {
                     ready()
                     // Without the ones that somebody has opened or asked for since.
-                    changing.withLock { removeNow(chapters.filter { it.id in leaving.value }) }
+                    changing.withLock { removeNow(chapters.filter { it.id in leaving.value }, comeBack) }
                 }
                 // The rows say so themselves a moment later.
                 delay(1000)
@@ -680,8 +681,29 @@ class Downloads(
         }
     }
 
-    /** Takes them away as soon as [Leaving.finish] is called. If the app is closed before that, they stay. */
-    fun removeSoon(chapters: List<Chapter>) = Leaving(chapters)
+    /** Takes them away as soon as [Leaving.finish] is called. If the app is closed before that, they stay. Those in [comeBack] aren't gone for good: they come again when somebody has read on. */
+    fun removeSoon(chapters: List<Chapter>, comeBack: Set<Long> = emptySet()) = Leaving(chapters, comeBack)
+
+    /**
+     * Nothing of this series is further ahead than the next [count] chapters, or what somebody has just removed would come right back.
+     * Nothing starts because of it. What was in the queue further on is returned, for [goOn].
+     */
+    suspend fun stayAtMost(seriesId: Long, count: Int): List<Chapter> {
+        ready()
+        val origin = dao.origin(seriesId) ?: return emptyList()
+        changing.withLock {
+            if (origin.keep != Keep.PICKED) written {
+                db.withTransaction {
+                    dao.choose(seriesId, Keep.NEXT, origin.newToo)
+                    dao.ahead(seriesId, if (origin.keep == Keep.NEXT) minOf(origin.ahead, count) else count)
+                }
+            }
+            val next = next(seriesId, count).mapTo(HashSet()) { it.id }
+            rows.chapterRows(seriesId).first().next()?.let { next += it.chapter.id }
+            // They aren't dropped either: they come when it is their turn.
+            return rows.chapters(seriesId).filter { it.id !in next && isComing(it) }.also { cancel(it) }
+        }
+    }
 
     /** What is on its way of this series doesn't come. What is here stays. With [forGood] nothing more comes by itself later on. Returns what was on its way. */
     suspend fun stop(seriesId: Long, forGood: Boolean = false): List<Chapter> {
@@ -701,10 +723,12 @@ class Downloads(
     /** Everything that hasn't arrived. What comes back is for [get], if somebody didn't mean it. */
     suspend fun stopAll(): List<Pair<Long, List<Chapter>>> = origins.first().map { it.seriesId to stop(it.seriesId) }.filter { it.second.isNotEmpty() }
 
-    /** Takes back a [stop] for good, or that somebody has chosen fewer. */
-    suspend fun goOn(before: Origin, waiting: List<Chapter>) {
+    /** Takes back a [stop] for good, or that somebody has chosen fewer. Whoever has chosen something else since [after] keeps that. */
+    suspend fun goOn(before: Origin, waiting: List<Chapter>, after: Origin? = null) {
         written {
             db.withTransaction {
+                val now = dao.origin(before.seriesId)
+                if (after != null && now != null && (now.keep != after.keep || now.newToo != after.newToo || now.ahead != after.ahead)) return@withTransaction
                 dao.choose(before.seriesId, before.keep, before.newToo)
                 dao.ahead(before.seriesId, before.ahead)
             }

@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import androidx.collection.LruCache
 import androidx.compose.runtime.Composable
@@ -12,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -35,16 +39,14 @@ class Covers(context: Context) {
     fun cover(seriesId: Long) = File(folder, "$seriesId.webp")
     fun scene(seriesId: Long) = File(folder, "$seriesId-scene.webp")
 
-    /** Two wide to three high, from the top of the page: that is where a title page has its picture. */
-    fun saveCover(seriesId: Long, page: ByteArray): Boolean = save(cover(seriesId), page, 2 / 3f, width = 480) { 0 }
+    /** Two wide to three high, from the top of the page: that is where a title page has its picture. If the page is to stay [whole], it is all there, with nothing around it. */
+    fun saveCover(seriesId: Long, page: ByteArray, whole: Boolean = false): Boolean = if (whole) saveWhole(cover(seriesId), page, 480, 720) else save(cover(seriesId), page, 2 / 3f, width = 480) { 0 }
 
     /** The part of the page that was on the screen. */
     fun saveScene(seriesId: Long, page: ByteArray, inPage: Double): Boolean =
         save(scene(seriesId), page, 328 / 151f, width = 720) { rows -> (inPage * rows).toInt() }.also { saves.value++ }
 
-    private fun save(file: File, page: ByteArray, shape: Float, width: Int, middle: (Int) -> Int): Boolean = try {
-        val region = decoder(page)
-        if (region.width.toLong() * region.height > MOST_PIXELS) return false
+    private fun save(file: File, page: ByteArray, shape: Float, width: Int, middle: (Int) -> Int): Boolean = small(file, page) { region ->
         val rows = minOf(region.height, (region.width / shape).toInt())
         // A page wider than the shape loses its sides, a taller one its bottom.
         val columns = minOf(region.width, (rows * shape).toInt())
@@ -55,8 +57,28 @@ class Covers(context: Context) {
             while (columns / (inSampleSize * 2) >= width) inSampleSize *= 2
         }
         val cut = region.decodeRegion(Rect(left, top, left + columns, top + rows), options)
+        if (cut.width > width) cut.scale(width, (width / shape).toInt()) else cut
+    }
+
+    private fun saveWhole(file: File, page: ByteArray, width: Int, height: Int): Boolean = small(file, page) { region ->
+        val fit = minOf(width / region.width.toFloat(), height / region.height.toFloat())
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = 1
+            while (fit * inSampleSize * 2 <= 1) inSampleSize *= 2
+        }
+        val all = region.decodeRegion(Rect(0, 0, region.width, region.height), options)
+        val (wide, high) = region.width * fit to region.height * fit
+        createBitmap(width, height).applyCanvas {
+            val (left, top) = (width - wide) / 2 to (height - high) / 2
+            drawBitmap(all, null, RectF(left, top, left + wide, top + high), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+    }
+
+    private fun small(file: File, page: ByteArray, make: (BitmapRegionDecoder) -> Bitmap): Boolean = try {
+        val region = decoder(page)
+        if (region.width.toLong() * region.height > MOST_PIXELS) return false
+        val small = make(region)
         region.recycle()
-        val small = if (cut.width > width) cut.scale(width, (width / shape).toInt()) else cut
         folder.mkdirs()
         val part = File(folder, "${file.name}.part")
         @Suppress("DEPRECATION")

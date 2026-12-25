@@ -20,4 +20,6 @@ Only what its creator or publisher gives away in public: a Creative Commons lice
 - `line` and `about` are our own words.
 - ND in the license: the cover stays whole.
 - `mature` for violence, war, sex and abuse, also when it is a true story.
+- `moods`: at most two of Funny, Quiet, Dark and Far away.
+- `scene`: a picture out of the comic for a large card, at least 1080 wide and without words in it: its `url`, and as `focus` the spot that has to stay in sight.
 - `elsewhere` is for well-known titles that nobody may copy. Our own words, no picture, and links to the publisher.

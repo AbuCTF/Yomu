@@ -83,6 +83,9 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     /** Bytes in a second, for each connection. 0 is as fast as it goes. */
     @Volatile var speed = 0L
 
+    /** Its license, if somebody asks for the text. */
+    @Volatile var licenseUrl: String? = null
+
     /** What the source says instead of an answer. */
     @Volatile var trouble: Exception? = null
 
@@ -119,7 +122,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     override suspend fun series(key: SeriesKey): Series {
         trouble?.let { throw it }
         if (key.series !in series.keys) throw SourceException(Problem.GONE, "No longer on the server")
-        return Series(card(key.series), Rights(Permission.OPEN_LICENSE, credit = "${key.series} by Hana Seo, CC BY 4.0"), listOf("Hana Seo"), finished = key.series in finished)
+        return Series(card(key.series), Rights(Permission.OPEN_LICENSE, licenseUrl = licenseUrl, credit = "${key.series} by Hana Seo, CC BY 4.0"), listOf("Hana Seo"), finished = key.series in finished)
     }
 
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
@@ -202,7 +205,7 @@ fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: Corout
 
 /** A list of free comics as the app has it inside, for series of [source]. The covers are the drawn ones. */
 class TestShelf(source: ChapterSource, vararg comics: Comic) : (String) -> InputStream? {
-    class Comic(val title: String, val genres: List<String>, val chapters: Int, val license: String = "CC BY 4.0", val mature: Boolean = false, val about: String = "A courier carries one letter through a city that forgot the way to the sea. Nobody has told her who wrote it.")
+    class Comic(val title: String, val genres: List<String>, val chapters: Int, val license: String = "CC BY 4.0", val mature: Boolean = false, val isStrip: Boolean = false, val moods: List<String> = emptyList(), val about: String = "A courier carries one letter through a city that forgot the way to the sea. Nobody has told her who wrote it.")
 
     private val list = buildJsonObject {
         put("format", 1)
@@ -218,17 +221,19 @@ class TestShelf(source: ChapterSource, vararg comics: Comic) : (String) -> Input
                 put("about", comic.about)
                 putJsonArray("genres") { comic.genres.forEach { add(it) } }
                 put("finished", true)
+                if (comic.isStrip) put("layout", "strip")
+                putJsonArray("moods") { comic.moods.forEach { add(it) } }
                 put("permission", "license")
                 put("license", comic.license)
-                put("licenseUrl", "https://creativecommons.org/licenses/by/4.0/")
+                put("licenseUrl", "https://creativecommons.org/licenses/${comic.license.removePrefix("CC ").lowercase().replace(' ', '/')}/")
                 put("credit", "${comic.title} by Hana Seo, ${comic.license}")
                 put("statedAt", "https://example.org/about")
                 put("web", "https://example.org/")
                 put("chapters", comic.chapters)
+                put("bytes", comic.chapters * 6_000_000L)
                 put("mature", comic.mature)
                 putJsonObject("cover") {
                     put("file", "covers/${comic.title}.jpg")
-                    put("color", "#1f2a44")
                 }
             }
         }

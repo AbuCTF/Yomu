@@ -36,6 +36,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,7 @@ import io.github.abuctf.yomu.data.Sort
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.readWords
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.Cover
@@ -109,6 +111,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
         Box(Modifier.width(408.dp)) { Shelf(graph, true, onSeries = { tapped = it; onBeside(it) }, onRead, onSettings, onSearch, onServer, onNotice) }
         val safe = safeArea()
         val id = now.series.id
+        LaunchedEffect(id) { sheets.only(id) }
         Box(Modifier.weight(1f).padding(top = maxOf(24.dp, safe.calculateTopPadding()), end = 24.dp + safe.calculateEndPadding(LocalLayoutDirection.current)).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
             key(id) { SeriesScreen(graph, id, onRead = { onRead(id, it) }, onStorage, onBack = {}, onGone = {}, onNotice, sheets.of(id), isBeside = true) }
         }
@@ -283,7 +286,7 @@ private fun ContinueCard(graph: Graph, row: SeriesRow, isWide: Boolean, onSeries
     }
 }
 
-private fun ChapterRow.partWords() = if (isStarted) ", ${Math.round((part ?: 0.0) * 100)}% read" else ""
+private fun ChapterRow.partWords() = if (isStarted) ", ${readWords()}" else ""
 
 @Composable
 private fun SeriesCell(graph: Graph, row: SeriesRow, modifier: Modifier, onClick: () -> Unit) {

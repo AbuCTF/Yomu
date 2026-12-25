@@ -90,6 +90,10 @@
    "credit": "Pepper&Carrot by David Revoy, CC BY 4.0",
    "statedAt": "https://www.peppercarrot.com/en/license/index.html",
    "web": "https://www.peppercarrot.com/",
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
    "cover": {
     "url": "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01.jpg"
    }
@@ -119,8 +123,12 @@
    "credit": "Gaia by Oliver Knörzer and Puri Andini, www.sandraandwoo.com/gaia, CC BY-NC-ND 3.0",
    "statedAt": "https://www.sandraandwoo.com/gaia/about/",
    "web": "https://www.sandraandwoo.com/gaia/",
+   "moods": [
+    "Far away"
+   ],
    "chapters": 22,
-   "rev": "6d68d6b98cc2",
+   "rev": "77157f2a60a7",
+   "bytes": 333264446,
    "changed": "2025-10-09",
    "cover": {
     "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
@@ -153,8 +161,12 @@
    "credit": "The Adventurous Scarlet Carolus by Oliver Knörzer and Elli Puukangas, www.scarletcomic.com, CC BY-NC-ND 4.0",
    "statedAt": "https://www.sandraandwoo.com/scarlet/about/",
    "web": "https://www.scarletcomic.com/",
+   "moods": [
+    "Far away"
+   ],
    "chapters": 7,
-   "rev": "666d21379fbd",
+   "rev": "32e86783688f",
+   "bytes": 130308442,
    "changed": "2026-08-21",
    "cover": {
     "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/06/2024-06-27-a-sky-full-of-stars-cover.jpg"
@@ -184,8 +196,13 @@
    "credit": "Vattu by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/vattu/",
+   "moods": [
+    "Quiet",
+    "Far away"
+   ],
    "chapters": 30,
-   "rev": "4ea3160a340e",
+   "rev": "f2db286bbec9",
+   "bytes": 933074744,
    "cover": {
     "url": "https://www.rice-boy.com/vattu/001.png"
    }
@@ -213,8 +230,13 @@
    "credit": "Rice Boy by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/rb/",
+   "moods": [
+    "Quiet",
+    "Far away"
+   ],
    "chapters": 11,
-   "rev": "99eed7058f3b",
+   "rev": "b355373ea3c5",
+   "bytes": 213874649,
    "cover": {
     "url": "https://www.rice-boy.com/rb/site/index.rb1.png"
    }
@@ -243,8 +265,13 @@
    "credit": "Order of Tales by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/oot/",
+   "moods": [
+    "Quiet",
+    "Far away"
+   ],
    "chapters": 18,
-   "rev": "df35971553f2",
+   "rev": "4d23beeea90f",
+   "bytes": 368098593,
    "cover": {
     "url": "https://www.rice-boy.com/oot/001.png"
    }
@@ -272,8 +299,12 @@
    "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/3rdvoice/",
+   "moods": [
+    "Far away"
+   ],
    "chapters": 24,
-   "rev": "5e5dd9cebbf5",
+   "rev": "c28b989de7e4",
+   "bytes": 760210688,
    "cover": {
     "url": "https://www.rice-boy.com/3rdvoice/001.png"
    }
@@ -307,6 +338,9 @@
    "credit": "Futuristic Tales of the Here and Now by Cory Doctorow and others, craphound.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://craphound.com/futuristictales/2008/06/09/cory-doctorows-futuristic-tales-of-the-here-and-now",
    "web": "https://craphound.com/futuristictales/",
+   "moods": [
+    "Dark"
+   ],
    "chapters": 1,
    "rev": "1100be01070d",
    "bytes": 30981367,
@@ -337,8 +371,12 @@
    "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
    "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
    "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "moods": [
+    "Funny"
+   ],
    "chapters": 9,
-   "rev": "48772cc2d339",
+   "rev": "f537d365e32c",
+   "bytes": 104778249,
    "cover": {
     "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_001a_miniFantasyTheater.jpg"
    }
@@ -369,7 +407,8 @@
    "statedAt": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
    "web": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
    "chapters": 1,
-   "rev": "a7e0f048c686",
+   "rev": "34b2d0318815",
+   "bytes": 14069672,
    "cover": {
     "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg"
    }
@@ -399,6 +438,9 @@
    "credit": "Therefore Repent! by Jim Munroe and Salgood Sam, nomediakings.org, CC BY-NC-SA 3.0",
    "statedAt": "https://archive.org/details/ThereforeRepent",
    "web": "https://jimmunroe.net/",
+   "moods": [
+    "Dark"
+   ],
    "chapters": 1,
    "rev": "1c39336de608",
    "bytes": 40408002,
@@ -432,8 +474,12 @@
    "credit": "Theft! A History of Music by James Boyle, Jennifer Jenkins and Keith Aoki, Duke Center for the Study of the Public Domain, CC BY-NC-SA 3.0 US",
    "statedAt": "https://cspd.law.duke.edu/musiccomic/download/",
    "web": "https://cspd.law.duke.edu/musiccomic",
+   "moods": [
+    "Funny"
+   ],
    "chapters": 6,
-   "rev": "c6ea2452fd8d",
+   "rev": "e5da3caec9b7",
+   "bytes": 65581982,
    "cover": {
     "url": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg"
    }
@@ -462,8 +508,12 @@
    "credit": "Fleeing into the Unknown by PositiveNegatives, positivenegatives.org, CC BY-NC-ND 4.0",
    "statedAt": "https://positivenegatives.org/story/fleeing-into-the-unknown/comic/",
    "web": "https://positivenegatives.org/story/fleeing-into-the-unknown/",
+   "moods": [
+    "Dark"
+   ],
    "chapters": 1,
-   "rev": "6bf86d3227bb",
+   "rev": "c4ab23180025",
+   "bytes": 7312381,
    "cover": {
     "url": "https://positivenegatives.org/wp-content/uploads/2016/02/01.jpg"
    }
@@ -493,8 +543,12 @@
    "credit": "A Perilous Journey by PositiveNegatives and Lindsay Pollock, positivenegatives.org, CC BY-NC-ND 4.0",
    "statedAt": "https://positivenegatives.org/story/a-perilous-journey/a-perilous-journey-comics/mohammad/",
    "web": "https://positivenegatives.org/story/a-perilous-journey/",
+   "moods": [
+    "Dark"
+   ],
    "chapters": 2,
-   "rev": "a564cf4e0f15",
+   "rev": "c46ba5e40531",
+   "bytes": 11503559,
    "cover": {
     "url": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_01.jpg"
    }
@@ -521,8 +575,12 @@
    "credit": "Bonkers World by Manu Cornet, bonkersworld.net, CC BY-NC-ND 3.0",
    "statedAt": "https://bonkersworld.net/about.html",
    "web": "https://bonkersworld.net/",
+   "moods": [
+    "Funny"
+   ],
    "chapters": 7,
-   "rev": "ca5bcab422ee",
+   "rev": "272142db6348",
+   "bytes": 75351958,
    "cover": {
     "url": "https://bonkersworld.net/img/2011-06-27_organizational_charts.png"
    }
@@ -552,8 +610,12 @@
    "credit": "Bound by Law? by Keith Aoki, James Boyle and Jennifer Jenkins, Duke Center for the Study of the Public Domain, CC BY-NC-SA 2.5",
    "statedAt": "https://law.duke.edu/cspd/comics/digital/",
    "web": "https://cspd.law.duke.edu/comics",
+   "moods": [
+    "Funny"
+   ],
    "chapters": 1,
-   "rev": "f651a0123068",
+   "rev": "0b2bea48d64a",
+   "bytes": 9554441,
    "cover": {
     "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg"
    }
@@ -582,8 +644,12 @@
    "credit": "Federated Learning by Lucy Bellwood and Scott McCloud for Google AI, CC BY-NC-ND 3.0",
    "statedAt": "https://federated.withgoogle.com/",
    "web": "https://federated.withgoogle.com/",
+   "moods": [
+    "Funny"
+   ],
    "chapters": 1,
-   "rev": "8505f6d813ff",
+   "rev": "7ee7a3d48343",
+   "bytes": 5681499,
    "cover": {
     "url": "https://federated.withgoogle.com/assets/comic/panel001.png"
    }
@@ -3549,5 +3615,5 @@
    ]
   }
  ],
- "made": "2026-12-24T21:36:19Z"
+ "made": "2026-12-24T22:33:33Z"
 }

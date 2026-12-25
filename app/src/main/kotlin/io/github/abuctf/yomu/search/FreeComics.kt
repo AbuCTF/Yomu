@@ -34,7 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.Cover
@@ -68,11 +68,10 @@ fun freeComics(graph: Graph): List<ShelfItem>? {
 }
 
 /** Rows of covers, with the genres above them. [onPhone] are the ones that are in the library already. */
-fun LazyListScope.freeComics(graph: Graph, items: List<ShelfItem>, genre: String?, across: Int, onPhone: Set<SeriesKey>, onGenre: (String?) -> Unit, onOpen: (SeriesKey) -> Unit) {
+internal fun LazyListScope.comicGrid(graph: Graph, items: List<ShelfItem>, genre: String?, across: Int, onPhone: Set<SeriesKey>, onGenre: (String?) -> Unit, onOpen: (SeriesKey) -> Unit) {
     if (items.isEmpty()) return
     item(key = "free") {
-        Column(Modifier.padding(top = 20.dp)) {
-            Heading("Free to read", modifier = Modifier.padding(horizontal = 16.dp))
+        Column {
             Text("Their makers let everybody download and share them", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp))
             val genres = remember(items) { items.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
@@ -93,12 +92,10 @@ fun LazyListScope.freeComics(graph: Graph, items: List<ShelfItem>, genre: String
     }
 }
 
-/** Some licenses allow no changes. Then nothing is cut off, and its own color is around it. */
+/** Some licenses allow no changes. Then nothing is cut off. */
 @Composable
-private fun ShelfCover(graph: Graph, item: ShelfItem, modifier: Modifier) =
-    Cover(graph.pictures.picture(item.cover?.page), item.series.card.title, modifier.aspectRatio(2 / 3f), whole = !item.mayCrop, around = item.around)
-
-internal val ShelfItem.around: Color? get() = cover?.color?.let { Color(0xFF000000 or it.toLong()) }
+internal fun ShelfCover(graph: Graph, item: ShelfItem, modifier: Modifier) =
+    Cover(graph.pictures.picture(item.cover?.page), item.series.card.title, modifier.aspectRatio(2 / 3f), whole = !item.mayCrop)
 
 /** One of them: what it is about, who made it, and what its license says. */
 @Composable
@@ -122,6 +119,7 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onSeries: (Long) -> Unit, onServer
                     Text(series.authors.joinToString(", "), Type.small, ink.second, Modifier.padding(top = 8.dp), lines = 3)
                     val count = series.card.chapterCount?.let { chapterWords(it, series.finished) } ?: when (series.finished) { true -> "Finished"; false -> "Ongoing"; null -> null }
                     if (count != null) Text(count, Type.small, ink.second)
+                    item.chapterBytes?.let { Text("About ${sizeWords(it)}${if (series.card.chapterCount == 1) "" else " each"}", Type.small, ink.second) }
                 }
             }
             Column(Modifier.padding(horizontal = 16.dp)) {

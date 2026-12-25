@@ -76,6 +76,7 @@ class ShelfTest {
         assertEquals("A night train that never arrives.", item.line)
         assertEquals("The long version.", item.series.description)
         assertEquals(listOf("Mystery", "Drama"), item.genres)
+        assertEquals(listOf("Dark", "Quiet"), item.moods, "two of the four that the app knows")
         assertEquals(listOf("Mira Holt"), item.series.authors)
         assertEquals(Layout.VERTICAL, item.series.layout)
         assertEquals(false, item.series.finished)
@@ -94,7 +95,7 @@ class ShelfTest {
     fun `a cover comes from the app and knows its color, its shape and what must stay in sight`() {
         val cover = assertNotNull(shelf().items.value.first().cover)
         assertEquals("https://inside.yomu.invalid/covers/aurora-1.webp", cover.page.url)
-        assertEquals(0x1F3A5C, cover.color)
+        assertEquals(Tone(250.1f, 0.064f), cover.tone)
         assertEquals(400 to 600, cover.page.width to cover.page.height)
         assertEquals(0.5f to 0.25f, cover.focusX to cover.focusY)
         assertEquals(cover.page, shelf().items.value.first().series.card.cover)
@@ -131,6 +132,16 @@ class ShelfTest {
         assertEquals(Instant.parse("2026-12-01T00:00:00Z"), chapters[0].published)
         assertEquals(listOf(2, 1), chapters.map { it.pageCount })
         assertEquals(listOf(3000L, null), chapters.map { it.bytes }, "one size is not known")
+    }
+
+    @Test
+    fun `a page that has been measured is still the same page`() = runBlocking {
+        val before = assertNotNull(shelf().source("harbour").chapters(aurora))
+        app["series/aurora.json"] = AURORA.replace("1/01.jpg 1000 900x9000", "1/01.jpg").replace("1/02.jpg 2000", "1/02.jpg 2100")
+        assertNull(shelf().source("harbour").chapters(aurora, before.marker))
+        app["series/aurora.json"] = AURORA.replace("0a1b2c3d", "ffffffff")
+        val after = assertNotNull(shelf().source("harbour").chapters(aurora, before.marker))
+        assertEquals(listOf(true, false), before.chapters.zip(after.chapters) { a, b -> a.revision == b.revision })
     }
 
     @Test
@@ -389,11 +400,11 @@ class ShelfTest {
          "places": [{"id": "harbour", "name": "Harbour", "perSecond": 2, "atOnce": 2}, {"id": "archive", "name": "The Archive"}, {"name": "no id"}],
          "series": [
           {"id": "aurora", "title": "Aurora Line", "place": "harbour", "also": ["Nordlicht"], "authors": ["Mira Holt"],
-           "line": "A night train that never arrives.", "about": "The long version.", "genres": ["Mystery", "Drama"],
+           "line": "A night train that never arrives.", "about": "The long version.", "genres": ["Mystery", "Drama"], "moods": ["Dark", "Sad", "Quiet", "Funny"],
            "language": "en", "layout": "strip", "finished": false,
            "permission": "license", "license": "CC-BY-4.0", "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
            "credit": "Aurora Line by Mira Holt, CC BY 4.0", "statedAt": "https://aurora.example/about", "web": "https://aurora.example/",
-           "cover": {"file": "covers/aurora-1.webp", "color": "#1f3a5c", "y": 0.25, "width": 400, "height": 600},
+           "cover": {"file": "covers/aurora-1.webp", "hue": 250.1, "strength": 0.064, "y": 0.25, "width": 400, "height": 600},
            "chapters": 2, "bytes": 3000, "changed": "2026-12-20", "rev": "r1", "something": "new"},
           {"id": "mines", "title": "The Mines", "place": "archive", "genres": ["Horror", "Drama"], "permission": "public domain",
            "license": "Public domain in the US", "credit": "The Mines, 1947", "statedAt": "https://library.example/mines",

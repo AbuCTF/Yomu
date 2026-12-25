@@ -1,6 +1,9 @@
 package io.github.abuctf.yomu
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
@@ -74,6 +77,31 @@ class DownloadsTest {
     private suspend fun until(id: Long, what: (List<ChapterRow>) -> Boolean): List<ChapterRow> = withTimeout(30_000) { library.chapters(id).first(what) }
     private suspend fun allReady(id: Long) = until(id) { rows -> rows.isNotEmpty() && rows.all { it.chapter.state == State.READY } }
     private fun chapters(count: Int, from: Int = 1) = List(count) { day -> "${from + day}. Day ${from + day}" to strip.take(2).map { it.named("day ${from + day}") } }.toTypedArray()
+
+    @Test
+    fun `a cover that may not be changed is all there`() = test {
+        start()
+        // A page of a strip is much higher than a cover.
+        val page = strip.maxBy { BitmapFactory.decodeByteArray(it, 0, it.size).run { height * 100 / width } }
+        val drawn = BitmapFactory.decodeByteArray(page, 0, page.size)
+        assertThat(drawn.height * 2).isGreaterThan(drawn.width * 3)
+        suspend fun cover(title: String, license: String): Bitmap {
+            source.put(title, *chapters(1))
+            source.swapped["cover/$title"] = page
+            source.licenseUrl = "https://creativecommons.org/licenses/$license/4.0/"
+            val id = downloads.take(offer(title), Keep.ALL, newToo = false)
+            withTimeout(10_000) { library.series(id).first { it!!.coverOf == 0L } }
+            // What a chapter has as its first page doesn't take its place either.
+            allReady(id)
+            return BitmapFactory.decodeFile(library.covers.cover(id).path)
+        }
+        val whole = cover("Winter Line", "by-nc-nd")
+        val side = (480 - 720 * drawn.width / drawn.height) / 2
+        assertThat(whole.width to whole.height).isEqualTo(480 to 720)
+        assertThat(listOf(2, side - 4, side + 4, 240, 475 - side, 477).map { Color.alpha(whole.getPixel(it, 360)) > 128 }).isEqualTo(listOf(false, false, true, true, true, false))
+        val cut = cover("Moss Kingdom", "by-sa")
+        assertThat(Color.alpha(cut.getPixel(2, 360))).isEqualTo(255)
+    }
 
     @Test
     fun `a whole series arrives in order, and every page is looked at before it counts as ready`() = test {

@@ -1,11 +1,17 @@
 package io.github.abuctf.yomu
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,7 +55,10 @@ class NewScreensTest {
     fun setUp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
         val comics = listOf("Lantern Street" to "Mystery", "Salt Tower" to "Adventure", "Paper Tigers" to "Comedy", "Moss Kingdom" to "Fantasy", "Orbit Club" to "Science fiction", "Winter Line" to "Mystery", "Midnight Ramen" to "Everyday life", "Glass Harbor" to "Fantasy", "Kite Season" to "Everyday life", "The Lantern Courier" to "Fantasy")
-        val free = TestShelf(shelf, *comics.map { (title, genre) -> TestShelf.Comic(title, listOf(genre, "Adventure").distinct(), 6, if (title == "Winter Line") "CC BY-NC-ND 4.0" else "CC BY 4.0", mature = title == "Lantern Street") }.toTypedArray())
+        val strips = setOf("Midnight Ramen", "Kite Season", "Lantern Street", "The Lantern Courier")
+        val far = listOf("Far away")
+        val moods = mapOf("Midnight Ramen" to listOf("Quiet"), "Kite Season" to listOf("Funny"), "Glass Harbor" to listOf("Funny"), "Orbit Club" to far + "Funny", "Paper Tigers" to far + "Funny", "Salt Tower" to far, "Moss Kingdom" to far, "The Lantern Courier" to far, "Winter Line" to listOf("Dark"))
+        val free = TestShelf(shelf, *comics.map { (title, genre) -> TestShelf.Comic(title, listOf(genre, "Adventure").distinct(), 6, if (title == "Winter Line") "CC BY-NC-ND 4.0" else "CC BY 4.0", mature = title == "Lantern Street", isStrip = title in strips, moods = moods[title].orEmpty()) }.toTypedArray())
         phone = Phone(compose, temporary.newFolder("Comics"), shelf, home, free = free)
         val strip = samplePages("The last letter")
         fun days(count: Int) = List(count) { "${it + 1}. ${listOf("The last letter", "The bridge is out", "The wrong address", "Rain on the roof")[it % 4]}" to strip.map { page -> page.named("$it") } }.toTypedArray()
@@ -123,11 +132,22 @@ class NewScreensTest {
         phone.start()
         phone.shoot("library-empty")
         phone.tap("Free comics")
-        phone.waitFor("Free to read")
+        phone.waitFor("Finished, start to end")
         // The covers are inside the app here.
         repeat(20) { if (phone.graph.shelf.items.value.take(6).any { phone.graph.pictures.inMemory(it.cover!!.page) == null }) Thread.sleep(100) }
         phone.shoot("free")
         all("free")
+        phone.scrollTo("Long strips")
+        phone.scrollTo("What are you in the mood for?")
+        phone.shoot("free-moods")
+        phone.tap("Dark")
+        phone.waitFor("Winter Line")
+        phone.scrollTo("See all 10 comics")
+        phone.shoot("free-mood")
+        phone.tap("See all 10 comics")
+        phone.waitFor("Their makers let everybody download and share them")
+        phone.shoot("comics")
+        all("comics")
         compose.onNode(hasTextExactly("Mystery")).performClick()
         phone.waitFor("Winter Line")
         assertThat(phone.sees("Paper Tigers")).isFalse()
@@ -135,6 +155,7 @@ class NewScreensTest {
         phone.waitFor("Its own site")
         assertThat(phone.sees("Not for children")).isTrue()
         assertThat(phone.sees("Lantern Street by Hana Seo, CC BY 4.0")).isTrue()
+        assertThat(phone.sees("About 6 MB each")).isTrue()
         phone.shoot("comic")
         all("comic")
         phone.tap("Download")
@@ -148,6 +169,7 @@ class NewScreensTest {
         phone.shoot("comic-taken")
         phone.back()
         phone.waitFor("In your library")
+        phone.back()
         // Found by its name, it leads to the same page.
         phone.type("winter")
         phone.waitFor("Winter Line")
@@ -157,14 +179,47 @@ class NewScreensTest {
     }
 
     @Test
+    fun `each mood begins at its first comic, and swiping the covers doesn't move the page below`() {
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Search")
+        phone.waitFor("Finished, start to end")
+        phone.scrollTo("What are you in the mood for?")
+        phone.tap("Far away")
+        phone.scrollTo("See all 10 comics")
+        val covers = compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)).onLast()
+        fun below() = compose.onNodeWithText("See all 10 comics").fetchSemanticsNode().boundsInRoot.top
+        covers.onChildren().filterToOne(hasText("Salt Tower")).assertIsDisplayed()
+        val before = below()
+        // The last one has a title of two lines, the first ones have one.
+        covers.performScrollToNode(hasText("The Lantern Courier"))
+        phone.settle()
+        covers.onChildren().filterToOne(hasText("The Lantern Courier")).assertIsDisplayed()
+        assertThat(below()).isEqualTo(before)
+        phone.shoot("free-far")
+        phone.tap("Funny")
+        covers.onChildren().filterToOne(hasText("Paper Tigers")).assertIsDisplayed()
+    }
+
+    @Test
     fun `a well-known title says where it is published, and has no download`() {
         phone.lookup.titles.clear()
         phone.size(360, 800)
         phone.start()
         phone.tap("Search")
-        phone.waitFor("Free to read")
-        phone.scrollTo("2 well-known titles")
-        phone.tap("2 well-known titles")
+        phone.waitFor("Finished, start to end")
+        phone.scrollTo("Popular, on their official sites")
+        phone.scrollTo("See all 2 titles")
+        phone.shoot("popular")
+        all("popular")
+        phone.tap("Tower of God")
+        phone.waitFor("Read on WEBTOON")
+        assertThat(phone.sees("Yomu can’t download it")).isTrue()
+        assertThat(phone.sees("Download")).isFalse()
+        phone.shoot("title")
+        all("title")
+        phone.back()
+        phone.tap("See all 2 titles")
         phone.waitFor("Tower of God")
         phone.shoot("known")
         all("known")
@@ -566,6 +621,29 @@ class NewScreensTest {
     }
 
     @Test
+    fun `what was chosen in another series next to the library stays when the tablet is turned back`() = test {
+        for (title in listOf("Winter Line", "Kite Season")) shelf.put(title, *Array(3) { "${it + 1}. Snow" to samplePages("The last letter").map { page -> page.named("$title $it") } })
+        phone.size(800, 1280)
+        phone.start()
+        for (title in listOf("Winter Line", "Kite Season")) download(title)
+        for (title in listOf("Winter Line", "Kite Season")) ready(title, 3)
+        phone.tap("Winter Line", first = true)
+        phone.waitFor("3 chapters")
+        phone.size(1280, 800)
+        phone.waitFor("Library")
+        phone.tap("Kite Season", first = true)
+        phone.settle()
+        compose.onAllNodesWithText("On this phone", substring = true)[1].performTouchInput { longClick() }
+        phone.waitFor("1 chosen")
+        phone.size(800, 1280)
+        phone.settle()
+        phone.waitFor("1 chosen")
+        phone.press("Stop choosing")
+        phone.waitFor("Kite Season")
+        assertThat(phone.sees("Winter Line")).isFalse()
+    }
+
+    @Test
     fun `what was picked next to the library stays when the tablet is turned`() = test {
         phone.size(1280, 800)
         phone.start()
@@ -638,6 +716,126 @@ class NewScreensTest {
         phone.press("Download Lantern Street")
         phone.waitFor("Lantern Street is in your library again")
         assertThat(phone.graph.library.shelf.first().single().ready).isEqualTo(6)
+    }
+
+    @Test
+    fun `a few chapters out of the list, for a download, as read, and to remove`() = test {
+        phone.size(360, 800)
+        phone.start()
+        val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
+        val id = phone.graph.downloads.begin(offer, offer.list.chapters.take(3).mapTo(HashSet()) { it.key }, null).series
+        ready("The Lantern Courier", 3)
+        phone.tap("The Lantern Courier", first = true)
+        fun hold(name: String) {
+            phone.scrollTo(name)
+            compose.onAllNodesWithText(name)[0].performTouchInput { longClick() }
+            phone.settle()
+        }
+        hold("5")
+        phone.waitFor("1 chosen")
+        // What is before a single one, up to the last that was read.
+        phone.waitFor("Also pick 1 to 4")
+        phone.scrollTo("8")
+        compose.onAllNodesWithText("8")[0].performClick()
+        phone.waitFor("Also pick 6 to 7")
+        all("chosen")
+        phone.tap("Also pick 6 to 7")
+        phone.waitFor("4 chosen")
+        phone.tap("Download 4")
+        phone.waitFor("Downloading 4 chapters")
+        assertThat(phone.sees("4 chosen")).isFalse()
+        ready("The Lantern Courier", 7)
+        phone.graph.library.shelf.first()
+
+        // Everything that is here can go again, and be taken back.
+        hold("6")
+        phone.waitFor("Remove 1")
+        phone.shoot("chosen-here")
+        phone.tap("Remove 1")
+        phone.waitFor("Chapter 6 removed")
+        phone.tap("Undo")
+        ready("The Lantern Courier", 7)
+
+        // The last one is still seen once the buttons have come up.
+        phone.scrollTo("24")
+        compose.onAllNodesWithText("24")[0].performTouchInput { longClick() }
+        phone.waitFor("1 chosen")
+        phone.settle()
+        compose.onAllNodesWithText("24")[0].assertIsDisplayed()
+        phone.shoot("chosen-last")
+        phone.back()
+
+        // What is here goes together with what is on its way, and all of it comes back.
+        shelf.most = 0
+        phone.graph.downloads.get(id, phone.chapters("The Lantern Courier").slice(8..9))
+        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
+        hold("6")
+        phone.scrollTo("10")
+        compose.onAllNodesWithText("10")[0].performClick()
+        phone.tap("Also pick 7 to 9")
+        phone.waitFor("5 chosen")
+        assertThat(phone.sees("On this phone, 6 pages")).isTrue()
+        phone.shoot("chosen-mixed")
+        phone.tap("Remove 5")
+        phone.waitFor("5 chapters removed")
+        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.none { it.state == yomu.engine.State.WANTED } } }
+        phone.tap("Undo")
+        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
+        shelf.most = Int.MAX_VALUE
+        ready("The Lantern Courier", 9)
+
+        // Read up to there: hold the last one and take the others along.
+        hold("3")
+        phone.tap("Also pick 1 to 2")
+        phone.tap("Mark as read")
+        withTimeout(10_000) { phone.graph.library.chapters(id).first { rows -> rows.map { it.isRead } == List(24) { it < 3 } } }
+        // Back closes the choice, and not the screen.
+        hold("7")
+        phone.back()
+        assertThat(phone.sees("1 chosen")).isFalse()
+        assertThat(phone.sees("The wrong address")).isTrue()
+    }
+
+    @Test
+    fun `making room says what goes, and can be taken back`() = test {
+        phone.size(360, 800)
+        phone.start()
+        val id = download("The Lantern Courier")
+        ready("The Lantern Courier", 24)
+        phone.graph.library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier").take(6), true)
+        phone.tap("The Lantern Courier", first = true)
+        phone.press("More")
+        phone.shoot("more")
+        phone.tap("Remove from this phone")
+        phone.waitFor("Chapters 1 to 6")
+        phone.shoot("remove")
+        all("remove")
+        phone.tap("All but the next 10")
+        phone.waitFor("Chapters 1 to 6 and 17 to 24")
+        phone.shoot("remove-later")
+        phone.tap("Remove 14 chapters")
+        phone.waitFor("14 chapters removed")
+        assertThat(phone.graph.downloads.origin(id).first()!!.let { it.keep to it.ahead }).isEqualTo(Keep.NEXT to 10)
+        phone.tap("Undo")
+        withTimeout(10_000) { phone.graph.downloads.origin(id).first { it!!.keep == Keep.ALL } }
+        ready("The Lantern Courier", 24)
+
+        phone.back()
+        phone.size(1280, 800)
+        phone.press("More")
+        phone.tap("Remove from this phone")
+        phone.tap("Everything")
+        phone.waitFor("24 chapters. The comic stays in your library")
+        phone.waitFor("Remove 24 chapters")
+        // Another page is built when the tablet is turned, and the choice stays.
+        phone.size(800, 1280)
+        phone.waitFor("Remove 24 chapters")
+        phone.shoot("remove-turned")
+        phone.tap("Remove 24 chapters")
+        phone.waitFor("24 chapters removed")
+        phone.back()
+        withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.all { it.chapter.state == State.AWAY } } }
+        assertThat(phone.graph.library.chapters(id).first().count { it.isRead }).isEqualTo(6)
     }
 
     @Test
@@ -819,8 +1017,9 @@ class NewScreensTest {
         phone.shoot("series-long-all")
         // From far away there is a way back to where one was.
         phone.tap("Go to 16")
-        compose.onNode(hasTextExactly("16", "Rain on the roof")).assertIsDisplayed()
+        phone.settle(20)
         phone.shoot("series-long-back")
+        compose.onNode(hasTextExactly("16", "Rain on the roof", "On this phone, 6 pages")).assertIsDisplayed()
     }
 
     @Test

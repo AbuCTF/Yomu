@@ -1,9 +1,11 @@
 package io.github.abuctf.yomu.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,14 +77,18 @@ import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.Downloads
+import io.github.abuctf.yomu.downloads.Going
 import io.github.abuctf.yomu.downloads.HowSheet
 import io.github.abuctf.yomu.downloads.HowState
 import io.github.abuctf.yomu.downloads.Plan
+import io.github.abuctf.yomu.downloads.Removal
+import io.github.abuctf.yomu.downloads.RemoveSheet
 import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.pageWords
+import io.github.abuctf.yomu.downloads.readWords
 import io.github.abuctf.yomu.downloads.removeWithUndo
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.downloads.words
@@ -131,6 +139,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     var ask by sheet::ask
     var isStarting by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Long?>(null) }
+    // The ones that were picked out of the list, or null as long as nobody does that.
+    var picked by sheet::picked
     val now = series
     val ground = if (isBeside) ink.raised else ink.ground
     if (now == null || loaded == null) return Box(Modifier.fillMaxSize().background(ground))
@@ -149,6 +159,18 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val shown = remember(rows, prefs.newestFirst, hidden) { if (prefs.newestFirst) rows.asReversed() else rows.drop(hidden) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val some = remember(rows, picked, status) { picked?.let { Handful(rows, it) { row -> statusOf(row) != null } } }
+    BackHandler(some != null) { picked = null }
+    fun hold(row: ChapterRow) {
+        val low = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == row.chapter.id }?.let { it.offset + it.size }
+        picked = picked.orEmpty() + row.chapter.id
+        // The buttons that come up from below don't hide the very one that was held.
+        if (low != null) scope.launch {
+            repeat(2) { withFrameNanos {} }
+            val over = low - list.layoutInfo.viewportEndOffset
+            if (over > 0) list.animateScrollBy(over.toFloat())
+        }
+    }
 
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val side = LocalLayoutDirection.current
@@ -160,8 +182,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         val open = { row: ChapterRow -> onRead(row.chapter.id) }
         val more = @Composable { IconButton(Icons.more, "More", onClick = { ask = More.MORE }) }
         Column(edges) {
-            if (!isBeside) TopBar(null, onBack, Modifier.padding(top = safe.calculateTopPadding())) { more() }
-            LazyColumn(Modifier.fillMaxWidth().widthIn(max = if (isBeside) Dp.Unspecified else 840.dp), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
+            val top = if (isBeside) Modifier else Modifier.padding(top = safe.calculateTopPadding())
+            if (some != null) PickedBar(some, onFill = { picked = some.rows.mapTo(HashSet()) { it.chapter.id } + some.gap.map { it.chapter.id } }, onClose = { picked = null }, top)
+            else if (!isBeside) TopBar(null, onBack, top) { more() }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().widthIn(max = if (isBeside) Dp.Unspecified else 840.dp), list, PaddingValues(bottom = 24.dp + if (some == null || some.rows.isEmpty()) safe.calculateBottomPadding() else 0.dp)) {
                 item(key = "head") {
                     Head(graph, now, origin, rows, next, next?.let(::statusOf), wide, more.takeIf { isBeside }, onOpen = { open(it) }, onDownload = {
                         // A second tap would start it again, and take away the line with "Undo".
@@ -210,9 +234,35 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     }
                 }
                 items(shown, key = { it.chapter.id }) { row ->
-                    ChapterLine(row, isHere = row.chapter.id == next?.chapter?.id, Modifier.animateItem(), statusOf(row), origin?.sourceName.orEmpty(), onMore = { chosen = row.chapter.id }, onGet = { graph.scope.launch { graph.downloads.get(id, listOf(row.chapter)) } }, edge = edge, here = if (isBeside) Color.Transparent else ink.raised) { open(row) }
+                    ChapterLine(row, isHere = row.chapter.id == next?.chapter?.id, Modifier.animateItem(), statusOf(row), origin?.sourceName.orEmpty(), onMore = { chosen = row.chapter.id }, onGet = { graph.scope.launch { graph.downloads.get(id, listOf(row.chapter)) } }, edge = edge, here = if (isBeside) Color.Transparent else ink.raised, picked = picked?.contains(row.chapter.id), onHold = { hold(row) }) {
+                        val now = picked
+                        if (now == null) open(row) else picked = if (row.chapter.id in now) now - row.chapter.id else now + row.chapter.id
+                    }
                 }
             }
+            if (some != null) PickedButtons(
+                some, safe.calculateBottomPadding(),
+                onGet = {
+                    picked = null
+                    begin(graph, Wish(some.away.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice) { graph.downloads.begin(id, it.picked, null) }
+                },
+                onRemove = {
+                    picked = null
+                    graph.scope.launch {
+                        // What is still on its way only leaves the line.
+                        val coming = some.coming.map { it.chapter }
+                        if (coming.isNotEmpty()) graph.downloads.remove(coming)
+                        removeWithUndo(graph, some.here.map { it.chapter }, onNotice, stopped = coming)
+                    }
+                },
+                onRead = { yes ->
+                    picked = null
+                    graph.scope.launch {
+                        library.setRead(now, some.rows.filter { it.isRead != yes }.map { it.chapter }, yes)
+                        if (yes && origin != null) graph.downloads.readOn(id)
+                    }
+                },
+            )
         }
     }
 
@@ -257,10 +307,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                             )
                         }
                     }
-                    val done = downloads.filter { it.isRead && it.chapter.state != State.AWAY }
-                    if (done.isNotEmpty()) LinkRow("Remove what you have read", more = "${countWords(done.size, "chapter")}, frees ${sizeWords(done.sumOf { it.chapter.bytes })}") {
-                        ask = More.NOTHING
-                        remove(done)
+                    val here = downloads.filter { it.chapter.state != State.AWAY }
+                    if (here.isNotEmpty()) LinkRow("Remove from this phone", more = "${countWords(here.size, "chapter")}, ${sizeWords(here.sumOf { it.chapter.bytes })}") {
+                        sheet.going = null
+                        ask = More.REMOVE
                     }
                     if (rows.any { statusOf(it) != null }) LinkRow("Stop its downloads", more = "What is here stays") {
                         ask = More.NOTHING
@@ -269,6 +319,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                             onNotice(Notice("Nothing more of ${now.title} is downloaded", "Undo") { graph.scope.launch { graph.downloads.goOn(from, waiting) } })
                         }
                     }
+                }
+                LinkRow("Choose chapters", more = "Or hold one in the list") {
+                    ask = More.NOTHING
+                    picked = emptySet()
                 }
                 LinkRow("Mark all chapters as read") {
                     ask = More.NOTHING
@@ -318,6 +372,29 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 }
             }
         }
+        More.REMOVE -> RemoveSheet(rows, sheet.going, onChoose = { sheet.going = it }, onClose = { ask = More.NOTHING }, onRemove = { way ->
+            ask = More.NOTHING
+            val from = origin
+            graph.scope.launch {
+                val going = graph.downloads.removeSoon(way.rows.map { it.chapter }, comeBack = if (way.going == Going.LATER) way.rows.filter { !it.isRead }.mapTo(HashSet()) { it.chapter.id } else emptySet())
+                val waiting = try {
+                    when (way.going) {
+                        Going.READ -> emptyList()
+                        Going.LATER -> graph.downloads.stayAtMost(id, Removal.STAY)
+                        Going.EVERYTHING -> graph.downloads.stop(id)
+                    }
+                } catch (_: IOException) {
+                    emptyList() // The phone is too full to write that down. What goes makes room, and can still be taken back.
+                }
+                val after = library.origin(id).first()
+                onNotice(
+                    Notice("${countWords(way.rows.size, "chapter")} removed, ${sizeWords(way.bytes)}", "Undo", onGone = going::finish) {
+                        going.undo()
+                        graph.scope.launch { if (from != null && way.going == Going.LATER) graph.downloads.goOn(from, waiting, after) else if (waiting.isNotEmpty()) graph.downloads.getBack(id, waiting) }
+                    },
+                )
+            }
+        })
         More.DOWNLOAD -> origin?.let { from ->
             val plan = remember(rows, from, status) { Plan.of(from, rows, prefs.stayAhead, isLocal, ::statusOf) }
             HowSheet(
@@ -375,20 +452,24 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     }
 }
 
-internal enum class More { NOTHING, MORE, KEEP, DOWNLOAD }
+internal enum class More { NOTHING, MORE, KEEP, DOWNLOAD, REMOVE }
 
 /** Which sheet of a series is open, and what somebody has done in it. */
 @Stable
 class OpenSheet {
     internal var ask by mutableStateOf(More.NOTHING)
     internal var how by mutableStateOf(HowState())
-    internal val isOpen get() = ask != More.NOTHING
+    internal var picked by mutableStateOf<Set<Long>?>(null)
+    internal var going by mutableStateOf<Going?>(null)
+    internal val isOpen get() = ask != More.NOTHING || picked != null
 
-    internal fun save(): List<Any?> = listOf(ask.name) + how.save()
+    internal fun save(): List<Any?> = listOf(ask.name, picked?.toLongArray(), going?.name) + how.save()
 
     internal fun restore(from: List<Any?>) {
         ask = More.valueOf(from[0] as String)
-        how.restore(from.drop(1))
+        picked = (from[1] as LongArray?)?.toSet()
+        going = (from[2] as String?)?.let(Going::valueOf)
+        how.restore(from.drop(3))
     }
 }
 
@@ -398,6 +479,9 @@ class OpenSheets {
     private val all = HashMap<Long, OpenSheet>()
 
     fun of(series: Long): OpenSheet = all.getOrPut(series) { OpenSheet() }
+
+    /** Whoever goes to another series is done with the one before. Otherwise that one would come back when the tablet is turned. */
+    fun only(series: Long) = all.keys.retainAll { it == series }
 
     /** The series that somebody is choosing something for. */
     fun open(): Long? = all.entries.firstOrNull { it.value.isOpen }?.key
@@ -531,13 +615,16 @@ private fun Count(count: Int, label: String, fill: Color?, modifier: Modifier) {
 @Composable
 fun ChapterLine(
     row: ChapterRow, isHere: Boolean, modifier: Modifier = Modifier, waits: Status? = null, sourceName: String = "",
-    onMore: (() -> Unit)? = null, onGet: (() -> Unit)? = null, edge: Dp = 16.dp, here: Color = ink.raised, onClick: () -> Unit,
+    onMore: (() -> Unit)? = null, onGet: (() -> Unit)? = null, edge: Dp = 16.dp, here: Color = ink.raised, picked: Boolean? = null, onHold: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val chapter = row.chapter
     val color = if (row.isRead) ink.third else ink.ink
     Row(
-        modifier.fillMaxWidth().background(if (isHere) here else Color.Transparent)
-            .combinedClickable(role = Role.Button, onLongClick = onMore, onLongClickLabel = "More about this chapter".takeIf { onMore != null }, onClick = onClick)
+        modifier.fillMaxWidth().background(if (isHere || picked == true) here else Color.Transparent)
+            .then(
+                if (picked != null) Modifier.toggleable(picked, role = Role.Checkbox) { onClick() }
+                else Modifier.combinedClickable(role = Role.Button, onLongClick = onHold ?: onMore, onLongClickLabel = (if (onHold != null) "Choose this chapter" else "More about this chapter").takeIf { onHold != null || onMore != null }, onClick = onClick),
+            )
             .heightIn(min = 64.dp).padding(start = edge, end = edge - 4.dp, top = 8.dp, bottom = 8.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
@@ -545,9 +632,10 @@ fun ChapterLine(
         if (chapter.number != null) Text(chapter.number, Type.strong, color, Modifier.widthIn(min = 32.dp))
         Column(Modifier.weight(1f)) {
             Text(chapter.title ?: chapter.label(), if (row.isRead) Type.body else Type.strong, color, lines = 2)
-            val (words, wordColor) = waits?.waitWords(sourceName) ?: row.words()
+            val (words, wordColor) = waits?.waitWords(sourceName) ?: row.words(isChoosing = picked != null)
             if (words.isNotEmpty()) Text(words, Type.small, wordColor ?: if (row.isRead) ink.third else ink.second, lines = 2)
         }
+        if (picked != null) return@Row Box(Modifier.size(48.dp), Alignment.Center) { PickMark(picked) }
         val get = onGet.takeIf { chapter.state == State.AWAY && waits == null }
         val press = get ?: onMore
         val mark = if (press == null) Modifier else Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "More about this chapter".takeIf { get == null }, onClick = press)
@@ -580,17 +668,24 @@ private fun Status.waitWords(sourceName: String): Pair<String, Color?> {
     }
 }
 
+/** [isChoosing] hides the marks at the end of the line, so then the words say what is here. */
 @Composable
-private fun ChapterRow.words(): Pair<String, Color?> {
-    val place = if (isRead) "Read" else if (isStarted) "${Math.round((part ?: 0.0) * 100)}% read" else null
+private fun ChapterRow.words(isChoosing: Boolean): Pair<String, Color?> {
+    val place = readWords()
     return when (chapter.state) {
-        // The mark says that it is ready.
-        State.READY -> place.orEmpty() to null
+        State.READY -> (if (place == null) "On this phone, ${countWords(chapter.pages, "page")}" else if (isChoosing) "$place, on this phone" else place) to null
         State.NEW -> (place ?: "Checking its pages") to null
         State.FLAWED -> listOfNotNull(place, troubles().firstOrNull()).joinToString(", ") to ink.needsYou
         State.BROKEN -> (if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown") to ink.needsYou
         State.GONE -> "The file isn’t there any more" to ink.needsYou
-        State.AWAY -> listOfNotNull(place, chapter.bytes.takeIf { it > 0 }?.let(::sizeWords)).joinToString(", ").ifEmpty { "Not on this phone" } to null
+        State.AWAY -> {
+            val size = if (chapter.bytes > 0) sizeWords(chapter.bytes) else if (chapter.pages > 0) countWords(chapter.pages, "page") else null
+            when {
+                size != null -> listOfNotNull(place, "$size to download").joinToString(", ")
+                place == null -> "Not on this phone"
+                else -> if (isChoosing) "$place, not on this phone" else place
+            } to null
+        }
     }
 }
 
@@ -623,9 +718,9 @@ fun sizeWords(bytes: Long): String {
     val mb = bytes / 1_000_000.0
     return when {
         mb >= 9_950 -> "${Math.round(mb / 1000)} GB"
-        mb >= 1000 -> "%.1f GB".format(java.util.Locale.ROOT, mb / 1000)
+        mb >= 1000 -> "%.1f GB".format(java.util.Locale.ROOT, mb / 1000).replace(".0 ", " ")
         mb >= 10 -> "${Math.round(mb)} MB"
-        mb >= 0.1 -> "%.1f MB".format(java.util.Locale.ROOT, mb)
+        mb >= 0.1 -> "%.1f MB".format(java.util.Locale.ROOT, mb).replace(".0 ", " ")
         else -> "${(bytes / 1000).coerceAtLeast(1)} KB"
     }
 }
