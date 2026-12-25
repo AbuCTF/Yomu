@@ -1,6 +1,7 @@
 - **Pepper&Carrot**: 39 chapters, 363 pages, 191 MB
 - **MiniFantasyTheater**: 9 chapters, 336 pages, 105 MB
 - **Gaia**: 22 chapters, 946 pages, 333 MB
+- scarlet: **a-sky-full-of-stars-part-3 has 1 pages less now**, such as https://www.sandraandwoo.com/scarlet/wp-content/uploads/2025/04/2025-04-21-a-sky-full-of-stars-084.jpg. Maybe their creator took them away
 - **The Adventurous Scarlet Carolus**: 7 chapters, 240 pages, 130 MB
 - **Vattu**: 30 chapters, 1279 pages, 933 MB
 - **3rd Voice**: 24 chapters, 998 pages, 760 MB
