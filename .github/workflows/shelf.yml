@@ -1,4 +1,4 @@
-# Makes the list of comics that come with Yomu, on a machine of GitHub's. It writes only to this branch. No secrets are used here.
+# Makes the list of comics that come with Yomu, on a machine of GitHub's. It writes only to draft/ on this branch. No secrets are used here.
 name: shelf
 
 on:
