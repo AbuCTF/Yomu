@@ -78,6 +78,9 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     /** How many pages its list says a chapter has, if that isn't true. */
     val promised = ConcurrentHashMap<String, Int>()
 
+    /** The chapters whose pages have names and sizes in its list, as on a server with somebody's files. */
+    val named: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** The chapters whose pages somebody wanted to know, each time. */
     val lookedUp = CopyOnWriteArrayList<String>()
 
@@ -187,7 +190,10 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         trouble?.let { throw it }
         lookedUp += chapter.chapter
         val item = series[chapter.series]?.firstOrNull { it.id == chapter.chapter } ?: throw SourceException(Problem.GONE, "No longer on the server")
-        return item.pages.indices.map { PageRef(server.url("/pages/${item.id}/${it + 1}").toString()) }
+        return item.pages.mapIndexed { i, page ->
+            val url = server.url("/pages/${item.id}/${i + 1}").toString()
+            if (item.id in named) PageRef(url, name = "${i + 1}.jpg", bytes = page.size.toLong()) else PageRef(url)
+        }
     }
 
     override fun close() {
@@ -224,12 +230,15 @@ class TestHardware(val folder: File, var http: OkHttpClient = OkHttpClient()) {
     /** So much stays free, and the downloads wait below that. Only counts before the first download. */
     var spare = 0L
 
+    /** So much time has gone by that no test has waited for. */
+    @Volatile var later = 0L
+
     /** What is free on the phone. Not what is free on the computer, or no two pictures would be the same. */
     @Volatile var room = 38_000_000_000L
     val hardware by lazy { Hardware(
         net,
         object : Clock {
-            override fun running() = System.nanoTime() / 1_000_000
+            override fun running() = System.nanoTime() / 1_000_000 + later
             override fun wall() = System.currentTimeMillis()
         },
         object : Disk by FileDisk(folder.toPath()) {

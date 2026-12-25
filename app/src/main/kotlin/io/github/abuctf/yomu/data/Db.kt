@@ -146,6 +146,12 @@ data class Progress(
 /** Which chapters of a series are downloaded without asking for each of them. */
 enum class Keep { ALL, NEXT, PICKED }
 
+/** Whether the library is empty, and if so, whether the places of a backup file wait there for their comics. */
+enum class Empty { NO, YES, WAITS }
+
+/** A [Note] that is there once a backup file has brought places. */
+internal const val BROUGHT_BACK = "places are back"
+
 /** Where a series can be downloaded from. One that is only in files has none. */
 @Entity(
     indices = [Index("source", "series", unique = true)],
@@ -213,7 +219,10 @@ data class Note(@PrimaryKey val key: String, val value: String)
 
 /** A folder the user picked. Yomu looks into it again for new chapters. */
 @Entity
-data class Root(@PrimaryKey val uri: String, val name: String, val addedAt: Long)
+data class Root(@PrimaryKey val uri: String, val name: String, val addedAt: Long) {
+    /** Whether the file at this address was found by way of this folder. */
+    fun holds(place: String): Boolean = place.startsWith("$uri/document/")
+}
 
 /** A file that Yomu knows, without what is in it. */
 data class KnownFile(
@@ -246,6 +255,8 @@ data class SeriesRow(
     val mayCrop: Boolean = true,
     /** On this phone, read or not. */
     val here: Int = 0,
+    /** Those of the [broken] ones whose file isn't there. */
+    val gone: Int = 0,
 )
 
 data class ChapterRow(
@@ -273,7 +284,8 @@ interface LibraryDao {
             IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away,
             IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh,
             NOT EXISTS (SELECT 1 FROM Origin o WHERE o.seriesId = s.id AND o.licenseUrl LIKE '%-nd/%') AS mayCrop,
-            IFNULL(SUM(c.state NOT IN ('AWAY', 'GONE')), 0) AS here
+            IFNULL(SUM(c.state NOT IN ('AWAY', 'GONE')), 0) AS here,
+            IFNULL(SUM(c.state = 'GONE' AND NOT IFNULL(p.finished, 0)), 0) AS gone
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -315,6 +327,21 @@ interface LibraryDao {
 
     @Query("SELECT EXISTS (SELECT 1 FROM Series WHERE NOT hidden)")
     suspend fun hasSeries(): Boolean
+
+    /** Whether nothing is in the library, and a backup file has brought places in comics that aren't on this phone. */
+    @Query(
+        """
+        SELECT CASE WHEN EXISTS (SELECT 1 FROM Series WHERE NOT hidden) THEN 'NO'
+            WHEN EXISTS (SELECT 1 FROM Note WHERE `key` = '$BROUGHT_BACK')
+                AND EXISTS (SELECT 1 FROM Progress p WHERE NOT EXISTS (SELECT 1 FROM Series s WHERE s.`key` = p.seriesKey)) THEN 'WAITS'
+            ELSE 'YES' END
+        """,
+    )
+    fun placesWait(): Flow<Empty>
+
+    /** Also of those that were taken out. */
+    @Query("SELECT `key` FROM Series")
+    suspend fun allKeys(): List<String>
 
     @Query("SELECT * FROM Series WHERE id = :id")
     fun seriesFlow(id: Long): Flow<Series?>
@@ -428,6 +455,10 @@ interface LibraryDao {
 
     @Query("UPDATE Series SET openedAt = MAX(:at, (SELECT IFNULL(MAX(openedAt), 0) + 1 FROM Series WHERE id != :id)) WHERE id = :id")
     suspend fun openedLast(id: Long, at: Long)
+
+    /** Those that somebody has taken out, and whose files are still there. */
+    @Query("SELECT * FROM Series WHERE hidden AND EXISTS (SELECT 1 FROM Chapter c WHERE c.seriesId = Series.id AND c.kind != 'DOWNLOAD' AND c.state != 'GONE') ORDER BY title COLLATE NOCASE")
+    fun takenOut(): Flow<List<Series>>
 
     @Query("UPDATE Series SET hidden = :hidden WHERE id = :id")
     suspend fun hide(id: Long, hidden: Boolean)
@@ -568,10 +599,6 @@ interface LibraryDao {
     @Query("UPDATE Chapter SET state = :state WHERE id = :id AND place = :place")
     suspend fun mark(id: Long, place: String, state: State)
 
-    /** All files under this address. */
-    @Query("UPDATE Chapter SET state = 'GONE' WHERE substr(place, 1, length(:address)) = :address")
-    suspend fun markUnder(address: String)
-
     @Upsert
     suspend fun save(root: Root)
 
@@ -632,6 +659,10 @@ interface DownloadDao {
     /** So that the next look brings the whole list again. */
     @Query("UPDATE Origin SET marker = NULL WHERE seriesId = :seriesId")
     suspend fun forgetMarker(seriesId: Long)
+
+    /** All that the list of the look [at] this time had was asked for, and with its [marker] the next one can be cheap. Not if somebody else has looked since, or [forgetMarker] came in between. */
+    @Query("UPDATE Origin SET marker = :marker WHERE seriesId = :seriesId AND marker = '' AND lookedAt = :at")
+    suspend fun hasAsked(seriesId: Long, marker: String?, at: Long)
 
     @Query("SELECT * FROM Chapter WHERE kind = 'DOWNLOAD'")
     suspend fun chapters(): List<Chapter>

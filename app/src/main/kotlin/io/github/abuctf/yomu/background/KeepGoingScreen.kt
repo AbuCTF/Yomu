@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -106,6 +107,8 @@ fun KeepGoingScreen(graph: Graph, onNight: () -> Unit, onBack: () -> Unit) {
     var showsHow by remember { mutableStateOf(false) }
     val isBusy by remember(graph) { graph.downloads.calmStatus.map { calm -> calm?.all?.values?.any { it.canGoOn } == true }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     val touch = rememberTouch()
+    // Whoever came here by themselves has heard of it, and it doesn't have to open by itself any more.
+    LaunchedEffect(trial) { trial.shown() }
     LaunchedEffect(outcome) { if (outcome?.end == Trial.End.KEPT) touch.done() else if (outcome?.end == Trial.End.STOPPED) touch.failed() }
     LifecycleResumeEffect(Unit) {
         free = context.isFree()
@@ -190,7 +193,7 @@ fun KeepGoingScreen(graph: Graph, onNight: () -> Unit, onBack: () -> Unit) {
 private fun Page(onClose: () -> Unit, isMiddle: Boolean = false, buttons: @Composable () -> Unit, content: @Composable () -> Unit) {
     val safe = safeArea()
     val side = LocalLayoutDirection.current
-    BoxWithConstraints(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
+    BoxWithConstraints(Modifier.fillMaxSize().page().semantics { paneTitle = "Keep your downloads going" }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
         val high = maxHeight
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().edges(scroll).verticalScroll(scroll)) {

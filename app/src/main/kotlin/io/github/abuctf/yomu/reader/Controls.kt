@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -201,10 +203,11 @@ private fun Modifier.aboveBar(): Modifier = padding(bottom = lowerEdge() + BAR_R
 
 /** Leads to the place from before a jump, as long as nobody has begun to read where they landed. */
 @Composable
-internal fun BackButton(words: String, night: Night, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun BackButton(words: String, night: Night, modifier: Modifier = Modifier, onHigh: (Dp) -> Unit = {}, onClick: () -> Unit) {
+    val density = LocalDensity.current
     Box(modifier.aboveBar().besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth()) {
         // The page is behind it, and a quiet button lets it through.
-        Button("Back to $words", Modifier.clip(Shapes.round).night(night, SOME).background(light.page), kind = ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
+        Button("Back to $words", Modifier.onSizeChanged { onHigh(with(density) { it.height.toDp() }) }.clip(Shapes.round).night(night, SOME).background(light.page), kind = ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
     }
 }
 

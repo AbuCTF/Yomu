@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -68,6 +70,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import yomu.comic.Place
 import yomu.engine.Net
 import yomu.engine.Why
@@ -220,7 +223,7 @@ class YourComicsTest {
         assertThat(rows.filterNot { it.first }.map { it.second }).containsExactlyElementsIn(List(4) { listOf("Don’t download it") })
         phone.scrollTo("Stop all")
         phone.tap("Stop all")
-        phone.waitFor("5 downloads stopped")
+        phone.wasSaid("5 downloads stopped")
         assertThat(phone.chapters("Long Road").single().run { state to pages }).isEqualTo(State.READY to 2)
     }
 
@@ -251,8 +254,24 @@ class YourComicsTest {
         phone.tap("Downloads")
         phone.scrollTo("Stop all")
         phone.tap("Stop all")
-        phone.waitFor("4 downloads stopped")
+        phone.wasSaid("4 downloads stopped")
         compose.waitUntil(60_000) { !phone.sees("Stop all") && !phone.sees("Pause") }
+    }
+
+    @Test
+    fun `a test hears of a line at the bottom also when it has gone again, until the next tap`() = test {
+        source.letThrough("Salt Tower", 1, pages = 2)
+        take("Salt Tower")
+        phone.start()
+        phone.tap("Downloads")
+        phone.scrollTo("Stop all")
+        phone.tap("Stop all")
+        compose.waitUntil(60_000) { phone.hasSaid("4 downloads stopped") }
+        compose.mainClock.advanceTimeBy(12_000)
+        assertThat(phone.sees("4 downloads stopped")).isFalse()
+        phone.wasSaid("4 downloads stopped")
+        phone.tap("Library")
+        assertThat(phone.hasSaid("4 downloads stopped")).isFalse()
     }
 
     @Test
@@ -923,10 +942,12 @@ class YourComicsTest {
         context.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         graph.library.lookAgain()
         phone.tap("Library")
-        phone.waitFor("Can’t be opened")
-        phone.tap("Can’t be opened")
-        phone.waitFor("Yomu can’t look into the folder Comics anymore.")
-        assertThat(phone.sees("Pick the folder again")).isTrue()
+        phone.waitFor("Pick the folder again")
+        phone.tap("Kite Season", first = true)
+        compose.waitUntil(60_000) { !phone.sees("Discover") }
+        compose.onNodeWithText("Pick the folder again").assertIsDisplayed()
+        compose.onNodeWithText("Yomu can’t look into the folder Comics anymore.").assertIsDisplayed()
+        assertWithMessage("nothing is wrong with the file").that(phone.sees("The file isn’t there anymore")).isFalse()
         phone.settle(12)
         phone.shoot("comic-lost-folder")
         graph.library.addFolder(tree, shows = false)
@@ -942,10 +963,11 @@ class YourComicsTest {
         context.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         graph.library.lookAgain()
         phone.start()
-        phone.waitFor("Can’t be opened")
+        phone.waitFor("Pick the folder again")
         phone.settle(12)
         phone.holdDatabase {
-            phone.tap("Can’t be opened")
+            phone.tap("Kite Season", first = true)
+            assertThat(phone.sees("Discover")).isFalse()
             compose.onNodeWithText("Pick the folder again").assertIsDisplayed()
             compose.onNodeWithText("Yomu can’t look into the folder Comics anymore.").assertIsDisplayed()
             assertThat(phone.sees("Read chapter 1")).isFalse()
@@ -965,6 +987,337 @@ class YourComicsTest {
         } finally {
             TestStorage.held = null
         }
+    }
+
+    /** Somebody has deleted some of its files with another app. */
+    private suspend fun without(title: String, vararg numbers: Int, of: Int) {
+        for (i in 1..of) phone.card.putCbz("$title/$i.cbz", *numbered(samplePages("The last letter").map { it.named("$title $i") }))
+        phone.addComics()
+        graph.library.rest()
+        for (i in numbers) assertThat(phone.card.resolve("$title/$i.cbz").delete()).isTrue()
+        graph.library.lookAgain()
+        until { all -> all.any { it.broken == numbers.size } }
+    }
+
+    private fun hold(name: String) {
+        phone.scrollTo(name, part = true)
+        compose.onAllNodesWithText(name, substring = true)[0].performTouchInput { longClick() }
+        phone.settle()
+    }
+
+    /** Each comic with one chapter, in a folder that somebody has picked. */
+    private suspend fun pick(folder: String, vararg titles: String) {
+        for (title in titles) phone.card.putCbz("$folder/$title/1.cbz", *numbered(samplePages("The last letter").map { it.named(title) }))
+        graph.library.addFolder(TestStorage.tree(folder))
+        until { all -> all.none { it.unchecked > 0 } }
+        graph.library.rest()
+    }
+
+    private fun lose(folder: String) = context.contentResolver.releasePersistableUriPermission(TestStorage.tree(folder), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    /** With the usual text and the largest, on a usual phone and a small one. */
+    private fun shootBoth(name: String) {
+        phone.shoot(name)
+        phone.size(320, 640, text = 2f)
+        phone.shoot("$name-small-huge")
+        phone.size(360, 800)
+    }
+
+    private fun toFolders() {
+        compose.onNodeWithText("Files and folders").performScrollTo().performClick()
+        phone.settle()
+    }
+
+    @Test
+    fun `a chapter whose file was deleted is taken out of the list by hand, and Undo brings it back`() = test {
+        without("Kite Season", 2, of = 4)
+        phone.start()
+        phone.waitFor("1 file can’t be opened")
+        phone.tap("1 file can’t be opened")
+        phone.waitFor("The file isn’t there anymore")
+        hold("Chapter 3")
+        phone.press("More about this chapter")
+        assertWithMessage("a file that is there").that(phone.sees("Take it out of the list")).isFalse()
+        phone.closeSheet()
+        phone.back()
+        hold("Chapter 2")
+        phone.shoot("comic-gone-chosen")
+        phone.press("More about this chapter")
+        compose.onNodeWithText("Take it out of the list").assertIsDisplayed()
+        phone.shoot("comic-gone-sheet")
+        phone.film("comic-gone-leaves", listOf(0, 60, 120, 200, 300, 500, 800)) { compose.onNodeWithText("Take it out of the list").performClick() }
+        phone.waitFor("Chapter 2 is out of the list")
+        phone.shoot("comic-gone-out")
+        assertThat(phone.chapters("Kite Season").map { it.number }).containsExactly("1", "3", "4").inOrder()
+        assertThat(until { all -> all.all { it.broken == 0 } }.single().total).isEqualTo(3)
+        phone.tap("Undo")
+        until { all -> all.any { it.broken == 1 } }
+        phone.waitFor("The file isn’t there anymore")
+        assertThat(phone.chapters("Kite Season").map { it.number }).containsExactly("1", "2", "3", "4").inOrder()
+    }
+
+    @Test
+    fun `several chapters that are gone are taken out at once, and nothing unread is folded away for that`() = test {
+        without("Kite Season", 1, 3, 5, of = 8)
+        for (i in 0..3) phone.read("Kite Season", i, 5, 1.0, finished = true)
+        phone.start()
+        phone.tap("Library")
+        phone.tap("Kite Season", first = true)
+        phone.tap("Show 4 read")
+        hold("Chapter 1")
+        phone.scrollTo("Chapter 5", part = true)
+        phone.tap("Chapter 5", first = true)
+        phone.tap("Also pick 2 to 4")
+        phone.waitFor("5 chosen")
+        compose.onNodeWithText("Take out 3").assertIsDisplayed()
+        phone.shoot("comic-gone-several")
+        phone.size(320, 640, text = 2f)
+        phone.shoot("comic-gone-several-large")
+        phone.size(320, 640)
+        phone.shoot("comic-gone-several-320")
+        phone.size(360, 800)
+        phone.tapTwice("Take out 3")
+        phone.waitFor("3 chapters are out of the list")
+        assertThat(phone.chapters("Kite Season").map { it.number }).containsExactly("2", "4", "6", "7", "8").inOrder()
+        phone.waitFor("Hide 2 read")
+        phone.tap("Hide 2 read")
+        phone.waitFor("Show 2 read")
+        compose.onNodeWithText("Chapter 6").assertIsDisplayed()
+        phone.tap("Undo")
+        phone.waitFor("Show 4 read")
+        until { all -> all.any { it.total == 8 } }
+    }
+
+    @Test
+    fun `a chapter whose memory card is out stays, and says why`() = test {
+        without("Kite Season", 2, of = 3)
+        phone.start()
+        phone.tap("1 file can’t be opened")
+        hold("Chapter 2")
+        TestStorage.failing = true
+        phone.tap("Take out 1")
+        phone.waitFor("Chapter 2 stays. Its file may only be away for now, such as on a memory card that is out.")
+        phone.shoot("comic-gone-stays")
+        assertThat(phone.chapters("Kite Season")).hasSize(3)
+        // Somebody can know that better.
+        phone.tap("Take it out")
+        phone.waitFor("Chapter 2 is out of the list")
+        assertThat(phone.chapters("Kite Season").map { it.number }).containsExactly("1", "3").inOrder()
+        phone.tap("Undo")
+        until { all -> all.any { it.total == 3 } }
+    }
+
+    @Test
+    fun `the last chapter of a comic goes with it, and a comic that was taken out is put back in the settings`() = test {
+        without("Kite Season", 1, of = 1)
+        phone.card.putCbz("Salt Tower/1.cbz", *numbered(samplePages("First wind")))
+        graph.library.lookAgain()
+        until { all -> all.any { it.ready == 1 } }
+        phone.read("Salt Tower", 0, 2, 0.4)
+        phone.start()
+        phone.tap("1 file can’t be opened")
+        hold("The file isn’t there anymore")
+        phone.press("More about this chapter")
+        assertThat(phone.sees("Take it out of the list")).isFalse()
+        phone.tap("Take out of the library")
+        phone.waitFor("Kite Season is out of the library")
+
+        phone.tap("Salt Tower", first = true)
+        phone.press("More")
+        phone.waitFor("The files and your place in them stay. You can put it back in Settings")
+        phone.shoot("comic-more-own")
+        phone.size(320, 640, text = 2f)
+        compose.onNodeWithText("Take out of the library").performScrollTo()
+        phone.shoot("comic-more-own-large")
+        phone.size(360, 800)
+        phone.tap("Take out of the library")
+        phone.waitFor("Salt Tower is out of the library")
+        until { it.isEmpty() }
+
+        phone.tap("Library")
+        phone.press("Settings")
+        // Well above the line with "Undo".
+        compose.onNodeWithText("Credits and licenses").performScrollTo()
+        phone.tap("Files and folders")
+        phone.waitFor("Taken out of the library. Tap one to put it back.")
+        compose.onNodeWithText("Salt Tower").assertIsDisplayed()
+        // Nothing of it is on this phone any more.
+        assertThat(phone.sees("Kite Season")).isFalse()
+        phone.shoot("settings-taken-out")
+        phone.size(320, 640, text = 2f)
+        compose.onNodeWithText("Salt Tower").performScrollTo()
+        phone.shoot("settings-taken-out-large")
+        phone.size(360, 800)
+        phone.tap("Salt Tower")
+        phone.waitFor("Salt Tower is back in the library")
+        phone.shoot("settings-put-back")
+        assertThat(until { it.size == 1 }.single().series.title).isEqualTo("Salt Tower")
+        phone.tap("Open")
+        phone.waitFor("Continue chapter 1")
+    }
+
+    @Test
+    fun `the cross beside a folder can be taken back, and after that its comics leave the library without a word of trouble`() = test {
+        TestStorage.show(phone.card)
+        pick("Manga", "Kite Season", "Paper Tigers")
+        pick("Zines", "Orbit Club")
+        phone.start()
+        phone.press("Settings")
+        toFolders()
+        phone.shoot("folders")
+        pressTwice("Stop looking into Manga")
+        phone.settle(12)
+        compose.onNodeWithText("Undo").assertIsDisplayed()
+        compose.onNodeWithText("Comics in Manga leave the library. Their files stay where they are.").assertIsDisplayed()
+        compose.onNodeWithText("1 folder").performScrollTo().assertIsDisplayed()
+        shootBoth("folder-gone")
+        phone.tap("Undo")
+        phone.waitFor("2 folders")
+        delay(200)
+        assertThat(graph.library.shelf.first()).hasSize(3)
+
+        // The other folder is looked through for it, which can take a while.
+        toFolders()
+        TestStorage.held = "root/Zines"
+        try {
+            phone.press("Stop looking into Manga")
+            phone.back()
+            phone.waitFor("Kite Season")
+            compose.mainClock.advanceTimeBy(12_000)
+            compose.waitUntil(60_000) { !phone.sees("Undo") }
+            delay(200)
+            phone.settle()
+            assertThat(phone.sees("Kite Season")).isTrue()
+            TestStorage.held = null
+            compose.waitUntil(60_000) {
+                assertThat(phone.sees("an’t be opened") || phone.sees("can’t look into")).isFalse()
+                !phone.sees("Kite Season")
+            }
+        } finally {
+            TestStorage.held = null
+        }
+        phone.settle(12)
+        assertThat(until { it.size == 1 }.single().series.title).isEqualTo("Orbit Club")
+        assertThat(phone.sees("an’t be opened")).isFalse()
+        phone.shoot("folder-gone-library")
+    }
+
+    @Test
+    fun `a folder that Android doesn't show any more is one line in the library, and none of its comics is called broken`() = test {
+        TestStorage.show(phone.card)
+        File(phone.card, "Zines/Torn Pages").mkdirs()
+        File(phone.card, "Zines/Torn Pages/1.cbz").writeBytes(ByteArray(3000))
+        pick("Zines", "Orbit Club")
+        pick("Manga", "Kite Season", "Paper Tigers")
+        phone.read("Kite Season", 0, 1, 0.3)
+        phone.start()
+        phone.waitFor("1 file can’t be opened")
+        lose("Manga")
+        graph.library.lookAgain()
+        phone.waitFor("Yomu can’t look into the folder Manga anymore.")
+        phone.settle(12)
+        // The comic at the top is in it, so its button does that, and nothing says it twice.
+        compose.onNodeWithText("Pick the folder again").assertIsDisplayed()
+        assertThat(phone.sees("Pick it again") || phone.sees("Continue")).isFalse()
+        assertWithMessage("only the one that is broken").that(phone.sees("1 file can’t be opened")).isTrue()
+        shootBoth("library-lost-folder")
+        phone.scrollTo("Kite Season")
+        phone.shoot("library-lost-folder-below")
+        assertWithMessage("a comic of the lost folder").that(phone.sees("Can’t be opened")).isFalse()
+        phone.scrollTo("Torn Pages")
+        phone.settle(12)
+        phone.shoot("library-lost-folder-end")
+        assertWithMessage("the one that is broken").that(phone.sees("Can’t be opened")).isTrue()
+        phone.scrollTo("Paper Tigers")
+        phone.tap("Paper Tigers")
+        phone.waitFor("Pick the folder again")
+        phone.settle(12)
+        shootBoth("comic-lost-folder")
+        phone.back()
+
+        // Until all of it was looked through its own line says so, and only that one.
+        TestStorage.held = "root/Manga"
+        try {
+            val adding = launch(Dispatchers.Default) { graph.library.addFolder(TestStorage.tree("Manga"), shows = false) }
+            phone.waitFor("Looking through the folder")
+            phone.settle(12)
+            assertThat(phone.sees("Looking through “Manga”")).isFalse()
+            compose.onNodeWithText("Looking through the folder", substring = true).performScrollTo().assertIsDisplayed()
+            phone.shoot("library-lost-folder-again")
+            TestStorage.held = null
+            compose.waitUntil(60_000) {
+                assertThat(phone.sees("Yomu can’t look into")).isFalse()
+                !phone.sees("Pick it again")
+            }
+            adding.join()
+        } finally {
+            TestStorage.held = null
+        }
+        until { all -> all.count { it.ready == 1 } == 3 }
+        phone.waitFor("1 file can’t be opened")
+    }
+
+    @Test
+    fun `whoever picks a folder hears how many of its files Yomu can't read, for long enough to read it`() = test {
+        TestStorage.show(phone.card)
+        fun put(name: String) = phone.card.putCbz("$name/1.cbz", *numbered(samplePages("The last letter").map { it.named(name) }))
+        listOf("Zines/Orbit Club", "Manga/Kite Season", "Manga/Paper Tigers").forEach(::put)
+        for (name in listOf("Zines/Orbit Club/2.cbr", "Manga/Kite Season/2.cbr", "Manga/Kite Season/3.cbr", "Manga/Paper Tigers/2.cb7")) File(phone.card, name).writeBytes(ByteArray(100))
+        fun pickOnScreen(folder: String) {
+            phone.tap("Pick a folder")
+            phone.ask { shadowOf(it).run { receiveResult(nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(TestStorage.tree(folder))) } }
+        }
+        phone.startInLibrary()
+        phone.tap("Add your own comics")
+        pickOnScreen("Zines")
+        phone.waitFor("Yomu can’t read 1 other")
+        phone.settle(12)
+        compose.onNodeWithText("Orbit Club, 1 new chapter. Yomu can’t read 1 other, a CBR or the like. Save it as CBZ first.").assertIsDisplayed()
+        shootBoth("library-left-out-one")
+
+        // Or the line would lie above the row that is tapped.
+        compose.mainClock.advanceTimeBy(12_000)
+        compose.waitUntil(60_000) { !phone.sees("Yomu can’t read") }
+        phone.press("Settings")
+        toFolders()
+        pickOnScreen("Manga")
+        phone.waitFor("Yomu can’t read 3 others")
+        phone.settle(12)
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.onNodeWithText("2 series, 2 new chapters. Yomu can’t read 3 others, CBR or the like. Save them as CBZ first.").assertIsDisplayed()
+        shootBoth("folders-left-out")
+    }
+
+    @Test
+    fun `an empty library says that the places are back and what they wait for`() = test {
+        for (title in listOf("Kite Season", "Paper Tigers")) phone.card.putCbz("$title/1.cbz", *numbered(samplePages("The last letter").map { it.named(title) }))
+        phone.addComics()
+        phone.read("Kite Season", 0, 1, 0.3)
+        val file = graph.backup.make().bytes
+        val card = phone.card
+        phone.close()
+        compose.waitForIdle()
+
+        phone = Phone(compose, temporary.newFolder("other", "Comics"), source)
+        phone.size(360, 800)
+        phone.startInLibrary()
+        phone.waitFor("Whatever you read or download stays here.")
+        graph.backup.bringBack(file.inputStream())
+        phone.waitFor("Your places are back. Add your own comics, and they go on where you stopped.")
+        phone.settle(12)
+        compose.onNodeWithText("Your places are back. Add your own comics, and they go on where you stopped.").assertIsDisplayed()
+        compose.onNodeWithText("Add your own comics").assertIsDisplayed()
+        shootBoth("library-places-back")
+        phone.tap("Discover")
+        phone.whileBusy {
+            phone.tap("Library")
+            assertThat(phone.sees("Your places are back.")).isTrue()
+        }
+        graph.library.addFolder(TestStorage.show(card))
+        until { all -> all.size == 2 && all.all { it.ready == 1 } }
+        phone.waitFor("Continue")
+        assertThat(phone.progress("Kite Season", 0)!!.page).isEqualTo(1)
+        assertThat(phone.sees("Your places are back")).isFalse()
     }
 
     @Test

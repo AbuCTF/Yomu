@@ -54,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -82,10 +84,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.R
-import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Damage
 import io.github.abuctf.yomu.data.Library
+import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.Sort
 import io.github.abuctf.yomu.data.State
@@ -95,6 +97,7 @@ import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.dayWords
+import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.readWords
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
@@ -175,7 +178,7 @@ internal fun nowOf(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>, isOnlin
     fun SeriesRow.isHere() = nexts.getValue(series.id).chapter.state.let { it != State.AWAY && it != State.GONE }
     fun best(rows: List<SeriesRow>) = rows.firstOrNull { isOnline || it.isHere() }
     val read = some.filter { it.series.openedAt > 0 }.sortedByDescending { it.series.openedAt }
-    val new = some.filter { it.series.openedAt == 0L }.sortedByDescending { it.series.addedAt }
+    val new = some.filter { it.series.openedAt == 0L }.sortedWith(Sort.ADDED.order())
     val row = best(read) ?: best(new) ?: read.firstOrNull() ?: new.firstOrNull() ?: return null
     return Now(row, nexts.getValue(row.series.id), read.firstOrNull()?.takeIf { it !== row })
 }
@@ -221,6 +224,7 @@ private fun rememberOnline(): Boolean {
 fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val loaded by graph.known.library.collectAsStateWithLifecycle()
+    val folders by graph.known.lost.collectAsStateWithLifecycle()
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var ask by remember { mutableStateOf(Ask.NOTHING) }
@@ -235,6 +239,8 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
         AddSheet(add, onServer, isOpen = ask == Ask.ADD) { ask = Ask.NOTHING }
         return
     }
+    // Before that is known, nobody can say what is wrong with a file that isn't there.
+    val lost = folders ?: return Box(Modifier.fillMaxSize().page())
 
     val context = LocalContext.current
     val first = remember { Top(context.isOnline()) }
@@ -254,12 +260,14 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     val isLarge = (isFew || hasLargeText) && LocalWindowInfo.current.containerDpSize.width < 600.dp
     // Where the title begins. When it gets near to the clock, the page comes in behind that.
     val titleTop = remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().page().readsThat(library)) {
+    // The folder that the chapter at the top is in, if Yomu can't look into it.
+    val away = now?.next?.chapter?.takeIf { it.state == State.GONE }?.let { one -> lost.firstOrNull { it.holds(one.place) } }
+    Box(Modifier.fillMaxSize().page().semantics { paneTitle = "Library" }.readsThat(library)) {
         LazyVerticalGrid(across, Modifier.fillMaxSize().edges(list), list, PaddingValues(start = start, end = end, bottom = listEnd()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "top", span = { GridItemSpan(maxLineSpan) }, contentType = "top") {
                 Column(Modifier.outdent(start, end)) {
                     Box {
-                        key(now?.row?.series?.id) { if (now != null) Continue(graph, now, isFew, top, titleTop, onSeries, onRead, onDownloads, onNotice) else AllRead(graph, lastOpened, isFew, top, titleTop, onSeries, onDiscover) }
+                        key(now?.row?.series?.id) { if (now != null) Continue(graph, now, away, isFew, top, titleTop, onSeries, onRead, onDownloads, onNotice) else AllRead(graph, lastOpened, isFew, top, titleTop, onSeries, onDiscover) }
                         Row(Modifier.fillMaxWidth().padding(start = start, end = end, top = top + 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
                             RoundButton(Icons.search, "Search", onPicture = true, onClick = onSearch)
                             RoundButton(Icons.gear, "Settings", onPicture = true, onClick = onSettings)
@@ -288,13 +296,13 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                             IconButton(Icons.sort, "Sort", Modifier.padding(end = end - 12.5.dp)) { ask = Ask.SORT }
                         }
                     }
-                    Files(graph, shelf, Modifier.padding(start = start, end = end), onSeries)
+                    Files(graph, shelf, lost, away, Modifier.padding(start = start, end = end), onSeries, onNotice)
                     DamageRow(graph, Modifier.padding(start = start, end = end, bottom = 16.dp))
                     BackRow(graph, Modifier.padding(start = start, end = end, bottom = 16.dp))
                 }
             }
             items(shown, key = { it.series.id }, contentType = { "comic" }) { row ->
-                SeriesCell(graph, row, nexts[row.series.id], isLarge, Modifier.animateItem().padding(bottom = 20.dp)) { onSeries(row.series.id) }
+                SeriesCell(graph, row, nexts[row.series.id], isLarge, lost.isNotEmpty(), Modifier.animateItem().padding(bottom = 20.dp)) { onSeries(row.series.id) }
             }
             if (shelf.size == 1) item(key = "free", span = { GridItemSpan(maxLineSpan) }) { FreeRow(graph, start, end, onComic) }
             if (shown.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) { Text(filter.none, color = light.soft, modifier = Modifier.padding(vertical = 16.dp)) }
@@ -400,10 +408,14 @@ private fun Modifier.readsThat(library: Library): Modifier = pointerInput(librar
     }
 }
 
-/** How the files on this phone get on: they are looked for, then looked at, and what can't be opened stays until somebody has seen to it. */
+/** How the files on this phone get on: they are looked for, then looked at, and what can't be opened stays until somebody has seen to it. Of a folder that is [lost] nothing is broken, it only has to be picked again. The button at the top does that for the one that is [above]. */
 @Composable
-private fun Files(graph: Graph, shelf: List<SeriesRow>, modifier: Modifier, onSeries: (Long) -> Unit) {
-    folderWords(graph.library)?.let { Text(it, Type.small, light.soft, modifier.padding(bottom = 16.dp)) }
+private fun Files(graph: Graph, shelf: List<SeriesRow>, lost: List<Root>, above: Root?, modifier: Modifier, onSeries: (Long) -> Unit, onNotice: (Notice) -> Unit) {
+    val picked by graph.library.picked.collectAsStateWithLifecycle()
+    val missed = if (shelf.any { it.gone > 0 }) lost else emptyList()
+    for (root in missed) if (root != above) key(root.uri) { LostFolder(graph, root, onNotice, modifier.padding(bottom = 16.dp)) }
+    // Its own row says that already.
+    if (missed.none { it.name == picked.firstOrNull() }) folderWords(graph.library)?.let { Text(it, Type.small, light.soft, modifier.padding(bottom = 16.dp)) }
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
     var all by rememberSaveable { mutableIntStateOf(0) }
     var isLong by remember { mutableStateOf(false) }
@@ -419,20 +431,21 @@ private fun Files(graph: Graph, shelf: List<SeriesRow>, modifier: Modifier, onSe
         val at = rememberProgress(all, (all - unchecked) / all.toFloat())
         PlaceLine({ at.value }, Modifier.padding(top = 8.dp))
     }
-    val broken = shelf.filter { it.broken > 0 }
+    fun SeriesRow.broken() = if (lost.isEmpty()) broken else broken - gone
+    val broken = shelf.filter { it.broken() > 0 }
     var shows by remember { mutableStateOf(false) }
     if (broken.isNotEmpty()) Row(
         modifier.padding(bottom = 12.dp).clip(Shapes.lowCard).clickable(role = Role.Button, onClickLabel = "Show them") { if (broken.size == 1) onSeries(broken.first().series.id) else shows = true }.heightIn(min = 48.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         NeedsYouMark(Modifier.size(20.dp), null)
-        Text("${countWords(broken.sumOf { it.broken }, "file")} can’t be opened", Type.small, modifier = Modifier.weight(1f, fill = false))
+        Text("${countWords(broken.sumOf { it.broken() }, "file")} can’t be opened", Type.small, modifier = Modifier.weight(1f, fill = false))
         Icon(Icons.right, size = 18.dp)
     }
     Sheet(broken.takeIf { shows && it.isNotEmpty() }, onGone = { shows = false }) { some ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Heading("These need you", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-            for (row in some) LinkRow(row.series.title, more = "${countWords(row.broken, "file")} can’t be opened") {
+            for (row in some) LinkRow(row.series.title, more = "${countWords(row.broken(), "file")} can’t be opened") {
                 shows = false
                 onSeries(row.series.id)
             }
@@ -481,21 +494,21 @@ internal fun TellingRow(words: String, modifier: Modifier, action: String? = nul
     }
 }
 
-/** What can be read of a comic right now, without internet. */
-internal fun SeriesRow.words(): String = when {
+/** What can be read of a comic right now, without internet. If a folder [isLost], that is said above all covers, and not once more for each comic. */
+internal fun SeriesRow.words(isLost: Boolean = false): String = when {
     isAllRead -> if (here == 0) "Not on this phone" else "$here on this phone"
     // It would count up by itself otherwise.
     unchecked > 0 -> countWords(total, "chapter")
     ready > 0 -> "$ready ready to read"
     flawed > 0 -> "Pages missing"
-    broken > 0 && away == 0 -> "Can’t be opened"
+    broken > 0 && away == 0 -> if (isLost && broken == gone) countWords(total, "chapter") else "Can’t be opened"
     total > 0 -> "Not on this phone"
     else -> "No chapters"
 }
 
-/** The chapter that somebody is in, on the page where they stopped. All below is lit by it. */
+/** The chapter that somebody is in, on the page where they stopped. All below is lit by it. If its folder is [away], there is nothing to read before that was picked again. */
 @Composable
-private fun Continue(graph: Graph, now: Now, isFew: Boolean, top: Dp, titleTop: MutableIntState, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
+private fun Continue(graph: Graph, now: Now, away: Root?, isFew: Boolean, top: Dp, titleTop: MutableIntState, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
     val (series, chapter) = now.row.series to now.next.chapter
     val found = graph.library.covers.found(series, now.row.mayCrop)
     // The comic is named once: large where its picture would be, below the title of its chapter, or in place of that.
@@ -510,22 +523,34 @@ private fun Continue(graph: Graph, now: Now, isFew: Boolean, top: Dp, titleTop: 
     }.let { listOfNotNull(it, now.row.lastWords() ?: now.next.readWords()?.replaceFirstChar { it.lowercase() }).joinToString(", ").ifEmpty { null } }
     Front(found, series.title, title, small, isFew, top, titleTop, onTitle = { onSeries(series.id) }) {
         val isOn = now.next.isStarted || now.row.read > 0
-        if (chapter.state != State.AWAY || rememberOnline()) Button(if (isOn) "Continue" else "Read ${chapter.lowLabel()}", Modifier.wide(), Icons.play) { onRead(series.id, chapter.id) }
-        else GetItLater(graph, series.id, chapter, onDownloads, onNotice)
+        val read = @Composable { words: String? -> Button(words ?: if (isOn) "Continue" else "Read ${chapter.lowLabel()}", Modifier.wide(), Icons.play) { onRead(series.id, chapter.id) } }
+        if (away != null) PickAgain(graph, away, onNotice) else if (chapter.state != State.AWAY || rememberOnline()) read(null) else GetItLater(graph, now.next, onDownloads, onNotice, read)
         now.waits?.let { Text("${it.series.title} goes on when you’re online", Type.small, light.soft, Modifier.padding(top = 8.dp), align = TextAlign.Center) }
     }
 }
 
-/** The chapter isn't here and there is no internet, so the button says what it can do instead of opening an empty page. */
+/** The chapter isn't here and there is no internet, so the button says what it can do instead of opening an empty page. If there is something to read after all, that is the button to [read], with other words if it needs them. */
 @Composable
-private fun GetItLater(graph: Graph, seriesId: Long, chapter: Chapter, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
-    val downloads = graph.downloads
-    val waits by remember(chapter.id) { downloads.progress(chapter) }.collectAsStateWithLifecycle(null)
-    if (waits?.state == yomu.engine.State.WANTED) Button("Waiting for internet", Modifier.wide(), kind = ButtonKind.QUIET, onClick = onDownloads)
-    else Button("Get it when I’m online", Modifier.wide(), Icons.download) {
-        graph.scope.launch {
-            downloads.get(seriesId, listOf(chapter))
-            onNotice(Notice("Waiting for internet with 1 chapter", "Undo") { graph.scope.launch { downloads.remove(listOf(chapter)) } })
+private fun GetItLater(graph: Graph, next: ChapterRow, onDownloads: () -> Unit, onNotice: (Notice) -> Unit, read: @Composable (String?) -> Unit) {
+    val (downloads, chapter) = graph.downloads to next.chapter
+    // Right after the start nobody knows yet what is here of it.
+    val all = downloads.calmStatus.collectAsStateWithLifecycle().value?.all
+    // So the place is as high as the button that comes, also with large text.
+        ?: return Box(Modifier.alpha(0f).clearAndSetSemantics {}) { Button("Get it when I’m online", Modifier.wide(), Icons.download) {} }
+    if (!downloads.needsInternet(chapter)) return read(null)
+    val step = nextStep(chapter, next.isStarted, all[chapter.download]?.takeIf { it.state == yomu.engine.State.WANTED }, isOffline = true)
+    when (step.does) {
+        Does.READ -> read(step.words)
+        Does.WAIT -> Button(step.words, Modifier.wide(), kind = ButtonKind.QUIET, onClick = onDownloads)
+        Does.GET -> Button(step.words, Modifier.wide(), Icons.download) {
+            graph.scope.launch {
+                downloads.get(chapter.seriesId, listOf(chapter))
+                graph.background.tellOf(chapter.id, true)
+                onNotice(Notice("Waiting for internet with 1 chapter", "Undo") {
+                    graph.background.tellOf(chapter.id, false)
+                    graph.scope.launch { downloads.remove(listOf(chapter)) }
+                })
+            }
         }
     }
 }
@@ -647,10 +672,10 @@ private fun Front(found: Found?, name: String, title: String, small: String?, is
 private val TITLES = listOf(72, 60, 56, 46, 40, 36, 30)
 
 @Composable
-private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge: Boolean, isLost: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val covers = graph.library.covers
     val picture = covers.picture(covers.cover(row.series.id), row.series.cover)
-    val spoken = listOfNotNull(row.series.title, next?.chapter?.lowLabel() ?: "all read".takeIf { row.isAllRead }, row.words().ifEmpty { null }, if (row.fresh > 0) "${row.fresh} new" else null).joinToString(", ")
+    val spoken = listOfNotNull(row.series.title, next?.chapter?.lowLabel() ?: "all read".takeIf { row.isAllRead }, row.words(isLost).ifEmpty { null }, if (row.fresh > 0) "${row.fresh} new" else null).joinToString(", ")
     Column(modifier.clip(Shapes.cover).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = spoken }, Arrangement.spacedBy(8.dp)) {
         val new = @Composable { place: Modifier -> if (row.fresh > 0) Box(place.heightIn(min = 26.dp).background(light.text, Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text("${row.fresh} new", Type.chip, light.onWhite, lines = 1) } }
         Box(Modifier.fillMaxWidth().aspectRatio(2 / 3f).grows(row.series.title, if (row.mayCrop || picture == null) 12.dp else 0.dp, cover = true, comic = row.series.light)) {
@@ -665,8 +690,8 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge:
             val style = if (isLarge) Type.small else Type.tiny
             (next?.chapter?.label() ?: "All read".takeIf { row.isAllRead })?.let { Text(it, style, light.soft, lines = 2) }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (row.ready == 0 && row.unchecked == 0 && row.flawed + row.broken > 0) NeedsYouMark(Modifier.size(16.dp), null)
-                Text(row.words(), style, light.soft, lines = 2)
+                if (row.ready == 0 && row.unchecked == 0 && row.flawed + row.broken - (if (isLost) row.gone else 0) > 0) NeedsYouMark(Modifier.size(16.dp), null)
+                Text(row.words(isLost), style, light.soft, lines = 2)
             }
         }
     }
@@ -675,6 +700,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge:
 /** Before the first comic is in it: something to look at, and the ways to begin. */
 @Composable
 private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onNotice: (Notice) -> Unit) {
+    val waits = graph.known.placesWait.collectAsStateWithLifecycle().value ?: return Box(Modifier.fillMaxSize().page())
     LitBy(ComicLight.PEPPER_AND_CARROT)
     val backup = rememberBackup(graph, onNotice)
     val damage by graph.keeper.damage.collectAsStateWithLifecycle()
@@ -692,7 +718,7 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
     // Its comics come a moment after the folder was looked through. Until then nobody reads that nothing is here.
     var last by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(folder) { if (folder != null) last = folder else if (graph.library.isEmpty()) last = null }
-    Box(Modifier.fillMaxSize().page().readsThat(graph.library)) {
+    Box(Modifier.fillMaxSize().page().semantics { paneTitle = "Library" }.readsThat(graph.library)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp + safe.calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().heightIn(min = high), Alignment.BottomCenter) {
                 Box(Modifier.matchParentSize(), Alignment.TopCenter) {
@@ -701,7 +727,7 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
                 }
                 Column(Modifier.padding(start = EDGE, end = EDGE, top = top + 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     BigText("Nothing here yet", Modifier.widthIn(max = 240.dp).onSizeChanged { titleHeight = it.height }, TITLES.filter { it <= if (isLying()) 46 else 60 }, line = 0.9f)
-                    Text(folder ?: last ?: damage?.words() ?: "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 8.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
+                    Text(folder ?: last ?: damage?.words() ?: if (waits) "Your places are back. Add your own comics, and they go on where you stopped." else "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 8.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
                 }
             }
             Column(Modifier.padding(start = EDGE, end = EDGE, top = 20.dp), Arrangement.spacedBy(8.dp)) {

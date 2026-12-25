@@ -53,10 +53,13 @@ class Usual(val chapter: Long, val page: Long) {
     }
 }
 
-/** What stands below the name of a chapter: which one it is, and what is with it. In a list that is [isPlain] its number stands beside it already. [waitsFor] is better than what only the name of a source can say about it. */
-internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false, waitsFor: String? = null): String {
+/**
+ * What stands below the name of a chapter: which one it is, and what is with it. In a list that is [isPlain] its number stands beside it already. [waitsFor] is better than what only the name of a source can say about it.
+ * One that [isLost] is in a folder that Yomu can't look into. That is said once for all of them, and nothing is wrong with its file.
+ */
+internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false, waitsFor: String? = null, isLost: Boolean = false): String {
     val chapter = row.chapter
-    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual), waitsFor) else stateWords(row, sizeWords(chapter, usual), isPlain)
+    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual), waitsFor) else stateWords(row, sizeWords(chapter, usual), isPlain, isLost)
     // Without a title its number is the name already.
     if (isPlain && chapter.number ?: chapter.volume != null || chapter.title == null || chapter.number == null && chapter.volume == null) return words
     return "${chapter.label()}, ${words.low(sourceName)}"
@@ -70,7 +73,7 @@ private fun sizeWords(chapter: Chapter, usual: Usual): String? = when {
     else -> null
 }
 
-private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean): String {
+private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean, isLost: Boolean): String {
     val chapter = row.chapter
     val place = row.readWords()
     return when (chapter.state) {
@@ -78,7 +81,7 @@ private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean): String
         State.NEW -> place ?: "Checking its pages"
         State.FLAWED -> listOfNotNull(place, chapter.troubles().firstOrNull()).joinToString(", ")
         State.BROKEN -> if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown"
-        State.GONE -> "The file isn’t there anymore"
+        State.GONE -> if (!isLost) "The file isn’t there anymore" else place ?: if (chapter.pages > 0) countWords(chapter.pages, "page") else size ?: "Can’t be read right now"
         State.AWAY -> {
             // With nothing in front of it, a size alone could be anything.
             val more = if (isPlain && place == null && size != null && !size.endsWith("pages") && !size.endsWith("page")) "$size to download" else size

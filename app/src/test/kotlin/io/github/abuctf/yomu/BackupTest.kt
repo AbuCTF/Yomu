@@ -17,6 +17,7 @@ import io.github.abuctf.yomu.data.Keeper
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Parting
 import io.github.abuctf.yomu.data.Prefs
+import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.Settings
 import io.github.abuctf.yomu.data.State
@@ -104,6 +105,34 @@ class BackupTest {
     }
 
     @Test
+    fun `places whose comics aren't on this phone say what they wait for`() = test {
+        val old = phone()
+        old.read("The Lantern Courier", 1, 2)
+        old.read("Kite Season", 0, 3)
+        val file = old.file()
+
+        val empty = Graph(context, Db.inMemory(context).also { opened += it }, scope, graphicsMemory = false)
+        assertThat(empty.library.placesWait.first()).isFalse()
+        // The library itself says it there, for as long as it is empty.
+        assertThat(empty.backup.bringBack(file.inputStream()).words()).isEqualTo("Your settings are back, and your place in 2 chapters")
+        assertThat(empty.library.placesWait.first()).isTrue()
+        empty.library.addFolder(TestStorage.tree("Salt Tower"))
+        withTimeout(60_000) { empty.library.placesWait.first { !it } }
+
+        val other = Graph(context, Db.inMemory(context).also { opened += it }, scope, graphicsMemory = false)
+        other.library.addFolder(TestStorage.tree("Salt Tower"))
+        assertThat(other.backup.bringBack(file.inputStream()).words()).isEqualTo("Your settings are back, and your place in 2 chapters. Add your own comics too, and they go on where you stopped")
+        // Who takes something out has it no longer in the library, but nothing waits for it.
+        other.library.remove(other.library.shelf.first().single().series.id)
+        old.library.shelf.first().forEach { old.library.remove(it.series.id) }
+        assertThat(old.library.placesWait.first()).isFalse()
+        // A comic can leave its place behind without any backup, such as after "Undo".
+        opened.first().library().save(Progress("never here", "1", 1, 0.0, 0.2, false, 5))
+        assertThat(old.library.placesWait.first()).isFalse()
+        listOf(empty, other).forEach { it.library.rest() }
+    }
+
+    @Test
     fun `what was read later on this phone stays`() = test {
         val phone = phone()
         phone.read("Kite Season", 0, 2)
@@ -186,6 +215,26 @@ class BackupTest {
         assertThat(new.here("Salt Tower")).containsExactly(true, true, false, false, false).inOrder()
         withTimeout(60_000) { new.library.waiting.first { it == null } }
         assertWithMessage("a second time changes nothing").that((new.backup.bringBack(file.inputStream()) as Backup.Result.Done).comics).isEmpty()
+    }
+
+    @Test
+    fun `nobody is asked for files of comics that are only on their way back`() = test {
+        source.put("Salt Tower", *List(2) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(2).map { it.named("Salt Tower $i") } }.toTypedArray())
+        val old = other("old")
+        old.take("Salt Tower", Keep.ALL)
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 2 } }
+        old.library.setRead(old.series("Salt Tower"), old.library.chapters(old.series("Salt Tower").id).first().take(1).map { it.chapter }, read = true)
+        val file = old.file()
+
+        val new = other("new")
+        val said = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val listening = scope.launch { new.library.placesWait.collect { said += it } }
+        withTimeout(60_000) { while (said.isEmpty()) delay(10) }
+        val result = new.backup.bringBack(file.inputStream()) as Backup.Result.Done
+        assertThat(result.newer to result.wait).isEqualTo(1 to false)
+        delay(1000)
+        listening.cancel()
+        assertThat(said).doesNotContain(true)
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
@@ -14,6 +15,7 @@ import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Note
+import io.github.abuctf.yomu.data.PageNote
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.State
@@ -24,6 +26,7 @@ import io.github.abuctf.yomu.downloads.Offer
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.downloadAt
 import io.github.abuctf.yomu.downloads.listing
+import io.github.abuctf.yomu.downloads.netOf
 import io.github.abuctf.yomu.downloads.place
 import io.github.abuctf.yomu.downloads.weave
 import io.github.abuctf.yomu.look.ComicLight
@@ -35,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -45,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -52,6 +57,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import yomu.comic.ImageSize
 import yomu.comic.Place
 import yomu.comic.Shape
 import yomu.comic.Slot
@@ -780,6 +788,56 @@ class DownloadsTest {
     }
 
     @Test
+    fun `a yes to mobile data outlasts a tunnel, but not a flight`() = test {
+        start()
+        val (mobile, nothing) = Net(online = true, metered = true, wifi = false) to Net(online = false, wifi = false)
+        suspend fun away(minutes: Int) {
+            for (net in listOf(nothing, mobile)) {
+                phone.net.value = net
+                delay(100)
+                if (net == nothing) phone.later += minutes * 60_000L
+            }
+        }
+        phone.net.value = mobile
+        delay(100)
+        downloads.mobileOnce.value = true
+        repeat(3) { away(minutes = 4) }
+        assertThat(downloads.mobileOnce.value).isTrue()
+        away(minutes = 11)
+        assertThat(downloads.mobileOnce.value).isFalse()
+    }
+
+    @Test
+    fun `a VPN is a tunnel, and over Wi-Fi it is Wi-Fi as well`() {
+        fun net(vararg ways: Int) = netOf(ShadowNetworkCapabilities.newInstance().also { now -> ways.forEach { shadowOf(now).addTransportType(it) } })
+        assertThat(net(NetworkCapabilities.TRANSPORT_CELLULAR).run { tunnel to leadsHome }).isEqualTo(false to false)
+        assertThat(net(NetworkCapabilities.TRANSPORT_CELLULAR, NetworkCapabilities.TRANSPORT_VPN).run { tunnel to leadsHome }).isEqualTo(true to true)
+        assertThat(net(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_VPN).run { tunnel to leadsHome }).isEqualTo(true to false)
+    }
+
+    @Test
+    fun `new chapters of a server at home are found through a tunnel too`() = test {
+        val home = TestSource("home", "My server", local = true)
+        try {
+            start(more = listOf(home))
+            home.put("Salt Tower", *chapters(1))
+            val id = downloads.take(downloads.look(home.search("salt").items.single()), Keep.ALL, newToo = false)
+            allReady(id)
+            home.put("Salt Tower", *chapters(2))
+            phone.net.value = Net(online = true, metered = true, wifi = false)
+            withTimeout(60_000) { downloads.connection.first { !it.wifi } }
+            runCatching { downloads.lookForNew(rightNow = true) }
+            assertThat(rows(id)).hasSize(1)
+            phone.net.value = Net(online = true, metered = true, wifi = false, tunnel = true)
+            withTimeout(60_000) { downloads.connection.first { it.tunnel } }
+            downloads.lookForNew(rightNow = true)
+            assertThat(rows(id)).hasSize(2)
+        } finally {
+            home.close()
+        }
+    }
+
+    @Test
     fun `nothing is cut out of the large picture of a comic that may not be changed`() = test {
         source.licenseUrl = "https://creativecommons.org/licenses/by-nd/4.0/"
         start(free = moss("CC BY-ND 4.0"))
@@ -1185,6 +1243,69 @@ class DownloadsTest {
     }
 
     @Test
+    fun `a second look at a chapter that was read on another phone doesn't make its pages new again when they come here`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        db.library().save(Progress(series.key, before.chapter.key, 8, 0.7, 1.0, finished = true, at = 1))
+        library.keepPlace(series, before.chapter, 1, 0.5, 0.5, finished = false)
+        library.keepPlace(series, before.chapter, 2, 0.6, 1.0, finished = true)
+        assertThat(rows(id).single().run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(8, 0.7, 1.0, true))
+        assertWithMessage("it was read just now").that(rows(id).single().readAt).isGreaterThan(1)
+        fill(9)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 9)
+        assertThat(listOf(after.page, after.part, after.isRead)).isEqualTo(listOf(8, 1.0, true))
+        // Now all nine are here, and it is a chapter like any other.
+        library.keepPlace(series, after.chapter, 1, 0.5, 0.2, finished = false)
+        assertThat(rows(id).single().run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(1, 0.5, 0.2, true))
+    }
+
+    @Test
+    fun `whoever had read a bit more of a chapter on another phone goes on behind that, whatever they look at here before`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        fill(9)
+        downloads.lookForNew(rightNow = true)
+        val nine = longer(id, 9).chapter
+        fun ChapterRow.place() = listOf(page, inPage, part, isRead)
+        /** What the library knows is from when there were three, and five were read on another phone. */
+        suspend fun again() {
+            library.rest()
+            db.library().update(listOf(before.chapter))
+            db.library().save(Progress(series.key, before.chapter.key, 4, 0.7, 1.0, finished = true, at = 1))
+        }
+        again()
+        library.keepPlace(series, before.chapter, 1, 0.5, 0.2, finished = false, seen = PageNotes.read(nine.notes)!!)
+        downloads.lookForNew(rightNow = true)
+        assertWithMessage("at all nine").that(longer(id, 9).place()).isEqualTo(listOf(5, 0.0, 5 / 9.0, false))
+        // The reader is closed only now.
+        library.keepPlace(series, before.chapter, 1, 0.5, 0.2, finished = false, seen = PageNotes.read(nine.notes)!!)
+        assertWithMessage("at all nine once more").that(rows(id).single().place()).isEqualTo(listOf(5, 0.0, 5 / 9.0, false))
+        again()
+        downloads.lookForNew(rightNow = true)
+        longer(id, 9)
+        // It was open the whole time.
+        library.keepPlace(series, before.chapter, 1, 0.5, 0.5, finished = false)
+        assertWithMessage("at the first three").that(rows(id).single().place()).isEqualTo(listOf(5, 0.0, 5 / 9.0, false))
+        library.keepPlace(series, before.chapter, 2, 0.6, 1.0, finished = true)
+        assertWithMessage("at all of those three").that(rows(id).single().place()).isEqualTo(listOf(5, 0.0, 5 / 9.0, false))
+    }
+
+    @Test
+    fun `a chapter that was read further on another phone than it goes here opens at its beginning`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        // They had looked into it once more over there.
+        db.library().save(Progress(library.seriesNow(id)!!.key, before.chapter.key, 5, 0.5, 0.6, finished = true, at = 1))
+        withReader(id) { reader ->
+            reader.opens(before.chapter)
+            assertThat(reader.order.place).isEqualTo(Place.Start)
+        }
+    }
+
+    @Test
     fun `whoever had read a bit more of a chapter on another phone goes on behind that when it gets far longer here`() = test {
         start()
         val (id, before) = strips(newToo = true)
@@ -1217,6 +1338,139 @@ class DownloadsTest {
         // Opened again, any place is one that somebody wants.
         library.keepPlace(series, rows(id).single().chapter, 1, 0.4, 0.3, finished = false)
         assertThat(rows(id).single().place()).isEqualTo(listOf(1, 0.4, 0.3, false))
+    }
+
+    @Test
+    fun `whoever has a chapter open while it gets more pages twice goes on with the first of all the new ones`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        fun ChapterRow.place() = listOf(page, inPage, part, isRead)
+        library.keepPlace(series, before.chapter, 2, 0.6, 1.0, finished = true)
+        fill(5)
+        downloads.lookForNew(rightNow = true)
+        val five = longer(id, 5).chapter
+        library.rest()
+        // The next ones are here, and Yomu hasn't looked at them yet.
+        db.library().update(listOf(five.copy(state = State.NEW)))
+        library.keepPlace(series, before.chapter, 1, 0.4, 0.4, finished = false)
+        assertWithMessage("another look at the first three").that(rows(id).single().place()).isEqualTo(listOf(3, 0.0, 0.6, false))
+        library.keepPlace(series, before.chapter, 2, 1.0, 1.0, finished = true)
+        assertWithMessage("to the end of those").that(rows(id).single().place()).isEqualTo(listOf(3, 0.0, 0.6, false))
+        fill(9)
+        downloads.lookForNew(rightNow = true)
+        longer(id, 9)
+        suspend fun isAtThird(what: String) = rows(id).single().let {
+            assertWithMessage(what).that(it.page to it.isRead).isEqualTo(3 to false)
+            assertWithMessage(what).that(it.part!!).isWithin(0.001).of(3 / 9.0)
+        }
+        isAtThird("nine are here")
+        library.keepPlace(series, before.chapter, 1, 0.4, 0.4, finished = false)
+        isAtThird("with the first three")
+        // Or it was opened when there were five, before Yomu had looked at those.
+        library.keepPlace(series, before.chapter, 1, 0.4, 0.3, finished = false, seen = PageNotes.read(five.notes)!!)
+        isAtThird("with five")
+        // Whoever reads on in those five is further on.
+        library.keepPlace(series, before.chapter, 3, 0.5, 0.7, finished = false, seen = PageNotes.read(five.notes)!!)
+        assertThat(rows(id).single().run { page to inPage }).isEqualTo(3 to 0.5)
+    }
+
+    /** What becomes of a chapter that was read when it was only this [page], and has the first [count] of the strip now. */
+    private suspend fun afterOne(page: ByteArray, count: Int): ChapterRow {
+        source.named += "strips-1"
+        source.series["Tiny Strips"] = listOf(TestSource.Item("strips-1", "1", "1", listOf(page)))
+        val id = downloads.take(offer("tiny"), Keep.ALL, newToo = true)
+        library.keepPlace(library.seriesNow(id)!!, allReady(id).single().chapter, 0, 0.0, 1.0, finished = true)
+        fill(count)
+        downloads.lookForNew(rightNow = true)
+        return longer(id, count)
+    }
+
+    /** As the check would write them down, in a strip that is so and so high for each of its pages. */
+    private fun notes(vararg heights: Int) = PageNotes.write(heights.map { PageNote(ImageSize(300, it)) })
+
+    @Test
+    fun `whoever reads a chapter again that has other pages now keeps the place`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        fun ChapterRow.place() = listOf(page, inPage, isRead)
+        library.rest()
+        // It was read with twenty pages, and its source has cut it into forty since.
+        val old = before.chapter.copy(state = State.AWAY, pages = 20, notes = notes(*IntArray(20) { 900 }))
+        db.library().update(listOf(old))
+        db.library().save(Progress(series.key, old.key, 19, 0.5, 1.0, finished = true, at = 1))
+        val forty = PageNotes.read(notes(*IntArray(40) { 450 }))!!
+        for (page in listOf(4, 21, 38)) {
+            library.keepPlace(series, old, page, 0.5, page / 39.0, finished = false, seen = forty)
+            assertThat(rows(id).single().place()).isEqualTo(listOf(page, 0.5, true))
+        }
+    }
+
+    @Test
+    fun `a chapter that has fewer and longer pages now is read to the last of them, and what comes behind is new`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        /** Yomu knows it with pages of these heights, and looks at the three that are here now. */
+        suspend fun checkedAgain(vararg heights: Int): ChapterRow {
+            library.rest()
+            db.library().update(listOf(before.chapter.copy(state = State.NEW, pages = heights.size, notes = notes(*heights))))
+            db.library().save(Progress(series.key, before.chapter.key, heights.size - 1, 0.5, 1.0, finished = true, at = 1))
+            library.check()
+            return longer(id, 3)
+        }
+        assertThat(checkedAgain(200, 200, 200, 200, 200, 200).run { listOf(page, isRead) }).isEqualTo(listOf(2, true))
+        library.keepPlace(series, before.chapter, 1, 0.5, 0.5, finished = false)
+        assertThat(rows(id).single().run { listOf(page, inPage, isRead) }).isEqualTo(listOf(1, 0.5, true))
+        library.keepPlace(series, before.chapter, 2, 0.6, 1.0, finished = true)
+        fill(5)
+        downloads.lookForNew(rightNow = true)
+        assertThat(longer(id, 5).run { listOf(page, inPage, isRead) }).isEqualTo(listOf(3, 0.0, false))
+    }
+
+    @Test
+    fun `a chapter that only lacks its last pages for a while stays read when they are back`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        library.rest()
+        // It had nine when it was read, and only the first three of them came this time.
+        val nine = PageNotes.read(before.chapter.notes)!! + List(6) { PageNote(ImageSize(300, 900)) }
+        db.library().update(listOf(before.chapter.copy(state = State.NEW, pages = 9, notes = PageNotes.write(nine))))
+        db.library().save(Progress(library.seriesNow(id)!!.key, before.chapter.key, 8, 0.5, 1.0, finished = true, at = 1))
+        library.check()
+        assertThat(longer(id, 3).run { listOf(page, isRead) }).isEqualTo(listOf(8, true))
+        fill(9)
+        downloads.lookForNew(rightNow = true)
+        assertThat(longer(id, 9).run { listOf(page, isRead) }).isEqualTo(listOf(8, true))
+    }
+
+    @Test
+    fun `a chapter of one page from a backup has all of its pages still to read when it is longer here`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        library.rest()
+        // The file only says how many pages it had.
+        db.library().update(listOf(before.chapter.copy(state = State.NEW, pages = 1, notes = PageNotes.write(listOf(PageNote(null))))))
+        db.library().save(Progress(library.seriesNow(id)!!.key, before.chapter.key, 0, 0.0, 1.0, finished = true, at = 1))
+        library.check()
+        assertThat(longer(id, 3).run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(0, 0.0, 0.0, false))
+    }
+
+    @Test
+    fun `a chapter that was only a notice has all of its pages still to read when they take its place`() = test {
+        start()
+        val after = afterOne(blank(300, 150), count = 5)
+        assertThat(listOf(after.page, after.inPage, after.part, after.isRead, after.isStarted)).isEqualTo(listOf(0, 0.0, 0.0, false, false))
+        assertThat(library.shelf.first().single().read).isEqualTo(0)
+    }
+
+    @Test
+    fun `a chapter that was one long page and is cut into several now stays read`() = test {
+        start()
+        val pages = strip.take(3).map { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val after = afterOne(blank(pages[0].width / 2 + 1, pages.sumOf { it.height } / 2), count = 3)
+        assertThat(after.isRead).isTrue()
     }
 
     @Test
@@ -1276,6 +1530,72 @@ class DownloadsTest {
         downloads.goOn(origin, waiting)
         source.letGo()
         assertThat(longer(id, 5).pagesHere()).hasSize(5)
+    }
+
+    @Test
+    fun `a chapter that was just removed when Yomu saw its new pages gets them after Undo`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        fill(5)
+        val going = downloads.removeSoon(listOf(before.chapter))
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(0)
+        going.undo()
+        // Its list is the same as the last time.
+        downloads.lookForNew(rightNow = true)
+        assertThat(longer(id, 5).pagesHere()).hasSize(5)
+        // From now on a look costs next to nothing again.
+        assertThat(db.downloads().origin(id)!!.marker).isEqualTo("strips-1 5")
+    }
+
+    /** While Yomu makes room for the longer chapters, and hasn't asked for them yet. */
+    private suspend fun beforeItAsks(look: suspend () -> Unit, what: () -> Unit) {
+        val me = Any()
+        graph.settings.change { it.copy(makesRoom = true) }
+        phone.room = 100_000_000
+        downloads.keepFor(me) {
+            what()
+            emptyList()
+        }
+        look()
+        downloads.keepNoMoreFor(me)
+        phone.room = 38_000_000_000L
+    }
+
+    @Test
+    fun `a chapter gets its new pages after all if the app ended before it had asked for them`() = test {
+        start()
+        val (id, _) = strips(newToo = true)
+        fill(5)
+        val look = launch(start = CoroutineStart.LAZY) { downloads.lookForNew(rightNow = true) }
+        beforeItAsks(look::join) { look.cancel() }
+        assertThat(look.isCancelled).isTrue()
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(0)
+        downloads.lookForNew(rightNow = true)
+        assertThat(longer(id, 5).pagesHere()).hasSize(5)
+    }
+
+    @Test
+    fun `the whole list is asked for once more if somebody has removed a chapter while Yomu looked at it`() = test {
+        start()
+        val (id, _) = strips(newToo = true)
+        fill(5)
+        beforeItAsks({ downloads.lookForNew(rightNow = true) }) { runBlocking { db.downloads().forgetMarker(id) } }
+        longer(id, 5)
+        assertThat(db.downloads().origin(id)!!.marker).isNull()
+    }
+
+    @Test
+    fun `a chapter still gets its new pages if somebody saw the new list first, and picked another one out of it`() = test {
+        start()
+        val (id, _) = strips(newToo = true)
+        fill(5)
+        source.series["Tiny Strips"] = source.series.getValue("Tiny Strips") + TestSource.Item("strips-2", "2", "6 to 7", List(2) { strip[it].named("next $it") })
+        val offer = offer("tiny")
+        downloads.begin(offer, setOf(offer.list.chapters[1].key), choice = null)
+        until(id) { rows -> rows.size == 2 && rows.all { it.chapter.state == State.READY } }
+        downloads.lookForNew(rightNow = true)
+        until(id) { rows -> rows.first().chapter.run { pages == 5 && state == State.READY } }
     }
 
     @Test

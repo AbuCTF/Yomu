@@ -214,6 +214,10 @@ class DiscoverTest {
         // A server at home needs no internet, and what came with the app needs nothing at all.
         assertThat(words(noInternet, isLocal = true)).isEqualTo("Downloading")
         assertThat(words(nothing, isLocal = true)).isEqualTo("Waiting for Wi-Fi with")
+        // Through a tunnel it can be reached, and that costs the same as any other.
+        val tunnel = Net(online = true, metered = true, wifi = false, tunnel = true)
+        assertThat(words(tunnel, waits = true, isLocal = true)).isEqualTo("Waiting for Wi-Fi with")
+        assertThat(words(tunnel, isLocal = true)).isEqualTo("Downloading")
         assertThat(words(nothing, isInside = true)).isEqualTo("Downloading")
     }
 }

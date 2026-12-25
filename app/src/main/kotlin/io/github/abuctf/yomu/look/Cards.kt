@@ -86,10 +86,10 @@ fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modif
     }
 }
 
-/** For what was found: the picture stands beside the words and melts toward them. [lines] say who made it and how much there is, and [corner] is for a button. */
+/** For what was found: the picture stands beside the words and melts toward them. [lines] say who made it and how much there is, and [corner] is for a button. What a tap [does] is only read aloud. */
 @Composable
-fun SideCard(name: String, lines: List<String>, comic: ComicLight, art: Pictured?, modifier: Modifier = Modifier, corner: (@Composable () -> Unit)? = null, spoken: String? = null, onClick: () -> Unit) = Lit(comic) {
-    Box(modifier.fillMaxWidth().heightIn(min = 168.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick).grows(name)) {
+fun SideCard(name: String, lines: List<String>, comic: ComicLight, art: Pictured?, modifier: Modifier = Modifier, corner: (@Composable () -> Unit)? = null, spoken: String? = null, does: String? = null, onClick: () -> Unit) = Lit(comic) {
+    Box(modifier.fillMaxWidth().heightIn(min = 168.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClickLabel = does, onClick = onClick).grows(name)) {
         val picture = art?.picture
         if (picture != null) Box(Modifier.matchParentSize()) {
             if (art.whole) Image(picture, null, Modifier.width(124.dp).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp).growsAlong().then(art.arriving).whole(picture, Alignment.CenterStart), alignment = Alignment.CenterStart)

@@ -47,6 +47,7 @@ internal fun netOf(now: NetworkCapabilities?): Net = Net(
     online = now != null && now.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
     metered = now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false,
     wifi = now != null && (now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || now.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)),
+    tunnel = now?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
 )
 
 /** How far this phone gets on the network that it has. */

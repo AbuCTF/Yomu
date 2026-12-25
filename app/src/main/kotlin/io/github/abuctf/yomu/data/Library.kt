@@ -16,9 +16,11 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -28,11 +30,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -60,13 +66,16 @@ import yomu.sources.shelf.ShelfItem
 
 /** What came of adding files. */
 sealed interface Added {
-    /** [whole] is false if the storage app hasn't listed everything yet. The rest comes when Yomu looks again. */
-    data class Done(val series: List<String>, val newChapters: Int, val firstSeries: Long, val whole: Boolean = true) : Added
+    /** [whole] is false if the storage app hasn't listed everything yet. The rest comes when Yomu looks again. [other] files are left out, see [Nothing]. */
+    data class Done(val series: List<String>, val newChapters: Int, val firstSeries: Long, val whole: Boolean = true, val other: Int = 0) : Added
 
     /** [other] files were comics of a kind that Yomu can't read. */
     data class Nothing(val other: Int, val whole: Boolean = true) : Added
     data object TooMany : Added
     data object NoAccess : Added
+
+    /** Somebody has sent the folder away while it was looked through. */
+    data object Forgotten : Added
 }
 
 /** The comics on this phone and what was read of them. */
@@ -115,7 +124,24 @@ class Library(
     /** A comic that only came with the app isn't in here before somebody reads or downloads it. */
     suspend fun isEmpty(): Boolean = !dao.hasSeries()
 
-    val roots: Flow<List<Root>> = dao.rootsFlow()
+    /**
+     * The library is empty, and somebody's places are back already. They wait for the files of their comics. The comics of a backup file come a moment
+     * after its places, so this isn't said before that.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val placesWait: Flow<Boolean> = flow {
+        var before: Empty? = null
+        emitAll(dao.placesWait().distinctUntilChanged().transformLatest { now ->
+            val was = before
+            before = now
+            if (was == Empty.YES && now == Empty.WAITS) delay(500)
+            emit(now == Empty.WAITS)
+        })
+    }
+
+    /** Folders that somebody has just sent away, see [letGo]. */
+    private val leaving = MutableStateFlow(emptySet<String>())
+    val roots: Flow<List<Root>> = combine(dao.rootsFlow(), leaving) { all, gone -> all.filter { it.uri !in gone } }
 
     /** Goes up with every look at all folders. */
     private val looks = MutableStateFlow(0)
@@ -158,6 +184,10 @@ class Library(
     suspend fun addFolder(tree: Uri, shows: Boolean = true): Added = withContext(Dispatchers.IO) {
         lookingState.compareAndSet(null, 0)
         val uri = tree.toString()
+        // Once more after the note, because [lookNow] may have read that before.
+        leaving.update { it - uri }
+        noteLeaving { it - uri }
+        leaving.update { it - uri }
         try {
             // Before Android gives the folder back, or it would not be among the [lost] ones any more.
             if (uri !in allowed() && dao.roots().any { it.uri == uri }) pickedAgain.update { it + uri }
@@ -199,10 +229,13 @@ class Library(
             return Added.Nothing(walked.folder.countOther())
         }
         return lookThrough {
+            // Nothing comes between this and what [walk] does, because both hold the lock.
+            if (tree.toString() in leaving.value && dao.roots().none { it.uri == tree.toString() }) return@lookThrough Added.Forgotten
             dao.save(Root(tree.toString(), walked.folder.name, now()))
             if (found.isEmpty()) return@lookThrough Added.Nothing(0, whole = false)
             val copies = giveBack(found, before)
-            save(found, unhide = true).copy(whole = walked.whole).also { copies.forEach(files::drop) }
+            // Whoever gives a lost folder back wants what was in the library, and nothing that they had taken out of it. Whoever adds one wants all of it.
+            save(found, unhide = shows || tree.toString() !in pickedAgain.value).copy(whole = walked.whole, other = walked.folder.countOther()).also { copies.forEach(files::drop) }
         }
     }
 
@@ -224,7 +257,8 @@ class Library(
     suspend fun addFiles(picked: List<Uri>): Added = lookThrough {
         val items = picked.map { Item(files.nameOf(it) ?: it.lastPathSegment.orEmpty(), it) }
         val comics = items.filter { isComicFile(it.name) }
-        if (comics.isEmpty()) return@lookThrough Added.Nothing(items.count { isOtherComicFile(it.name) })
+        val other = items.count { isOtherComicFile(it.name) }
+        if (comics.isEmpty()) return@lookThrough Added.Nothing(other)
         if (context.contentResolver.persistedUriPermissions.size + comics.size > MOST_KEPT) return@lookThrough Added.TooMany
         val kept = comics.map { item ->
             try {
@@ -234,7 +268,7 @@ class Library(
             }
             Item(item.name, Doc(item.ref.toString(), files.sizeOf(item.ref)))
         }
-        save(findSeries(kept), unhide = true)
+        save(findSeries(kept), unhide = true).copy(other = other)
     }
 
     /** A file that another app hands over. Android lends it only for now, so Yomu keeps a copy. Returns its chapter. */
@@ -274,24 +308,32 @@ class Library(
 
     /** Somebody has come back to the app. There may be new chapters in the folders, but not a minute after the last look, and not while there is one. */
     suspend fun lookNow() {
+        // The app ended before all was done for one that somebody had sent away. It may be off the list already, and the rest of it is still to do.
+        val left = withContext(Dispatchers.IO) { leavingNote() }.map { Root(it, "", 0) }.filter(::letGo)
+        // Or it was picked again in this moment.
+        val gone = withContext(Dispatchers.IO) { leavingNote() }.let { note -> left.filter { root -> (root.uri in note).also { if (!it) keepFolder(root) } } }
+        if (gone.isNotEmpty()) return gone.forEach { look(without = it) }
         if (walking.isLocked || walkedAt?.let { SystemClock.elapsedRealtime() - it < 60_000 } == true) return
         lookAgain()
     }
 
     /** Looks for all files again. New chapters come in by themselves, and files that are gone are marked. Whoever asks for it while there is a look gets one of their own after it. */
-    suspend fun lookAgain() {
+    suspend fun lookAgain() = look(without = null)
+
+    private suspend fun look(without: Root?) {
         walking.withLock {
-            walk()
+            walk(without)
             walkedAt = SystemClock.elapsedRealtime()
         }
         check()
     }
 
-    private suspend fun walk() = withContext(Dispatchers.IO) {
+    /** With a folder that it goes [without], that one is forgotten. */
+    private suspend fun walk(without: Root?) = withContext(Dispatchers.IO) {
         // So the [lost] folders are known before their chapters are marked.
         looks.update { it + 1 }
         val allowed = allowed()
-        val roots = dao.roots()
+        val roots = dao.roots().filter { it.uri != without?.uri }
         val known = dao.allFiles()
         val gone = ArrayList<KnownFile>()
         val back = ArrayList<KnownFile>()
@@ -327,12 +369,57 @@ class Library(
         }
 
         adding.withLock {
+            if (without != null) {
+                // Somebody has picked it again meanwhile.
+                if (without.uri !in leaving.value) return@withLock noteLeaving { it - without.uri }
+                // And sent it away once more, which they can still take back.
+                if (without.uri !in leavingNote()) return@withLock
+                // It may have been looked through until just now, and then more is in it than before.
+                gone.removeAll { without.holds(it.place) }
+                gone += dao.allFiles().filter { without.holds(it.place) }
+            }
+            val theirs = if (without == null) emptyMap() else gone.filter { !it.hidden && without.holds(it.place) }.associate { it.seriesId to it.seriesKey }
+            // Somebody can take a comic out themselves while all of this goes on.
+            val hid = HashSet<Long>()
+            suspend fun hasNothingLeft(series: Long) = db.downloads().origin(series) == null && dao.chapters(series).all { file -> file.state == State.GONE && roots.none { it.holds(file.place) } }
             // First what is gone. If the same chapter was found under another name, it then takes its place.
             db.withTransaction {
                 for (file in gone) if (file.state != State.GONE) dao.mark(file.id, file.place, State.GONE)
                 for (file in back) dao.mark(file.id, file.place, State.NEW)
+                if (without != null) {
+                    dao.forgetRoot(without.uri)
+                    // Its comics go in the same moment, or the library would say that their files can't be opened. The others may only have to be found in another folder.
+                    val there = found.mapTo(HashSet()) { seriesKey(it.title) }
+                    for ((id, key) in theirs) if (key !in there && hasNothingLeft(id)) {
+                        dao.hide(id, true)
+                        hid += id
+                    }
+                }
             }
             if (found.isNotEmpty()) save(found, unhide = false, gone.mapNotNullTo(HashSet()) { file -> file.id.takeIf { file.state != State.GONE } })
+            if (without == null) return@withLock
+            db.withTransaction {
+                for (id in theirs.keys) if (hasNothingLeft(id)) dao.hide(id, true) else {
+                    if (id in hid) dao.hide(id, false)
+                    if (db.downloads().origin(id) != null) continue
+                    // The rest of it is somewhere else. What was only in here goes, or it would count as damaged for good.
+                    val all = dao.chapters(id)
+                    val away = all.filter { it.state == State.GONE && without.holds(it.place) }
+                    val key = theirs.getValue(id)
+                    for (chapter in away) {
+                        // A file with a new name has kept its old key until now. When it comes back, it is known by its name alone.
+                        val next = keyOf(ChapterName(volume = chapter.volume, number = chapter.number), chapter.fileName)
+                        // One with a name of its own is a second file with that number, and whatever was read under that number stays as it is.
+                        val isSecond = chapter.key.startsWith("$next ${chapter.fileName.lowercase()}")
+                        if (next != chapter.key && !isSecond && all.none { it.key == next } && dao.progress(key, next) == null) moveProgress(key, chapter.key, key, next)
+                        dao.deleteChapter(chapter.id)
+                    }
+                    if (away.isNotEmpty()) putInOrder(id)
+                }
+            }
+            noteLeaving { it - without.uri }
+            // Whoever has picked it again since then has given the permission anew.
+            if (without.uri in leaving.value) runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(without.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
     }
 
@@ -347,12 +434,20 @@ class Library(
         val unhide: Boolean,
         /** What was there until this round. */
         val justGone: Set<Long>,
-        val pickedFolders: Set<String>,
+        val roots: List<Root>,
         /** Files that were picked one by one, with the address that Android gave for them. */
         val ownAddress: Map<String, String>,
+        /** The same for all of them. Comics that came together stand in the order of their names, and not in that of a few milliseconds. */
+        val at: Long,
     ) {
+        val pickedFolders = roots.mapTo(HashSet()) { seriesKey(readSeriesName(it.name)) }
         val claimed = claims.values.mapTo(HashSet()) { it.id }
         val filesOf = known.groupBy { it.seriesId }
+
+        /** A comic that has left the library with its folder, see [forgetFolder]. It is back as soon as its files turn up in another one. One whose folder leaves right now was taken out before that. */
+        fun hasLeft(series: Long): Boolean = filesOf[series].orEmpty().let { all ->
+            all.isNotEmpty() && all.all { file -> file.state == State.GONE && file.id !in justGone && "/tree/" in file.place && roots.none { it.holds(file.place) } }
+        }
 
         /** A series that is only called "Chapter 12" or "Volume 1", because its file or folder was picked by itself. */
         fun isPart(series: KnownFile): Boolean =
@@ -373,8 +468,9 @@ class Library(
         val known = dao.allFiles()
         val round = Round(
             whichIsWhich(all.distinctBy { it.document }, known), known, unhide, gone + moved,
-            dao.roots().mapTo(HashSet()) { seriesKey(readSeriesName(it.name)) },
+            dao.roots(),
             context.contentResolver.persistedUriPermissions.map { it.uri.toString() }.associateBy(::documentOf),
+            now(),
         )
         var new = 0
         val placed = HashSet<String>()
@@ -395,7 +491,10 @@ class Library(
         }
         val (firstItem, firstFiles) = everything.first()
         val first = dao.seriesByKey(seriesKey(firstItem.title))?.id ?: firstFiles.firstNotNullOfOrNull { round.claims[it.document] }?.let { dao.chapter(it.id) }?.seriesId ?: 0L
-        return Added.Done(found.map { it.title }, new, first)
+        // What stays out isn't in the library, so nobody hears that it is.
+        val out = if (unhide) emptySet() else dao.allFiles().filter { it.hidden }.mapTo(HashSet()) { it.seriesKey }
+        val titles = found.map { it.title }
+        return Added.Done(titles.filter { seriesKey(it) !in out }.ifEmpty { titles }, new, first)
     }
 
     /** Every file of it is where it was, as it was, and its cover is here. */
@@ -440,9 +539,9 @@ class Library(
         // What works already in another series stays there, and doesn't come in a second time.
         val files = all.filter { file -> round.claims[file.document].let { it == null || it.seriesId == old?.id || round.mayMove(it, itemKey) } }
         if (files.isEmpty() && old == null) return null
-        val id = old?.id ?: dao.insert(Series(key = itemKey, title = item.title, addedAt = now()))
+        val id = old?.id ?: dao.insert(Series(key = itemKey, title = item.title, addedAt = round.at))
         val key = old?.key ?: itemKey
-        if (old?.hidden == true && round.unhide) dao.hide(id, false)
+        if (old?.hidden == true && (round.unhide || round.hasLeft(id))) dao.hide(id, false)
 
         val byKey = dao.chapters(id).associateByTo(LinkedHashMap()) { it.key }
         val byId = byKey.values.associateBy { it.id }
@@ -585,12 +684,76 @@ class Library(
         check()
     }
 
+    /** Comics of one's own files that somebody has taken out. Nothing else shows them, and they can be put back. */
+    val takenOut: Flow<List<Series>> = dao.takenOut()
+
+    /**
+     * Takes chapters out of the list of their comic because their files were deleted, and returns those. What was read of them stays, so a file that comes back goes on there.
+     *
+     * One that may only be away for now stays: its folder was lost or can't be reached, its memory card is out, or nobody can tell. So does one of a comic with a source,
+     * which can bring it again, and the last one of a comic. Whoever is [sure] that a file is gone knows more than Yomu.
+     */
+    suspend fun forget(chapters: List<Chapter>, sure: Boolean = false): List<Chapter> = withContext(Dispatchers.IO) {
+        val allowed = allowed()
+        val roots = dao.roots()
+        val answers = HashMap<String, Boolean>()
+        // Without the lock, because a storage app can take its time.
+        val gone = chapters.filter { chapter ->
+            val root = roots.firstOrNull { chapter.place.startsWith(it.uri + "/document/") }
+            val isOver = when {
+                sure -> true
+                root != null -> answers.getOrPut(root.uri) { root.uri in allowed && files.hasAll(Uri.parse(root.uri)) }
+                // Yomu may not look at it any more, so it wouldn't come back by itself either.
+                chapter.place !in allowed && !chapter.place.startsWith("file:") -> true
+                else -> files.wouldHave(Uri.parse(chapter.place))
+            }
+            isOver && !files.isThere(chapter.place)
+        }.associate { it.id to it.place }
+        adding.withLock {
+            db.withTransaction {
+                val now = gone.keys.mapNotNull { dao.chapter(it) }.filter { it.kind != Kind.DOWNLOAD && it.state == State.GONE && it.place == gone[it.id] && db.downloads().origin(it.seriesId) == null }
+                now.groupBy { it.seriesId }.filter { (series, some) -> some.size < dao.chapters(series).size }.values.flatten().onEach { dao.deleteChapter(it.id) }
+            }
+        }
+    }
+
+    /** As it was before [forget]. A file that has come back since then has its chapter already. */
+    suspend fun bringBack(chapters: List<Chapter>) = adding.withLock {
+        db.withTransaction {
+            for ((series, some) in chapters.groupBy { it.seriesId }) {
+                if (dao.series(series) == null) continue
+                val there = dao.chapters(series).mapTo(HashSet()) { it.key }
+                dao.insert(some.filter { it.key !in there })
+                putInOrder(series)
+            }
+        }
+    }
+
+    /** Takes a folder out of the list, and nothing else yet. False if somebody has done that already. */
+    fun letGo(root: Root): Boolean = root.uri !in leaving.getAndUpdate { it + root.uri }
+
+    /** Takes back [letGo]. */
+    fun keepFolder(root: Root) = leaving.update { it - root.uri }
+
+    /**
+     * For when nobody can take back [letGo] any more. The comics that are nowhere else leave the library with their folder, and are back with all that was
+     * read of them once somebody picks it again.
+     */
     suspend fun forgetFolder(root: Root) {
-        dao.forgetRoot(root.uri)
-        runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(root.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        dao.markUnder(root.uri + "/document/")
-        // Its files may also be in another folder that was picked.
-        lookAgain()
+        if (root.uri !in leaving.value) return
+        noteLeaving { it + root.uri }
+        look(without = root)
+    }
+
+    /** The folders that [forgetFolder] isn't done with. All others are looked through for that, which can take minutes, and the app may end before. */
+    private suspend fun leavingNote(): Set<String> = db.downloads().note(LEAVING)?.lines().orEmpty().filterTo(LinkedHashSet()) { it.isNotEmpty() }
+
+    private suspend fun noteLeaving(change: (Set<String>) -> Set<String>) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val before = leavingNote()
+            val after = change(before)
+            if (after != before) db.downloads().change(mapOf(LEAVING to after.joinToString("\n").ifEmpty { null }))
+        }
     }
 
     // Checking
@@ -702,8 +865,12 @@ class Library(
         val known = if (chapter.kind == Kind.DOWNLOAD) dao.chapter(chapter.id)?.let { PageNotes.read(it.notes) }.orEmpty() else emptyList()
         if (dao.checked(chapter.id, chapter.place, chapter.bytes, state, notes.size, PageNotes.write(notes)) == 0) return@withTransaction
         val place = dao.series(chapter.seriesId)?.let { dao.progress(it.key, chapter.key) } ?: return@withTransaction
-        dao.save(place.inLonger(place.firstNew(known, notes) ?: return@withTransaction, notes.size))
-        if (place.finished) dao.isNew(chapter.id, now())
+        // Cut into fewer pages, its end is the last of those. A place behind all that were here is from another phone and stays, and so does one in a chapter that only lacks its last pages.
+        val isCut = place.finished && notes.isNotEmpty() && place.page in notes.size until known.size && known.any { it.size != null } && notes.firstNewIn(known) == null
+        val fits = if (isCut) place.copy(page = notes.size - 1, inPage = 0.0) else place
+        val firstNew = fits.firstNew(known, notes)
+        if (firstNew != null) dao.save(fits.inLonger(firstNew, notes.size)) else if (isCut) dao.save(fits)
+        if (firstNew != null && place.finished) dao.isNew(chapter.id, now())
     }
 
     /** Pictures of its art for the lists, and a large one of the series. */
@@ -949,7 +1116,8 @@ class Library(
      * A chapter that was finished stays finished, also when someone looks into it again.
      *
      * A download can get more pages at any time, and a place is always one among those that [Chapter.notes] are about. So [seen] says which pages
-     * the reader has: fewer if they have come while it was open, and more if nobody has looked at them yet.
+     * the reader has: fewer if they have come while it was open, and more if nobody has looked at them yet. Only what was finished on another phone
+     * can be further on, and stays there: a second look at the few that are here is not kept.
      */
     suspend fun keepPlace(series: Series, chapter: Chapter, page: Int, inPage: Double, part: Double, finished: Boolean, seen: List<PageNote> = PageNotes.read(chapter.notes).orEmpty()) = db.withTransaction {
         // Its file may have been moved to another series in the meantime.
@@ -960,21 +1128,30 @@ class Library(
         val known = if (row?.kind == Kind.DOWNLOAD) PageNotes.read(row.notes).orEmpty() else emptyList()
         var wasFinished = before?.finished == true
         val hasMore = if (known.isEmpty()) row?.kind == Kind.DOWNLOAD && row.state == State.NEW && seen.isNotEmpty() else known.firstNewIn(seen) != null
+        // So many pages the place is one of. If they were cut anew, nobody can say which of the old ones it was.
+        var count = if (hasMore && known.isNotEmpty()) known.size else maxOf(known.size, seen.size)
         if (row != null && hasMore) {
             val firstNew = before?.takeIf { it.finished }?.firstNew(known, seen)
             // Who had read all that there was and only looks into it again goes on with the first new page, once Yomu has looked at those.
             if (firstNew == null || finished || page >= firstNew) {
                 dao.notes(row.id, PageNotes.write(seen))
+                count = seen.size
                 if (firstNew != null) wasFinished = false
             }
         }
-        // Yomu may have found more pages since this was opened. Whoever has the shorter one open doesn't see them before they open it again.
-        val hasChanged = (row?.state == State.READY || row?.state == State.FLAWED) && row.notes != chapter.notes
+        // Yomu may have found more pages since this was opened, and that more than once. Whoever has the shorter one open doesn't see them before they open it again.
+        val hasChanged = row?.kind == Kind.DOWNLOAD && row.notes != chapter.notes
         val behind = if (hasChanged) seen.firstNewIn(known) else null
-        val firstNew = behind ?: if (hasChanged) PageNotes.read(chapter.notes).orEmpty().firstNewIn(known) else null
+        val isAtTop = before != null && !before.finished && before.inPage == 0.0
+        // Only [inLonger] leaves a place that is exactly so far in it, and not somebody who reads.
+        val isPut = isAtTop && known.isNotEmpty() && abs(before.part - before.page.toDouble() / known.size) < 1e-6
         dao.save(when {
-            // It was put at the first of them because all others were read. Another look at those doesn't take it back.
-            before != null && !before.finished && before.page == firstNew && before.inPage == 0.0 && !finished && page < firstNew -> before.copy(at = now())
+            // All of it was read where it has more pages than here, such as on another phone. A place among these few would take that back, and the others would be new when they come.
+            before != null && before.finished && row?.kind == Kind.DOWNLOAD && count > 0 && before.page >= count -> before.copy(at = now())
+            // It was put at the first new one because all others were read. Another look at those doesn't take it back, and neither does the end of a shorter one.
+            isAtTop && behind != null && before.page >= behind -> before.copy(at = now())
+            // Or they were in it already when it was opened, and only Yomu hadn't looked at them yet.
+            isPut && hasChanged && !finished && page < before.page -> before.copy(at = now())
             behind != null -> place.inLonger(behind, known.size).copy(finished = wasFinished)
             else -> place.copy(finished = finished || wasFinished)
         })
@@ -998,6 +1175,8 @@ class Library(
     }
 
     private companion object {
+        /** A [Note] with the addresses of the folders that are being forgotten. */
+        const val LEAVING = "folders that leave"
         /** Android keeps this many files open for one app, and drops the oldest without a word. */
         val MOST_KEPT = if (Build.VERSION.SDK_INT >= 30) 500 else 120
         const val RAN_ALONE = "ran alone"
@@ -1007,13 +1186,18 @@ class Library(
 /**
  * The number of the first page in [longer] that isn't one of these. The last of them may have made room for it, such as a card that says that there is more to come.
  * Null if there aren't more pages, and with another one in front, or cut in other places, because nobody knows where a place is in it then.
+ * One page alone may only have said that the chapter comes later, and then all of them are new, also if nobody knows its size. If it was nearly as long as they are together, it was cut.
  * Only their sizes say so, and in a book all of them can have the same.
  */
 internal fun List<PageNote>.firstNewIn(longer: List<PageNote>): Int? {
     if (size >= longer.size) return null
+    if (size == 1 && single().size == null) return 0
     val same = zip(longer).takeWhile { (one, other) -> one.size == null || other.size == null || one.size == other.size }.size
-    return same.takeIf { it > 0 && it * 2 >= size }
+    return same.takeIf { it > 0 && it * 2 >= size || size == 1 && height() * 1.5 < longer.height() }
 }
+
+/** Of all of them, one below the other, if each is as wide as the screen. */
+private fun List<PageNote>.height(): Double = sumOf { note -> note.size?.let { it.height.toDouble() / it.width } ?: 0.0 }
 
 /** The first page that somebody who had read all of it hasn't seen, if the chapter had the pages [known] and has those in [now]. Null if there is none. */
 private fun Progress.firstNew(known: List<PageNote>, now: List<PageNote>): Int? {

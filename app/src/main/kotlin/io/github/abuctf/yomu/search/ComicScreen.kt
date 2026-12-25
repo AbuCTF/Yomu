@@ -174,10 +174,8 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
     var isStarting by remember { mutableStateOf(false) }
     var asksMore by rememberSaveable { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Set<Long>?>(null) }
-    val source = graph.downloads.sources[item.key.source]
-    val isLocal = source?.limits?.local == true
-    val isOffline = remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false).value && !isLocal
-    fun isInside(row: ChapterRow) = row.chapter.download?.let { source?.isInside(it) } == true
+    val isLocal = graph.downloads.sources[item.key.source]?.limits?.local == true
+    val isOffline = remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false).value
 
     /** Somebody wants to read, and the chapters aren't known yet. It opens as soon as they are, unless they have changed their mind. */
     var isWanted by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +220,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
     val browser = LocalUriHandler.current
     val some = remember(rows, picked) { picked?.let { Handful(rows, it, usual) { false } } }
     BackHandler(some != null) { picked = null }
-    fun get(some: List<ChapterRow>) = offer?.let { from -> begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice) { graph.downloads.begin(from, it.picked, null) } }
+    fun get(some: List<ChapterRow>, tells: Boolean = false) = offer?.let { from -> begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice, tells = tells) { graph.downloads.begin(from, it.picked, null) } }
     ComicPage(
         shelfArt(graph, item), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, item.mature), rows, place, read = at, prefs.newestFirst,
         onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
@@ -251,9 +249,9 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
         foot = if (asked == null) null else { { Foot(series.rights.credit, series.webUrl, item) } },
         buttons = {
             ComicButtons(
-                next?.let { nextStep(it.chapter, isStarted = false, isOffline = isOffline && !isInside(it)) } ?: if (isWanted) NextStep(Does.WAIT, "Getting chapter 1", "Getting it") else NextStep(Does.READ, "Read chapter 1", "Read"),
+                next?.let { nextStep(it.chapter, isStarted = false, isOffline = isOffline && graph.downloads.needsInternet(it.chapter)) } ?: if (isWanted) NextStep(Does.WAIT, "Getting chapter 1", "Getting it") else NextStep(Does.READ, "Read chapter 1", "Read"),
                 onDo = { does ->
-                    if (next != null) if (does == Does.GET) get(listOf(next)) else read(next)
+                    if (next != null) if (does == Does.GET) get(listOf(next), tells = true) else read(next)
                     else {
                         // A second tap calls it off.
                         isWanted = !isWanted

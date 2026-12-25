@@ -61,20 +61,21 @@ fun roomNow(graph: Graph): Room {
     val isOffline by remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false)
     val speed by graph.downloads.speed.collectAsStateWithLifecycle()
     val promised by remember { graph.downloads.promised }.collectAsStateWithLifecycle(0)
-    return Room(free, speed, waits, promised, isOffline)
+    val net by graph.downloads.connection.collectAsStateWithLifecycle()
+    return Room(free, speed, waits, promised, isOffline, net.leadsHome)
 }
 
 /** What happens to chapters that were just asked for. [isInside] is for those that came with the app, and [waits] for those that may not come over this connection. */
 internal fun beginning(net: Net, waits: Boolean, isLocal: Boolean, isInside: Boolean): String = when {
     isInside -> "Downloading "
-    // A server at home can only be reached from there.
-    isLocal -> if (net.wifi) "Downloading " else "Waiting for Wi-Fi with "
+    // A server at home can only be reached from there, or through a tunnel.
+    isLocal && !net.leadsHome -> if (net.wifi) "Downloading " else "Waiting for Wi-Fi with "
     !net.online -> "Waiting for internet with "
     else -> if (waits) "Waiting for Wi-Fi with " else "Downloading "
 }
 
-/** What was chosen begins, and a line at the bottom says so for as long as it can be taken back. [title] and [onSeries] are for where the series itself isn't on the screen. */
-fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit, title: String? = null, onSeries: ((Long) -> Unit)? = null, start: suspend (Wish) -> Begun): Job =
+/** What was chosen begins, and a line at the bottom says so for as long as it can be taken back. [title] and [onSeries] are for where the series itself isn't on the screen. With [tells] somebody wants to hear of it when it is here. */
+fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit, title: String? = null, onSeries: ((Long) -> Unit)? = null, tells: Boolean = false, start: suspend (Wish) -> Begun): Job =
     graph.scope.launch {
         val downloads = graph.downloads
         val waits = !wish.onMobile && downloads.waitsForWifi.first()
@@ -86,11 +87,19 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
             if (begun.back > 0) onNotice(Notice("${countWords(begun.back, "chapter")} kept"))
             return@launch
         }
+        fun tell(yes: Boolean) = if (tells) begun.chapters.forEach { graph.background.tellOf(it.id, yes) } else Unit
+        tell(true)
         val open = onSeries?.takeIf { begun.isNew }?.let { to -> "Open" to { to(begun.series) } }
         // Who chose to wait in the sheet has just said so.
-        val hurry = if (waits && !isLocal && wish.choice == null) "Use mobile data" to { graph.scope.launch { downloads.useMobile(begun.series, begun.chapters) }; Unit } else null
-        val words = beginning(downloads.connection.value, waits, isLocal, wish.picked.all { downloads.sources[it.source]?.isInside(it) == true }) + countWords(wish.picked.size, "chapter") + title?.let { " of $it" }.orEmpty()
-        onNotice(Notice(words, "Undo", other = hurry ?: open) { graph.scope.launch { downloads.takeBack(begun) } })
+        val hurry = if (waits && (!isLocal || downloads.connection.value.leadsHome) && wish.choice == null) "Use mobile data" to { graph.scope.launch { downloads.useMobile(begun.series, begun.chapters) }; Unit } else null
+        val isInside = wish.picked.all { downloads.sources[it.source]?.isInside(it) == true }
+        val words = beginning(downloads.connection.value, waits, isLocal, isInside) + countWords(wish.picked.size, "chapter") + title?.let { " of $it" }.orEmpty()
+        // What came with the app is here before a phone could stop it. And nothing opens over a chapter that somebody reads.
+        if (begun.chapters.size > 1 && !isLocal && !isInside && !graph.isReading.value) withContext(Dispatchers.IO) { graph.background.beat.trial.offer() }
+        onNotice(Notice(words, "Undo", other = hurry ?: open) {
+            tell(false)
+            graph.scope.launch { downloads.takeBack(begun) }
+        })
     }
 
 /** Whether the screen that asks is the one that somebody is on. False as soon as they go on to another, although this one is still to be seen for a moment. A swipe back that is taken back changes nothing. */

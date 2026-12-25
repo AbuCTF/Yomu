@@ -5,9 +5,13 @@ import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
@@ -319,6 +323,43 @@ class FeelTest {
         assertThat(part(courier, 1)).isWithin(0.0001).of(before)
         assertThat(phone.sees(back)).isFalse()
         assertThat(phone.progress(courier, 1)!!.finished).isFalse()
+    }
+
+    private fun jumpToEnd() {
+        touch(0.5f)
+        phone.waitFor("Reading settings")
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+    }
+
+    @Test
+    fun `the way back says which chapter it leads to, once another one is open`() {
+        startAt(courier, 1, 2, 0.4)
+        val before = part(courier, 1)
+        jumpToEnd()
+        val place = "${Math.round(before * 100)}%"
+        phone.waitFor("Back to $place")
+        phone.press("Next chapter")
+        phone.waitFor(", chapter 3")
+        compose.onNodeWithText("Back to chapter 2, $place").assertIsDisplayed()
+        phone.shoot("reader-way-back-chapter")
+        phone.size(320, 640, text = 2f)
+        phone.shoot("reader-way-back-chapter-small-large")
+        phone.size(360, 800)
+        phone.tap("Back to chapter 2, $place")
+        phone.waitFor(", chapter 2")
+        assertThat(part(courier, 1)).isWithin(0.0001).of(before)
+
+    }
+
+    @Test
+    fun `the way back out of another chapter of a book names the page too`() {
+        startAt(kites, 0, 2, 0.3)
+        jumpToEnd()
+        phone.waitFor("Back to page 3")
+        phone.press("Next chapter")
+        phone.waitFor("Page 1 of")
+        phone.settle()
+        compose.onNodeWithText("Back to chapter 1, page 3").assertIsDisplayed()
     }
 
     @Test

@@ -3,6 +3,7 @@ package io.github.abuctf.yomu.settings
 import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,12 +56,14 @@ import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
+import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.library.AddRows
+import io.github.abuctf.yomu.library.DoRow
 import io.github.abuctf.yomu.library.Found
 import io.github.abuctf.yomu.library.found
 import io.github.abuctf.yomu.library.rememberAdd
@@ -69,6 +72,7 @@ import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.look.FittedText
 import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
@@ -104,10 +108,11 @@ import kotlinx.coroutines.withContext
 private enum class Ask { NOTHING, BACKDROP, KEEP, FILES, SERVERS, BACKUP }
 
 @Composable
-fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onCredits: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onCredits: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val roots by graph.library.roots.collectAsStateWithLifecycle(null)
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
+    val takenOut by graph.library.takenOut.collectAsStateWithLifecycle(emptyList())
     val stored by remember { graph.library.stored }.collectAsStateWithLifecycle(null)
     val servers by produceState<List<Server>?>(null, graph) { withContext(Dispatchers.IO) { graph.downloads.sources.servers }.collect { value = it } }
     val stoppedAt by graph.background.beat.trial.stoppedAt.collectAsStateWithLifecycle()
@@ -184,13 +189,25 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                             Text("New chapters in this folder show up by themselves", Type.small, light.soft)
                         }
                         IconButton(Icons.close, "Stop looking into ${root.name}") {
-                            graph.scope.launch { graph.library.forgetFolder(root) }
-                            onNotice(Notice("Yomu no longer looks into ${root.name}. Its files stay where they are."))
+                            // The line with "Undo" stands below the sheet, and a second tap would take it away.
+                            ask = Ask.NOTHING
+                            if (graph.library.letGo(root)) onNotice(
+                                Notice("Comics in ${root.name} leave the library. Their files stay where they are.", "Undo", onGone = { graph.scope.launch { graph.library.forgetFolder(root) } }) {
+                                    graph.library.keepFolder(root)
+                                },
+                            )
                         }
                     }
                 }
                 if (unchecked > 0) Text(if (unchecked == 1) "1 chapter is still being checked" else "$unchecked chapters are still being checked", Type.small, light.soft, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 AddRows(add) { ask = Ask.NOTHING }
+                TakenOut(takenOut) { series ->
+                    ask = Ask.NOTHING
+                    graph.scope.launch {
+                        graph.library.putBack(series.id)
+                        onNotice(Notice("${series.title} is back in the library", "Open") { onSeries(series.id) })
+                    }
+                }
             }
         }
         Ask.SERVERS -> Sheet({ ask = Ask.NOTHING }) {
@@ -198,7 +215,11 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 Heading("Your own server", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 for (server in servers.orEmpty()) LinkRow(server.name, more = server.host) {
                     ask = Ask.NOTHING
-                    onServer(server.id)
+                    // To its list, as from the search, because all that can be done about it is there. Who has to sign in first has none.
+                    if (graph.downloads.sources.opened.value?.contains(server.id) != false) {
+                        graph.finder.forgetShelf()
+                        onSource(server.id)
+                    } else onServer(server.id)
                 }
                 LinkRow("Connect another one") {
                     ask = Ask.NOTHING
@@ -221,6 +242,21 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 }
             }
         }
+    }
+}
+
+/** Comics that somebody has taken out of the library, and whose files are still where they were. */
+@Composable
+private fun TakenOut(some: List<Series>, onPutBack: (Series) -> Unit) {
+    if (some.isEmpty()) return
+    Text("Taken out of the library. Tap one to put it back.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp))
+    // In line with the rows above, which have a larger sign.
+    for (series in some) Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { onPutBack(series) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.again) }
+        Text(series.title, Type.name, modifier = Modifier.weight(1f))
     }
 }
 

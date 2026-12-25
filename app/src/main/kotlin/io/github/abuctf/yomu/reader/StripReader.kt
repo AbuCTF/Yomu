@@ -7,9 +7,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -22,6 +24,8 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.withTimeoutOrNull
+import yomu.comic.Place
 import yomu.comic.Shape
 
 /** How far a strip moves by itself in a second, in dp. */
@@ -51,21 +55,32 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         state.goTo(at, order.place)
     }
     LaunchedEffect(reader.open, reader.open.map { it.pages }, reader.open.lastOrNull()?.isArriving, prefs.flow) {
-        if (state.parts.any { it is Part.OfPage && it.page.chapter === reader.open.firstOrNull() }) show()
+        if (state.parts.none { it is Part.OfPage && it.page.chapter === reader.open.firstOrNull() }) return@LaunchedEffect
+        // The page that somebody waits for doesn't come in black. What says that it is coming stays until its picture is there, as the last chapter does until the next one is.
+        withTimeoutOrNull(250) { pictures.ready(state.awaitedTiles()) }
+        show()
     }
     // With this setting there is nothing between two chapters.
     LaunchedEffect(reader.ahead, prefs.flow) { if (prefs.flow) reader.goOn() }
     DisposableEffect(state) {
-        val mine: suspend (LoadedChapter, yomu.comic.Place) -> Unit = { chapter, place -> pictures.ready(state.tilesOf(chapter, place, screens = 1.0)) }
+        val mine: suspend (LoadedChapter, Place) -> Unit = { chapter, place -> pictures.ready(state.tilesOf(chapter, place, screens = 1.0)) }
         reader.getReady = mine
         state.onRaced = { state.chapterInView()?.let { reader.landed(state.screensInto(it)) } }
         onDispose { if (reader.getReady === mine) reader.getReady = null }
     }
 
     LaunchedEffect(state) {
-        snapshotFlow { state.place()?.let { (at, place) -> Triple(at, place, state.progress(at)) } to state.chapterInView()?.let(state::hasSeenEnd) }.collect { (now, seen) ->
+        var hasWaited = false
+        snapshotFlow { Triple(state.place()?.let { (at, place) -> Triple(at, place, state.progress(at)) }, state.chapterInView()?.let(state::hasSeenEnd), state.isShortOfPlace) }.collect { (now, seen, isShort) ->
             val (at, place, part) = now ?: return@collect
-            if (state.view.height == 0 || state.isShortOfPlace) return@collect
+            if (state.view.height == 0) return@collect
+            if (isShort) {
+                hasWaited = true
+                return@collect
+            }
+            // Whoever has jumped to a page that wasn't here yet lands there only now.
+            if (hasWaited && reader.wayBack != null) reader.landed(state.screensInto(at))
+            hasWaited = false
             reader.isAt(at, place, part, hasSeenEnd = seen == true, way = state.screensInto(at))
             if (at === reader.open.lastOrNull() && (part >= 0.8 || state.screensLeft(at) <= 3)) reader.prepareNext()
             if (state.screensInto(at) >= 3) reader.dropBefore(at)
@@ -98,18 +113,22 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
     /** Where somebody is, for a way back. With [name] it says in which chapter that is. */
     fun placeNow(name: Boolean = false): WayBack? {
         val (at, place) = state.place() ?: return null
-        val part = (state.progress(at) * at.here).toFloat()
-        return WayBack(at.chapter.id, place, part, if (name) "${at.chapter.lowLabel()}, ${percent(part)}" else percent(part))
+        val part = state.partOf(at).toFloat()
+        return WayBack(at.chapter.id, state.awaitedPlace ?: place, part, if (name) "${at.chapter.lowLabel()}, ${percent(part)}" else percent(part))
     }
 
     fun jump(part: Float) {
+        // A page can have come while its picture is still being made, see above. The strip has to reckon with it as well.
+        show()
         val at = state.chapterInView() ?: return
+        val hasWaited = state.isShortOfPlace
         val from = placeNow()
         val before = state.screensInto(at)
-        state.goTo(at, part / at.here)
+        val awaited = at.awaitedAt(part)
+        if (awaited != null) state.goTo(at, Place(awaited, 0.0), isTop = true) else state.goTo(at, part / at.here)
         val way = state.screensInto(at)
-        // A short way needs no way back, but the end of a chapter that was only looked at isn't read either.
-        if (abs(way - before) > 1) reader.landed(way, from) else if (way != before && state.hasSeenEnd(at)) reader.landed(way)
+        // A short way needs no way back, but the end of a chapter that was only looked at isn't read either. To a page that isn't here yet it is a long one, and so is the way from there.
+        if (awaited != null || hasWaited || abs(way - before) > 1) reader.landed(way, from) else if (way != before && state.hasSeenEnd(at)) reader.landed(way)
     }
 
     MoveWithKeys(keys, state, onLift = state::letGoOfKey) { press ->
@@ -143,14 +162,24 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
     val mine = remember(state) {
         object : Below {
             private fun chapter() = state.sought?.first ?: state.chapterInView()
-            override val where get() = chapter()?.let { state.progress(it) * it.here }.let { it?.toFloat() ?: 0f }.let { Where(it, percent(it)) }
+            override val where get() = (chapter()?.let(state::partOf) ?: 0.0).toFloat().let { Where(it, percent(it)) }
             override fun words(part: Float) = percent(part)
             override fun seek(part: Float) = jump(part)
+
+            /** A page that isn't here is gone to as a whole, and in a short chapter one step is less than that. */
+            override fun step(part: Float) {
+                val at = chapter()
+                val page = state.awaited
+                if (at == null || page == null || at.awaitedAt(part) != page) return jump(part)
+                val next = if (part > state.partOf(at)) page + 1 else page - 1
+                if (next in 0 until at.count) jump((next + 0.5f) / at.count)
+            }
+
             override fun look(part: Float?) {
                 state.sought = if (part == null) null else chapter()?.let { it to part / it.here }
             }
 
-            override fun missing(part: Float) = chapter()?.takeIf { it.isArriving && part > it.here }?.let { "Page ${(part * it.count).toInt().coerceAtMost(it.count - 1) + 1} is coming" }
+            override fun missing(part: Float) = chapter()?.awaitedAt(part)?.let { "Page ${it + 1} is coming" }
             override fun DrawScope.small(part: Float) {
                 chapter()?.let { drawSmall(state, it, part / it.here, pictures) }
             }
@@ -186,12 +215,21 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
             is Part.OfPage -> PagePanel(around, stage, part.page, pictures)
             is Part.Divider -> ChapterDivider(reader.rows.firstOrNull { it.chapter.id == part.next.chapter.id }?.chapter ?: part.next.chapter, stage.night)
             is Part.End -> EndPanel(around, stage, part.chapter, stage.night, isPulledFar = state.isPulledFar, mayPull = !prefs.flow, isAlone = false) { goOnFrom(part.chapter) }
-            is Part.Arriving -> ArrivingPanel(around, part.chapter, stage.night, state.awaited)
+            is Part.Arriving -> {
+                // Whoever waits for a page sees nothing else, as in a book. It stays that high when they go back from it, or it would jump under the finger.
+                var isAll by remember { mutableStateOf(false) }
+                val awaited = state.awaited
+                if (awaited != null) isAll = true
+                ArrivingPanel(around, part.chapter, stage.night, awaited, if (isAll) with(density) { state.view.height.toDp() } else 320.dp)
+            }
         }
     }
 }
 
 internal fun percent(part: Float) = "${Math.round(part * 100)}%"
+
+/** The page at [part] of a chapter, counted from 0, if it isn't here yet. */
+private fun LoadedChapter.awaitedAt(part: Float): Int? = (part * count).toInt().coerceAtMost(count - 1).takeIf { isArriving && part > here && it >= pages.size }
 
 /** Everything of the open chapters, from top to bottom. [flow] is without an end between them. */
 private fun partsOf(open: List<LoadedChapter>, flow: Boolean): List<Part> = buildList {

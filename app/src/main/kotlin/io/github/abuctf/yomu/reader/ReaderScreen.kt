@@ -295,10 +295,14 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
     }
     val back = reader.wayBack
     var words by remember { mutableStateOf("") }
-    if (back != null) words = back.words
+    // From another chapter it also says in which one that is. After a strip has moved by itself, the words do that already.
+    val other = reader.rows.firstOrNull { it.chapter.id == back?.chapter && it.chapter.id != reader.current?.chapter?.id }?.chapter?.lowLabel()
+    if (back != null) words = if (other == null || back.words.startsWith(other)) back.words else "$other, ${back.words}"
     // One of the two at a time stands above the bar.
     val hasBack = hasBar && !isSeeking && back != null
-    AnimatedVisibility(hasBack, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, onClick = reader::goBack) }
+    // Its words can need two lines, and what comes above it makes room for that.
+    var backHigh by remember { mutableStateOf(48.dp) }
+    AnimatedVisibility(hasBack, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, onHigh = { backHigh = it }, onClick = reader::goBack) }
     val hasRoll = hasBar && !isSeeking && back == null && stage.hasRolled && stage.below?.roll != null
     AnimatedVisibility(hasRoll, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) {
         RollBar(prefs.rollSpeed, night, onSpeed = { to ->
@@ -313,11 +317,12 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
     val hasOpening = opening != null && word != null && !isSeeking
     // Where it was, it also fades away.
     var over by remember { mutableStateOf(0.dp) }
-    if (hasOpening) over = (if (hasBar) BAR_ROOM else 0.dp) + (if (hasBack || hasRoll) 64.dp else 0.dp)
+    val inBetween = if (hasBack) backHigh + 16.dp else if (hasRoll) 64.dp else 0.dp
+    if (hasOpening) over = (if (hasBar) BAR_ROOM else 0.dp) + inBetween
     AnimatedVisibility(hasOpening, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { OpeningBar(openingWords, night, over) }
     // A message comes above the bar, and not over it.
     val edge = LocalLowerEdge.current
-    val taken = (if (hasBar) lowerBarRoom() else if (hasOpening) lowerEdge() else 0.dp) + (if (hasRoll || hasBack) 64.dp else 0.dp) + (if (hasOpening) 64.dp else 0.dp)
+    val taken = (if (hasBar) lowerBarRoom() else if (hasOpening) lowerEdge() else 0.dp) + inBetween + (if (hasOpening) 64.dp else 0.dp)
     DisposableEffect(edge, taken) {
         edge.height = taken
         onDispose { edge.height = 0.dp }

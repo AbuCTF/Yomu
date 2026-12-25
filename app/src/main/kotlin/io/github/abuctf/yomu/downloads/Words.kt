@@ -63,8 +63,8 @@ internal fun whenWords(at: Long, now: Long = System.currentTimeMillis(), zone: Z
 /** Whoever has a comic from the internet. Only a server of somebody's own is called by its name. */
 const val THE_SITE = "The site"
 
-/** Where a chapter comes from, and what stands between there and this phone. [isHome] is a server in somebody's own network, and [wrongDate] what the phone takes for today if that can't be. */
-class Route(val name: String, val isHome: Boolean = false, val reach: Reach = Reach.NONE, val wrongDate: Long? = null)
+/** Where a chapter comes from, and what stands between there and this phone. [isHome] is a server in somebody's own network, [hasTunnel] if mobile data may lead there too, and [wrongDate] what the phone takes for today if that can't be. */
+class Route(val name: String, val isHome: Boolean = false, val reach: Reach = Reach.NONE, val wrongDate: Long? = null, val hasTunnel: Boolean = false)
 
 /** How much waits for the same thing. [pages] are the ones of the first chapter that are safe, and [missing] the bytes that have to be freed for all of it. */
 class Load(val count: Int = 1, val bytes: Long = 0, val pages: String? = null, val missing: Long = 0)
@@ -95,7 +95,7 @@ fun trouble(why: Why, route: Route, until: Long? = null, load: Load = Load()): T
             Reach.PROVEN -> date ?: Trouble("$name doesn’t answer", "Your internet works. Yomu keeps trying by itself.", Help.RETRY, "$name doesn’t answer$time")
         }
         Why.NEEDS_WIFI ->
-            if (route.isHome) Trouble("Waiting for your home Wi-Fi", "${countWords(load.count, "chapter")} from $low.")
+            if (route.isHome) Trouble("Waiting for your home Wi-Fi", "${countWords(load.count, "chapter")} from $low.", Help.MOBILE.takeIf { route.hasTunnel })
             else Trouble("Waiting for Wi-Fi", "${countWords(load.count, "chapter")}${if (load.bytes > 0) ", about ${sizeWords(load.bytes)}" else ""}. ${if (load.count == 1) "It starts by itself" else "They start by themselves"}.", Help.MOBILE)
         Why.DISK_FULL -> Trouble("Not enough space", if (load.missing <= 0) "It carries on by itself when there is room." else "Free ${sizeWords(load.missing)} and the ${if (load.count == 1) "waiting chapter fits" else "${load.count} waiting chapters fit"}.", Help.SPACE)
         Why.DISK_ERROR -> Trouble("Yomu couldn’t save a page", "Nothing is lost. It tries again by itself.", Help.RETRY)

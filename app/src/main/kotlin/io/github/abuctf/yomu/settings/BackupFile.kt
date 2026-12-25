@@ -54,7 +54,7 @@ internal fun Backup.Result?.words(): String = when (this) {
     null -> "That file can’t be read. Try picking it again."
     Backup.Result.NotOurs -> "That isn’t a backup file of Yomu"
     Backup.Result.TooNew -> "That file is from a newer Yomu. Update this one first."
-    is Backup.Result.Done -> if (newer == 0) "Your settings are back. This phone knew every place already" else "Your settings are back, and your place in ${countWords(newer, "chapter")}"
+    is Backup.Result.Done -> if (newer == 0) "Your settings are back. This phone knew every place already" else "Your settings are back, and your place in ${countWords(newer, "chapter")}${if (wait) ". Add your own comics too, and they go on where you stopped" else ""}"
 }
 
 /** "Saved today, by itself", "Saved 3 December", "Couldn’t be saved since 3 December" */

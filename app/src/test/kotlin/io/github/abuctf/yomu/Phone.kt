@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -30,6 +33,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
+import androidx.room.withTransaction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,6 +47,7 @@ import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.look.Look
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +60,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import yomu.source.ChapterSource
 import yomu.sources.ServerKind
 
@@ -72,14 +78,26 @@ class TestApp : YomuApp() {
 
 /** The whole app on a phone of any size, with the comics that are in [card]. */
 @OptIn(ExperimentalRoborazziApi::class)
-class Phone(private val compose: ComposeTestRule, val card: File, vararg sources: ChapterSource, free: (String) -> java.io.InputStream? = { null }, isReal: Boolean = false) : Closeable {
+class Phone(private val compose: ComposeTestRule, val card: File, private vararg val sources: ChapterSource, free: (String) -> java.io.InputStream? = { null }, isReal: Boolean = false) : Closeable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val db = Db.inMemory(context)
     val hardware = TestHardware(File(card.parentFile, "chapters").apply { mkdirs() })
     val lookup = TestLookup()
     val graph = if (isReal) insideGraph(context, db, scope, hardware) else testGraph(context, db, scope, hardware, *sources, lookup = lookup, free = free)
+
+    /** As it is when Android has ended Yomu and it starts anew: only what was written down is there. */
+    fun anew(): Graph = testGraph(context, db, scope, hardware, *sources)
+
     private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** The lines that have stood at the bottom since the last tap. The clock of a test runs through their ten seconds in a moment, and on a slow computer they are gone before anybody looks. */
+    private val lines = CopyOnWriteArrayList<Notice>()
+
+    /** Hears of everything that changes on the screen. */
+    private val listening = Snapshot.registerApplyObserver { changed, _ ->
+        Snapshot.withoutReadObservation { for (one in changed) ((one as? MutableState<*>)?.value as? Notice)?.let(lines::add) }
+    }
 
     init {
         // On nearly every phone somebody has read before. The very first time has a test of its own.
@@ -94,10 +112,11 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         compose.waitForIdle()
     }
 
+    /** All comics of [card], as if they had come one after the other. The last one is the newest, and stands on top. */
     fun addComics() = runBlocking {
         graph.library.addFolder(TestStorage.show(card))
         withTimeout(60_000) { graph.library.shelf.first { shelf -> shelf.isNotEmpty() && shelf.none { it.unchecked > 0 } } }
-        Unit
+        db.withTransaction { db.openHelper.writableDatabase.execSQL("UPDATE Series SET addedAt = addedAt + id") }
     }
 
     fun series(title: String): Series = runBlocking { graph.library.shelf.first().first { it.series.title == title }.series }
@@ -197,7 +216,9 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     /** Taps on the only thing with this text, or on the [first] one of several. */
     fun tap(text: String, first: Boolean = false) {
         waitFor(text)
-        (if (first) compose.onAllNodesWithText(text, substring = true)[0] else compose.onNodeWithText(text)).inSight(text).performClick()
+        val node = (if (first) compose.onAllNodesWithText(text, substring = true)[0] else compose.onNodeWithText(text)).inSight(text)
+        lines.clear()
+        node.performClick()
         settle()
     }
 
@@ -212,6 +233,7 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
 
     /** For a button that can go away by itself at any moment. */
     fun tapIfSeen(text: String) {
+        lines.clear()
         try {
             compose.onNodeWithText(text).performClick()
         } catch (_: AssertionError) {
@@ -224,6 +246,7 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     fun tapTwice(text: String) {
         val node = compose.onAllNodesWithText(text, substring = true)[0]
         val action = node.fetchSemanticsNode().let { start -> generateSequence(start) { it.parent }.firstNotNullOf { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null } } }
+        lines.clear()
         scenario!!.onActivity {
             action.action!!.invoke()
             action.action!!.invoke()
@@ -257,7 +280,9 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         // A slow computer may still be drawing the screen that it is on.
         compose.waitUntil(60_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
         // What is on top comes last, such as a sheet with a button like one of the page below.
-        compose.onAllNodesWithContentDescription(description).onLast().inSight(description).performClick()
+        val node = compose.onAllNodesWithContentDescription(description).onLast().inSight(description)
+        lines.clear()
+        node.performClick()
         settle()
     }
 
@@ -271,6 +296,19 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     } catch (e: ComposeTimeoutException) {
         throw AssertionError("“$text” didn’t come. On the screen: ${words().joinToString(" | ")}", e)
     }
+
+    /** Whether a line at the bottom had these words, or a button with them, at any time since the last tap. */
+    fun hasSaid(text: String) = lines.any { line -> listOfNotNull(line.text, line.action, line.other?.first).any { text in it } }
+
+    /** Waits for a line at the bottom, also for one that has gone again meanwhile. Whoever taps a button in it next needs [waitFor], because it has to be there still. */
+    fun wasSaid(text: String) = try {
+        compose.waitUntil(60_000) { hasSaid(text) }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("Nobody said “$text”, only: ${lines.joinToString(" | ") { it.text }}", e)
+    }
+
+    /** Somebody listens to the screen. Then a line with a button stays for two minutes, and that is long enough to tap it on any computer. */
+    fun isHeard() = shadowOf(context.getSystemService(AccessibilityManager::class.java)).setTouchExplorationEnabled(true)
 
     private fun words() = compose.onAllNodes(SemanticsMatcher("says something") { SemanticsProperties.Text in it.config || SemanticsProperties.ContentDescription in it.config }).fetchSemanticsNodes()
         .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } }
@@ -410,6 +448,7 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     }
 
     override fun close() {
+        listening.dispose()
         scenario?.close()
         scope.stop()
         // A cover that was just coming is given up with its screen, but the last thing it wrote to the database may still be on its way.

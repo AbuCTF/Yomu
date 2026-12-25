@@ -66,9 +66,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -89,7 +92,6 @@ import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.ComicLight
-import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
@@ -105,6 +107,7 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.safeArea
 import kotlinx.coroutines.Dispatchers
@@ -162,6 +165,9 @@ fun SearchScreen(
         }
     }
     val hasRows = page?.let { it.words == typed && it.rows.isNotEmpty() } == true
+    val answered = state?.takeIf { it.words == typed }
+    val asked = answered?.asking.orEmpty().filter { it.source != null || prefs.lookup }.map { it.name }.distinct()
+    val line = askedLine(page, asked, isOffline = !connection.online)
     LaunchedEffect(typed, hasRows, isFrozen) {
         // Long enough to see what is there, and to reach for it.
         if (hasRows && !isFrozen) delay(2000)
@@ -206,7 +212,7 @@ fun SearchScreen(
 
     val safe = safeArea()
     val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+    Column(Modifier.fillMaxSize().semantics { paneTitle = "Search" }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         // The best answer is at the top, wherever somebody was before.
         Box(Modifier.graphicsLayer { alpha = stays }.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), Alignment.Center) {
             SearchField(text, {
@@ -233,11 +239,11 @@ fun SearchScreen(
             // For the moment that the first answer takes. A list without anything would forget how far it was scrolled.
             if (typed.isEmpty() || now != null) LazyVerticalGrid(
                 GridCells.Fixed(if (isWide()) 2 else 1), Modifier.fillMaxSize().edges(list, top = true), list,
-                PaddingValues(start = aside, end = aside, bottom = EDGE + safe.calculateBottomPadding()),
+                PaddingValues(start = aside, end = aside, bottom = listEnd()),
                 horizontalArrangement = Arrangement.spacedBy(gap()), verticalArrangement = Arrangement.spacedBy(gap()),
             ) {
                 if (now != null) results(
-                    graph, now, state?.takeIf { it.words == typed }, isOffline = !connection.online, prefs.lookup, free.orEmpty(), onSeries, onServer, onComic, onOpenKnown = {
+                    graph, now, answered, line, isOffline = !connection.online, prefs.lookup, free.orEmpty(), onSeries, onServer, onComic, onOpenKnown = {
                         finder.remember()
                         onKnown(it)
                     }, onAdd = { adding = true },
@@ -274,10 +280,11 @@ fun SearchScreen(
             }
             val waiting = now?.takeIf { it.words == typed }?.waiting ?: 0
             // In the room of the line, between the field and the first card, so that nothing moves for it.
-            if (waiting > 0) Button("$waiting closer ${if (waiting == 1) "match" else "matches"}", Modifier.offset(y = (-4).dp), Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 18.dp) {
+            if (waiting > 0) Button(closerWords(waiting), Modifier.offset(y = (-4).dp), Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 18.dp) {
                 isFrozen = false
                 list.requestScrollToItem(0)
             }
+            Spoken(if (now == null || now.words != typed) "" else spoken(now, answered, line, isAsking = asked.isNotEmpty(), isOffline = !connection.online))
         }
     }
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
@@ -347,7 +354,7 @@ internal fun Section(title: String, top: Dp = 32.dp, bottom: Dp = 12.dp, side: D
     Heading(title, modifier = Modifier.padding(start = side, end = side, top = top, bottom = bottom))
 
 private fun LazyGridScope.results(
-    graph: Graph, page: Page, state: SearchState?, isOffline: Boolean, asks: Boolean, free: List<ShelfItem>, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onComic: (SeriesKey) -> Unit, onOpenKnown: (String) -> Unit, onAdd: () -> Unit,
+    graph: Graph, page: Page, state: SearchState?, above: String, isOffline: Boolean, asks: Boolean, free: List<ShelfItem>, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onComic: (SeriesKey) -> Unit, onOpenKnown: (String) -> Unit, onAdd: () -> Unit,
 ) {
     fun choose(cards: List<SeriesCard>) {
         graph.finder.remember()
@@ -355,7 +362,8 @@ private fun LazyGridScope.results(
     }
     // Without internet nobody could answer, and the line says so.
     val failed = if (isOffline) emptyList() else state?.failed.orEmpty()
-    line("line") { AskedLine(page, state?.asking.orEmpty().filter { it.source != null || asks }.map { it.name }.distinct(), isOffline) }
+    // Always there, so that nothing below it moves.
+    line("line") { Text(above, Type.small, light.soft, Modifier.padding(top = 7.dp, bottom = 5.dp).heightIn(min = 20.dp), lines = 2) }
     val (cards, official) = page.rows.partition { it !is Hit.Official }
     items(cards, key = { it.id }) { hit ->
         when (hit) {
@@ -380,14 +388,13 @@ private fun LazyGridScope.results(
         }
     }
     if (page.rows.isEmpty() && state?.done == true) when {
-        state.words.codePointCount(0, state.words.length) < 2 -> line("short") { Text("Type at least two letters", color = light.soft) }
+        state.isShort -> line("short") { Text(SHORT, color = light.soft) }
         else -> {
             line("none") {
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val silent = failed.firstOrNull { it.source != null } ?: failed.firstOrNull()
-                    // Somebody who didn't answer may have it.
-                    BigText(if (isOffline || silent != null) "Nothing so far" else "No match for “${state.words}”", Modifier.widthIn(max = 560.dp), HEADLINE, line = 0.9f)
-                    val why = if (isOffline) "Yomu asks everybody else as soon as there is internet." else if (silent != null) silent.sentence() else "Try fewer words, or open files you already have."
+                    val silent = failed.silent()
+                    val (none, why) = noneWords(state.words, silent, isOffline)
+                    BigText(none, Modifier.widthIn(max = 560.dp), HEADLINE, line = 0.9f)
                     Text(why, Type.body, light.soft, Modifier.padding(horizontal = 8.dp).padding(top = 12.dp), align = TextAlign.Center)
                     val button = Modifier.padding(top = 20.dp).widthIn(max = 400.dp).fillMaxWidth()
                     if (silent?.needsSignIn == true && !isOffline) Button("Sign in", button) { onServer(silent.source) }
@@ -411,14 +418,14 @@ private fun LazyGridScope.results(
     state?.credit?.takeIf { asks && it.isNotEmpty() && official.any { hit -> hit.isCredited } }?.let { credit -> line("credit") { Text(credit, Type.tiny, light.soft, Modifier.padding(vertical = 8.dp)) } }
 }
 
-/** Always there, so that nothing below it moves: who is asked right now, or how good the answers are. */
+/** What stands above the answers: who is asked right now, or how good they are. */
 @Composable
-private fun AskedLine(page: Page, asked: List<String>, isOffline: Boolean) {
+private fun askedLine(page: Page?, asked: List<String>, isOffline: Boolean): String {
     var wait by remember { mutableStateOf(Wait.QUIET) }
     var saidAt by remember { mutableLongStateOf(0) }
     var names by remember { mutableStateOf(asked) }
     LaunchedEffect(asked) { if (asked.isNotEmpty()) names = asked }
-    LaunchedEffect(page.words, asked.isEmpty()) {
+    LaunchedEffect(page?.words, asked.isEmpty()) {
         // Once it is there, it stays long enough to be read.
         if (wait != Wait.QUIET) delay(500 - (SystemClock.elapsedRealtime() - saidAt))
         wait = Wait.QUIET
@@ -430,21 +437,61 @@ private fun AskedLine(page: Page, asked: List<String>, isOffline: Boolean) {
         delay(Wait.SLOW.from - Wait.ASKING.from)
         wait = Wait.SLOW
     }
-    val text = when {
-        page.waiting > 0 -> ""
+    return when {
+        page == null || page.waiting > 0 -> ""
         isOffline -> "No internet. From your phone and Yomu’s own list."
         wait == Wait.ASKING -> "Asking ${names.inWords()}"
         wait == Wait.SLOW -> "${names.inWords()} ${if (names.size == 1) "is" else "are"} slow to answer."
         page.isGuess -> "Close to “${page.words}”"
         else -> ""
     }
-    Text(text, Type.small, light.soft, Modifier.padding(top = 7.dp, bottom = 5.dp).heightIn(min = 20.dp), lines = 2)
+}
+
+/** For a screen reader: what has come of the search, in one sentence. Only when it has stayed the same for a moment, and so not after every letter. */
+@Composable
+private fun Spoken(words: String) {
+    var said by remember(words) { mutableStateOf("") }
+    LaunchedEffect(words) {
+        delay(1_000)
+        said = words
+    }
+    Box(Modifier.size(1.dp).semantics {
+        liveRegion = LiveRegionMode.Polite
+        contentDescription = said
+    })
+}
+
+/** What [page] shows, for [Spoken]. As long as somebody is asked, that is only the [line] about them, and nothing before there is one. */
+private fun spoken(page: Page, state: SearchState?, line: String, isAsking: Boolean, isOffline: Boolean): String {
+    val silent = if (isOffline) null else state?.failed.orEmpty().silent()
+    return when {
+        page.waiting > 0 -> closerWords(page.waiting)
+        state?.done != true -> if (isAsking) line else ""
+        page.rows.isNotEmpty() -> listOf("${countWords(page.rows.size, "comic")} found", line, silent?.sentence().orEmpty()).filter { it.isNotEmpty() }.joinToString(". ")
+        state.isShort -> SHORT
+        else -> noneWords(state.words, silent, isOffline).toList().joinToString(". ")
+    }
+}
+
+private fun closerWords(count: Int) = "$count closer ${if (count == 1) "match" else "matches"}"
+
+private val SearchState.isShort get() = words.codePointCount(0, words.length) < 2
+private const val SHORT = "Type at least two letters"
+
+/** Who matters most of those who didn't answer. */
+private fun List<Failed>.silent() = firstOrNull { it.source != null } ?: firstOrNull()
+
+/** What stands there if nothing was found, and why. Somebody who didn't answer may have it. */
+private fun noneWords(words: String, silent: Failed?, isOffline: Boolean) = when {
+    isOffline -> "Nothing so far" to "Yomu asks everybody else as soon as there is internet."
+    silent != null -> "Nothing so far" to silent.sentence()
+    else -> "No match for “$words”" to "Try fewer words, or open files you already have."
 }
 
 private fun List<String>.inWords() = if (size < 2) joinToString() else "${dropLast(1).joinToString(", ")} and ${last()}"
 
 @Composable
-private fun Get(title: String, onClick: () -> Unit) = RoundButton(Icons.download, "Download $title", onClick = onClick)
+private fun Get(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) = RoundButton(Icons.download, "Download $title", modifier, onClick = onClick)
 
 /** One of the comics that Yomu knows from the start. */
 @Composable
@@ -452,7 +499,7 @@ private fun FreeCard(graph: Graph, hit: Hit.Free, onOpen: () -> Unit, onGet: () 
     val item = hit.item
     SideCard(
         item.title, listOfNotNull(item.series.authors.joinToString(", ").ifEmpty { null }, item.amount().ifEmpty { null }, if (hit.places.isEmpty()) null else "On ${hit.places.inWords()}"), colorsOf(graph, item), shelfArtAside(graph, item),
-        corner = { Get(item.title, onGet) }, spoken = "not on this phone", onClick = onOpen,
+        corner = { Get(item.title, onClick = onGet) }, spoken = "not on this phone", onClick = onOpen,
     )
 }
 
@@ -470,7 +517,7 @@ private fun ServerCard(graph: Graph, places: List<Place>, onChoose: (List<Series
     val choose = { onChoose(places.map { it.card }) }
     SideCard(
         card.title, listOfNotNull("On ${places.map { it.sourceName }.distinct().inWords()}", card.chapterCount?.let { chapterWords(it, card.finished) }), colors ?: ComicLight.of(card.title),
-        if (sight.isMissing) null else Pictured(sight.picture, LookAt(x = 0f)), corner = { Get(card.title, choose) }, spoken = "not on this phone", onClick = choose,
+        if (sight.isMissing) null else Pictured(sight.picture, LookAt(x = 0f)), corner = { Get(card.title, Modifier.sameAsAround(), choose) }, spoken = "not on this phone", does = "Download", onClick = choose,
     )
 }
 

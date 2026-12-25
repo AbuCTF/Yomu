@@ -152,7 +152,7 @@ class Downloads(
     private val rows = db.library()
     private val clock = hardware.clock
 
-    /** Someone said yes to mobile data this once. It ends when the phone is on another network. */
+    /** Someone said yes to mobile data this once. It ends when the phone is on another network, and outlasts a tunnel but not a flight. */
     val mobileOnce = MutableStateFlow(false)
 
     /** The downloader stays off a connection that costs something, so to say yes means to tell it that this one doesn't. */
@@ -261,9 +261,13 @@ class Downloads(
         scope.launch { dao.count().distinctUntilChanged().collect { quietly { dropStrangers() } } }
         scope.launch {
             var wasWifi = false
+            var lostAt: Long? = null
             hardware.net.collect {
+                // Looked at when the line is back, because a phone that sleeps counts nothing in the meantime.
+                val wasAway = it.online && lostAt.let { at -> at != null && clock.running() - at > AWAY }
                 // From Wi-Fi straight to mobile data there is no moment without a network.
-                if (it.wifi || wasWifi || !it.online) mobileOnce.value = false
+                if (it.wifi || wasWifi || wasAway) mobileOnce.value = false
+                lostAt = if (it.online) null else lostAt ?: clock.running()
                 wasWifi = it.wifi
             }
         }
@@ -362,6 +366,12 @@ class Downloads(
     val waitsForWifi: Flow<Boolean> = net.map { it.online && it.metered }.distinctUntilChanged()
     val isOffline: Flow<Boolean> = net.map { !it.online }.distinctUntilChanged()
     val isOnline: Flow<Boolean> = net.map { it.online }.distinctUntilChanged()
+
+    /** Whether only the internet can bring [chapter]. What came with the app needs no connection at all, and a server at home only its own Wi-Fi. */
+    fun needsInternet(chapter: Chapter): Boolean {
+        val key = chapter.download ?: return false
+        return sources[key.source]?.let { it.limits.local || it.isInside(key) } != true
+    }
 
     /** As the phone has it, whatever the settings allow. */
     val connection: StateFlow<Net> get() = hardware.net
@@ -576,7 +586,9 @@ class Downloads(
         dao.save(
             Origin(
                 id, key.source, key.series, offer.sourceName, series.authors.joinToString(", "), series.finished, series.rights.credit, series.rights.licenseUrl,
-                follows?.keep ?: Keep.PICKED, before?.ahead ?: AHEAD, follows?.newToo == true, follows?.wished, offer.list.marker, now(),
+                follows?.keep ?: Keep.PICKED, before?.ahead ?: AHEAD, follows?.newToo == true, follows?.wished,
+                // One that is here may have more pages in this list, and only a look asks for those.
+                offer.list.marker.takeIf { before == null }, now(),
             ),
         )
         series.layout?.let { rows.guessShape(id, if (it == Layout.VERTICAL) Shape.STRIP else Shape.PAGES, it == Layout.RIGHT_TO_LEFT) }
@@ -794,6 +806,8 @@ class Downloads(
                 dao.choose(seriesId, origin.keep, yes)
                 dao.hasChosen(seriesId, numberOf(origin))
                 if (yes) dao.waitNoMore(seriesId)
+                // Chapters that have got more pages meanwhile are only in the whole list.
+                if (yes) dao.forgetMarker(seriesId)
             }
         }
     }
@@ -909,7 +923,7 @@ class Downloads(
     private suspend fun lookForNew(origin: Origin): Int {
         val source = sources[origin.source] ?: throw SourceException(Problem.SIGN_IN, "${origin.sourceName} isn’t connected any more")
         val line = hardware.net.value
-        if (if (source.limits.local) !line.wifi else !line.online) throw IOException("offline")
+        if (if (source.limits.local && !line.leadsHome) !line.wifi else !line.online) throw IOException("offline")
         // With the marker the source says nothing if its list is the same. But a file that is gone could come from it again, and for
         // chapters from an older Yomu nobody knows if the list still has them. An empty one asks for the whole list, and not for one
         // that the source may have kept from an earlier day.
@@ -920,6 +934,7 @@ class Downloads(
             true
         } ?: throw IOException("too slow")
         val found = list?.takeIf { it.chapters.isNotEmpty() }
+        val at = now()
         var saved: Saved? = null
         written {
             db.withTransaction {
@@ -927,7 +942,8 @@ class Downloads(
                 val latest = dao.origin(origin.seriesId) ?: return@withTransaction
                 // Without a single chapter something is wrong over there. Nothing is thrown away because of that.
                 if (found != null) saved = save(origin.seriesId, found)
-                dao.save(latest.copy(lookedAt = now(), marker = if (found == null) latest.marker else found.marker))
+                // Until all of it was asked for, the marker stays empty. If the app ends before that, the next look gets the whole list once more.
+                dao.save(latest.copy(lookedAt = at, marker = if (found == null) latest.marker else ""))
             }
         }
         saved?.let { settle(it) }
@@ -936,11 +952,12 @@ class Downloads(
         val new = if (places.isEmpty()) emptyList() else rows.chapterRows(origin.seriesId).first().filter { it.chapter.place in places && !it.isRead }.map { it.chapter }
         val latest = dao.origin(origin.seriesId) ?: return 0
         val isFollowed = latest.newToo && latest.seriesId !in dao.waiting()
-        getLonger(origin.seriesId, found.takeIf { isFollowed })
+        val isAll = getLonger(origin.seriesId, found.takeIf { isFollowed })
         if (isFollowed) when (latest.keep) {
             Keep.ALL, Keep.PICKED -> get(origin.seriesId, new)
             Keep.NEXT -> topUp(origin.seriesId)
         }
+        if (found != null && isAll) quietly { dao.hasAsked(origin.seriesId, found.marker, at) }
         return new.size
     }
 
@@ -948,10 +965,11 @@ class Downloads(
      * Some comics fill up their newest chapter bit by bit, under the same name. If one that is here has more pages in the new [list] than were saved, it comes again,
      * before the new chapters, and what is here stays until all of the longer one is. The downloader sees to it that a wrong number is only believed once, and again
      * when this chapter is another one at its source. What happens to the others in the list says nothing about it.
+     * False if one that is about to go was left out. It can still be taken back, and then it is for the next look.
      */
-    private suspend fun getLonger(seriesId: Long, list: ChapterList?) {
+    private suspend fun getLonger(seriesId: Long, list: ChapterList?): Boolean {
         val going = leaving.value
-        val here = rows.chapters(seriesId).filter { it.id !in going }.mapNotNull { row -> row.download?.let { engine.chapters.value[it] }?.takeIf { it.state == Stage.READY }?.let { row to it } }
+        val (aside, here) = rows.chapters(seriesId).mapNotNull { row -> row.download?.let { engine.chapters.value[it] }?.takeIf { it.state == Stage.READY }?.let { row to it } }.partition { (row) -> row.id in going }
         // The library doesn't know of it yet, because the app ended in the moment in which it came.
         val missed = here.filter { (row, now) -> now.toFix == 0 && row.bytes != now.bytes }
         if (missed.isNotEmpty()) {
@@ -959,14 +977,17 @@ class Downloads(
             library.check(tidy = false)
         }
         val offered = list?.chapters.orEmpty().associateBy { it.key }
-        val longer = here.mapNotNull { (row, now) -> offered[row.download]?.takeIf { (it.pageCount ?: 0) > now.total }?.let { row to it } }
-        if (longer.isEmpty()) return
-        val series = rows.series(seriesId) ?: return
+        fun List<Pair<Chapter, Status>>.longer() = mapNotNull { (row, now) -> offered[row.download]?.takeIf { (it.pageCount ?: 0) > now.total }?.let { row to it } }
+        val longer = here.longer()
+        val isAll = aside.longer().isEmpty()
+        if (longer.isEmpty()) return isAll
+        val series = rows.series(seriesId) ?: return isAll
         makeRoom(longer.mapTo(HashSet()) { it.first.id })
         changing.withLock {
             for ((row, now) in longer) row.label(series)?.let { engine.grow(it, now.pageCount ?: 0, mark = now.revision ?: now.bytes?.toString()) }
             show()
         }
+        return isAll
     }
 
     /** What those of them that are here were to get on top doesn't come. Never through [hold], because that takes chapters off the phone. Returns the ones that waited for something. */
@@ -1129,7 +1150,11 @@ class Downloads(
         if (going.isEmpty()) return
         removeNow(going.keys.chunked(500).flatMap { dao.chapters(it) }, comeBack = going.filterValues { it }.keys)
         parting.update { it - going.keys }
+        onGone(going.filterValues { !it }.keys)
     }
+
+    /** Hears of chapters that are out of the line or removed, once nobody can take that back any more. */
+    var onGone: (Set<Long>) -> Unit = {}
 
     /** What was about to go when the app ended. */
     private suspend fun finishLast() {
@@ -1283,6 +1308,9 @@ class Downloads(
         /** As many as go before everything else while someone reads. */
         const val NEXT_UP = 2
         private const val LOOK_EVERY = 6 * 3_600_000L
+
+        /** After so long without a network somebody may be anywhere. */
+        private const val AWAY = 10 * 60_000L
 
         /** A catalog on a slow server can have many pages. */
         private const val LIST_MS = 2 * 60_000L

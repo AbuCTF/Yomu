@@ -101,9 +101,10 @@ class TestStorage : ContentProvider() {
 
         /** The list of this folder, or what is in this file, only comes when a test lets it go, as with a large folder or a slow server. */
         @Volatile var held: String? = null
+        @Volatile var heldToo: String? = null
 
         private fun waitFor(id: String) {
-            while (id == held) Thread.sleep(5)
+            while (id == held || id == heldToo) Thread.sleep(5)
         }
 
         /** Every file that was asked for, in that order. */
@@ -129,6 +130,7 @@ class TestStorage : ContentProvider() {
             sizeless = false
             vanished = null
             held = null
+            heldToo = null
             endsEarly.clear()
             opened.clear()
             notYet = null

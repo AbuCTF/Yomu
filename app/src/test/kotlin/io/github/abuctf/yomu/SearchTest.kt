@@ -1,13 +1,22 @@
 package io.github.abuctf.yomu
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.view.KeyEvent
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +28,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -45,6 +55,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import yomu.engine.Net
+import yomu.source.ChapterKey
 import yomu.source.ChapterSource
 import yomu.source.PageRef
 import yomu.source.Paged
@@ -83,6 +94,11 @@ class SearchTest {
     /** The free comics, whose chapters can be a long way off. */
     private val far = object : ChapterSource by shelf {
         @Volatile var gate: CompletableDeferred<Unit>? = null
+
+        /** A comic that came with the app. */
+        @Volatile var inside: String? = null
+
+        override fun isInside(chapter: ChapterKey) = chapter.series == inside
 
         override suspend fun series(key: SeriesKey): Series {
             gate?.await()
@@ -155,6 +171,109 @@ class SearchTest {
         phone.tap("1 closer match")
         assertThat(top("Salt")).isLessThan(top("Salt Tower"))
         assertThat(phone.sees("closer match")).isFalse()
+    }
+
+    /** What a screen reader says about the search by itself. */
+    private fun said() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)).fetchSemanticsNodes()
+        .joinToString { it.config[SemanticsProperties.ContentDescription].joinToString() }
+
+    private fun hears(words: String) = try {
+        until { said() == words }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("It says “${said()}” and not “$words”.", e)
+    }
+
+    @Test
+    fun `what comes of a search is read aloud, and not after every letter`() {
+        for (title in listOf("Salt", "The Salt Road")) home.put(title, *chapters())
+        slow.gate = CompletableDeferred()
+        phone.start()
+        phone.search()
+        phone.type("salt")
+        phone.waitFor("Salt Tower")
+        assertThat(said()).isEmpty()
+        hears("Asking Home server")
+        compose.mainClock.advanceTimeBy(9_000)
+        hears("Home server is slow to answer.")
+        slow.gate!!.complete(Unit)
+        hears("1 closer match")
+        phone.tap("1 closer match")
+        hears("3 comics found")
+        phone.type("qqqq")
+        assertThat(said()).isEmpty()
+        hears("No match for “qqqq”. Try fewer words, or open files you already have.")
+        home.trouble = IOException("off")
+        phone.type("zzzz")
+        hears("Nothing so far. Home server didn’t answer.")
+        phone.type("salt")
+        hears("1 comic found. Home server didn’t answer.")
+        phone.type("s")
+        hears("Type at least two letters")
+        phone.type("")
+        assertThat(said()).isEmpty()
+    }
+
+    @Test
+    fun `a comic of a server is one stop, read aloud and with a keyboard, and says that a tap downloads it`() {
+        for (title in listOf("The Salt Road", "The Salt Works")) home.put(title, *chapters())
+        phone.connect(home)
+        // Somebody who types and doesn't touch.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        phone.start()
+        phone.search()
+        fun stops(title: String) = compose.onAllNodes(hasClickAction() and (hasText(title, substring = true) or hasContentDescription(title, substring = true))).fetchSemanticsNodes()
+            .filter { SemanticsProperties.HideFromAccessibility !in it.config }.map { it.config[SemanticsActions.OnClick].label }
+        phone.tap("Home server")
+        phone.waitFor("The Salt Works")
+        assertThat(stops("The Salt Road")).containsExactly("Download")
+        compose.onNodeWithText("The Salt Road").requestFocus()
+        phone.key(KeyEvent.KEYCODE_TAB)
+        compose.onNodeWithText("The Salt Works").assertIsFocused()
+        phone.back()
+        phone.type("salt")
+        phone.waitFor("The Salt Works")
+        assertThat(stops("The Salt Works")).containsExactly("Download")
+        // Here the card leads to a page, and only the button to the download.
+        assertThat(stops("Salt Tower")).hasSize(2)
+    }
+
+    @Test
+    fun `the last comic comes out from under a line at the lower edge`() {
+        val titles = (10..24).map { "Comic $it" }
+        for (title in titles) home.put(title, *chapters())
+        phone.connect(home)
+        phone.size(360, 500)
+        phone.start()
+        fun swipeUp() {
+            // From above the line, which takes a finger for itself.
+            compose.onRoot().performTouchInput { swipe(Offset(width / 2f, height * 0.6f), Offset(width / 2f, height * 0.1f), 200) }
+            phone.settle()
+        }
+        fun check(place: String, some: List<String>) {
+            repeat(10) { swipeUp() }
+            phone.graph.isFull.tryEmit(Unit)
+            phone.waitFor("Yomu couldn’t save that")
+            swipeUp()
+            phone.shoot("line-over-${place.replace(' ', '-')}")
+            val lowest = some.filter { phone.sees(it) }.maxOf { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.bottom }
+            assertWithMessage(place).that(lowest).isAtMost(compose.onNodeWithText("Yomu couldn’t save that", substring = true).fetchSemanticsNode().boundsInRoot.top)
+            phone.settle(60)
+        }
+        phone.search()
+        phone.scrollTo("Home server")
+        phone.tap("Home server")
+        phone.waitFor("Comic 10")
+        check("the list of a server", titles)
+        phone.back()
+        phone.type("comic")
+        phone.waitFor("Comic 10")
+        check("the search", titles)
+        phone.type("")
+        // Here there was room for a line in small letters.
+        phone.size(360, 500, text = 2f)
+        phone.scrollTo("See all 4 comics")
+        phone.tap("See all 4 comics")
+        check("all comics", listOf("Orbit Club", "Paper Tigers", "Salt Tower", "Moss Kingdom"))
     }
 
     @Test
@@ -260,7 +379,7 @@ class SearchTest {
         compose.onRoot().performTouchInput { swipe(Offset(width * 0.9f, height * 0.3f), Offset(width * 0.2f, height * 0.3f), 150) }
         phone.waitFor("2 of 4")
         gate.complete(Unit)
-        phone.waitFor("Waiting for internet with 1 chapter of Orbit Club")
+        phone.wasSaid("Waiting for internet with 1 chapter of Orbit Club")
     }
 
     @Test
@@ -342,11 +461,83 @@ class SearchTest {
         phone.hardware.net.value = Net(online = false, wifi = false)
         phone.start()
         phone.tap("Get it when I’m online")
-        phone.waitFor("Waiting for internet with 1 chapter of Orbit Club")
+        phone.wasSaid("Waiting for internet with 1 chapter of Orbit Club")
         phone.waitFor("1 of 4")
         // It is in line now, and its page says so.
         phone.tap("Waiting for internet")
         phone.waitFor("Hana Seo")
+    }
+
+    /** The library asks Android itself. */
+    private fun goOffline() {
+        shadowOf(ApplicationProvider.getApplicationContext<Context>().getSystemService(ConnectivityManager::class.java)).setDefaultNetworkActive(false)
+        phone.hardware.net.value = Net(online = false, wifi = false)
+    }
+
+    /** The main button for Orbit Club, on each of the three screens that have one. */
+    private fun onAllThree(look: (String) -> Unit) {
+        phone.tap("Library")
+        look("library")
+        phone.tap("Orbit Club", first = true)
+        phone.waitFor("Hana Seo")
+        look("page")
+        phone.back()
+        phone.tap("Discover")
+        look("discover")
+    }
+
+    private fun showsButton(words: String) {
+        phone.waitFor(words)
+        compose.onNodeWithText(words).assertIsDisplayed()
+    }
+
+    @Test
+    fun `whoever gets a chapter for later hears of it when it is here, wherever they asked`() = test {
+        shelf.put("Orbit Club", *chapters())
+        phone.graph.downloads.run { begin(look(shelf.search("Orbit Club").items.single()), emptySet(), null) }
+        goOffline()
+        phone.start()
+        val waitedFor = phone.graph.background.waitedFor
+        onAllThree { screen ->
+            phone.tap("Get it when I’m online")
+            phone.waitFor("Waiting for internet with 1 chapter")
+            assertWithMessage(screen).that(waitedFor.value).containsExactly(phone.chapters("Orbit Club").single().id)
+            phone.tap("Undo")
+            showsButton("Get it when I’m online")
+            assertWithMessage("$screen, taken back").that(waitedFor.value).isEmpty()
+        }
+    }
+
+    @Test
+    fun `the pages that are here can be read without internet, and all three screens say so`() = test {
+        shelf.put("Orbit Club", *chapters())
+        shelf.letThrough("Orbit Club", 1, pages = 3)
+        phone.graph.downloads.run { look(shelf.search("Orbit Club").items.single()).let { begin(it, setOf(it.list.chapters.single().key), null) } }
+        phone.start()
+        withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.any { it.done == 3 } } }
+        phone.tap("Discover")
+        goOffline()
+        onAllThree { screen ->
+            showsButton("Read the 3 pages now")
+            for ((name, width, text) in listOf(Triple("pages-here-$screen", 360, 1f), Triple("pages-here-$screen-200", 320, 2f))) {
+                phone.size(width, if (width == 320) 640 else 800, text)
+                phone.shoot(name)
+            }
+            phone.size(360, 800)
+        }
+        phone.tap("Library")
+        phone.tap("Read the 3 pages now")
+        until { !phone.sees("Read the 3 pages now") && !phone.sees("Discover") }
+    }
+
+    @Test
+    fun `what came with the app needs no internet, and all three screens say so`() = test {
+        shelf.put("Orbit Club", *chapters())
+        far.inside = "Orbit Club"
+        phone.graph.downloads.run { begin(look(shelf.search("Orbit Club").items.single()), emptySet(), null) }
+        goOffline()
+        phone.start()
+        onAllThree { showsButton("Read chapter 1") }
     }
 
     @Test
@@ -617,6 +808,21 @@ class SearchTest {
                 phone.waitFor("Connected to Home server")
             }
         }
+    }
+
+    @Test
+    fun `the example of an address is read aloud for as long as nobody has typed one`() {
+        toServer()
+        fun example() = compose.onNodeWithContentDescription("Address").fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.StateDescription) { null }
+        assertThat(example()).isEqualTo("For example 192.168.1.5:25600")
+        phone.size(320, 640, text = 2f)
+        phone.shoot("server-example-komga")
+        phone.tap("OPDS")
+        phone.shoot("server-example-opds")
+        phone.tap("Kavita")
+        assertThat(example()).isEqualTo("For example 192.168.1.5:5000")
+        phone.type("1", into = "Address")
+        assertThat(example()).isNull()
     }
 
     @Test

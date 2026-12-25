@@ -344,6 +344,16 @@ class ComicFiles(private val context: Context) {
         }
     }
 
+    /** Whether a file that isn't in this folder was deleted or moved, and isn't only out of reach for now. A folder that has a list right now has all of them in it. */
+    fun hasAll(tree: Uri): Boolean = try {
+        children(tree, DocumentsContract.getTreeDocumentId(tree)).whole
+    } catch (_: FileNotFoundException) {
+        isDeleted(tree)
+    }
+
+    /** The same for a file that was picked by itself. Its storage app only says that it can't find it. */
+    fun wouldHave(file: Uri): Boolean = file.scheme == "file" || runCatching { isDeleted(DocumentsContract.buildTreeDocumentUri(file.authority, DocumentsContract.getDocumentId(file))) }.getOrDefault(false)
+
     /** Whether [new] is the comic at [place] again, this time with pages that were missing or damaged. */
     fun isRepairOf(place: Uri, new: File): Boolean = try {
         Zip.open(bytesOf(place)).use { old -> Zip.open(bytesOf(Uri.fromFile(new))).use { old.isMostlyIn(it) } }

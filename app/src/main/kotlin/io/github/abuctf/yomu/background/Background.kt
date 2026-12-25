@@ -88,6 +88,11 @@ class Background(private val context: Context, private val graph: Graph) {
         store.edit { putStringSet(WAITED, now.mapTo(HashSet()) { "$it" }) }
     }
 
+    /** Who has stopped a chapter or removed it doesn't wait for it any more, however it comes later. */
+    fun forget(chapters: Set<Long>) {
+        for (id in waitedFor.value intersect chapters) tellOf(id, false)
+    }
+
     /** Series that were taken out of the queue from the note. Nothing of them is missing any more, and that doesn't make them ready. */
     private val stopped = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -118,7 +123,10 @@ class Background(private val context: Context, private val graph: Graph) {
     private val wifiOnly: Flow<Boolean> get() = combine(graph.settings.prefs, downloads.mobileOnce) { prefs, once -> prefs.onlyWifi && !once }.distinctUntilChanged()
 
     /** For at least one of them somebody has said yes to mobile data. The others go on waiting for Wi-Fi, whatever network there is. */
-    private fun Collection<Status>.mayUseMobile() = any { it.onMobile && it.canGoOn && downloads.sources[it.label.source]?.limits?.local != true }
+    private fun Collection<Status>.mayUseMobile() = any { it.onMobile && it.canGoOn && it.canComeOverMobile }
+
+    /** A server at home can't, unless there is a tunnel that leads there. */
+    private val Status.canComeOverMobile get() = downloads.sources[label.source]?.limits?.local != true || downloads.connection.value.leadsHome
 
     private fun startLong(wifi: Boolean) {
         if (Build.VERSION.SDK_INT >= 34) {
@@ -314,8 +322,7 @@ class Background(private val context: Context, private val graph: Graph) {
         val first = left.first().label
         val sight = sights[first.key to true] ?: sights[first.key to false]
         val isOne = left.all { it.label.source == first.source && it.label.series == first.series }
-        // A server at home can't be reached over mobile data, whatever somebody presses.
-        val canUseMobile = left.any { downloads.sources[it.label.source]?.limits?.local == false }
+        val canUseMobile = left.any { it.canComeOverMobile }
         notes.waitsForWifi(left.size, canUseMobile, first.seriesTitle.takeIf { isOne }, if (isOne) sight else sight?.let { Sight(it.lamp) })
     }
 
@@ -350,14 +357,18 @@ class Background(private val context: Context, private val graph: Graph) {
     suspend fun stop() {
         stopped.value = downloads.origins.first().mapTo(HashSet()) { it.seriesId }
         val gone = downloads.stopAll().filter { it.second.isNotEmpty() }
-        if (gone.isNotEmpty()) notes.stopped(gone.flatMap { it.second }.map { it.id }, gone.singleOrNull()?.let { (series, chapters) -> sightOf(series, chapters.first()) })
+        val chapters = gone.flatMap { it.second }.map { it.id }
+        // The note stays longer than anything can wait for it, so it says itself whom somebody waited for.
+        if (gone.isNotEmpty()) notes.stopped(chapters, waitedFor.value intersect chapters.toSet(), gone.singleOrNull()?.let { (series, chapters) -> sightOf(series, chapters.first()) })
     }
 
     /** And from the one that says so. */
-    suspend fun undoStop(chapters: List<Long>) {
+    suspend fun undoStop(chapters: List<Long>, waited: List<Long> = emptyList()) {
         notes.forgetStopped()
         stopped.value = emptySet()
         for ((series, some) in chapters.mapNotNull { graph.library.chapterNow(it) }.groupBy { it.seriesId }) downloads.getBack(series, some)
+        // Only now, because a new start of the downloader first finishes what was stopped, and forgets who waits for it.
+        for (id in waited) tellOf(id, true)
         later(Rest(null))
     }
 
@@ -462,7 +473,7 @@ class Press : BroadcastReceiver() {
         when (intent.action) {
             PAUSE -> soon(graph) { graph.downloads.pause(true) }
             STOP -> soon(graph) { graph.background.stop() }
-            UNDO -> soon(graph) { graph.background.undoStop(intent.getLongArrayExtra(Notes.CHAPTERS)?.toList().orEmpty()) }
+            UNDO -> soon(graph) { graph.background.undoStop(intent.getLongArrayExtra(Notes.CHAPTERS)?.toList().orEmpty(), intent.getLongArrayExtra(Notes.WAITED)?.toList().orEmpty()) }
             MOBILE -> graph.background.useMobileOnce()
         }
     }

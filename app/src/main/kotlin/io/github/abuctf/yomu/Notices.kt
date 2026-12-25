@@ -206,7 +206,8 @@ private fun Ends(notices: Notices, now: Notice, isHeld: Boolean) {
     val life = LocalLifecycleOwner.current.lifecycle
     val held by rememberUpdatedState(isHeld)
     LaunchedEffect(now) {
-        val usual = if (now.action == null) 5000L else 10_000L
+        // Nobody reads three sentences in five seconds.
+        val usual = if (now.action == null && now.text.length < 80) 5000L else 10_000L
         // Who hears what is on the screen has to find the button first. Others may have told Android that they need longer.
         val isHeard = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         var left = if (isHeard && now.action != null) LONGEST else patience?.calculateRecommendedTimeoutMillis(usual, containsText = true, containsControls = now.action != null)?.coerceAtMost(LONGEST) ?: usual

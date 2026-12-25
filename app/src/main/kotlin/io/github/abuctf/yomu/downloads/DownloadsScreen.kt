@@ -92,6 +92,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -264,7 +265,7 @@ private fun Frame(onSettings: () -> Unit, light: ComicLight?, list: LazyListStat
     val safe = safeArea()
     val direction = LocalLayoutDirection.current
     GoesToTop(list)
-    BoxWithConstraints(modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction))) {
+    BoxWithConstraints(modifier.fillMaxSize().page().semantics { paneTitle = "Downloads" }.padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction))) {
         val side = maxOf(EDGE, (maxWidth - 640.dp) / 2)
         Column(Modifier.fillMaxSize().padding(top = safe.calculateTopPadding() + 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = side), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

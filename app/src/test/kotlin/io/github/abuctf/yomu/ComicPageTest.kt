@@ -654,6 +654,78 @@ class ComicPageTest {
     }
 
     @Test
+    fun `whoever begins again by mistake gets every place back, and keeps what they have read since`() = test {
+        phone.size(360, 800)
+        phone.startInLibrary()
+        download("The Lantern Courier", 6)
+        for (i in 0..2) phone.read("The Lantern Courier", i, 5, 1.0, finished = true)
+        phone.read("The Lantern Courier", 3, 2, 0.4)
+        fun places() = List(6) { phone.progress("The Lantern Courier", it) }
+        val before = places()
+        phone.tap("The Lantern Courier", first = true)
+        phone.waitFor("Continue chapter 4")
+        phone.press("More")
+        phone.tap("Mark as read up to a chapter")
+        phone.shoot("page-begin-again")
+        phone.tapTwice("Begin again")
+        phone.waitFor("The Lantern Courier begins again")
+        compose.onNodeWithText("Undo").assertIsDisplayed()
+        phone.shoot("page-began-again")
+        phone.waitFor("Read chapter 1")
+        assertThat(places()).containsExactly(null, null, null, null, null, null)
+        phone.read("The Lantern Courier", 5, 1, 0.2)
+        val since = phone.progress("The Lantern Courier", 5)!!
+        phone.tap("Undo")
+        compose.waitUntil(60_000) { phone.progress("The Lantern Courier", 0) != null }
+        phone.settle()
+        assertThat(places()).isEqualTo(before.take(5) + since)
+    }
+
+    @Test
+    fun `many chapters that were marked at once can be taken back`() = test {
+        phone.size(360, 800)
+        phone.startInLibrary()
+        val id = download("The Lantern Courier", 6)
+        phone.read("The Lantern Courier", 0, 5, 1.0, finished = true)
+        phone.read("The Lantern Courier", 1, 3, 0.6, finished = true)
+        phone.read("The Lantern Courier", 2, 2, 0.4)
+        val before = List(4) { phone.progress("The Lantern Courier", it) }
+        suspend fun read(vararg numbers: Int) = withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.filter { it.isRead }.map { it.chapter.number } == numbers.map { "$it" } } }
+        fun hold(name: String) {
+            compose.onAllNodesWithText(name, substring = true)[0].performTouchInput { longClick() }
+            phone.settle()
+        }
+        fun undo() {
+            compose.onNodeWithText("Undo").assertIsDisplayed()
+            phone.tap("Undo")
+            compose.waitUntil(60_000) { List(4) { phone.progress("The Lantern Courier", it) } == before }
+        }
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Show 2 read")
+        phone.scrollTo("Chapter 1, ", part = true)
+        hold("Chapter 1, ")
+        phone.tap("Chapter 2, ", first = true)
+        phone.tap("Mark as not read")
+        read()
+        phone.waitFor("2 chapters marked as not read")
+        phone.shoot("page-marked")
+        undo()
+        phone.scrollTo("Chapter 3, ", part = true)
+        hold("Chapter 3, ")
+        phone.tap("Mark as read")
+        read(1, 2, 3)
+        phone.waitFor("Chapter 3 marked as read")
+        undo()
+        phone.scrollTo("Chapter 4, ", part = true)
+        hold("Chapter 4, ")
+        phone.press("More about this chapter")
+        phone.tap("Mark everything up to here as read")
+        read(1, 2, 3, 4)
+        phone.waitFor("2 chapters marked as read")
+        undo()
+    }
+
+    @Test
     fun `everything else is behind one button`() = test {
         phone.size(360, 800)
         phone.startInLibrary()

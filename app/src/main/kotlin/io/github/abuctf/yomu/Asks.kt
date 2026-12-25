@@ -75,7 +75,7 @@ class Asks(
     private suspend fun isItsTurn(what: Ask): Boolean {
         if (hasAsked == null) hasAsked = dao.note(VISIT)?.toLongOrNull()?.let { now() - it in 0 until VISIT_ENDS } == true
         // The three steps belong to the download that somebody has just started.
-        return hasAsked == false && due.none { it < what } && (what == Ask.STEPS || !isReading.value && rows.hasRead())
+        return hasAsked == false && due.none { it < what } && !isReading.value && (what == Ask.STEPS || rows.hasRead())
     }
 
     private suspend fun asked(what: Ask) {

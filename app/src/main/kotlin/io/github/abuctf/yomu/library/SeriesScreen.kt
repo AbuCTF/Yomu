@@ -83,6 +83,7 @@ import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.even
+import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.textRoom
@@ -202,14 +203,15 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val reach = if (origin != null) graph.downloads.reach.collectAsStateWithLifecycle().value else Reach.NONE
     val isOffline = if (origin != null) remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false).value else false
     /** Loose ones. They say nothing about what should happen with the others. */
-    fun getSome(some: List<ChapterRow>) = begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice) { graph.downloads.begin(id, it.picked, null) }
+    fun getSome(some: List<ChapterRow>, tells: Boolean = false) = begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice, tells = tells) { graph.downloads.begin(id, it.picked, null) }
     val start = { wish: Wish -> begin(graph, wish, isLocal, onNotice) { graph.downloads.begin(id, it.picked, it.choice, it.onMobile) } }
     // The library knows it already, whatever the list was the last time. Unless the comic has only just come into it, and what is next in it hasn't yet.
     val next = if (seed != null && !isNew && (seed.next != null || loaded == null || seed.row.read >= seed.row.total)) seed.next else rows.next()
     // What is above the next one when the page is opened is folded away. It stays that way, so nothing moves while somebody reads on.
+    // It is a place in the order and no number of rows, because some of them can be taken out of the list.
     val folded = rememberSaveable(id) { intArrayOf(-1) }
-    if (folded[0] < 0 && isNew) folded[0] = rows.indexOf(next).coerceAtLeast(0)
-    val at = if (folded[0] < 0) rows.indexOfFirst { it.chapter.id == next?.chapter?.id }.coerceAtLeast(0) else folded[0]
+    if (folded[0] < 0 && isNew) folded[0] = next?.chapter?.position ?: 0
+    val at = if (folded[0] < 0) rows.indexOfFirst { it.chapter.id == next?.chapter?.id }.coerceAtLeast(0) else rows.count { it.chapter.position < folded[0] }
     val scope = rememberCoroutineScope()
     val usual = remember(rows) { Usual.of(rows) }
     val some = remember(rows, picked, status) { picked?.let { Handful(rows, it, usual) { row -> statusOf(row) != null } } }
@@ -289,6 +291,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         library.setRead(now, some, read)
         if (read && origin != null) graph.downloads.readOn(id)
     }
+    /** The same with a line that says so, and a way back. All of [some] are changed by it. */
+    suspend fun mark(some: List<ChapterRow>, read: Boolean) {
+        setRead(some.map { it.chapter }, read)
+        onNotice(Notice("${some.singleOrNull()?.chapter?.label() ?: "${some.size} chapters"} marked as ${if (read) "read" else "not read"}", "Undo") { graph.scope.launch { library.setBack(now, some) } })
+    }
     /** What is still on its way only leaves the line. */
     suspend fun drop(coming: List<Chapter>, here: List<Chapter> = emptyList()) {
         if (coming.isNotEmpty()) graph.downloads.remove(coming)
@@ -304,7 +311,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         if (why != null) add((if (why == Why.SIGN_IN) Help.SIGN_IN else if (why == Why.SOURCE_MISSING) Help.CONNECT else Help.RETRY).words to { help(row, why) })
         if (status != null) add("Don’t download it" to { graph.scope.launch { drop(listOf(row.chapter)) }; Unit })
         else if (row.chapter.kind == Kind.DOWNLOAD && row.chapter.state == State.AWAY) add("Download this chapter" to { getSome(listOf(row)); Unit })
-        add((if (row.isRead) "Mark as not read" else "Mark as read") to { graph.scope.launch { setRead(listOf(row.chapter), !row.isRead) }; Unit })
+        add((if (row.isRead) "Mark as not read" else "Mark as read") to { graph.scope.launch { mark(listOf(row), !row.isRead) }; Unit })
         add("Choose this chapter" to { hold(row) })
         add("More about this chapter" to { chosen = row.chapter.id })
     }
@@ -331,6 +338,18 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     }
     val isGone = next?.chapter?.state == State.GONE
     val isLost = lost != null && isGone
+    // Their files were deleted, as far as anybody knows. What is in a lost folder comes back with it, and a source can bring anything again.
+    val deleted = remember(rows, folders, origin) {
+        folders?.takeIf { origin == null }?.let { all -> rows.map { it.chapter }.filter { one -> one.kind != Kind.DOWNLOAD && one.state == State.GONE && all.none { one.place.startsWith(it.uri + "/document/") } } }.orEmpty().mapTo(HashSet()) { it.id }
+    }
+    fun takeOutComic() {
+        takeOut(graph, now, rows.filter { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state != State.AWAY }.map { it.chapter }, origin, onNotice)
+        onBack()
+    }
+    /** Only out of the list. A comic with nothing left in it goes as a whole. */
+    fun takeOutOfList(some: List<ChapterRow>) {
+        if (some.size == rows.size) takeOutComic() else graph.scope.launch { forget(graph, some.map { it.chapter }, onNotice) }
+    }
 
     ComicPage(
         art, about, rows, place, read = at, prefs.newestFirst, onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
@@ -352,9 +371,17 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 },
                 onRead = { yes ->
                     picked = null
-                    graph.scope.launch { setRead(some.rows.filter { it.isRead != yes }.map { it.chapter }, yes) }
+                    graph.scope.launch { mark(some.rows.filter { it.isRead != yes }, yes) }
                 },
                 onMore = { chosen = some.rows.single().chapter.id },
+                gone = some.rows.count { it.chapter.id in deleted },
+                onTakeOut = {
+                    // A second tap would find nothing any more, and take away the line with "Undo".
+                    if (picked != null) {
+                        picked = null
+                        takeOutOfList(some.rows.filter { it.chapter.id in deleted })
+                    }
+                },
             )
         },
         foot = if (early != null) null else { { Foot(origin?.credit ?: known?.series?.rights?.credit, known?.series?.webUrl, known) } },
@@ -365,11 +392,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             // Nobody knows yet whether there is anything to read.
             else if (isGone && folders == null) Spacer(Modifier.height(56.dp))
             else if (next != null) ComicButtons(
-                nextStep(next.chapter, next.isStarted, statusOf(next), isOffline && !isLocal), onDownload = getMore,
+                nextStep(next.chapter, next.isStarted, statusOf(next), isOffline && graph.downloads.needsInternet(next.chapter)), onDownload = getMore,
                 onDo = { does ->
                     when (does) {
                         Does.READ -> open(next)
-                        Does.GET -> getSome(listOf(next))
+                        Does.GET -> getSome(listOf(next), tells = true)
                         Does.WAIT -> onDownloads()
                     }
                 },
@@ -388,6 +415,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         ChapterCard(
             row, cards, modifier, statusOf(row), isNextUp = row.chapter.id == nextUp, origin?.sourceName.orEmpty(), usual, picked?.contains(row.chapter.id), waitsFor = statusOf(row)?.let { graph.trouble(it, origin?.sourceName.orEmpty(), reach = reach) }?.line,
             onGet = { getSome(listOf(row)) }, onHelp = { help(row, it) }, onHold = { hold(row) }, does = "Read", acts = { acts(row) },
+            isLost = row.chapter.state == State.GONE && folders?.any { it.holds(row.chapter.place) } != false,
         ) {
             picked?.let { picked = it.turned(row) } ?: open(row)
         }
@@ -441,8 +469,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     // A second tap would take away the line with "Undo", and the chapters with it.
                     if (ask == More.MORE) {
                         close()
-                        takeOut(graph, now, rows.filter { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state != State.AWAY }.map { it.chapter }, origin, onNotice)
-                        onBack()
+                        takeOutComic()
                     }
                 },
             )
@@ -461,14 +488,19 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 rows,
                 onRead = { some ->
                     close()
-                    graph.scope.launch {
-                        setRead(some.map { it.chapter }, true)
-                        onNotice(Notice("${countWords(some.size, "chapter")} marked as read", "Undo") { graph.scope.launch { library.setBack(now, some) } })
-                    }
+                    graph.scope.launch { mark(some, true) }
                 },
                 onForget = {
-                    close()
-                    graph.scope.launch { setRead(rows.map { it.chapter }, false) }
+                    // A second tap would find nothing to bring back any more.
+                    if (ask == More.UP_TO) {
+                        close()
+                        graph.scope.launch {
+                            // As the library has them now. The others have no place to lose, and may get one before somebody taps on "Undo".
+                            val before = library.chapters(id).first().filter { it.readAt != null }
+                            setRead(before.map { it.chapter }, false)
+                            onNotice(Notice("${now.title} begins again", "Undo") { graph.scope.launch { library.setBack(now, before) } })
+                        }
+                    }
                 },
             )
             More.REMOVE -> RemovePage(rows, coming, staysAhead = origin != null && (origin.keep != Keep.PICKED || origin.newToo), sheet.going, onChoose = { sheet.going = it }, onClose = close, onRemove = { way ->
@@ -493,7 +525,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     onStorage()
                 },
             )
-            More.CHAPTER -> rows.firstOrNull { it.chapter.id == page.chapter }?.let { row ->
+            // One that is taken out of the list leaves before its sheet does.
+            More.CHAPTER -> held(rows.firstOrNull { it.chapter.id == page.chapter })?.let { row ->
                 val chapter = row.chapter
                 fun act(what: suspend () -> Unit) {
                     chosen = null
@@ -508,7 +541,17 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                             chapter.download?.let { graph.downloads.retry(listOf(it)) }
                         }
                     },
-                    onLook = { act { library.lookAt(chapter.id) } }, onUpTo = { some -> act { setRead(some.map { it.chapter }, true) } },
+                    onLook = { act { library.lookAt(chapter.id) } }, onUpTo = { some -> act { mark(some, true) } },
+                    onTakeOut = if (chapter.id !in deleted) null else {
+                        {
+                            // As with the button for several of them.
+                            if (chosen == chapter.id) {
+                                chosen = null
+                                picked = null
+                                takeOutOfList(listOf(row))
+                            }
+                        }
+                    },
                 )
             }
         }
@@ -568,6 +611,15 @@ private fun takeOut(graph: Graph, series: Series, here: List<Chapter>, origin: O
             }
         },
     )
+}
+
+/** Chapters whose files were deleted leave the list of their comic. What may only be away for now stays in it. */
+private suspend fun forget(graph: Graph, some: List<Chapter>, onNotice: (Notice) -> Unit, sure: Boolean = false) {
+    val gone = graph.library.forget(some, sure)
+    val stay = some.size - gone.size
+    fun words(all: List<Chapter>) = all.singleOrNull()?.label() ?: "${all.size} chapters"
+    if (gone.isEmpty()) onNotice(Notice("${words(some)} ${if (stay == 1) "stays. Its file" else "stay. Their files"} may only be away for now, such as on a memory card that is out.", "Take ${if (stay == 1) "it" else "them"} out".takeIf { !sure }) { graph.scope.launch { forget(graph, some, onNotice, sure = true) } })
+    else onNotice(Notice("${words(gone)} ${if (gone.size == 1) "is" else "are"} out of the list${if (stay > 0) ", and $stay may only be away for now" else ""}", "Undo") { graph.scope.launch { graph.library.bringBack(gone) } })
 }
 
 /** Away at once, and off the phone when the line at the bottom is gone. */

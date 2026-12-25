@@ -115,7 +115,7 @@ internal fun StripView(
         }
     }
     // Only once the strip has come to rest, or somebody who listens would hear nothing but numbers.
-    val placeNow by produceState<String?>(null, state) { snapshotFlow { state.chapterInView()?.let { "${Math.round(state.progress(it) * it.here * 100)} percent" } }.debounce(700).collect { value = it } }
+    val placeNow by produceState<String?>(null, state) { snapshotFlow { state.chapterInView()?.let { "${Math.round(state.partOf(it) * 100)} percent" } }.debounce(700).collect { value = it } }
 
     Layout(
         content = {

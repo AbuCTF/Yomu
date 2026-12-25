@@ -10,6 +10,8 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.content.Intent
 import android.os.BatteryManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -172,20 +174,26 @@ class BackgroundTest {
         job.onStartJob(parameters())
         until { graph.downloads.status.value.values.any { it.state == yomu.engine.State.READY } }
         source.speed = 5_000
+        graph.background.tellOf(graph.library.chapters(id).first().last().chapter.id, true)
         fun press(what: Intent) {
             context.sendBroadcast(what)
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
         press(Intent(context, Press::class.java).setAction(Press.STOP))
         until { shown().keys.any { "stopped" in it } && shadowOf(job).isJobFinished }
-        val here = graph.library.chapters(id).first().count { it.chapter.state != State.AWAY }
+        val rows = graph.library.chapters(id).first().map { it.chapter }
+        val here = rows.count { it.state != State.AWAY }
         assertThat(here).isAtLeast(1)
         assertThat(shown()).containsExactly("${5 - here} downloads stopped", "What has arrived stays")
         assertThat(graph.downloads.status.value.values.none { it.state == yomu.engine.State.WANTED }).isTrue()
         source.speed = 0
+        // The note is there longer than the line in the app.
+        graph.downloads.undoIsOver()
+        until { graph.background.waitedFor.value.isEmpty() }
         press(shadowOf(note("stopped").actions.single().actionIntent).savedIntent)
         until { graph.downloads.status.value.size == 5 }
         assertThat(shown()).isEmpty()
+        assertWithMessage("whoever waited for one still does").that(graph.background.waitedFor.value).containsExactly(rows.last().id)
         download()
         assertThat(graph.library.chapters(id).first().map { it.chapter.state }.distinct()).containsExactly(State.READY)
     }
@@ -263,6 +271,65 @@ class BackgroundTest {
             other.graph.downloads.take(other.graph.downloads.look(home.search("salt").items.single()), Keep.ALL, newToo = true)
             other.graph.background.after(Rest(null, setOf(yomu.engine.Why.NEEDS_WIFI)))
             assertThat(note("Waiting for Wi-Fi").actions.orEmpty()).isEmpty()
+        } finally {
+            other.close()
+            home.close()
+        }
+    }
+
+    @Test
+    fun `with a tunnel that leads home they can, and every place that says they wait offers it`() = test {
+        val home = TestSource("home", "My server", local = true)
+        val other = Phone(compose, temporary.newFolder("Other"), home)
+        try {
+            val page = samplePages("The last letter").first()
+            for ((title, count) in listOf("Salt Tower" to 1, "Night Bus" to 3, "Paper Kite" to 12)) home.put(title, *Array(count) { "${it + 1}. Night ${it + 1}" to listOf(page.named("$title $it")) })
+            other.hardware.net.value = Net(online = true, metered = true, wifi = false, tunnel = true)
+            val downloads = other.graph.downloads
+            downloads.take(downloads.look(home.search("salt").items.single()), Keep.ALL, newToo = true)
+            other.graph.background.after(Rest(null, setOf(yomu.engine.Why.NEEDS_WIFI)))
+            assertThat(note("Waiting for Wi-Fi").actions.map { it.title.toString() }).containsExactly("Use mobile data")
+            fun shoot(name: String) {
+                other.shoot(name)
+                other.size(320, 640, text = 2f)
+                other.shoot("$name-200")
+                other.size(360, 800)
+            }
+            fun areHere(title: String, count: Int) = compose.waitUntil(60_000) { other.chapters(title).count { it.state == State.READY } == count }
+
+            for (title in listOf("night", "paper")) downloads.begin(downloads.look(home.search(title).items.single()), emptySet(), null)
+            other.size(360, 800)
+            other.startInLibrary()
+            // So few come at once, and the line at the bottom offers it.
+            other.tap("Night Bus", first = true)
+            other.press("Choose how many chapters to download")
+            other.waitFor("Waiting for Wi-Fi with 3 chapters")
+            shoot("tunnel-line")
+            other.tap("Use mobile data")
+            areHere("Night Bus", 3)
+            other.back()
+            // With more there is a choice.
+            other.tap("Paper Kite", first = true)
+            other.press("Choose how many chapters to download")
+            other.waitFor("Wait for Wi-Fi")
+            shoot("tunnel-sheet")
+            other.tap("Use mobile data")
+            other.tap("Download 10 chapters")
+            areHere("Paper Kite", 10)
+            assertThat(other.chapters("Salt Tower").single().state).isEqualTo(State.AWAY)
+
+            other.back()
+            other.scrollTo("Salt Tower")
+            other.tap("Salt Tower", first = true)
+            other.tap("Read chapter 1")
+            other.waitFor("This chapter waits for your home Wi-Fi.")
+            other.back()
+            other.back()
+            other.tap("Downloads")
+            other.waitFor("Waiting for your home Wi-Fi")
+            shoot("tunnel-waits")
+            other.tap("Use mobile data once")
+            areHere("Salt Tower", 1)
         } finally {
             other.close()
             home.close()
@@ -395,6 +462,29 @@ class BackgroundTest {
     }
 
     @Test
+    fun `whoever stops a chapter doesn't wait for it any more, once they can't take that back`() = test {
+        phone.hardware.net.value = Net(online = false, wifi = false)
+        val id = take()
+        val chapter = graph.library.chapters(id).first().first().chapter.id
+        graph.background.tellOf(chapter, true)
+        val stopped = graph.downloads.stop(id)
+        graph.downloads.getBack(id, stopped)
+        graph.downloads.undoIsOver()
+        delay(300)
+        assertWithMessage("taken back").that(graph.background.waitedFor.value).containsExactly(chapter)
+        // The app ends before that is over, and "Undo" on the note starts it anew.
+        val again = graph.downloads.stop(id)
+        val next = phone.anew()
+        next.background.undoStop(again.map { it.id }, listOf(chapter))
+        assertWithMessage("taken back after a new start").that(next.background.waitedFor.value).containsExactly(chapter)
+        graph.downloads.getBack(id, again)
+        graph.downloads.stop(id)
+        assertWithMessage("as long as there is Undo").that(graph.background.waitedFor.value).containsExactly(chapter)
+        graph.downloads.undoIsOver()
+        until { graph.background.waitedFor.value.isEmpty() }
+    }
+
+    @Test
     fun `a phone that stops a download is told on, once`() = test {
         source.speed = 20_000
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(3))
@@ -422,6 +512,7 @@ class BackgroundTest {
         phone.tap("Carry on while I watch")
         phone.waitFor("Tap to go back")
         phone.shoot("night")
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Downloads on a dark screen")).assertExists()
         phone.back()
         phone.press("Close")
         compose.waitForIdle()

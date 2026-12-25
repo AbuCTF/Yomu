@@ -49,7 +49,7 @@ class PepperCarrotSource(
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 1),
     private val inside: Inside? = null,
     folder: File? = null,
-    private val patience: Long = 5_000,
+    private val patience: Long = 2_000,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ChapterSource {
     override val id = "peppercarrot"
@@ -72,7 +72,8 @@ class PepperCarrotSource(
     }
 
     override suspend fun series(key: SeriesKey): Series = Series(
-        card = card(key.series, newestOrKnown()),
+        // Its chapters are asked for right after this, and the site doesn't have to be waited for twice.
+        card = card(key.series, known() ?: episodes()),
         rights = Rights(
             Permission.OPEN_LICENSE,
             license = "CC-BY-4.0",

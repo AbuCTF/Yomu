@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -115,7 +117,7 @@ fun NightScreen(graph: Graph, onBack: () -> Unit) {
         val soft = Color.White.copy(alpha = 0.6f)
         // The whole screen is the way back, so that nobody has to look for a button in the dark.
         Column(
-            Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = dark.value) }
+            Modifier.fillMaxSize().semantics { paneTitle = "Downloads on a dark screen" }.drawBehind { drawRect(Color.Black, alpha = dark.value) }
                 .clickable(interactionSource = null, indication = null, enabled = !isLeaving, role = Role.Button, onClickLabel = "Back") {
                     isLeaving = true
                     brightness(before)

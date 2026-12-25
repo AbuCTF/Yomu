@@ -50,8 +50,11 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
     private class Item(val id: String, val key: String, val name: String, val title: String? = null, val volume: String? = null, val number: String? = null, val pages: Int? = null)
 
     sealed interface Result {
-        /** [newer] places were further than what this phone knew, out of [all]. And these [comics] are in the library again, by the ids of their series. */
-        class Done(val newer: Int, val all: Int, val comics: Set<Long>) : Result
+        /**
+         * [newer] places were further than what this phone knew, out of [all]. And these [comics] are in the library again, by the ids of their series.
+         * Some places [wait] for comics that this phone doesn't know, such as somebody's own files. An empty library says that itself, see [Library.placesWait].
+         */
+        class Done(val newer: Int, val all: Int, val comics: Set<Long>, val wait: Boolean) : Result
         data object NotOurs : Result
         data object TooNew : Result
     }
@@ -102,10 +105,12 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
         }
         val here = dao.allProgress().associate { (it.seriesKey to it.chapterKey) to it.at }
         val newer = content.places.filter { it.at > (here[it.series to it.chapter] ?: 0) }
+        if (newer.isNotEmpty()) withContext(Dispatchers.IO) { downloads.write(listOf(Note(BROUGHT_BACK, "1"))) }
         newer.chunked(500).forEach { some -> dao.save(some.map { Progress(it.series, it.chapter, it.page.coerceAtLeast(0), it.inPage, it.part, it.finished, it.at) }) }
         val comics = content.library.filter { isForEverybody(it.source) && it.series.isNotBlank() && it.chapters.isNotEmpty() }.mapNotNullTo(LinkedHashSet()) { comic -> db.withTransaction { putBack(comic) } }
+        val there = dao.allKeys().toHashSet()
         if (withSettings) content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, titles = now.titles, askedForNotes = now.askedForNotes, savedAt = now.savedAt, kept = now.kept) } }
-        return Result.Done(newer.size, content.places.size, comics)
+        return Result.Done(newer.size, content.places.size, comics, wait = dao.hasSeries() && newer.any { it.series !in there })
     }
 
     /** None of its chapters is here, and none comes before somebody asks for one: that is written down together with the comic. */

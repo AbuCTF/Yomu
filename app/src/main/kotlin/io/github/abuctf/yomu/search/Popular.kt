@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -138,7 +140,7 @@ fun TitleScreen(graph: Graph, id: String, onComic: (SeriesKey) -> Unit, onBack: 
     val side = LocalLayoutDirection.current
     if (title != null) LitByPoster(title.title)
     val color = light.page
-    Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+    Column(Modifier.fillMaxSize().page().semantics { if (title != null) paneTitle = title.title }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         // On a phone on its side the name stands beside the way back. Below it, the button would be out of sight.
         val isLying = isLying()
         Row(Modifier.padding(horizontal = edge(), vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

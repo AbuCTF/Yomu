@@ -6,9 +6,17 @@ import android.app.NotificationManager
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -137,9 +146,9 @@ class ArrivingTest {
     }
 
     /** A strip without a screen: 100 wide and 150 high, with pages of 200 and panels of 300. */
-    private class Strip {
+    private class Strip(scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)) {
         val chapter = LoadedChapter(Chapter(id = 1, seriesId = 1, position = 0, kind = Kind.DOWNLOAD, place = "yomu:a/b/c", fileName = "c", key = "1", addedAt = 0))
-        val state = StripState(CoroutineScope(Dispatchers.Unconfined), exponentialDecay(), panelHeight = 300, dp = 1f).apply { resize(IntSize(100, 150), 100) }
+        val state = StripState(scope, exponentialDecay(), panelHeight = 300, dp = 1f).apply { resize(IntSize(100, 150), 100) }
         private val file = object : PageFile {
             override val name = "1.jpg"
             override fun read() = ByteArray(0)
@@ -181,6 +190,114 @@ class ArrivingTest {
         state.show(parts())
         assertThat(state.isShortOfPlace).isFalse()
         assertThat(state.pageInView()?.number).isEqualTo(4)
+    }
+
+    @Test
+    fun `whoever comes back to a page that isn't here yet sees that it is coming, until they move away`() = with(Strip()) {
+        arrive(1)
+        state.show(parts())
+        state.goTo(chapter, Place(4, 0.5))
+        // What says so is as high as the screen.
+        state.measured(state.parts.last(), 150)
+        for (count in 1..3) {
+            arrive(count)
+            state.show(parts())
+            assertWithMessage("with $count pages").that(state.top(count)).isEqualTo(0f)
+            assertThat(state.awaited).isEqualTo(4)
+        }
+        // There is nothing below it, so a finger that pulls it up has moved nothing.
+        state.touch()
+        state.drag(Offset(0f, -50f))
+        assertThat(state.awaited).isEqualTo(4)
+        // Neither has a key that is held, a mouse wheel or two quick taps.
+        state.scrollNow(50f)
+        state.zoomBy(2f, Offset(50f, 50f))
+        assertThat(state.awaited).isEqualTo(4)
+        assertThat(state.zoom).isEqualTo(1f)
+        assertThat(state.awaitedPlace).isEqualTo(Place(4, 0.5))
+        state.drag(Offset(0f, 200f))
+        assertThat(state.awaited).isNull()
+        arrive(5)
+        state.show(parts())
+        assertThat(state.pageInView()?.number).isEqualTo(3)
+    }
+
+    @Test
+    fun `a panel that is higher than the screen can be read to its end while somebody waits`() = with(Strip()) {
+        arrive(1)
+        state.show(parts())
+        state.goTo(chapter, Place(4, 0.5))
+        state.scrollNow(100f)
+        assertThat(state.top(1)).isEqualTo(-100f)
+        arrive(2)
+        state.show(parts())
+        assertWithMessage("what is under the finger stays there").that(state.top(2)).isEqualTo(-100f)
+        state.scrollNow(-100f)
+        assertThat(state.awaited).isEqualTo(4)
+        state.scrollNow(-1f)
+        assertThat(state.awaited).isNull()
+    }
+
+    @Test
+    fun `a step down on that panel ends there, also if another page comes while it moves`() = test {
+        val clock = BroadcastFrameClock()
+        with(Strip(this + clock + Dispatchers.Unconfined)) {
+            arrive(1)
+            state.show(parts())
+            state.goTo(chapter, Place(4, 0.5))
+            state.step(0.8f)
+            clock.sendFrame(0)
+            clock.sendFrame(50_000_000)
+            arrive(2)
+            state.show(parts())
+            for (i in 1..100) clock.sendFrame(50_000_000 + i * 20_000_000L)
+            assertThat(state.awaited).isEqualTo(4)
+            assertWithMessage("all of the panel").that(state.top(2)).isWithin(1f).of(-150f)
+        }
+    }
+
+    @Test
+    fun `whoever comes back to a chapter that has fewer pages now waits for the last one`() = with(Strip()) {
+        arrive(2)
+        state.show(parts())
+        state.goTo(chapter, Place(44, 0.3))
+        assertThat(state.awaited).isEqualTo(5)
+        assertThat(state.partOf(chapter)).isWithin(0.001).of(5.3 / 6)
+        arrive(6)
+        state.show(parts())
+        assertThat(state.awaited).isNull()
+        assertThat(state.pageInView()?.number).isEqualTo(6)
+    }
+
+    @Test
+    fun `the page that comes begins on the screen, also if the phone was turned while somebody waited for it`() = with(Strip()) {
+        arrive(3)
+        state.show(parts())
+        state.scrollNow(2000f)
+        state.resize(IntSize(300, 100), 300)
+        assertThat(state.offset).isEqualTo(2000.0)
+        arrive(4)
+        state.show(parts())
+        assertThat(state.offset).isEqualTo(2000.0)
+        assertThat(state.pageInView()?.number).isEqualTo(4)
+    }
+
+    @Test
+    fun `a page that somebody jumped to before it was here begins at the top of the screen`() = with(Strip()) {
+        arrive(2)
+        state.show(parts())
+        state.goTo(chapter, Place(3, 0.0), isTop = true)
+        assertThat(state.awaited).isEqualTo(3)
+        assertThat(state.awaitedTiles()).isEmpty()
+        arrive(4)
+        assertWithMessage("its picture is read first").that(state.awaitedTiles().map { it.page.number }.distinct()).containsExactly(4)
+        assertThat(state.awaited).isEqualTo(3)
+        for (count in 4..6) {
+            arrive(count)
+            state.show(parts())
+            assertWithMessage("with $count pages").that(state.top(3)).isEqualTo(0f)
+        }
+        assertThat(state.awaited).isNull()
     }
 
     @Test
@@ -319,6 +436,206 @@ class ArrivingTest {
             phone.settle(1)
             phone.progress("Kite Season", 0)?.finished == true
         }
+    }
+
+    private val courier = "The Lantern Courier"
+    private fun isInSight(text: String) = phone.sees(text) && compose.onNodeWithText(text).isDisplayed()
+
+    @Test
+    fun `a strip says which page it waits for, and goes on there once that page has come`() = test {
+        take("lantern")
+        phone.start()
+        until { state(courier, 1) == State.READY }
+        val before = chapter(courier, 1)
+        graph.library.keepPlace(graph.library.seriesNow(before.seriesId)!!, before, 4, 0.3, 0.72, finished = false)
+        graph.downloads.remove(listOf(before))
+        until { state(courier, 1) == State.AWAY }
+        source.most = 0
+        phone.tap(courier, first = true)
+        phone.tap("The last letter", first = true)
+        source.letThrough(courier, 1, pages = 2)
+        until { here(courier, 1) == 2 }
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        compose.onNodeWithText("Start at page 1").assertIsDisplayed()
+        phone.shoot("arriving-strip-back")
+        fun top() = compose.onNodeWithText("Page 5 is coming").fetchSemanticsNode().boundsInRoot.top
+        val top = top()
+        source.letThrough(courier, 1, pages = 3)
+        until { here(courier, 1) == 3 }
+        phone.settle()
+        assertWithMessage("nothing moves with a page that isn't the one").that(top()).isEqualTo(top)
+        phone.size(320, 640, text = 2f)
+        phone.shoot("arriving-strip-back-small-large")
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        phone.size(360, 800)
+        phone.leave()
+        assertWithMessage("nothing is written down before that").that(phone.progress(courier, 0)?.page).isEqualTo(4)
+
+        // Whoever looks somewhere else meanwhile finds back to the page they wait for, and not to the last one that is here.
+        touchMiddle()
+        phone.waitFor("72%, chapter 1")
+        compose.onNode(hasContentDescription("Place in the chapter")).performTouchInput {
+            down(Offset(width * 0.72f, centerY))
+            moveTo(Offset(width * 0.3f, centerY))
+            up()
+        }
+        phone.settle()
+        assertThat(isInSight("Page 5 is coming")).isFalse()
+        phone.tap("Back to 72%")
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        phone.leave()
+        phone.progress(courier, 0)!!.let { assertThat(it.page to it.inPage).isEqualTo(4 to 0.3) }
+
+        // One step of the slider is less than a page here, and leads to another one all the same.
+        val slider = compose.onNode(hasContentDescription("Place in the chapter"))
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0.77f) }
+        phone.settle()
+        compose.onNodeWithText("Page 6 is coming").assertIsDisplayed()
+        phone.tap("Back to 72%")
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+
+        source.letThrough(courier, 1, pages = 5)
+        compose.mainClock.autoAdvance = false
+        until {
+            compose.mainClock.advanceTimeByFrame()
+            assertWithMessage("not for a moment is it another one").that(isInSight("Page 6 is coming")).isFalse()
+            !isInSight("Page 5 is coming")
+        }
+        compose.mainClock.autoAdvance = true
+        phone.settle()
+        phone.shoot("arriving-strip-back-after")
+        assertThat(isInSight("Page 6 is coming")).isFalse()
+        phone.leave()
+        phone.progress(courier, 0)!!.let {
+            assertThat(it.page).isEqualTo(4)
+            assertThat(it.inPage).isWithin(0.004).of(0.3)
+        }
+    }
+
+    @Test
+    fun `whoever looks at the first page while theirs is still coming finds back, also from another chapter`() = test {
+        take("lantern")
+        phone.start()
+        until { state(courier, 1) == State.READY && state(courier, 2) == State.READY }
+        val before = chapter(courier, 1)
+        graph.library.keepPlace(graph.library.seriesNow(before.seriesId)!!, before, 4, 0.3, 0.72, finished = false)
+        graph.downloads.remove(listOf(before))
+        until { state(courier, 1) == State.AWAY }
+        source.most = 0
+        phone.tap(courier, first = true)
+        phone.tap("The last letter", first = true)
+        // It is lower than the screen, so the way there is a short one.
+        source.letThrough(courier, 1, pages = 1)
+        until { here(courier, 1) == 1 }
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        touchMiddle()
+        phone.waitFor("72%, chapter 1")
+        compose.onNode(hasContentDescription("Place in the chapter")).performTouchInput {
+            down(Offset(width * 0.72f, centerY))
+            moveTo(Offset(width * 0.1f, centerY))
+            up()
+        }
+        phone.settle()
+        compose.onNodeWithText("Back to 72%").assertIsDisplayed()
+        phone.leave()
+        assertThat(phone.progress(courier, 0)?.page).isEqualTo(0)
+
+        phone.press("Next chapter")
+        phone.waitFor("Back to chapter 1, 72%")
+        phone.tap("Back to chapter 1, 72%")
+        phone.waitFor("Page 5 is coming")
+        phone.leave()
+        phone.progress(courier, 0)!!.let { assertThat(it.page to it.inPage).isEqualTo(4 to 0.3) }
+    }
+
+    private fun touchMiddle() = compose.onRoot().performTouchInput {
+        down(center)
+        up()
+    }
+
+    @Test
+    fun `the slider leads to a page that isn't here yet, and there the strip waits for it`() = test {
+        source.letThrough(courier, 1, pages = 3)
+        take("lantern")
+        phone.start()
+        until { here(courier, 1) == 3 }
+        phone.tap(courier, first = true)
+        phone.tap("Read the 3 pages now")
+        down()
+        phone.leave()
+        val before = phone.progress(courier, 0)!!
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        val slider = compose.onNode(hasContentDescription("Place in the chapter"))
+        slider.performTouchInput {
+            down(Offset(width * 0.2f, centerY))
+            moveTo(Offset(width * 0.75f, centerY))
+        }
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        phone.shoot("arriving-strip-slider")
+        slider.performTouchInput { up() }
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        phone.shoot("arriving-strip-slider-after")
+        phone.size(320, 640, text = 2f)
+        phone.shoot("arriving-strip-slider-small-large")
+        phone.size(360, 800)
+        source.most = Int.MAX_VALUE
+        until { state(courier, 1) == State.READY }
+        phone.settle(12)
+        assertThat(phone.sees("Page 5 is coming")).isFalse()
+        phone.shoot("arriving-strip-slider-came")
+        phone.leave()
+        assertThat(phone.progress(courier, 0)!!.page).isAtLeast(4)
+        // They have only landed there now, so nothing of that is read yet.
+        assertThat(phone.progress(courier, 0)!!.finished).isFalse()
+        val back = "Back to ${Math.round(before.part * 100)}%"
+        compose.onNodeWithText(back).assertIsDisplayed()
+        phone.tap(back)
+        phone.leave()
+        phone.progress(courier, 0)!!.let {
+            assertThat(it.page).isEqualTo(before.page)
+            assertThat(it.inPage).isWithin(0.004).of(before.inPage)
+        }
+    }
+
+    @Test
+    fun `a strip that moves by itself waits for a page that is on its way, and not for ever`() = test {
+        source.letThrough(courier, 1, pages = 3)
+        take("lantern")
+        phone.start()
+        until { here(courier, 1) == 3 }
+        graph.settings.change { it.copy(rollSpeed = 4) }
+        phone.tap(courier, first = true)
+        phone.tap("Read the 3 pages now")
+        until {
+            down()
+            isInSight("Page 4 is coming")
+        }
+        touchMiddle()
+        phone.press("Reading settings")
+        compose.mainClock.autoAdvance = false
+        phone.tap("Start")
+        phone.settle(20)
+        assertThat(isInSight("Page 4 is coming")).isTrue()
+        source.letThrough(courier, 1, pages = 4)
+        until {
+            phone.settle(1)
+            isInSight("Page 5 is coming")
+        }
+        assertWithMessage("nobody has touched it").that(phone.sees("Reading settings")).isFalse()
+        phone.settle(20)
+        // Nobody is there anymore.
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(20))
+        compose.mainClock.advanceTimeBy(20 * 60_000L)
+        compose.mainClock.autoAdvance = true
+        phone.waitFor("Reading settings")
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
     }
 
     @Test

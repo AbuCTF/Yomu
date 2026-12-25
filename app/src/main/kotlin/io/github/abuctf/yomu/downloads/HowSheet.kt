@@ -110,7 +110,7 @@ import kotlinx.coroutines.launch
 import yomu.source.ChapterKey
 
 /** What the phone has to say about a download: how fast it is, how much room there is, and whether it would have to use mobile data or wait for a connection. [promised] is the part of the room that is for what is on its way already. */
-class Room(val free: Long, val bytesPerSecond: Long, val waitsForWifi: Boolean = false, val promised: Long = 0, val isOffline: Boolean = false) {
+class Room(val free: Long, val bytesPerSecond: Long, val waitsForWifi: Boolean = false, val promised: Long = 0, val isOffline: Boolean = false, val leadsHome: Boolean = false) {
     val left: Long get() = free - promised
 }
 
@@ -216,7 +216,8 @@ private fun HowOrWhich(
     var newToo by state::newToo
     val most = plan?.fits(room.left) ?: 0
     val now = (count ?: plan?.wished ?: 1).coerceIn(1, most.coerceAtLeast(1))
-    val asks = room.waitsForWifi && plan?.isLocal == false
+    // Mobile data only leads to a server at home if there is a tunnel.
+    val asks = room.waitsForWifi && plan != null && (!plan.isLocal || room.leadsHome)
     val scroll = rememberScrollState()
     if (which && plan != null) {
         val canGoBack = plan.left.isNotEmpty()

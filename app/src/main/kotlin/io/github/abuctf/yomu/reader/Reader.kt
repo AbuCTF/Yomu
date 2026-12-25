@@ -160,7 +160,7 @@ class Reader(
      * Opens a chapter where it was left. One that was read to the end starts again, unless the reader only [comesBack]
      * after Android closed the app.
      */
-    fun read(chapterId: Long, comesBack: Boolean = false, at: Place? = null) {
+    fun read(chapterId: Long, comesBack: Boolean = false, at: WayBack? = null) {
         // Tapped once more, because it takes a while. Starting over would only make it longer.
         if (opening?.isActive == true && askedFor == chapterId) return
         // The same goes for one that is being opened ahead.
@@ -191,7 +191,7 @@ class Reader(
     }
 
     /** Opens what was asked for at [since], unless that was done ahead, and puts it on the screen. */
-    private suspend fun bring(chapterId: Long, since: Long, comesBack: Boolean, at: Place?) {
+    private suspend fun bring(chapterId: Long, since: Long, comesBack: Boolean, at: WayBack?) {
         // It could still go until now. So only this says if it is here.
         val chapter = library.chapterNow(chapterId)
         if (chapter == null) {
@@ -215,7 +215,9 @@ class Reader(
                 return
             }
             val progress = library.progress(series, now)
-            val place = at ?: if (progress == null || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
+            // All of it may have been read where it has more pages, see [Library.keepPlace]. Then that place isn't in here.
+            val isElsewhere = progress?.finished == true && !loaded.isArriving && progress.page >= loaded.count
+            val place = at?.place ?: if (progress == null || isElsewhere || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
             withTimeoutOrNull(250) { getReady?.invoke(loaded, place) }
             this.series = series
             follow(series.id)
@@ -232,8 +234,10 @@ class Reader(
             open = listOf(loaded)
             current = loaded
             order = Order(order.count + 1, loaded, place)
+            at?.let { keepAwaited(series, loaded, it) }
             old.forEach(::close)
-            begins(loaded, series, isOpen = chapter.state == State.AWAY)
+            // It is open by now, and the one after it can already be opened ahead.
+            scope.launch { begins(loaded, series, isOpen = chapter.state == State.AWAY) }
         } finally {
             // Another chapter was asked for before this one was there.
             if (loaded !in open && loaded !== ahead) close(loaded)
@@ -256,8 +260,11 @@ class Reader(
         val chapter = loaded.chapter
         chapterSince = clock()
         val isStarted = library.progress(series, chapter)?.let { it.part > 0 && !it.finished } == true
-        isReading = isStarted || library.chapters(series.id).first().next()?.chapter?.id == chapter.id
+        val isNext = library.chapters(series.id).first().next()?.chapter?.id == chapter.id
         if (chapter.kind == Kind.DOWNLOAD && !isOpen) keep.launch { if (!loaded.closed) downloads().open(chapter, loaded) }
+        // Somebody may have gone on to another one meanwhile.
+        if (current !== loaded) return
+        isReading = isStarted || isNext
         if (isReading) lookAhead(chapter)
     }
 
@@ -386,7 +393,7 @@ class Reader(
         return next
     }
 
-    /** Somebody goes on from the panel at the end. Then they have read this one, however they came there. */
+    /** Somebody goes on from the end into the next one. Then they have read this one, however they came there. */
     fun leavesFromEnd() {
         landing = null
     }
@@ -408,6 +415,8 @@ class Reader(
         // A last word from the one before.
         if (chapter !in open) return
         if (current !== chapter) {
+            // Without a panel between them, this is how somebody goes on.
+            if (open.indexOf(chapter) > open.indexOf(current)) leavesFromEnd()
             save()
             last = null
             landing = null
@@ -458,8 +467,16 @@ class Reader(
         scope.launch {
             if (to.unread.isNotEmpty()) library.setRead(series, to.unread.mapNotNull { library.chapterNow(it) }, false)
             val chapter = open.firstOrNull { it.chapter.id == to.chapter }
-            if (chapter != null) order = Order(order.count + 1, chapter, to.place) else read(to.chapter, at = to.place)
+            if (chapter == null) return@launch read(to.chapter, at = to)
+            order = Order(order.count + 1, chapter, to.place)
+            keepAwaited(series, chapter, to)
         }
+    }
+
+    /** Nobody sees a page before it is here, so nothing would write down that somebody is back there, and the place from after the jump would stay. */
+    private fun keepAwaited(series: Series, chapter: LoadedChapter, at: WayBack) {
+        if (!chapter.isArriving || at.place.page < chapter.pages.size) return
+        keep.launch { library.keepPlace(series, chapter.chapter, at.place.page, at.place.inPage, at.part.toDouble(), finished = false, chapter.notes()) }
     }
 
     /** Writes down the place. It goes on even when the reader is closed right after it. */

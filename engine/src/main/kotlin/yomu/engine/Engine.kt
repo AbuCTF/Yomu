@@ -53,7 +53,11 @@ interface Clock {
     fun zone(): ZoneId = ZoneId.systemDefault()
 }
 
-data class Net(val online: Boolean, val metered: Boolean = false, val wifi: Boolean = true)
+/** [tunnel] is a VPN. */
+data class Net(val online: Boolean, val metered: Boolean = false, val wifi: Boolean = true, val tunnel: Boolean = false) {
+    /** Away from any Wi-Fi, but a tunnel may lead to a server at home. Then that one is like all others, also in what it costs. */
+    val leadsHome: Boolean get() = tunnel && !wifi
+}
 
 data class Settings(
     /** Null until the user has been asked. Read-ahead stays off mobile data until then. */
@@ -543,7 +547,7 @@ class Engine(
             _paused.value && row.lane != Lane.OPENED -> Why.PAUSED
             s == null -> Why.SOURCE_MISSING
             row.inside -> null
-            s.limits.local -> if (n.wifi) null else Why.NEEDS_WIFI
+            s.limits.local && !n.leadsHome -> if (n.wifi) null else Why.NEEDS_WIFI
             !n.online -> Why.NO_CONNECTION
             !n.metered || row.onMobile -> null
             row.lane == Lane.NEXT_UP && settings.value.nextUpOnMobile == true -> {

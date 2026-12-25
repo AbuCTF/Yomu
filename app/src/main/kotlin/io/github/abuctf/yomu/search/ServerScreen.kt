@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +55,8 @@ import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Choice
 import io.github.abuctf.yomu.look.Field
+import io.github.abuctf.yomu.look.Group
+import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
@@ -91,9 +95,11 @@ import yomu.sources.newServerId
  * typed is still there after that, but never what opens the server, because Android would write it down.
  */
 @Composable
-fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onGone: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val sources = graph.downloads.sources
     var before by remember { mutableStateOf<Server?>(null) }
+    // Yomu can't ask it any more, as after a move to a new phone. Then there is no list from which it could be disconnected.
+    var isLost by remember { mutableStateOf(false) }
     var kind by rememberSaveable { mutableStateOf(ServerKind.KOMGA) }
     var address by rememberSaveable(saver = Saver({ it.value.takeIf { typed -> mayKeep(kind, typed) }.orEmpty() }, ::mutableStateOf)) { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
@@ -126,6 +132,8 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
         }
         if (!isNewAddress) address = sources.addressOf(server).orEmpty()
         isFilled = true
+        graph.downloads.start()
+        isLost = sources[server.id] == null
     }
 
     // At home that is usual, and said at the end. Anywhere else it is said at the address, but not while the address is still being typed.
@@ -213,7 +221,7 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
             }
             if (before == null && id != null) Text("Your waiting chapters come from a server that isn’t connected anymore. Connect it again.")
             Text(kind.about, Type.small, light.soft)
-            Asked(address, ::changeAddress, "Address", fields.getValue(Part.ADDRESS), Modifier.onFocusChanged { isTyping = it.isFocused }, trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
+            Asked(address, ::changeAddress, "Address", fields.getValue(Part.ADDRESS), Modifier.onFocusChanged { isTyping = it.isFocused }.semantics { if (address.isEmpty()) stateDescription = "For example ${kind.example}" }, trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
                 if (chosen == Way.HTTP) {
                     changeAddress("http://" + address.trim().substringAfter("://"))
                     connect()
@@ -242,6 +250,7 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
                 Text(words, Type.small, light.soft, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Text("The address and the sign-in are kept encrypted on this phone" + if (!isOpen) ", and only this server gets them." else if (isWarned) "." else ". $OPEN them.", Type.small, light.soft)
+            before?.takeIf { isLost }?.let { server -> CompositionLocalProvider(LocalSide provides 18.dp) { Group(Modifier.padding(top = 12.dp)) { DisconnectRow(graph, server, onNotice, onGone) } } }
         }
     }
 }
@@ -333,10 +342,11 @@ internal suspend fun isAtHome(address: String): Boolean = withContext(Dispatcher
 
 private val SECRET = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Password, ImeAction.Go)
 
+/** Without http://, because Yomu adds that itself. In large letters on a small phone the number at the end would have no room, and it is what people forget. */
 private val ServerKind.example get() = when (this) {
-    ServerKind.KOMGA -> "http://192.168.1.20:25600"
-    ServerKind.KAVITA -> "http://192.168.1.20:5000"
-    ServerKind.OPDS -> "http://192.168.1.20/opds"
+    ServerKind.KOMGA -> "192.168.1.5:25600"
+    ServerKind.KAVITA -> "192.168.1.5:5000"
+    ServerKind.OPDS -> "192.168.1.5/opds"
 }
 
 private val ServerKind.about get() = when (this) {

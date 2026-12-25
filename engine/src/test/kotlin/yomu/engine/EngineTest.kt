@@ -299,6 +299,13 @@ class EngineTest {
         r.net.value = Net(online = false, wifi = true); delay(MINUTE); assertNull(r.wrong(e, c))
     }
 
+    @Test fun `a tunnel leads to a server at home from anywhere, but over mobile data only after a yes`() = rig { r ->
+        val home = r.add("home", Limits(100.0, 2, local = true)); val (c, d) = listOf("1", "2").map { home.chapter(it, 3) }; val e = r.engine(); host(e); r.net.value = Net(online = true, metered = true, wifi = false, tunnel = true)
+        e.add(listOf(c)); delay(HOUR); assertEquals(Why.NEEDS_WIFI, e.why(c)); assertEquals(0, home.asked.size)
+        e.add(listOf(c), onMobile = true); delay(MINUTE); assertNull(r.wrong(e, c))
+        r.net.value = Net(online = true, wifi = false, tunnel = true); e.add(listOf(d)); delay(MINUTE); assertNull(r.wrong(e, d))
+    }
+
     // ---- The disk and the database
 
     @Test fun `a full disk waits for room`() = rig { r -> r.bytesPerSecond = 1000

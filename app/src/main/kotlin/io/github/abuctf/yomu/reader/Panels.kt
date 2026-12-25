@@ -72,6 +72,7 @@ import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.rememberAskForNotes
+import io.github.abuctf.yomu.downloads.routeTo
 import io.github.abuctf.yomu.downloads.timeWords
 import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.library.sizeWords
@@ -269,7 +270,7 @@ private fun restWords(now: Status, paused: Boolean, ms: Long?, stop: Trouble?): 
 
 /** Where the pages end that are here so far. The next one takes its place. [awaited] is the page that somebody comes back to, counted from 0, if it isn't here yet. [night] is null if what is around it has it. */
 @Composable
-internal fun ArrivingPanel(around: Around, chapter: LoadedChapter, night: Night?, awaited: Int?) {
+internal fun ArrivingPanel(around: Around, chapter: LoadedChapter, night: Night?, awaited: Int?, high: Dp = 320.dp) {
     val graph = around.graph
     // The ones at the end can all be here while one before them is late.
     val missing = if (awaited != null) awaited + 1 else chapter.pages.firstOrNull { it.isLate }?.number?.takeIf { chapter.pages.size >= chapter.count } ?: (chapter.pages.size + 1)
@@ -278,7 +279,7 @@ internal fun ArrivingPanel(around: Around, chapter: LoadedChapter, night: Night?
     val here = now?.pageWords()?.let { "$it ${if (now.done == 1 && now.total == 1) "is" else "are"} here" }
     // How long it takes is said by the line. Only what stops it needs words.
     val stopped = graph.stopping(now, around.sourceName)?.line.let { if (now != null && paused) "Downloads are paused" else it }
-    Column(Modifier.night(night).fillMaxWidth().page().heightIn(min = 320.dp).padding(horizontal = 16.dp, vertical = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(Modifier.night(night).fillMaxWidth().page().heightIn(min = high).padding(horizontal = 16.dp, vertical = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         BigText("Page $missing is coming", Modifier.widthIn(max = 280.dp), listOf(60, 46, 36, 30), line = 0.9f)
         Text(listOfNotNull(here, stopped).joinToString(". ").let { if (stopped != null) "$it." else it }.ifEmpty { "It’s about to start" }, color = light.soft, modifier = Modifier.widthIn(max = 440.dp).padding(top = 12.dp), align = TextAlign.Center)
         if (now != null && now.total > 0) ArrivedLine(chapter, now.part)
@@ -345,7 +346,7 @@ internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTo
     val isStopped = paused || why != null
     val words = when {
         paused -> "Downloads are paused."
-        why == Why.NEEDS_WIFI -> "This chapter waits for ${if (stop?.help == null) "your home Wi-Fi" else "Wi-Fi"}."
+        why == Why.NEEDS_WIFI -> "This chapter waits for ${if (now != null && graph.routeTo(now.label.source, "").isHome) "your home Wi-Fi" else "Wi-Fi"}."
         stop != null -> "${stop.title}.${stop.words?.let { " $it" }.orEmpty()}"
         wait == Wait.QUIET -> null
         wait == Wait.ASKING || (now?.done ?: 0) > 0 -> "The first page is coming"
@@ -364,7 +365,9 @@ internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTo
         if (now != null && now.total > 0) Box(Modifier.padding(horizontal = 16.dp)) { ArrivedLine(chapter, now.part) }
         Column(Modifier.below(24.dp).fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             val here = chapter.pages.size
-            if (onRead != null) Button(if (here == 1) "Read the page now" else "Read the $here pages now", Modifier.fillMaxWidth(), Icons.play, onClick = onRead)
+            // Whoever goes on with a chapter may be further than what is here of it.
+            val at = around.reader.order.place.page
+            if (onRead != null) Button(if (at >= here) "Go to page ${at + 1}" else if (here == 1) "Read the page now" else "Read the $here pages now", Modifier.fillMaxWidth(), Icons.play, onClick = onRead)
             else if (now != null) {
                 PushOn(graph, now, paused, ButtonKind.MAIN, graph.mobileFor(chapter.chapter))
                 if (why == Why.NEEDS_WIFI) sizeOf(around, chapter.chapter, now)?.let { Text("About ${sizeWords(it)}", Type.small, light.soft) }

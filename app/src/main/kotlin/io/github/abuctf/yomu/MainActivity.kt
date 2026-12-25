@@ -323,12 +323,16 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
     LaunchedEffect(graph) {
         val trial = withContext(Dispatchers.IO) { graph.background.beat.trial }
         if (trial.isOn.value && ToKeepGoing !in stack) stack += ToKeepGoing
-        // If something else was asked in this visit, the next one is early enough.
-        combine(trial.isWanted, graph.isSeen, Boolean::and).distinctUntilChanged().collect { yes ->
-            if (!yes || !graph.asks.mayAsk(Ask.STEPS)) return@collect
-            trial.shown()
+        // If something else was asked in this visit, the next one is early enough. And nothing comes over a chapter that somebody reads.
+        combine(trial.isWanted, graph.isSeen, graph.isReading) { wanted, seen, reads -> wanted && seen && !reads }.distinctUntilChanged().collect { yes ->
+            if (!yes) return@collect
             // The sheet goes down first.
             delay(100)
+            if (!graph.asks.mayAsk(Ask.STEPS)) return@collect
+            // Somebody may have opened a chapter in this very moment.
+            snapshotFlow { stack.lastOrNull() !is ToReader }.first { it }
+            if (!trial.isWanted.value) return@collect
+            trial.shown()
             if (stack.last() != ToKeepGoing) stack += ToKeepGoing
         }
     }
@@ -463,6 +467,11 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                                 stack.remove(key)
                                 go(ToSource(id))
                             },
+                            onGone = {
+                                // Its list goes with it, if somebody came from there.
+                                key.id?.let { stack.remove(ToSource(it)) }
+                                back()
+                            },
                             onBack = { back() }, onNotice = notices::show,
                         )
                     }
@@ -477,7 +486,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                             onDiscover = toDiscover, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show, comesBack = key.comesBack,
                         )
                     }
-                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onCredits = { go(ToCredits) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onSource = { go(ToSource(it)) }, onCredits = { go(ToCredits) }, onBack = { back() }, onNotice = notices::show) }
                     shows<ToCredits> { CreditsScreen(graph, onBack = { back() }) }
                     shows<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     shows<ToNight> { NightScreen(graph, onBack = { back() }) }

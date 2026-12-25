@@ -116,7 +116,8 @@ internal fun MorePage(series: Series, origin: Origin?, rows: List<ChapterRow>, c
         if (coming > 0) DoRow(Icons.stop, "Stop its downloads", "Takes ${countWords(coming, "chapter")} out of the line", onStop)
         val here = rows.filter { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state != State.AWAY }
         if (here.isNotEmpty()) DoRow(Icons.bin, "Remove from this phone", "${countWords(here.size, "chapter")}, ${sizeWords(here.sumOf { it.chapter.bytes })}") { onAsk(More.REMOVE) }
-        val more = if (here.isEmpty()) "The files and your place in them stay" else "Its downloads go, ${sizeWords(here.sumOf { it.chapter.bytes })}. Your place stays"
+        val stays = rows.any { it.chapter.kind != Kind.DOWNLOAD && it.chapter.state != State.GONE }
+        val more = if (here.isEmpty()) "The files and your place in them stay${if (stays) ". You can put it back in Settings" else ""}" else "Its downloads go, ${sizeWords(here.sumOf { it.chapter.bytes })}. Your place stays"
         DoRow(Icons.takeOut, "Take out of the library", more, onTakeOut)
     }
 }
@@ -227,12 +228,13 @@ internal fun UpToPage(rows: List<ChapterRow>, onRead: (List<ChapterRow>) -> Unit
     if (rows.any { it.isRead || it.isStarted }) DoRow(Icons.again, "Begin again", "Yomu forgets how far you were", onForget)
 }
 
-/** What is rarely needed, for one chapter. */
+/** What is rarely needed, for one chapter. With [onTakeOut] its file is gone for good. The last one can only go with its comic. */
 @Composable
-internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boolean, sourceName: String?, onFirst: () -> Unit, onRepair: () -> Unit, onLook: () -> Unit, onUpTo: (List<ChapterRow>) -> Unit) {
+internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boolean, sourceName: String?, onFirst: () -> Unit, onRepair: () -> Unit, onLook: () -> Unit, onUpTo: (List<ChapterRow>) -> Unit, onTakeOut: (() -> Unit)?) {
     @Suppress("NAME_SHADOWING") val row = held(row)
     @Suppress("NAME_SHADOWING") val all = held(all)
     @Suppress("NAME_SHADOWING") val isComing = held(isComing)
+    val canGo = held(onTakeOut)
     val chapter = row.chapter
     ListPage(chapter.label()) {
         val pages = chapter.pages.takeIf { it > 0 }?.let { countWords(it, "page") }
@@ -248,5 +250,6 @@ internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boole
         val before = all.take(all.indexOfFirst { it.chapter.id == chapter.id } + 1).filter { !it.isRead }
         if (before.size > 1) DoRow(Icons.markRead, "Mark everything up to here as read", countWords(before.size, "chapter")) { onUpTo(before) }
         if (isHere) DoRow(Icons.again, "Look at its pages again", "If something about it seems wrong", onLook)
+        if (canGo != null) DoRow(Icons.takeOut, if (all.size == 1) "Take out of the library" else "Take it out of the list", "Your place in it stays", canGo)
     }
 }

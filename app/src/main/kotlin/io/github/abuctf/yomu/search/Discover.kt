@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -251,7 +252,7 @@ fun DiscoverScreen(
     val density = LocalDensity.current
     // How far down the name of the first comic begins.
     var name by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
+    Box(Modifier.fillMaxSize().page().semantics { paneTitle = "Discover" }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
         LazyColumn(Modifier.fillMaxSize().edges(list), list, PaddingValues(bottom = 24.dp + listEnd())) {
             item(key = "first") {
                 if (first.isNotEmpty()) First(graph, first, swipe, top, onName = { name = it }, onSearch, onComic, onRead, onNotice)
@@ -464,8 +465,7 @@ private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (
     val key = next?.chapter?.download
     val waits by remember(key) { graph.downloads.status.map { all -> all[key]?.takeIf { it.state == Stage.WANTED } }.distinctUntilChanged() }.collectAsStateWithLifecycle(null)
     val connection by graph.downloads.connection.collectAsStateWithLifecycle()
-    val isInside = if (next == null) item.inside > 0 else key != null && graph.downloads.sources[key.source]?.isInside(key) == true
-    val isOffline = !connection.online && !isInside
+    val isOffline = !connection.online && if (next == null) item.inside == 0 else graph.downloads.needsInternet(next.chapter)
     val step = when {
         // For the moment until somebody knows whether it was begun.
         origins == null || library == null -> NextStep(Does.READ, "Read", "Read")
@@ -518,7 +518,7 @@ private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (
 private suspend fun later(graph: Graph, item: ShelfItem, onNotice: (Notice) -> Unit) {
     val offer = graph.downloads.look(item.series.card)
     val chapter = offer.list.chapters.getOrNull(offer.place) ?: offer.list.chapters.first()
-    begin(graph, Wish(setOf(chapter.key), null, onMobile = false), isLocal = false, onNotice, item.title) { graph.downloads.begin(offer, it.picked, null) }
+    begin(graph, Wish(setOf(chapter.key), null, onMobile = false), isLocal = false, onNotice, item.title, tells = true) { graph.downloads.begin(offer, it.picked, null) }
 }
 
 /** The chapter to read next, with its series. If the comic isn't in the library, that is its first one, and only that one comes. */

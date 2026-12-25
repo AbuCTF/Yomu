@@ -108,7 +108,7 @@ class NewScreensTest {
         phone.tap("All 24")
         phone.shoot("sheet-24")
         phone.tap("Download 24 chapters")
-        phone.waitFor("Downloading 24 chapters of The Lantern Courier")
+        phone.wasSaid("Downloading 24 chapters of The Lantern Courier")
         phone.shoot("taken")
         phone.back()
         phone.tap("Library")
@@ -169,10 +169,10 @@ class NewScreensTest {
         phone.shoot("comic-sheet")
         phone.tap("Download 6 chapters")
         // Its page is open already, so the message doesn't name it, and leads nowhere.
-        phone.waitFor("Downloading 6 chapters")
-        assertThat(phone.sees("6 chapters of Lantern Street")).isFalse()
+        phone.wasSaid("Downloading 6 chapters")
+        assertThat(phone.hasSaid("6 chapters of Lantern Street")).isFalse()
         ready("Lantern Street", 6)
-        phone.waitFor("Undo")
+        phone.wasSaid("Undo")
         phone.shoot("comic-taken")
         phone.back()
         phone.waitFor("In your library")
@@ -458,15 +458,15 @@ class NewScreensTest {
             phone.scrollTo("Chapter 2", part = true)
             compose.onAllNodesWithText("Chapter 2", substring = true)[0].performTouchInput { longClick() }
             phone.tap("Remove 1")
-            phone.waitFor("Chapter 2 removed")
+            phone.wasSaid("Chapter 2 removed")
         }
         removeSecond()
         phone.press("Choose how many chapters to download")
         phone.tap("Pick exact ones")
         repeat(2) { phone.press("Chapter 2") }
         phone.tap("Download 1 chapter")
-        phone.waitFor("1 chapter kept")
-        assertThat(phone.sees("removed")).isFalse()
+        phone.wasSaid("1 chapter kept")
+        assertThat(phone.hasSaid("removed")).isFalse()
         removeSecond()
         assertThat(phone.sees("2 chapters removed")).isFalse()
     }
@@ -583,7 +583,7 @@ class NewScreensTest {
         compose.onNodeWithContentDescription("From chapter").performImeAction()
         phone.write("4", into = "From chapter")
         phone.tap("Download 9 chapters")
-        phone.waitFor("Downloading 9 chapters of The Lantern Courier")
+        phone.wasSaid("Downloading 9 chapters of The Lantern Courier")
     }
 
     @Test
@@ -728,7 +728,7 @@ class NewScreensTest {
         phone.graph.library.remove(id)
         phone.waitFor("Download Lantern Street")
         phone.press("Download Lantern Street")
-        phone.waitFor("Lantern Street is in your library again")
+        phone.wasSaid("Lantern Street is in your library again")
         assertThat(phone.graph.library.shelf.first().single().ready).isEqualTo(6)
     }
 
@@ -756,7 +756,7 @@ class NewScreensTest {
         phone.tap("Also pick 6 to 7")
         phone.waitFor("4 chosen")
         phone.tap("Download 4")
-        phone.waitFor("Downloading 4 chapters")
+        phone.wasSaid("Downloading 4 chapters")
         assertThat(phone.sees("4 chosen")).isFalse()
         ready("The Lantern Courier", 7)
         phone.graph.library.shelf.first()
@@ -845,7 +845,7 @@ class NewScreensTest {
         phone.waitFor("Remove 24 chapters")
         phone.shoot("remove-turned")
         phone.tap("Remove 24 chapters")
-        phone.waitFor("24 chapters removed")
+        phone.wasSaid("24 chapters removed")
         phone.back()
         // The bar goes after ten seconds, and the chapters with it.
         compose.mainClock.advanceTimeBy(12_000)
@@ -864,7 +864,7 @@ class NewScreensTest {
         phone.waitFor("All 22")
         assertThat(phone.sees("Download 5 chapters")).isTrue()
         phone.tap("Download 5 chapters")
-        phone.waitFor("Downloading 5 chapters of The Lantern Courier")
+        phone.wasSaid("Downloading 5 chapters of The Lantern Courier")
         val origin = runBlocking { phone.graph.downloads.origins.first().single() }
         assertThat(origin.source).isEqualTo("home")
         assertThat(origin.keep).isEqualTo(Keep.NEXT)
@@ -894,7 +894,7 @@ class NewScreensTest {
         phone.shoot("sheet-other-here")
         compose.onNodeWithText("All 22").assertIsDisplayed()
         phone.tap("Download 5 chapters")
-        phone.waitFor("Downloading 5 chapters of The Lantern Courier")
+        phone.wasSaid("Downloading 5 chapters of The Lantern Courier")
     }
 
     @Test
@@ -946,7 +946,7 @@ class NewScreensTest {
         phone.settle()
         compose.onNodeWithText("All 24").assertIsDisplayed()
         phone.tap("Download 10 chapters")
-        phone.waitFor("Downloading 10 chapters of The Lantern Courier")
+        phone.wasSaid("Downloading 10 chapters of The Lantern Courier")
     }
 
     @Test
@@ -978,7 +978,7 @@ class NewScreensTest {
         phone.tap("Use mobile data")
         phone.shoot("sheet-mobile-yes")
         phone.tap("Download 10 chapters")
-        phone.waitFor("Downloading 10 chapters of The Lantern Courier")
+        phone.wasSaid("Downloading 10 chapters of The Lantern Courier")
         phone.shoot("sheet-mobile-taken")
         ready("The Lantern Courier", 10)
         assertThat(phone.graph.settings.prefs.value.onlyWifi).isTrue()
@@ -986,6 +986,7 @@ class NewScreensTest {
         shelf.put("Kite Season", "1. Wind" to samplePages("The last letter"))
         phone.type("kite")
         phone.waitFor("Download Kite Season")
+        phone.isHeard()
         phone.press("Download Kite Season")
         phone.waitFor("Waiting for Wi-Fi with 1 chapter of Kite Season")
         phone.shoot("few-mobile")
@@ -1046,7 +1047,7 @@ class NewScreensTest {
             phone.type(komga.key, into = "API key")
             phone.type("Attic", into = "What to call it")
             phone.tap("Connect")
-            phone.waitFor("Connected to Attic")
+            phone.wasSaid("Connected to Attic")
             phone.waitFor("The Night Porter")
             phone.shoot("server-shelf")
             val id = phone.graph.downloads.sources.servers.first().single().id
@@ -1062,7 +1063,7 @@ class NewScreensTest {
             phone.tap("Sign in")
             phone.type(komga.key, into = "API key")
             phone.tap("Connect")
-            phone.waitFor("Connected to Attic")
+            phone.wasSaid("Connected to Attic")
             phone.waitFor("The Night Porter")
             assertThat(phone.graph.downloads.sources.servers.first().single().id).isEqualTo(id)
             phone.back()
@@ -1092,6 +1093,81 @@ class NewScreensTest {
             ready("The Night Porter", 3)
             assertThat(sources.servers.first().single().id).isEqualTo(server.id)
         }
+    }
+
+    private fun toServers() {
+        phone.press("Settings")
+        compose.onNodeWithText("Your own server").performScrollTo()
+        phone.tap("Your own server")
+    }
+
+    @Test
+    fun `the settings lead to where a server can be disconnected, also one that has to be signed in to again`() = test {
+        val sources = phone.graph.downloads.sources
+        suspend fun names() = sources.servers.first().map { it.name }
+        TestKomga(samplePages("First wind")).use { komga ->
+            sources.add(yomu.sources.ServerKind.KOMGA, "Attic", komga.address, yomu.sources.net.Credential.ApiKey(komga.key))
+            // Its sign-in stayed on the phone before.
+            TestSource("cellar", "Cellar").use(phone::connect)
+            phone.size(360, 800)
+            phone.startInLibrary()
+            toServers()
+            phone.tap("Attic")
+            phone.waitFor("The Night Porter")
+            phone.press("More")
+            phone.tap("Disconnect")
+            phone.waitFor("Attic is disconnected")
+            assertThat(phone.sees("Keep the screen on")).isTrue()
+            assertThat(names()).containsExactly("Cellar")
+            phone.tap("Undo")
+            until { names().size == 2 }
+
+            phone.tap("Your own server")
+            phone.tap("Cellar")
+            phone.waitFor("Sign in again")
+            phone.waitFor("Disconnect")
+            compose.onNodeWithText("Disconnect").performScrollTo()
+            compose.onNodeWithText("Disconnect").assertIsDisplayed()
+            phone.shoot("server-lost")
+            phone.size(320, 640, text = 2f)
+            compose.onNodeWithText("Disconnect").performScrollTo()
+            phone.shoot("server-lost-large")
+            phone.size(360, 800)
+            phone.tapTwice("Disconnect")
+            phone.waitFor("Cellar is disconnected")
+            assertThat(phone.sees("Keep the screen on")).isTrue()
+            phone.shoot("server-gone")
+            assertThat(names()).containsExactly("Attic")
+            phone.tap("Undo")
+            until { names().size == 2 }
+
+            // One that is signed in has that on its list, and not twice.
+            phone.tap("Your own server")
+            phone.tap("Attic")
+            phone.waitFor("The Night Porter")
+            phone.press("More")
+            phone.tap("Change the address or the sign-in")
+            phone.waitFor("Sign in again")
+            assertThat(phone.sees("Disconnect")).isFalse()
+        }
+    }
+
+    @Test
+    fun `the empty list of a server that is disconnected goes with it`() {
+        TestSource("cellar", "Cellar").use(phone::connect)
+        phone.size(360, 800)
+        phone.startInLibrary()
+        toServers()
+        // Nobody has looked yet whether it can still be asked.
+        phone.tap("192.168.1.20")
+        phone.waitFor("Cellar wants you to sign in")
+        phone.tap("Sign in")
+        phone.waitFor("Disconnect")
+        compose.onNodeWithText("Disconnect").performScrollTo()
+        phone.tap("Disconnect")
+        phone.waitFor("Cellar is disconnected")
+        assertThat(phone.sees("wants you to sign in")).isFalse()
+        assertThat(phone.sees("Keep the screen on")).isTrue()
     }
 
     @Test

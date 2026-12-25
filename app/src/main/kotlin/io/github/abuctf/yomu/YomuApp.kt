@@ -80,7 +80,7 @@ class Graph(
     /** The comics that Yomu knows from the start. The first look at it reads the list, so not on the main thread. */
     val shelf by lazy { shelf(http) }
     val downloads: Downloads by lazy {
-        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, this.scope, hardware(http))
+        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, this.scope, hardware(http)).also { it.onGone = { gone -> background.forget(gone) } }
     }
 
     val finder by lazy { Finder(downloads, settings, this.scope, lookup(http), ServerLists(File(context.filesDir, "servers"))) { this.shelf.elsewhere.value } }

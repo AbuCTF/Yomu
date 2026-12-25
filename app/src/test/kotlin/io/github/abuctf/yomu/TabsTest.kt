@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.view.KeyEvent
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.core.content.edit
@@ -168,6 +172,47 @@ class TabsTest {
         assertThat(isAtTop()).isTrue()
     }
 
+    @Test
+    fun `every screen says its name when it comes`() {
+        phone.connect(shelf)
+        fun says(name: String) = assertWithMessage(name).that(compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).fetchSemanticsNodes().map { it.config[SemanticsProperties.PaneTitle] }).containsExactly(name)
+        says("Library")
+        phone.press("Settings")
+        says("Settings")
+        for ((row, name) in listOf("When Yomu is closed" to "Keep your downloads going", "Storage" to "Storage", "Credits and licenses" to "Credits and licenses")) {
+            compose.onNodeWithText(row).performScrollTo()
+            phone.tap(row)
+            says(name)
+            phone.back()
+        }
+        phone.back()
+        phone.tap("Downloads")
+        says("Downloads")
+        phone.tap("Discover")
+        says("Discover")
+        phone.tap("Search for a title")
+        says("Search")
+        phone.scrollTo("Open Shelf")
+        phone.tap("Open Shelf")
+        says("Open Shelf")
+        phone.press("More")
+        phone.tap("Change the address or the sign-in")
+        phone.waitFor("Sign in again")
+        says("Sign in again")
+        phone.back()
+        phone.back()
+        phone.scrollTo("See all 12 comics")
+        phone.tap("See all 12 comics")
+        says("All 12 comics")
+        phone.back()
+        phone.back()
+        phone.scrollTo("See all 2 titles")
+        phone.tap("See all 2 titles")
+        says("2 popular titles")
+        phone.tap("Tower of God")
+        says("Tower of God")
+    }
+
     private fun press(code: Int, meta: Int = 0) {
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) phone.ask { it.dispatchKeyEvent(KeyEvent(0, 0, action, code, 0, meta)) }
         phone.settle()
@@ -229,9 +274,48 @@ class TabsTest {
     fun `the three steps come by themselves, and then nothing else is asked in this visit`() = test {
         org.robolectric.shadows.ShadowBuild.setManufacturer("INFINIX")
         phone.read(titles[3], 0, 0, 0.1)
-        phone.graph.background.beat.trial.offer()
+        val page = samplePages("The last letter").first()
+        shelf.put("Free 01", *Array(12) { "${it + 1}. Night ${it + 1}" to listOf(page.named("$it")) })
+        phone.tap("Discover")
+        phone.scrollTo("Free 01")
+        phone.tap("Free 01", first = true)
+        phone.waitFor("Hana Seo")
+        phone.press("Choose how many chapters to download")
+        phone.tap("Download 10 chapters")
         phone.waitFor("Lock it in recent apps")
+        compose.onNodeWithText("Lock it in recent apps").assertIsDisplayed()
+        assertWithMessage("nobody asked to hear of these").that(phone.graph.background.waitedFor.value).isEmpty()
+        phone.shoot("steps-after-download")
+        phone.size(320, 640, text = 2f)
+        phone.shoot("steps-after-download-200")
         assertThat(phone.graph.asks.mayAsk(Ask.NOTES)).isFalse()
+    }
+
+    @Test
+    fun `the three steps don't come over a chapter, and not to somebody who has opened them before`() {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("INFINIX")
+        val trial = phone.graph.background.beat.trial
+        phone.read(titles[3], 0, 0, 0.1)
+        phone.tap("Read chapter 1")
+        compose.waitUntil(60_000) { phone.graph.isReading.value }
+        trial.offer()
+        phone.settle(60)
+        assertThat(phone.sees("Lock it in recent apps")).isFalse()
+        phone.back()
+        phone.waitFor("Lock it in recent apps")
+        assertThat(trial.isWanted.value).isFalse()
+    }
+
+    @Test
+    fun `whoever has found the three steps in the settings doesn't get them once more`() {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("INFINIX")
+        val trial = phone.graph.background.beat.trial
+        phone.press("Settings")
+        compose.onNodeWithText("When Yomu is closed").performScrollTo().performClick()
+        phone.waitFor("Lock it in recent apps")
+        phone.back()
+        trial.offer()
+        assertThat(trial.isWanted.value).isFalse()
     }
 
     @Test

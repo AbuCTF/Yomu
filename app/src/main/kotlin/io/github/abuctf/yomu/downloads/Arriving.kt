@@ -40,17 +40,18 @@ import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icons
 import kotlinx.coroutines.launch
+import yomu.engine.Net
 import yomu.engine.Status
 
 /** Where [source] is, and how that looks from here right now. [name] is what somebody has called it. */
-fun Graph.routeTo(source: String, name: String, reach: Reach = downloads.reach.value): Route {
+fun Graph.routeTo(source: String, name: String, reach: Reach = downloads.reach.value, net: Net = downloads.connection.value): Route {
     val isHome = downloads.sources[source]?.limits?.local == true
-    return Route(if (downloads.sources.isOwn(source)) name else THE_SITE, isHome, reach, dates.wrong.takeIf { !isHome })
+    return Route(if (downloads.sources.isOwn(source)) name else THE_SITE, isHome, reach, dates.wrong.takeIf { !isHome }, net.leadsHome)
 }
 
 /** What holds a chapter up, for every screen, note and widget that says so. Null if nothing does. [now] is one of [Downloads.calmStatus], and [load] is for a large title only. */
-fun Graph.trouble(now: Status, sourceName: String, load: Load = Load(), reach: Reach = downloads.reach.value): Trouble? =
-    now.why?.takeIf { !now.active }?.let { trouble(it, routeTo(now.label.source, sourceName, reach), now.until, load) }
+fun Graph.trouble(now: Status, sourceName: String, load: Load = Load(), reach: Reach = downloads.reach.value, net: Net = downloads.connection.value): Trouble? =
+    now.why?.takeIf { !now.active }?.let { trouble(it, routeTo(now.label.source, sourceName, reach, net), now.until, load) }
 
 /**
  * The one thing that helps a chapter that waits, if there is one. A yes to mobile data is for everything that waits, or only for what
@@ -64,8 +65,9 @@ internal fun PushOn(
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val once by graph.downloads.mobileOnce.collectAsStateWithLifecycle()
     val reach by graph.downloads.reach.collectAsStateWithLifecycle()
+    val net by graph.downloads.connection.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val help = if (paused) null else graph.trouble(now, "", reach = reach)?.help
+    val help = if (paused) null else graph.trouble(now, "", reach = reach, net = net)?.help
     val retry: () -> Unit = { graph.scope.launch { graph.downloads.retry(listOf(now.label.key)) } }
     val act: (() -> Unit)? = when (help) {
         null -> null

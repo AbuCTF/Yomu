@@ -56,8 +56,9 @@ private val NO_PICKER = Notice("This phone has no app to pick files with. Instal
 @Composable
 fun rememberAdd(graph: Graph, onSeries: ((Long) -> Unit)?, onNotice: (Notice) -> Unit): AddActions {
     val library = graph.library
-    fun tell(added: Added) = onNotice(
+    fun tell(added: Added): Unit = onNotice(
         when (added) {
+            Added.Forgotten -> return
             is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 && onSeries != null }) { onSeries?.invoke(added.firstSeries) }
             is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of images.")
             Added.TooMany -> Notice("Too many files for Android to keep open for one app. Pick the folder they are in instead.")
@@ -76,16 +77,21 @@ fun rememberAdd(graph: Graph, onSeries: ((Long) -> Unit)?, onNotice: (Notice) ->
     return AddActions(folder = { runCatching { pickFolder.launch(null) }.onFailure { onNotice(NO_PICKER) } }, files = { runCatching { pickFiles.launch(arrayOf("*/*")) }.onFailure { onNotice(NO_PICKER) } })
 }
 
-private fun Added.Done.words(): String {
+internal fun Added.Done.words(): String {
     val chapters = if (newChapters == 1) "1 new chapter" else "$newChapters new chapters"
     val name = if (series.size == 1) series.first() else "${series.size} series"
-    val more = if (whole) "" else ". The folder is still loading, and Yomu looks again the next time you open it"
+    val left = when (other) {
+        0 -> ""
+        1 -> ". Yomu can’t read 1 other, a CBR or the like. Save it as CBZ first."
+        else -> ". Yomu can’t read $other others, CBR or the like. Save them as CBZ first."
+    }
+    val more = if (whole) left else "${left.ifEmpty { "." }} The folder is still loading, and Yomu looks again the next time you open it"
     return (if (newChapters == 0) "$name ${if (series.size == 1) "was" else "were"} already in your library" else "$name, $chapters") + more
 }
 
 /** The files of a comic are still there, but Android doesn’t show them to Yomu anymore. As soon as the folder was picked again they are back, with all that was read of them. */
 @Composable
-internal fun LostFolder(graph: Graph, lost: Root, onNotice: (Notice) -> Unit) = TellingRow(lost.words(graph), Modifier, "Pick it again", rememberAdd(graph, onSeries = null, onNotice).folder, onClose = null)
+internal fun LostFolder(graph: Graph, lost: Root, onNotice: (Notice) -> Unit, modifier: Modifier = Modifier) = TellingRow(lost.words(graph), modifier, "Pick it again", rememberAdd(graph, onSeries = null, onNotice).folder, onClose = null)
 
 /** The same in the place of the main button, if the next chapter is in there. */
 @Composable
@@ -96,7 +102,10 @@ internal fun PickAgain(graph: Graph, lost: Root, onNotice: (Notice) -> Unit) = C
 
 @Composable
 private fun Root.words(graph: Graph): String {
-    val now by graph.library.looking.collectAsStateWithLifecycle()
+    val looking by graph.library.looking.collectAsStateWithLifecycle()
+    val picked by graph.library.picked.collectAsStateWithLifecycle()
+    // Another one may be looked through right now.
+    val now = looking.takeIf { picked.firstOrNull() == name }
     var last by remember { mutableStateOf<Int?>(null) }
     // When its files are back this leaves, and until then it doesn’t say once more that Yomu can’t look into it.
     LaunchedEffect(now) {

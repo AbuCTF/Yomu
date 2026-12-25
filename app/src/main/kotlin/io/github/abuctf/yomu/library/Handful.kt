@@ -94,9 +94,9 @@ fun PickedBar(some: Handful, onFill: () -> Unit, onClose: () -> Unit, modifier: 
     }
 }
 
-/** At the bottom: get what isn't here, or take away what is. Nothing can be marked in a comic that isn't in the library yet. */
+/** At the bottom: get what isn't here, or take away what is, or so many whose files are [gone] for good. Nothing can be marked in a comic that isn't in the library yet. */
 @Composable
-fun PickedButtons(some: Handful, bottom: Dp, onGet: () -> Unit, onRemove: () -> Unit = {}, onRead: ((Boolean) -> Unit)? = null, onMore: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun PickedButtons(some: Handful, bottom: Dp, onGet: () -> Unit, onRemove: () -> Unit = {}, onRead: ((Boolean) -> Unit)? = null, onMore: (() -> Unit)? = null, gone: Int = 0, onTakeOut: () -> Unit = {}, modifier: Modifier = Modifier) {
     val edge = LocalLowerEdge.current
     val density = LocalDensity.current
     DisposableEffect(edge) { onDispose { edge.height = 0.dp } }
@@ -109,6 +109,7 @@ fun PickedButtons(some: Handful, bottom: Dp, onGet: () -> Unit, onRemove: () -> 
             if (some.away.isNotEmpty()) Button("Download ${some.away.size}", one, sign(Icons.download), side = 12.dp, onClick = onGet)
             else if (some.here.isNotEmpty()) Button("Remove $going", one, sign(Icons.bin), ButtonKind.WHITE, side = 12.dp, onClick = onRemove)
             else if (some.coming.isNotEmpty()) Button("Don’t download $going", one, sign(Icons.close), ButtonKind.WHITE, side = 12.dp, onClick = onRemove)
+            else if (gone > 0) Button("Take out $gone", one, sign(Icons.takeOut), ButtonKind.WHITE, side = 12.dp, onClick = onTakeOut)
             if (onRead != null) Button(if (some.isRead) "Mark as not read" else "Mark as read", one, kind = ButtonKind.QUIET, side = 12.dp) { onRead(!some.isRead) }
             if (some.rows.size == 1 && onMore != null) RoundButton(Icons.more, "More about this chapter", size = 56.dp, onClick = onMore)
         }

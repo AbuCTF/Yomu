@@ -36,12 +36,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.sourceWords
@@ -58,7 +61,6 @@ import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Cover
-import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
@@ -72,6 +74,7 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.waitWords
@@ -118,7 +121,7 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         TopBar(name, onBack) { if (server != null) IconButton(Icons.more, "More") { menu = true } }
         val aside = sides(most = 720.dp)
-        LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = aside, end = aside, bottom = EDGE + safe.calculateBottomPadding())) {
+        LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = aside, end = aside, bottom = listEnd())) {
             val (why, since) = state.why to state.since
             old?.let { why -> if (since != null) item(key = "old") {
                 OldList(name, why, since, isAsked = state.why == null, Modifier.animateItem(tween(120, delayMillis = 60), GLIDE, tween(50)), onAgain = browse::again) { onServer(id) }
@@ -152,16 +155,28 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
                 menu = false
                 onServer(id)
             }
-            LinkRow("Disconnect", more = "What you downloaded from it stays on this phone") {
+            DisconnectRow(graph, server, onNotice) {
                 menu = false
                 onBack()
-                graph.scope.launch {
-                    graph.downloads.sources.forget(id)
-                    graph.finder.forgetList(id)
-                }
-                onNotice(Notice("${server.name} is disconnected", "Undo") { graph.scope.launch { graph.downloads.sources.putBack(server) } })
             }
         }
+    }
+}
+
+/** Takes a [server] away, for as long as nobody presses "Undo". */
+@Composable
+internal fun DisconnectRow(graph: Graph, server: Server, onNotice: (Notice) -> Unit, onGone: () -> Unit) {
+    // A second tap can come before the screen has gone, and would lead back once more.
+    var isGone by remember { mutableStateOf(false) }
+    LinkRow("Disconnect", more = "What you downloaded from it stays on this phone") {
+        if (isGone) return@LinkRow
+        isGone = true
+        onGone()
+        graph.scope.launch {
+            graph.downloads.sources.forget(server.id)
+            graph.finder.forgetList(server.id)
+        }
+        onNotice(Notice("${server.name} is disconnected", "Undo") { graph.scope.launch { graph.downloads.sources.putBack(server) } })
     }
 }
 
@@ -217,19 +232,22 @@ private fun Asking(name: String, isFirst: Boolean, onAgain: () -> Unit, onAddres
 
 @Composable
 private fun OfferRow(graph: Graph, card: SeriesCard, onClick: () -> Unit) =
-    SeriesRow(graph.pictures.picture(card.cover), card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), onClick) { RoundButton(Icons.download, "Download ${card.title}", onClick = onClick) }
+    SeriesRow(graph.pictures.picture(card.cover), card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), "Download", onClick) { RoundButton(Icons.download, "Download ${card.title}", Modifier.sameAsAround(), onClick = onClick) }
+
+/** For a button that does the same as the row or the card around it. A finger can hit it, and nobody who listens or has a keyboard stops there twice. */
+internal fun Modifier.sameAsAround(): Modifier = focusProperties { canFocus = false }.semantics { hideFromAccessibility() }
 
 @Composable
 private fun OwnRow(graph: Graph, row: SeriesRow, finished: Boolean?, onClick: () -> Unit) {
     val covers = graph.library.covers
-    SeriesRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, listOf("In your library", chapterWords(row.total, finished) + if (row.ready > 0) ", ${row.ready} ready to read" else ""), onClick) {
+    SeriesRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, listOf("In your library", chapterWords(row.total, finished) + if (row.ready > 0) ", ${row.ready} ready to read" else ""), "Open", onClick) {
         Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.right, color = light.soft) }
     }
 }
 
 @Composable
-private fun SeriesRow(cover: ImageBitmap?, title: String, lines: List<String>, onClick: () -> Unit, end: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+private fun SeriesRow(cover: ImageBitmap?, title: String, lines: List<String>, does: String, onClick: () -> Unit, end: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = does, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, Type.name, lines = 2)

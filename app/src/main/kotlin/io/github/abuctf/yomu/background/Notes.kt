@@ -91,11 +91,11 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         return note.build()
     }
 
-    /** It stands right beside "Pause", and a whole queue is gone with one press. So there is a way back. */
-    fun stopped(chapters: List<Long>, sight: Sight? = null) = post(
+    /** It stands right beside "Pause", and a whole queue is gone with one press. So there is a way back, also to the word about those that somebody has [waited] for. */
+    fun stopped(chapters: List<Long>, waited: Set<Long> = emptySet(), sight: Sight? = null) = post(
         STOPPED, null,
         note(QUIET, sight).setContentTitle("${countWords(chapters.size, "download")} stopped").says("What has arrived stays").setAutoCancel(true)
-            .setContentIntent(open(6) { putExtra(TO, DOWNLOADS) }).addAction(action("Undo", Press.UNDO) { putExtra(CHAPTERS, chapters.toLongArray()) }).build(),
+            .setContentIntent(open(6) { putExtra(TO, DOWNLOADS) }).addAction(action("Undo", Press.UNDO) { putExtra(CHAPTERS, chapters.toLongArray()).putExtra(WAITED, waited.toLongArray()) }).build(),
     )
 
     fun show(note: Notification) = post(ARRIVING, null, note)
@@ -180,6 +180,7 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         const val SERIES = "yomu.series"
         const val CHAPTER = "yomu.chapter"
         const val CHAPTERS = "yomu.chapters"
+        const val WAITED = "yomu.waited"
         private const val SECRET = "secret"
         private const val WAITING = 2
         private const val READY_ID = 3

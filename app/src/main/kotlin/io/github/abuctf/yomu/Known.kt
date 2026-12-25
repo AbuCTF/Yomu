@@ -54,6 +54,9 @@ class Known(own: Library, downloads: DownloadDao, shelf: () -> Shelf, isSeen: St
     /** The folders that Yomu may not look into anymore. */
     val lost: StateFlow<List<Root>?> = own.lost.known()
 
+    /** See [Library.placesWait]. */
+    val placesWait: StateFlow<Boolean?> = own.placesWait.known()
+
     /** The comics that Yomu knows from the start. */
     val free: StateFlow<List<ShelfItem>?> = flow { emitAll(shelf().items) }.flowOn(Dispatchers.IO).known()
 }

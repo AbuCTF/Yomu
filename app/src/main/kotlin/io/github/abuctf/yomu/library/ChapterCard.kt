@@ -87,7 +87,7 @@ enum class Cards(val high: Dp, val wide: Dp, corner: Dp) {
  * One chapter. What is on this phone is lit: a filled card, and its picture in full color. Anything else is only an outline.
  *
  * [waits] is how far its download has come, [waitsFor] what holds it up, and [usual] how large the chapters of this comic are, for one whose size nobody has said.
- * The button at its end gets the chapter, or helps one that is stuck. A list can have its own [line] below the name, and its own [trailing] part.
+ * One that [isLost] only needs its folder, see [lineWords]. The button at its end gets the chapter, or helps one that is stuck. A list can have its own [line] below the name, and its own [trailing] part.
  *
  * Read aloud the whole row is one stop. A tap [does] what that says, and the buttons and whatever else can be done with it are its [acts].
  */
@@ -95,7 +95,7 @@ enum class Cards(val high: Dp, val wide: Dp, corner: Dp) {
 fun ChapterCard(
     row: ChapterRow, cards: Cards, modifier: Modifier = Modifier, waits: Status? = null, isNextUp: Boolean = false, sourceName: String = "", usual: Usual = Usual.NONE,
     picked: Boolean? = null, onGet: (() -> Unit)? = null, onHelp: ((Why) -> Unit)? = null, onHold: (() -> Unit)? = null, line: String? = null, trailing: (@Composable () -> Unit)? = null, does: String? = null,
-    acts: (() -> List<Pair<String, () -> Unit>>)? = null, waitsFor: String? = null, onClick: () -> Unit,
+    acts: (() -> List<Pair<String, () -> Unit>>)? = null, waitsFor: String? = null, isLost: Boolean = false, onClick: () -> Unit,
 ) {
     val chapter = row.chapter
     val light = light
@@ -110,7 +110,7 @@ fun ChapterCard(
     // With the largest text the words need all of the row.
     val hasPicture = cards != Cards.PLAIN && textRoom != TextRoom.HUGE
     val hasNumber = cards == Cards.PLAIN && textRoom != TextRoom.HUGE
-    val words = line ?: lineWords(row, waits, sourceName, isNextUp, usual, isPlain = hasNumber, waitsFor)
+    val words = line ?: lineWords(row, waits, sourceName, isNextUp, usual, isPlain = hasNumber, waitsFor, isLost)
     val why = waits?.why?.takeIf { it.needsYou && !waits.active && it != Why.NOT_ALLOWED && picked == null && onHelp != null }
     val help = @Composable { place: Modifier ->
         if (why != null) Box(place.unsaid(acts != null).clip(Shapes.round).clickable(role = Role.Button) { onHelp?.invoke(why) }.heightIn(min = 48.dp).padding(horizontal = 4.dp), Alignment.Center) {

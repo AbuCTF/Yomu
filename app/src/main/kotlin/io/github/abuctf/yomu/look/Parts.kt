@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -513,14 +514,14 @@ fun Field(
 @Composable
 fun titleHeight(): Dp = LocalWindowInfo.current.containerDpSize.let { if (it.height < 480.dp) 56.dp else if (it.width >= 600.dp) 72.dp else 64.dp }
 
-/** The title of a screen, in the middle, below the status bar. */
+/** The title of a screen, in the middle, below the status bar. Whoever has the phone read to them hears it when the screen comes. */
 @Composable
 fun TopBar(title: String?, onBack: (() -> Unit)?, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     Layout({
         Box { if (onBack != null) RoundButton(Icons.back, "Back", onClick = onBack) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
         Box { if (title != null) Heading(title, lines = 1) }
-    }, modifier.fillMaxWidth().heightIn(min = titleHeight()).padding(horizontal = 16.dp)) { (back, more, name), room ->
+    }, modifier.semantics { if (!title.isNullOrEmpty()) paneTitle = title }.fillMaxWidth().heightIn(min = titleHeight()).padding(horizontal = 16.dp)) { (back, more, name), room ->
         val loose = room.copy(minWidth = 0, minHeight = 0)
         val (start, end) = back.measure(loose) to more.measure(loose)
         // In the middle of the screen if there is room for it, and otherwise in the middle of what is left.

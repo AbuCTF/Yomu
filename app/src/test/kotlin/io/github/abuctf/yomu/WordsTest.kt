@@ -144,6 +144,9 @@ class WordsTest {
         assertThat(line(row(21, title = "The Magic Contest"), waits(5, Why.SERVER_BUSY))).isEqualTo("Chapter 21, 5 of 8 pages, Komga needs a break")
         assertThat(line(row(21), waits(0, Why.PAGES_GONE))).isEqualTo("Komga doesn’t have some pages anymore")
         assertThat(line(row(9, State.GONE, "The Remedy"))).isEqualTo("Chapter 9, the file isn’t there anymore")
+        // Its folder has to be picked again, and nothing is wrong with the file.
+        assertThat(lineWords(row(9, State.GONE, "The Remedy"), isLost = true)).isEqualTo("Chapter 9, 12 pages")
+        assertThat(lineWords(row(9, State.GONE, part = 0.4), isLost = true)).isEqualTo("4 of 12 pages read")
         // The number stands beside it.
         assertThat(line(row(3, bytes = 21_000_000), plain = true)).isEqualTo("21 MB to download")
         assertThat(line(row(3, State.READY, "Salt"), plain = true)).isEqualTo("On this phone")
@@ -161,6 +164,7 @@ class WordsTest {
         assertWithMessage("the internet works, so it is the site").that(trouble(Why.NO_CONNECTION, site).all()).isEqualTo(listOf("The site doesn’t answer", "Your internet works. Yomu keeps trying by itself.", "Try again"))
         assertThat(trouble(Why.NEEDS_WIFI, site, load = Load(10, 120_000_000)).all()).isEqualTo(listOf("Waiting for Wi-Fi", "10 chapters, about 120 MB. They start by themselves.", "Use mobile data once"))
         assertWithMessage("mobile data wouldn’t help").that(trouble(Why.NEEDS_WIFI, home, load = Load(9)).all()).isEqualTo(listOf("Waiting for your home Wi-Fi", "9 chapters from Home server."))
+        assertWithMessage("with a tunnel it may").that(trouble(Why.NEEDS_WIFI, Route("Home server", isHome = true, hasTunnel = true), load = Load(9)).all()).isEqualTo(listOf("Waiting for your home Wi-Fi", "9 chapters from Home server.", "Use mobile data once"))
         assertThat(trouble(Why.SERVER_NOT_REACHABLE, home).all().first()).isEqualTo("Home server doesn’t answer")
         assertThat(trouble(Why.SIGN_IN, home).all()).isEqualTo(listOf("Home server wants you to sign in again", "Sign in"))
         assertThat(trouble(Why.SOURCE_MISSING, home).all()).isEqualTo(listOf("Home server isn’t connected anymore", "Connect it"))

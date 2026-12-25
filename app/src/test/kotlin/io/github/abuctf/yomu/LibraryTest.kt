@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
@@ -18,14 +21,17 @@ import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.Progress
+import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Sort
 import io.github.abuctf.yomu.data.Spot
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
 import io.github.abuctf.yomu.data.lightOf
 import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.data.next
+import io.github.abuctf.yomu.library.order
 import io.github.abuctf.yomu.library.troubles
 import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.ComicLight
@@ -36,6 +42,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
@@ -43,6 +50,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.StorageVolumeBuilder
 import yomu.comic.Shape
 import yomu.comic.Slot
 
@@ -380,6 +389,17 @@ class LibraryTest {
     }
 
     @Test
+    fun `comics that come together stand in the order of their names, and one that comes later before them`() = test {
+        val names = listOf("Clay", "Dune Post", "Ember", "Ferry", "Glass Hill", "Harbour")
+        for (name in names) card.putCbz("$name/1.cbz", *numbered(strip.take(1).map { it.named(name) }))
+        library.addFolder(tree)
+        assertThat(checked().sortedWith(Sort.ADDED.order()).map { it.series.title }).containsExactlyElementsIn(names).inOrder()
+        card.putCbz("Night Bus/1.cbz", *numbered(strip.take(1).map { it.named("Night Bus") }))
+        library.lookAgain()
+        assertThat(checked().sortedWith(Sort.ADDED.order()).map { it.series.title }).containsExactlyElementsIn(listOf("Night Bus") + names).inOrder()
+    }
+
+    @Test
     fun `new chapters show up by themselves, and what is gone is marked, not forgotten`() = test {
         card.putCbz("Salt Tower/1.cbz", *numbered(strip))
         card.putCbz("Salt Tower/3.cbz", *numbered(strip))
@@ -649,8 +669,7 @@ class LibraryTest {
         assertThat(chapters("Salt Tower").single().page).isEqualTo(3)
 
         // Without the first folder its chapters are still there, because the second one has them too.
-        library.forgetFolder(library.roots.first().first { it.uri == inner.toString() })
-        checked()
+        forget(library.roots.first().first { it.uri == inner.toString() })
         assertThat(chapters("Salt Tower").single().let { it.page to it.chapter.state }).isEqualTo(3 to State.READY)
         library.files.open(chapters("Salt Tower").single().chapter).close()
     }
@@ -710,6 +729,139 @@ class LibraryTest {
         library.lookAgain()
         checked()
         assertThat(chapters("Deep Line").single().chapter.state).isEqualTo(State.READY)
+    }
+
+    @Test
+    fun `a chapter whose file was deleted can be taken out of the list, and goes on where it was if the file comes back`() = test {
+        for (i in 1..3) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        library.addFolder(tree)
+        readSome("Salt Tower")
+        val file = File(card, "Salt Tower/1.cbz")
+        val kept = File(temporary.root, "kept.cbz")
+        file.renameTo(kept)
+        library.lookAgain()
+        checked()
+        val before = chapters("Salt Tower")
+        assertThat(before.map { it.chapter.state }).containsExactly(State.GONE, State.READY, State.READY).inOrder()
+        assertThat(library.forget(before.map { it.chapter })).containsExactly(before[0].chapter)
+        assertThat(chapters("Salt Tower")).isEqualTo(before.drop(1))
+        library.bringBack(listOf(before[0].chapter))
+        assertThat(chapters("Salt Tower")).isEqualTo(before)
+
+        library.forget(listOf(before[0].chapter))
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Salt Tower").map { it.chapter.number }).containsExactly("2", "3").inOrder()
+        kept.renameTo(file)
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Salt Tower").map { Triple(it.chapter.number, it.chapter.state, it.page) })
+            .containsExactly(Triple("1", State.READY, 3), Triple("2", State.READY, null), Triple("3", State.READY, null)).inOrder()
+        // Too late for "Undo", and nothing comes in twice.
+        library.bringBack(listOf(before[0].chapter))
+        assertThat(chapters("Salt Tower")).hasSize(3)
+    }
+
+    @Test
+    fun `a chapter that may only be away for now can't be taken out of the list`() = test {
+        for (i in 1..2) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        library.addFolder(tree)
+        checked()
+        suspend fun stays(why: String) {
+            val all = chapters("Salt Tower").map { it.chapter }
+            assertWithMessage(why).that(all.first().state).isEqualTo(State.GONE)
+            assertWithMessage(why).that(library.forget(all.take(1))).isEmpty()
+            assertWithMessage(why).that(chapters("Salt Tower").map { it.chapter }).isEqualTo(all)
+        }
+        // Somebody has asked for another look at it while the memory card was out.
+        val elsewhere = File(temporary.root, "elsewhere")
+        assertThat(card.renameTo(elsewhere)).isTrue()
+        library.lookAt(chapters("Salt Tower").first().chapter.id)
+        checked()
+        stays("the memory card is out")
+        assertThat(elsewhere.renameTo(card)).isTrue()
+        stays("the file is there again")
+
+        assertThat(File(card, "Salt Tower/1.cbz").delete()).isTrue()
+        TestStorage.failing = true
+        stays("the server doesn't answer")
+        TestStorage.failing = false
+        TestStorage.loading = true
+        stays("the list isn't complete")
+        TestStorage.loading = false
+        context.contentResolver.releasePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        stays("Android has taken the folder away")
+        library.addFolder(tree)
+        checked()
+        val origin = Origin(library.shelf.first().single().series.id, "shelf", "salt-tower", "Open Shelf")
+        db.downloads().save(origin)
+        stays("a source can bring it again")
+        db.downloads().forget(origin.seriesId)
+        // A comic without a chapter is none.
+        assertThat(File(card, "Salt Tower/2.cbz").delete()).isTrue()
+        library.lookAgain()
+        checked()
+        assertThat(library.forget(chapters("Salt Tower").map { it.chapter })).isEmpty()
+        assertThat(library.forget(chapters("Salt Tower").map { it.chapter }.take(1))).hasSize(1)
+        assertThat(chapters("Salt Tower").single().chapter.number).isEqualTo("2")
+    }
+
+    @Test
+    fun `a single file is only taken out of the list if its storage must have it, or if Yomu may not look at it any more`() = test {
+        val files = (1..2).map { card.putCbz("Salt Tower $it.cbz", *numbered(strip.drop(it))) }
+        library.addFiles(files.map { TestStorage.file(tree, it.name) })
+        checked()
+        assertThat(files[0].delete()).isTrue()
+        library.lookAgain()
+        checked()
+        val gone = chapters("Salt Tower").first().chapter
+        assertThat(gone.state).isEqualTo(State.GONE)
+        // Any storage app says no more than that it can't find it.
+        assertThat(library.forget(listOf(gone))).isEmpty()
+        context.contentResolver.releasePersistableUriPermission(Uri.parse(gone.place), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertThat(library.forget(listOf(gone))).containsExactly(gone)
+
+        // Android's own one says which card it is on.
+        val volumes = shadowOf(context.getSystemService(StorageManager::class.java))
+        volumes.addStorageVolume(StorageVolumeBuilder("phone", card, "Phone", android.os.Process.myUserHandle(), Environment.MEDIA_MOUNTED).setIsPrimary(true).build())
+        volumes.addStorageVolume(StorageVolumeBuilder("card", card, "Card", android.os.Process.myUserHandle(), Environment.MEDIA_UNMOUNTED).setFsUuid("12AB-34CD").build())
+        fun on(volume: String) = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "$volume:Comics/1.cbz")
+        assertThat(library.files.wouldHave(on("primary"))).isTrue()
+        assertWithMessage("a card that is out").that(library.files.wouldHave(on("12AB-34CD"))).isFalse()
+        assertWithMessage("a card that Android doesn't know").that(library.files.wouldHave(on("56EF-78AB"))).isFalse()
+    }
+
+    @Test
+    fun `a comic that was taken out can be put back as long as its files are there, and a lost folder doesn't do that by itself`() = test {
+        for (name in listOf("Salt Tower", "Kite Season")) card.putCbz("$name/1.cbz", *numbered(strip.map { it.named(name) }))
+        library.addFolder(tree)
+        val out = checked().first { it.series.title == "Salt Tower" }.series
+        assertThat(library.takenOut.first()).isEmpty()
+        library.remove(out.id)
+        assertThat(library.takenOut.first().map { it.title }).containsExactly("Salt Tower")
+
+        context.contentResolver.releasePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        library.lookAgain()
+        assertThat(library.takenOut.first()).isEmpty()
+        assertWithMessage("it says what is back").that((library.addFolder(tree, shows = false) as Added.Done).series).containsExactly("Kite Season")
+        checked()
+        assertThat(titles()).containsExactly("Kite Season")
+        assertThat(chapters("Kite Season").single().chapter.state).isEqualTo(State.READY)
+        assertThat(library.takenOut.first().map { it.title }).containsExactly("Salt Tower")
+
+        library.putBack(out.id)
+        checked()
+        assertThat(titles()).containsExactly("Kite Season", "Salt Tower")
+        assertThat(library.takenOut.first()).isEmpty()
+        // Whoever adds a folder adds all that is in it, also if it was lost.
+        library.remove(out.id)
+        library.addFolder(tree)
+        assertThat(titles()).containsExactly("Kite Season", "Salt Tower")
+        library.remove(out.id)
+        context.contentResolver.releasePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        library.lookAgain()
+        library.addFolder(tree)
+        assertThat(titles()).containsExactly("Kite Season", "Salt Tower")
     }
 
     @Test
@@ -1169,10 +1321,273 @@ class LibraryTest {
         checked()
         library.addFolder(tree)
         assertThat(checked().single().total).isEqualTo(2)
-        library.forgetFolder(library.roots.first().single())
+        forget(library.roots.first().single())
+        // The other one is no damage that would stay for good.
+        assertThat(chapters("Salt Tower").map { it.chapter.number to it.chapter.state }).containsExactly("1" to State.READY)
+        library.files.open(chapters("Salt Tower").single().chapter).close()
+        library.addFolder(tree)
         checked()
-        assertThat(chapters("Salt Tower").map { it.chapter.state }).containsExactly(State.READY, State.GONE).inOrder()
-        library.files.open(chapters("Salt Tower")[0].chapter).close()
+        assertThat(chapters("Salt Tower").map { it.chapter.number to it.chapter.state }).containsExactly("1" to State.READY, "2" to State.READY).inOrder()
+    }
+
+    @Test
+    fun `what somebody takes out while a folder is being forgotten stays out`() = test {
+        for (folder in listOf("First", "Second")) card.putCbz("$folder/Salt Tower/1.cbz", *numbered(strip))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val root = library.roots.first().first { it.name == "First" }
+        TestStorage.held = "root/Second"
+        library.letGo(root)
+        val forgetting = scope.async { library.forgetFolder(root) }
+        delay(200)
+        library.remove(library.shelf.first().single().series.id)
+        TestStorage.held = null
+        forgetting.await()
+        assertThat(library.shelf.first()).isEmpty()
+        assertThat(library.takenOut.first().map { it.title }).containsExactly("Salt Tower")
+    }
+
+    @Test
+    fun `a folder that was sent away goes the next time if the app ended before that`() = test {
+        for (folder in listOf("First/Salt Tower", "Second/Moss Kingdom")) card.putCbz("$folder/1.cbz", *numbered(strip.map { it.named(folder) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val root = library.roots.first().first { it.name == "First" }
+        TestStorage.held = "root/Second"
+        library.letGo(root)
+        val forgetting = scope.async { library.forgetFolder(root) }
+        delay(200)
+        forgetting.cancel()
+        TestStorage.held = null
+        forgetting.join()
+
+        val next = Graph(context, db, scope, graphicsMemory = false).library
+        assertThat(next.roots.first().map { it.name }).containsExactly("First", "Second")
+        next.lookNow()
+        assertThat(next.roots.first().map { it.name }).containsExactly("Second")
+        assertThat(next.shelf.first().map { it.series.title }).containsExactly("Moss Kingdom")
+        assertThat(context.contentResolver.persistedUriPermissions.map { it.uri }).containsExactly(TestStorage.tree("Second"))
+        // And one that was picked again since then stays.
+        next.addFolder(TestStorage.tree("First"))
+        next.lookNow()
+        assertThat(next.roots.first().map { it.name }).containsExactly("First", "Second")
+        next.rest()
+    }
+
+    @Test
+    fun `a folder that was off the list when the app ended is still forgotten to the end`() = test {
+        for (i in 1..2) card.putCbz("${if (i == 1) "First" else "Second"}/Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val first = TestStorage.tree("First")
+        db.library().forgetRoot("$first")
+        withContext(Dispatchers.IO) { db.downloads().change(mapOf("folders that leave" to "$first")) }
+        val next = Graph(context, db, scope, graphicsMemory = false).library
+        next.lookNow()
+        assertThat(chapters("Salt Tower").map { it.chapter.number }).containsExactly("2")
+        assertThat(context.contentResolver.persistedUriPermissions.map { it.uri }).containsExactly(TestStorage.tree("Second"))
+        next.rest()
+    }
+
+    @Test
+    fun `a folder that is sent away a second time can still be taken back when the first time comes to its end`() = test {
+        for (folder in listOf("First/Salt Tower", "Second/Moss Kingdom")) card.putCbz("$folder/1.cbz", *numbered(strip.map { it.named(folder) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val root = library.roots.first().first { it.name == "First" }
+        TestStorage.held = "root/Second"
+        library.letGo(root)
+        val forgetting = scope.async { library.forgetFolder(root) }
+        delay(200)
+        library.addFolder(TestStorage.tree("First"))
+        library.letGo(root)
+        TestStorage.held = null
+        forgetting.await()
+        library.keepFolder(root)
+        assertThat(library.roots.first().map { it.name }).containsExactly("First", "Second")
+        assertThat(library.lost.first()).isEmpty()
+        assertThat(checked().map { it.series.title to it.ready }).containsExactly("Salt Tower" to 1, "Moss Kingdom" to 1)
+    }
+
+    @Test
+    fun `a lost folder that is back in the library for a moment leaves it with all that it brought`() = test {
+        for (folder in listOf("First/Salt Tower", "Second/Moss Kingdom")) card.putCbz("$folder/1.cbz", *numbered(strip.map { it.named(folder) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val root = library.roots.first().first { it.name == "First" }
+        context.contentResolver.releasePersistableUriPermission(TestStorage.tree("First"), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        library.lookAgain()
+        checked()
+        TestStorage.held = "root/First"
+        val adding = scope.async { library.addFolder(TestStorage.tree("First"), shows = false) }
+        delay(200)
+        TestStorage.heldToo = "root/Second"
+        library.letGo(root)
+        val forgetting = scope.async { library.forgetFolder(root) }
+        delay(200)
+        TestStorage.held = null
+        adding.await()
+        TestStorage.heldToo = null
+        forgetting.await()
+        assertThat(checked().map { Triple(it.series.title, it.ready, it.gone) }).containsExactly(Triple("Moss Kingdom", 1, 0))
+        assertThat(library.roots.first().map { it.name }).containsExactly("Second")
+    }
+
+    @Test
+    fun `two files with the same number keep their own places, also when their folders leave one after the other`() = test {
+        card.putCbz("First/Salt Tower/5.cbz", *numbered(strip))
+        card.putCbz("Second/Salt Tower/Ch 5.cbz", *numbered(strip.drop(1)))
+        card.putCbz("Third/Salt Tower/6.cbz", *numbered(strip.drop(2)))
+        for (folder in listOf("First", "Second", "Third")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val series = library.shelf.first().single().series
+        val both = chapters("Salt Tower").map { it.chapter }.filter { it.number == "5" }.associateBy { it.fileName }
+        library.keepPlace(series, both.getValue("5.cbz"), 2, 0.5, 0.6, finished = false)
+        library.keepPlace(series, both.getValue("Ch 5.cbz"), 1, 0.5, 0.4, finished = false)
+        for (name in listOf("First", "Second")) forget(library.roots.first().first { it.name == name })
+        assertThat(chapters("Salt Tower").map { it.chapter.number }).containsExactly("6")
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        assertThat(chapters("Salt Tower").filter { it.chapter.number == "5" }.associate { it.chapter.fileName to it.page }).containsExactly("5.cbz", 2, "Ch 5.cbz", 1)
+    }
+
+    @Test
+    fun `what was read of a file with a new name is still known when its folder comes back`() = test {
+        for (i in 1..2) card.putCbz("${if (i == 1) "First" else "Second"}/Salt Tower/${i + 4}.cbz", *numbered(strip.drop(i)))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val series = library.shelf.first().single().series
+        library.keepPlace(series, chapters("Salt Tower").first().chapter, 1, 0.5, 0.4, finished = false)
+        File(card, "First/Salt Tower/5.cbz").renameTo(File(card, "First/Salt Tower/Vol. 2 Ch. 5.cbz"))
+        library.lookAgain()
+        checked()
+        assertThat(chapters("Salt Tower").first { it.chapter.number == "5" }.page).isEqualTo(1)
+        forget(library.roots.first().first { it.name == "First" })
+        assertThat(chapters("Salt Tower").map { it.chapter.number }).containsExactly("6")
+        library.addFolder(TestStorage.tree("First"))
+        checked()
+        assertThat(chapters("Salt Tower").first { it.chapter.number == "5" }.page).isEqualTo(1)
+    }
+
+    @Test
+    fun `a folder that is sent away while it is looked through doesn't come back by half`() = test {
+        for (folder in listOf("First/Salt Tower", "Second/Moss Kingdom")) card.putCbz("$folder/1.cbz", *numbered(strip.map { it.named(folder) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val root = library.roots.first().first { it.name == "First" }
+        context.contentResolver.releasePersistableUriPermission(TestStorage.tree("First"), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        TestStorage.held = "root/First"
+        val adding = scope.async { library.addFolder(TestStorage.tree("First"), shows = false) }
+        delay(200)
+        db.library().forgetRoot(root.uri)
+        library.letGo(root)
+        TestStorage.held = null
+        assertThat(adding.await()).isEqualTo(Added.Forgotten)
+        assertThat(library.roots.first().map { it.name }).containsExactly("Second")
+        assertThat(library.lost.first()).isEmpty()
+    }
+
+    /** What the cross beside a folder does, once "Undo" is gone. */
+    private suspend fun forget(root: Root) {
+        library.letGo(root)
+        library.forgetFolder(root)
+        checked()
+    }
+
+    @Test
+    fun `a folder that is forgotten takes its comics out of the library, and brings them back with their places`() = test {
+        for (i in 1..2) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        card.putCbz("Moss Kingdom/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        readSome("Salt Tower")
+        // The other one can still get chapters from somewhere else.
+        val moss = library.shelf.first().first { it.series.title == "Moss Kingdom" }.series.id
+        db.downloads().save(Origin(moss, "shelf", "moss", "Shelf"))
+        forget(library.roots.first().single())
+        assertThat(library.roots.first()).isEmpty()
+        assertThat(library.lost.first()).isEmpty()
+        assertThat(context.contentResolver.persistedUriPermissions).isEmpty()
+        assertThat(checked().map { it.series.title }).containsExactly("Moss Kingdom")
+
+        library.addFolder(tree)
+        assertThat(checked().map { it.series.title to it.ready }).containsExactly("Salt Tower" to 2, "Moss Kingdom" to 1)
+        assertThat(chapters("Salt Tower").first().page).isEqualTo(3)
+    }
+
+    @Test
+    fun `a comic that is in another folder as well stays when one of them is forgotten, and one that was taken out stays out`() = test {
+        for (title in listOf("Salt Tower", "Moss Kingdom", "Deep Line")) for (folder in listOf("First", "Second")) if (title != "Deep Line" || folder == "First") card.putCbz("$folder/$title/1.cbz", *numbered(strip.map { it.named(title) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        readSome("Salt Tower")
+        library.remove(library.shelf.first().first { it.series.title == "Moss Kingdom" }.series.id)
+        forget(library.roots.first().first { it.name == "First" })
+        assertThat(checked().map { Triple(it.series.title, it.ready, it.gone) }).containsExactly(Triple("Salt Tower", 1, 0))
+        assertThat(chapters("Salt Tower").single().page).isEqualTo(3)
+        library.files.open(chapters("Salt Tower").single().chapter).close()
+    }
+
+    @Test
+    fun `a comic that left with its folder is back once somebody puts it into another one`() = test {
+        for (folder in listOf("First/Salt Tower", "First/Deep Line", "Second/Moss Kingdom")) card.putCbz("$folder/1.cbz", *numbered(strip.map { it.named(folder) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        readSome("Salt Tower")
+        forget(library.roots.first().first { it.name == "First" })
+        assertThat(checked().map { it.series.title }).containsExactly("Moss Kingdom")
+        File(card, "First/Salt Tower").copyRecursively(File(card, "Second/Salt Tower"))
+        library.lookAgain()
+        assertThat(checked().map { it.series.title to it.ready }).containsExactly("Moss Kingdom" to 1, "Salt Tower" to 1)
+        assertThat(chapters("Salt Tower").single().page).isEqualTo(3)
+
+        // Whatever somebody has taken out stays out there.
+        library.remove(library.shelf.first().first { it.series.title == "Moss Kingdom" }.series.id)
+        library.lookAgain()
+        assertThat(checked().map { it.series.title }).containsExactly("Salt Tower")
+    }
+
+    @Test
+    fun `a folder that is picked again before it is forgotten stays, also while the others are looked through for that`() = test {
+        for (folder in listOf("First/Salt Tower", "Second/Moss Kingdom")) card.putCbz("$folder/1.cbz", *numbered(strip.map { it.named(folder) }))
+        for (folder in listOf("First", "Second")) library.addFolder(TestStorage.tree(folder))
+        checked()
+        val root = library.roots.first().first { it.name == "First" }
+        suspend fun isThere() {
+            assertThat(library.roots.first().map { it.name }).containsExactly("First", "Second")
+            assertThat(library.lost.first()).isEmpty()
+            assertThat(checked().map { it.series.title to it.ready }).containsExactly("Salt Tower" to 1, "Moss Kingdom" to 1)
+        }
+        assertThat(library.letGo(root)).isTrue()
+        assertWithMessage("a second tap").that(library.letGo(root)).isFalse()
+        assertThat(library.roots.first().map { it.name }).containsExactly("Second")
+        library.addFolder(TestStorage.tree("First"))
+        library.forgetFolder(root)
+        isThere()
+
+        library.letGo(root)
+        TestStorage.held = "root/Second"
+        val forgetting = scope.async { library.forgetFolder(root) }
+        delay(200)
+        val adding = scope.async { library.addFolder(TestStorage.tree("First")) }
+        delay(200)
+        TestStorage.held = null
+        forgetting.await()
+        adding.await()
+        isThere()
+    }
+
+    @Test
+    fun `whoever adds comics hears how many files Yomu can't read`() = test {
+        for (i in 1..2) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        File(card, "Salt Tower/3.cbr").writeBytes(ByteArray(100))
+        assertThat((library.addFolder(tree) as Added.Done).words()).isEqualTo("Salt Tower, 2 new chapters. Yomu can’t read 1 other, a CBR or the like. Save it as CBZ first.")
+        File(card, "Moss Kingdom").mkdirs()
+        File(card, "Moss Kingdom/1.cb7").writeBytes(ByteArray(100))
+        assertThat((library.addFolder(tree) as Added.Done).words()).isEqualTo("Salt Tower was already in your library. Yomu can’t read 2 others, CBR or the like. Save them as CBZ first.")
+        val files = listOf("Salt Tower/1.cbz", "Salt Tower/3.cbr", "Moss Kingdom/1.cb7").map { TestStorage.file(tree, it) }
+        assertThat((library.addFiles(files) as Added.Done).other).isEqualTo(2)
+        assertThat((library.addFiles(files.take(1)) as Added.Done).other).isEqualTo(0)
+        checked()
     }
 
     @Test

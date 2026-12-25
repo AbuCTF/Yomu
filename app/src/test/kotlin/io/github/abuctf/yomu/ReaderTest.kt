@@ -165,6 +165,23 @@ class ReaderTest {
     }
 
     @Test
+    fun `when chapters flow, one that somebody jumped to the end of is read once they go on into the next`() {
+        phone.graph.settings.change { it.copy(flow = true) }
+        startAt(courier, 0, 2, 0.4)
+        tapMiddle()
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.92f) }
+        phone.waitFor("Back to ")
+        tapMiddleAway()
+        phone.leave()
+        assertThat(phone.progress(courier, 0)!!.finished).isFalse()
+        repeat(3) { drag(1000f) }
+        phone.leave()
+        assertThat(phone.progress(courier, 0)!!.let { it.part to it.finished }).isEqualTo(1.0 to true)
+        tapMiddle()
+        assertThat(phone.sees(", chapter 2")).isTrue()
+    }
+
+    @Test
     fun `a book from right to left goes on when the finger moves to the right`() {
         phone.addComics()
         phone.read(kites, 0, 0, 0.0)

@@ -232,6 +232,21 @@ class PepperCarrotSourceTest {
     }
 
     @Test
+    fun `whoever opens it waits for the site once, and not for its name and then for its chapters`(): Unit = runBlocking {
+        val folder = Files.createTempDirectory("index").toFile()
+        try {
+            fun source() = PepperCarrotSource(server.http, server.url(), limits = FakeServer.FAST, folder = folder)
+            source().chapters(english)
+            val source = source()
+            assertEquals(2, source.series(english).card.chapterCount)
+            assertEquals(2, source.chapters(english)?.chapters?.size)
+            assertEquals(2, server.paths.size, "once for the list, and once to look for more")
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `asks the real site one thing a second`() {
         val real = PepperCarrotSource(server.http)
         assertEquals(1.0, real.limits.requestsPerSecond)

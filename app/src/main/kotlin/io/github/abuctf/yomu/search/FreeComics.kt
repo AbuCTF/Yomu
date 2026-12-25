@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -67,7 +68,6 @@ import io.github.abuctf.yomu.look.ArtCard
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.ComicLight
-import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.Lit
 import io.github.abuctf.yomu.look.LoneName
@@ -84,6 +84,7 @@ import io.github.abuctf.yomu.look.grows
 import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
@@ -206,7 +207,7 @@ internal fun gap(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 80
 internal fun WallScreen(title: String, about: String, list: LazyListState, onBack: () -> Unit, onSearch: () -> Unit, chips: @Composable () -> Unit, content: LazyListScope.() -> Unit) {
     val safe = safeArea()
     val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+    Column(Modifier.fillMaxSize().page().semantics { paneTitle = title }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         // A phone on its side has room for it there, and otherwise none for the first covers.
         val isLying = isLying()
         Row(Modifier.fillMaxWidth().padding(start = edge(), end = edge(), top = 8.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -214,7 +215,7 @@ internal fun WallScreen(title: String, about: String, list: LazyListState, onBac
             if (isLying) BigText(title, Modifier.weight(1f).padding(horizontal = 16.dp), listOf(40, 36, 30), line = 0.9f, lines = 1)
             RoundButton(Icons.search, "Search", onClick = onSearch)
         }
-        LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = EDGE + 24.dp + safe.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(gap())) {
+        LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = 24.dp + listEnd()), verticalArrangement = Arrangement.spacedBy(gap())) {
             item(key = "head") {
                 Column(Modifier.fillMaxWidth().padding(top = if (isLying) 0.dp else 4.dp, bottom = 16.dp - gap()), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (!isLying) BigText(title, Modifier.padding(horizontal = 16.dp), listOf(60, 52) + HEADLINE.drop(1), line = 0.9f, lines = 1)
