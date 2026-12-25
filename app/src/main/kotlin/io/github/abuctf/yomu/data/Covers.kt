@@ -28,6 +28,7 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import yomu.comic.MOST_PIXELS
 import yomu.comic.Stretch
@@ -44,10 +45,10 @@ class Covers(context: Context) {
     }
 
     private val chapters = File(folder, "chapters")
-    private val saves = MutableStateFlow(0)
+    private val saves = MutableStateFlow(emptyMap<Long, Int>())
 
-    /** Goes up when the picture of a place was saved. That is a moment after the place itself. */
-    val places: StateFlow<Int> = saves
+    /** How often the picture of a place was made anew, for each series. It goes up a moment after the place itself was saved. */
+    val places: StateFlow<Map<Long, Int>> = saves
 
     fun cover(seriesId: Long) = File(folder, "$seriesId.webp")
     fun scene(seriesId: Long) = File(folder, "$seriesId-large.webp")
@@ -59,9 +60,20 @@ class Covers(context: Context) {
         tryTo(cover(seriesId), page, if (whole) ::whole else cut(2 / 3f, width = 480) { 0 })
 
     /** The part of the page that was on the screen, from its upper edge on. */
-    fun savePlace(seriesId: Long, page: ByteArray, inPage: Double): Boolean = tryTo(place(seriesId), page) { region ->
-        cut(PLACE, width = 1080) { rows -> (inPage * rows + region.width / PLACE / 2).toInt() }(region)
-    }.also { saves.value++ }
+    fun savePlace(seriesId: Long, page: ByteArray, inPage: Double): Boolean {
+        var made: Bitmap? = null
+        val done = tryTo(place(seriesId), page) { region -> cut(PLACE, width = 1080) { rows -> (inPage * rows + region.width / PLACE / 2).toInt() }(region).also { made = it } }
+        if (done) placeChanged(seriesId, made)
+        return done
+    }
+
+    /** Into the memory first. Or whoever comes back to the library would see another picture until this one was read. */
+    private fun placeChanged(seriesId: Long, picture: Bitmap?) {
+        val version = saves.value[seriesId] ?: 0
+        memory.remove("${place(seriesId)} $version")
+        if (picture != null) memory.put("${place(seriesId)} ${version + 1}", picture.asImageBitmap())
+        saves.update { it + (seriesId to version + 1) }
+    }
 
     /** The first pages of a chapter. Each is looked at once, however many pictures come of them. */
     class Pages(internal val read: List<() -> ByteArray>) {
@@ -131,7 +143,7 @@ class Covers(context: Context) {
     /** Whatever shows only a part of a page. */
     fun forgetCuts(seriesId: Long) {
         scene(seriesId).delete()
-        if (place(seriesId).delete()) saves.value++
+        if (place(seriesId).delete()) placeChanged(seriesId, null)
     }
 
     /** Deletes the pictures of chapters that aren't in the library any more. */

@@ -93,6 +93,7 @@ import io.github.abuctf.yomu.search.ComicScreen
 import io.github.abuctf.yomu.search.ComicsScreen
 import io.github.abuctf.yomu.search.DiscoverScreen
 import io.github.abuctf.yomu.search.KnownScreen
+import io.github.abuctf.yomu.search.LocalInFront
 import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
 import io.github.abuctf.yomu.search.SourceScreen
@@ -106,7 +107,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -200,7 +201,8 @@ class MainActivity : ComponentActivity() {
     // Before Compose sees them, or the arrow keys would move its focus instead of the page. Lint takes the method for androidx's own.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        keys.press(event, graph.settings.prefs.value.volumeKeys) || super.dispatchKeyEvent(event) || press(event)
+        // The reader may lie below a file that is just being opened, and nobody sees it turn its pages.
+        handedOver == null && keys.press(event, graph.settings.prefs.value.volumeKeys) || super.dispatchKeyEvent(event) || press(event)
 
     /** What a keyboard can do everywhere. The release belongs to the press, or Android would make a second "back" of it. */
     private fun press(event: KeyEvent): Boolean {
@@ -349,9 +351,10 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
         }
         onArrived()
     }
-    // Whoever has picked a folder wants to see what is in it.
+    // Whoever has picked a folder wants to see what is in it. Only once, or it would end what they are reading by then.
     LaunchedEffect(graph) {
-        graph.library.picked.filterNotNull().collect {
+        graph.library.wantsToShow.filter { it }.collect {
+            graph.library.wantsToShow.value = false
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             if (stack.last() != ToLibrary) stack += ToLibrary
         }
@@ -418,7 +421,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     NavEntryDecorator(onPop = {
                         lights.forget(it)
                         growth.forget(it)
-                    }) { entry -> Growing(growth, entry.contentKey) { entry.Content() } }
+                    }) { entry -> CompositionLocalProvider(LocalInFront provides (stack.lastOrNull()?.let(::nameOf) == entry.contentKey)) { Growing(growth, entry.contentKey) { entry.Content() } } }
                 }),
                 transitionSpec = { change(initialState.key, targetState.key) },
                 popTransitionSpec = { change(initialState.key, targetState.key) },
@@ -449,7 +452,8 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     shows<ToTitle> { key -> TitleScreen(graph, key.id, toComic, onBack = { back() }) }
                     shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }) }
                     shows<ToComic> { key ->
-                        ComicScreen(graph, SeriesKey(key.source, key.series), toRead, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })
+                        // The comic is written down before it opens, and somebody can have gone back meanwhile.
+                        ComicScreen(graph, SeriesKey(key.source, key.series), onRead = { series, chapter -> if (stack.last() == key) toRead(series, chapter) }, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })
                     }
                     shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show) }
                     shows<ToServer> { key ->
@@ -480,6 +484,11 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     shows<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = notices::show) }
                 },
             )
+            val open = stack.lastOrNull()
+            val areThere = if (hasRail()) open.hasRail else open.hasTabs
+            // On what was opened from a tab, that one stays lit, and a tap on it goes back to it.
+            Tabs(stack.lastOrNull { it.tab != null }.tab ?: Tab.LIBRARY, areThere, busy, ::choose)
+            // Over the tabs too. Its only button stands where they are.
             if (handedOver != null) OpenFile(
                 graph, handedOver,
                 onChapter = { chapter ->
@@ -491,11 +500,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                 },
                 onStorage = { go(ToStorage) }, onEnd = onOpened,
             )
-            val open = stack.lastOrNull()
-            val areThere = if (hasRail()) open.hasRail else open.hasTabs
-            // On what was opened from a tab, that one stays lit, and a tap on it goes back to it.
-            Tabs(stack.lastOrNull { it.tab != null }.tab ?: Tab.LIBRARY, areThere, busy, ::choose)
-            NoticeHost(notices, if (areThere && !hasRail()) barHeight() else 0.dp)
+            NoticeHost(notices, if (handedOver != null || areThere && !hasRail()) barHeight() else 0.dp)
         }
     }
 }

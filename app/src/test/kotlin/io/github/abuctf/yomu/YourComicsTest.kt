@@ -2,12 +2,18 @@ package io.github.abuctf.yomu
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +24,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -37,6 +44,8 @@ import io.github.abuctf.yomu.downloads.filesLeaving
 import io.github.abuctf.yomu.downloads.openedFiles
 import io.github.abuctf.yomu.downloads.removeOpened
 import io.github.abuctf.yomu.downloads.toMakeRoom
+import io.github.abuctf.yomu.library.Seed
+import io.github.abuctf.yomu.library.asOf
 import io.github.abuctf.yomu.library.nowOf
 import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.reader.LoadedChapter
@@ -44,11 +53,13 @@ import io.github.abuctf.yomu.reader.Reader
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -245,6 +256,44 @@ class YourComicsTest {
     }
 
     @Test
+    fun `the settings begin in the colors of the comic that somebody came with`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        graph.library.rest()
+        phone.tap("Library")
+        /** The first of the three small pages. */
+        fun small(): List<Int> {
+            val place = compose.onNode(hasContentDescription("Full")).fetchSemanticsNode().boundsInRoot
+            val screen = phone.screen()
+            return (place.top.toInt() until place.bottom.toInt() step 3).flatMap { y -> (place.left.toInt() until place.right.toInt() step 3).map { x -> screen.getPixel(x, y) } }
+        }
+        val before = phone.whileBusy {
+            phone.press("Settings")
+            phone.shoot("settings-first")
+            small()
+        }
+        phone.settle(12)
+        phone.shoot("settings-then")
+        assertThat(small() == before).isTrue()
+    }
+
+    @Test
+    fun `that the next chapter downloads by itself is said at once`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        for (chapter in 0..3) phone.read("Salt Tower", chapter, 0, 1.0, finished = true)
+        phone.tap("Library")
+        phone.waitFor("You’ve read all 4 chapters")
+        phone.tap("Discover")
+        phone.whileBusy {
+            phone.tap("Library")
+            compose.onNodeWithText("The next one downloads by itself", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `the storage says what is read and what is not, and a file from another app can be removed there`() = test {
         phone.start()
         take("Salt Tower")
@@ -300,6 +349,24 @@ class YourComicsTest {
         assertWithMessage("the sheet doesn't come back by itself").that(phone.sees("Remove 3 files")).isFalse()
         assertThat(files.all { it.exists() }).isTrue()
         assertThat(filesLeaving.value).isEmpty()
+    }
+
+    @Test
+    fun `a second tap at the place of a bin leaves the file that comes there alone`() = test {
+        handOver("Moonlit 04", "Night Porter 01", "Kite 02")
+        toStorage()
+        phone.scrollTo("Opened from other apps")
+        phone.tap("Opened from other apps")
+        phone.waitFor("Remove 3 files")
+        phone.settle()
+        fun bins() = listOf("Moonlit 04", "Night Porter 01", "Kite 02").filter { phone.sees("Remove $it") }
+        val at = bins().map { compose.onNodeWithContentDescription("Remove $it").fetchSemanticsNode().boundsInRoot.center }.minBy { it.y }
+        repeat(2) {
+            compose.onAllNodes(isRoot()).onLast().performTouchInput { click(at) }
+            compose.mainClock.advanceTimeBy(150)
+        }
+        phone.settle(12)
+        assertThat(bins()).hasSize(2)
     }
 
     @Test
@@ -494,6 +561,45 @@ class YourComicsTest {
         phone.tap("Close")
         assertThat(phone.sees("This is a CBR file")).isFalse()
         assertWithMessage("nothing of it stays").that(File(context.filesDir, "opened").list().orEmpty().toList()).isEmpty()
+    }
+
+    @Test
+    fun `nothing goes through the page of a file that is just being opened`() = test {
+        phone.card.putCbz("Kite Season/1.cbz", *numbered(samplePages("The last letter")))
+        phone.card.putCbz("Moss/Moonlit 04.cbz", *numbered(samplePages("First wind")))
+        TestStorage.show(phone.card)
+        graph.library.addFolder(TestStorage.tree("Kite Season"))
+        until { all -> all.any { it.ready == 1 } }
+        phone.start()
+        val file = TestStorage.file(TestStorage.tree("Moss"), "Moss/Moonlit 04.cbz")
+        TestStorage.held = "root/Moss/Moonlit 04.cbz"
+        try {
+            val button = compose.onNodeWithText("Read chapter 1").fetchSemanticsNode().boundsInRoot.center
+            phone.handOver(file)
+            phone.waitFor("Stop")
+            phone.shoot("library-file-opening")
+            compose.onRoot().performTouchInput { click(button) }
+            phone.settle()
+            compose.onNodeWithText("Stop").assertIsDisplayed()
+            // Its button stands where "Discover" is.
+            phone.tap("Stop")
+            assertThat(phone.sees("Stop")).isFalse()
+            compose.onNodeWithText("Read chapter 1").assertIsDisplayed()
+
+            graph.settings.change { it.copy(volumeKeys = true) }
+            phone.tap("Read chapter 1")
+            phone.settle(12)
+            val page = phone.screen()
+            phone.handOver(file)
+            phone.waitFor("Stop")
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.2f) }
+            phone.key(KeyEvent.KEYCODE_VOLUME_DOWN)
+            phone.tap("Stop")
+            phone.settle(12)
+            assertWithMessage("the page below has moved").that(phone.screen().sameAs(page)).isTrue()
+        } finally {
+            TestStorage.held = null
+        }
     }
 
     @Test
@@ -826,6 +932,166 @@ class YourComicsTest {
         graph.library.addFolder(tree, shows = false)
         compose.waitUntil(60_000) { !phone.sees("Pick the folder again") }
         phone.waitFor("Read chapter 1")
+    }
+
+    @Test
+    fun `the page of a comic whose folder is lost begins with the button for that, and keeps it until the folder was looked through`() = test {
+        phone.card.putCbz("Kite Season/1.cbz", *numbered(samplePages("The last letter")))
+        phone.addComics()
+        val tree = context.contentResolver.persistedUriPermissions.single().uri
+        context.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        graph.library.lookAgain()
+        phone.start()
+        phone.waitFor("Can’t be opened")
+        phone.settle(12)
+        phone.holdDatabase {
+            phone.tap("Can’t be opened")
+            compose.onNodeWithText("Pick the folder again").assertIsDisplayed()
+            compose.onNodeWithText("Yomu can’t look into the folder Comics anymore.").assertIsDisplayed()
+            assertThat(phone.sees("Read chapter 1")).isFalse()
+        }
+        TestStorage.held = "root"
+        try {
+            val adding = launch(Dispatchers.Default) { graph.library.addFolder(tree, shows = false) }
+            phone.waitFor("Looking through the folder")
+            phone.settle(12)
+            compose.onNodeWithText("Pick the folder again").assertIsDisplayed()
+            TestStorage.held = null
+            compose.waitUntil(60_000) {
+                assertThat(phone.sees("Yomu can’t look into the folder")).isFalse()
+                phone.sees("Read chapter 1")
+            }
+            adding.join()
+        } finally {
+            TestStorage.held = null
+        }
+    }
+
+    @Test
+    fun `a folder that waits for another one shows the library at once, and never ends what somebody reads by then`() = test {
+        for (name in listOf("Kite Season", "Large/Salt Tower", "Small/Orbit Club")) phone.card.putCbz("$name/1.cbz", *numbered(samplePages("The last letter")))
+        TestStorage.show(phone.card)
+        graph.library.addFolder(TestStorage.tree("Kite Season"))
+        until { all -> all.any { it.ready == 1 } }
+        phone.start()
+        TestStorage.held = "root/Large"
+        try {
+            val large = launch(Dispatchers.Default) { graph.library.addFolder(TestStorage.tree("Large")) }
+            phone.waitFor("Looking through “Large”")
+            phone.press("Settings")
+            assertThat(phone.sees("Looking through")).isFalse()
+            val small = launch(Dispatchers.Default) { graph.library.addFolder(TestStorage.tree("Small")) }
+            phone.waitFor("Looking through “Large”. “Small” is next")
+            phone.shoot("library-two-folders")
+            phone.tap("Read chapter 1")
+            compose.waitUntil(60_000) { !phone.sees("Library") }
+            // Also if Android closes Yomu meanwhile.
+            phone.restart()
+            assertThat(phone.sees("Library")).isFalse()
+            TestStorage.held = null
+            large.join()
+            small.join()
+            phone.settle(12)
+            assertWithMessage("the chapter is still open").that(phone.sees("Library")).isFalse()
+            assertThat(until { it.size == 3 }.map { it.series.title }).containsExactly("Kite Season", "Salt Tower", "Orbit Club")
+        } finally {
+            TestStorage.held = null
+        }
+    }
+
+    @Test
+    fun `an empty library says that a folder is looked through until its comics are there`() = test {
+        phone.card.putCbz("Kite Season/1.cbz", *numbered(samplePages("The last letter")))
+        val tree = TestStorage.show(phone.card)
+        phone.startInLibrary()
+        phone.waitFor("Whatever you read or download stays here.")
+        TestStorage.held = "root"
+        try {
+            val adding = launch(Dispatchers.Default) { graph.library.addFolder(tree) }
+            phone.waitFor("Looking through “Comics”")
+            phone.holdDatabase {
+                TestStorage.held = null
+                phone.settle(12)
+                compose.onNodeWithText("Looking through “Comics”", substring = true).assertIsDisplayed()
+            }
+            compose.waitUntil(60_000) {
+                assertThat(phone.sees("Whatever you read")).isFalse()
+                phone.sees("Kite Season")
+            }
+            adding.join()
+        } finally {
+            TestStorage.held = null
+        }
+        // And if there is nothing in it, it says that instead, until the next touch.
+        phone.settle(12)
+        graph.library.remove(phone.series("Kite Season").id)
+        phone.card.resolve("Empty").mkdirs()
+        phone.waitFor("Whatever you read or download stays here.")
+        graph.library.addFolder(TestStorage.tree("Empty"))
+        phone.waitFor("No comics in “Empty”")
+        compose.onRoot().performTouchInput { click(Offset(centerX, 30f)) }
+        phone.waitFor("Whatever you read or download stays here.")
+    }
+
+    @Test
+    fun `the page of a comic begins with the chapter that the library goes on with, also when it was open before`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        phone.tap("Library")
+        phone.tap("Salt Tower", first = true)
+        phone.waitFor("Read chapter 1")
+        phone.shoot("comic-first-visit")
+        phone.back()
+        // From the button at the top of the library.
+        graph.library.setRead(phone.series("Salt Tower"), phone.chapters("Salt Tower").take(2), read = true)
+        withTimeout(60_000) { graph.known.library.first { all -> all?.second?.values?.singleOrNull()?.chapter?.number == "3" && all.first.single().read == 2 } }
+        phone.settle(12)
+        val begins = phone.holdDatabase {
+            phone.tap("Salt Tower", first = true)
+            compose.onNodeWithText("Read chapter 3").assertIsDisplayed()
+            compose.onNodeWithText("Show 2 read").assertIsDisplayed()
+            phone.shoot("comic-second-visit")
+            phone.screen()
+        }
+        phone.settle(12)
+        assertWithMessage("nothing changes when the chapters are there").that(phone.screen().sameAs(begins)).isTrue()
+    }
+
+    @Test
+    fun `a list from the last visit is marked with what was read since then, if it is clear what that was`() {
+        val old = List(8) { i -> next(1, State.READY).second.let { it.copy(chapter = it.chapter.copy(id = i + 1L), finished = i < 2) } }
+        fun read(next: Int?, read: Int) = old.asOf(Seed(comic(1).copy(total = 8, read = read), next?.let { old[it - 1] }, null)).count { it.isRead }
+        assertThat(read(next = 3, read = 2)).isEqualTo(2)
+        assertWithMessage("3 to 5").that(read(next = 6, read = 5)).isEqualTo(5)
+        assertWithMessage("all of it").that(read(next = null, read = 8)).isEqualTo(8)
+        assertWithMessage("somebody has jumped ahead, and nobody knows which one it was").that(read(next = 6, read = 3)).isEqualTo(2)
+        assertWithMessage("it has only come since then").that(old.dropLast(1).asOf(Seed(comic(1).copy(total = 8, read = 7), old[7], null)).count { it.isRead }).isEqualTo(2)
+    }
+
+    @Test
+    fun `back in the library the picture at the top is the page where somebody stopped, from the first moment`() = test {
+        phone.card.putCbz("Kite Season/1.cbz", *numbered(samplePages("The last letter")))
+        phone.addComics()
+        phone.read("Kite Season", 0, 1, 0.3)
+        phone.start()
+        phone.tap("Kite Season", first = true)
+        phone.waitFor("Continue chapter 1")
+        phone.settle(12)
+        val id = phone.series("Kite Season").id
+        val covers = graph.library.covers
+        assertWithMessage("the page has loaded the large picture").that(covers.inMemory(covers.scene(id), phone.series("Kite Season").scene)).isNotNull()
+        val red = Bitmap.createBitmap(1080, 1500, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(200, 20, 20)) }.jpeg()
+        // The library has looked for this picture before it was there. On Windows that leaves an empty file, which can only be replaced when it is let go.
+        compose.waitUntil(20_000) {
+            System.gc()
+            covers.savePlace(id, red, 0.3)
+        }
+        // It would take a slow phone a while to read it.
+        assertThat(covers.place(id).delete()).isTrue()
+        phone.film("library-comes-back") { phone.ask { it.onBackPressedDispatcher.onBackPressed() } }
+        val seen = phone.screen().getPixel(360, 200)
+        assertThat(Color.red(seen)).isGreaterThan(Color.green(seen) + 80)
     }
 
     private companion object {

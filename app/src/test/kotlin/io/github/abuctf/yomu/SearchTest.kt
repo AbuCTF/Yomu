@@ -2,14 +2,17 @@ package io.github.abuctf.yomu
 
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipe
@@ -19,12 +22,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.background.Notes
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.search.ServerLists
 import io.github.abuctf.yomu.search.SourcePictures
 import io.github.abuctf.yomu.search.mayKeep
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.ServerSocket
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -190,6 +195,147 @@ class SearchTest {
         until { !phone.sees("1 of 4") }
     }
 
+    /** So many that there is something to choose. */
+    private fun many() = Array(8) { "${it + 1}. Night ${it + 1}" to samplePages("First wind").map { page -> page.named("$it") } }
+
+    @Test
+    fun `whoever wants to choose on Discover after all finds the sheet, and no reader over it`() = test {
+        shelf.put("Orbit Club", *many())
+        val gate = CompletableDeferred<Unit>().also { far.gate = it }
+        phone.start()
+        phone.tap("Read chapter 1")
+        phone.waitFor("Getting the chapter")
+        phone.film("discover-after-all", listOf(0, 100, 300, 500, 700)) { phone.press("Download Orbit Club") }
+        phone.waitFor("Asking Open Shelf for the chapters")
+        gate.complete(Unit)
+        phone.waitFor("Get new chapters too")
+        phone.settle(12)
+        compose.onNodeWithText("Get new chapters too").assertIsDisplayed()
+        assertThat(phone.graph.library.shelf.first()).isEmpty()
+        phone.closeSheet()
+        compose.onNodeWithText("Read chapter 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `whoever swipes on to another comic gets no reader with the one before`() = test {
+        for (title in listOf("Orbit Club", "Paper Tigers")) shelf.put(title, *many())
+        val gate = CompletableDeferred<Unit>().also { far.gate = it }
+        phone.start()
+        phone.tap("Read chapter 1")
+        phone.waitFor("Getting the chapter")
+        compose.onRoot().performTouchInput { swipe(Offset(width * 0.9f, height * 0.3f), Offset(width * 0.2f, height * 0.3f), 150) }
+        phone.waitFor("2 of 4")
+        gate.complete(Unit)
+        phone.settle(20)
+        assertThat(phone.sees("2 of 4")).isTrue()
+        assertThat(phone.graph.library.shelf.first()).isEmpty()
+    }
+
+    @Test
+    fun `a swipe back that somebody takes back doesn't call off what they want to read`() {
+        shelf.put("Orbit Club", *many())
+        val gate = CompletableDeferred<Unit>().also { far.gate = it }
+        phone.startInLibrary()
+        phone.tap("Discover")
+        phone.tap("Read chapter 1")
+        phone.waitFor("Getting the chapter")
+        fun at(far: Float) = BackEventCompat(20f + 300 * far, 800f, far, BackEventCompat.EDGE_LEFT)
+        phone.ask { it.onBackPressedDispatcher.dispatchOnBackStarted(at(0f)) }
+        phone.ask { it.onBackPressedDispatcher.dispatchOnBackProgressed(at(0.3f)) }
+        phone.settle()
+        phone.ask { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        phone.settle()
+        assertThat(phone.sees("1 of 4")).isTrue()
+        gate.complete(Unit)
+        until { !phone.sees("1 of 4") }
+    }
+
+    @Test
+    fun `what should come as soon as there is internet does so after a swipe too`() {
+        for (title in listOf("Orbit Club", "Paper Tigers")) shelf.put(title, *many())
+        val gate = CompletableDeferred<Unit>().also { far.gate = it }
+        phone.hardware.net.value = Net(online = false, wifi = false)
+        phone.start()
+        phone.tap("Get it when I’m online")
+        compose.onRoot().performTouchInput { swipe(Offset(width * 0.9f, height * 0.3f), Offset(width * 0.2f, height * 0.3f), 150) }
+        phone.waitFor("2 of 4")
+        gate.complete(Unit)
+        phone.waitFor("Waiting for internet with 1 chapter of Orbit Club")
+    }
+
+    @Test
+    fun `whoever wants to read after all gets no sheet on top of that`() {
+        shelf.put("Orbit Club", *many())
+        far.gate = CompletableDeferred()
+        phone.start()
+        phone.waitFor("1 of 4")
+        // The sheet comes only after a moment, and until then the button can still be reached.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Download Orbit Club").performClick()
+        compose.mainClock.advanceTimeBy(150)
+        compose.onNodeWithText("Read chapter 1").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
+        phone.waitFor("Getting the chapter")
+        assertThat(phone.sees("How many chapters?")).isFalse()
+        far.gate!!.complete(Unit)
+        until { !phone.sees("1 of 4") }
+    }
+
+    @Test
+    fun `a sheet goes with the screen that it was opened on, and doesn't come up by itself later`() {
+        shelf.put("Orbit Club", *many())
+        phone.start()
+        phone.waitFor("1 of 4")
+        phone.press("Download Orbit Club")
+        phone.waitFor("Get new chapters too")
+        // A note leads somewhere else, whatever is open.
+        phone.send(shadowOf(phone.graph.background.notes.open(1) { putExtra(Notes.TO, Notes.DOWNLOADS) }).savedIntent)
+        until { !phone.sees("1 of 4") }
+        phone.tap("Discover")
+        phone.waitFor("1 of 4")
+        phone.settle()
+        assertThat(phone.sees("How many chapters?")).isFalse()
+    }
+
+    @Test
+    fun `whoever opens a comic before its sheet has come gets its page, and no sheet over it`() {
+        shelf.put("Orbit Club", *many())
+        phone.start()
+        phone.waitFor("1 of 4")
+        far.gate = CompletableDeferred()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Download Orbit Club").performClick()
+        compose.mainClock.advanceTimeBy(150)
+        compose.onRoot().performTouchInput { down(Offset(width / 2f, height * 0.3f)); up() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
+        phone.waitFor("Hana Seo")
+        far.gate!!.complete(Unit)
+        phone.waitFor("to download")
+        phone.settle()
+        assertThat(phone.sees("How many chapters?")).isFalse()
+    }
+
+    @Test
+    fun `a sheet that is asked for while the screen before still leaves comes all the same`() {
+        shelf.put("Orbit Club", *many())
+        phone.start()
+        phone.waitFor("1 of 4")
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { down(Offset(width / 2f, height * 0.3f)); up() }
+        var frames = 0
+        while (!phone.sees("Choose how many chapters to download") && frames++ < 60) compose.mainClock.advanceTimeByFrame()
+        assertThat(phone.sees("1 of 4")).isTrue()
+        compose.onNodeWithContentDescription("Choose how many chapters to download").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
+        phone.waitFor("Get new chapters too")
+        phone.settle()
+        assertThat(phone.sees("1 of 4")).isFalse()
+        compose.onNodeWithText("Get new chapters too").assertIsDisplayed()
+    }
+
     @Test
     fun `without internet the button on Discover says what it can do, and does it`() {
         shelf.put("Orbit Club", *chapters())
@@ -311,6 +457,80 @@ class SearchTest {
         phone.shoot("source-off")
     }
 
+    /** To the page of a server that has more than fits on the screen, and that somebody has seen before. This time it hasn't answered yet. */
+    private fun toOldList(): CompletableDeferred<Unit> {
+        for (i in 10..40) home.put("Comic $i", *chapters())
+        phone.connect(home)
+        phone.start()
+        phone.search()
+        phone.tap("Home server", first = true)
+        phone.waitFor("Comic 10")
+        phone.back()
+        return CompletableDeferred<Unit>().also {
+            slow.gate = it
+            phone.tap("Home server", first = true)
+            phone.waitFor("Comic 10")
+        }
+    }
+
+    private fun CompletableDeferred<Unit>.fails() {
+        completeExceptionally(IOException("off"))
+        Thread.sleep(400)
+    }
+
+    @Test
+    fun `an old list says that it is one where somebody sees it, and also while the server is asked once more`() {
+        val first = toOldList()
+        assertThat(phone.sees("This is its list from")).isFalse()
+        phone.film("source-old", listOf(0, 50, 100, 150, 200, 300, 500)) { first.fails() }
+        phone.waitFor("Home server didn’t answer. This is its list from")
+        compose.onNodeWithText("Home server didn’t answer. This is its list from", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Comic 10").assertIsDisplayed()
+        phone.size(320, 640, text = 1.5f)
+        phone.shoot("source-old-large")
+        phone.size(1280, 800)
+        phone.shoot("source-old-1280")
+        phone.size(360, 800)
+
+        // The rows stay where they are, whatever comes of it.
+        val second = CompletableDeferred<Unit>().also { slow.gate = it }
+        val before = top("Comic 10")
+        phone.film("source-old-again", listOf(0, 50, 200)) { phone.tap("Try again") }
+        compose.onNodeWithText("Asking Home server. This is its list from", substring = true).assertIsDisplayed()
+        assertThat(phone.sees("Try again")).isFalse()
+        assertThat(top("Comic 10")).isEqualTo(before)
+        repeat(3) { compose.mainClock.advanceTimeBy(10_000) }
+        phone.waitFor("Home server is slow to answer. This is its list from")
+        phone.shoot("source-old-slow")
+        second.fails()
+        phone.waitFor("Home server didn’t answer. This is its list from")
+        compose.onNodeWithText("Home server didn’t answer. This is its list from", substring = true).assertIsDisplayed()
+        assertThat(top("Comic 10")).isEqualTo(before)
+
+        slow.gate = null
+        phone.film("source-old-new", listOf(0, 50, 100, 200, 300)) {
+            phone.tap("Try again")
+            Thread.sleep(400)
+        }
+        until { !phone.sees("This is its list from") }
+        compose.onNodeWithText("Comic 10").assertIsDisplayed()
+    }
+
+    @Test
+    fun `whoever has scrolled down an old list keeps their place when the server doesn't answer`() {
+        val gate = toOldList()
+        compose.onRoot().performTouchInput { swipe(Offset(width / 2f, height * 0.8f), Offset(width / 2f, height * 0.3f), 200) }
+        phone.settle()
+        val seen = (10..40).map { "Comic $it" }.first { phone.sees(it) && top(it) > 300 }
+        val before = top(seen)
+        gate.fails()
+        phone.settle()
+        assertThat(top(seen)).isEqualTo(before)
+        repeat(2) { compose.onRoot().performTouchInput { swipe(Offset(width / 2f, height * 0.3f), Offset(width / 2f, height * 0.9f), 200) } }
+        phone.settle()
+        compose.onNodeWithText("Home server didn’t answer. This is its list from", substring = true).assertIsDisplayed()
+    }
+
     /** To the screen that connects a server, with nothing typed yet. */
     private fun toServer() {
         phone.startInLibrary()
@@ -341,6 +561,62 @@ class SearchTest {
         assertThat(mayKeep(ServerKind.KOMGA, "https://attic.example/4f1c9a7e")).isFalse()
         assertThat(mayKeep(ServerKind.KOMGA, "https://attic.example/komga")).isTrue()
         assertThat(mayKeep(ServerKind.KOMGA, "192.168.1.20:25600")).isTrue()
+    }
+
+    @Test
+    fun `whoever goes to the browser to change a server finds what they typed, and not what it was before`() {
+        TestKomga(samplePages("First wind")).use { komga ->
+            toServer()
+            phone.type(komga.address, into = "Address")
+            phone.type(komga.key, into = "API key")
+            phone.tap("Connect")
+            phone.waitFor("The Night Porter")
+            phone.press("More")
+            phone.tap("Change the address or the sign-in")
+            phone.waitFor("Sign in again")
+            until { typed("Address") == komga.address }
+            // Nobody has typed anything yet.
+            phone.restart()
+            until { typed("Address") == komga.address }
+            phone.type("192.168.1.77:25600", into = "Address")
+            phone.type("Attic", into = "What to call it")
+            phone.tap("Password")
+            phone.restart()
+            phone.waitFor("Sign in again")
+            phone.settle()
+            assertThat(typed("Address")).isEqualTo("192.168.1.77:25600")
+            assertThat(typed("What to call it")).isEqualTo("Attic")
+            compose.onNodeWithContentDescription("Name or email").assertExists()
+            // This one could hold a key and isn't written down. The old one isn't what they want to reach.
+            phone.type("http://192.168.1.77/opds/top-secret", into = "Address")
+            phone.restart()
+            phone.waitFor("Sign in again")
+            phone.settle()
+            assertThat(typed("Address")).isEmpty()
+        }
+    }
+
+    @Test
+    fun `whoever corrects the address while a server is looked for asks the new one`() {
+        // Somebody is there, and says nothing.
+        ServerSocket(0).use { silent ->
+            TestKomga(samplePages("First wind")).use { komga ->
+                toServer()
+                phone.type("http://127.0.0.1:${silent.localPort}", into = "Address")
+                phone.type("wrong-key", into = "API key")
+                phone.tap("Connect")
+                phone.waitFor("Stop")
+                phone.shoot("server-asked")
+                phone.film("server-corrected", listOf(0, 100, 300)) { phone.type(komga.address, into = "Address") }
+                assertThat(phone.sees("Stop")).isFalse()
+                assertThat(phone.sees("Nothing answers")).isFalse()
+                phone.tap("Connect")
+                phone.waitFor("Komga didn’t accept this key.")
+                phone.type(komga.key, into = "API key")
+                phone.tap("Connect")
+                phone.waitFor("Connected to Home server")
+            }
+        }
     }
 
     @Test

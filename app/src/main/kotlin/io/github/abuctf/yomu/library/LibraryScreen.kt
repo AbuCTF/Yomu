@@ -381,13 +381,15 @@ private val MARKS = Regex("[\\u0300-\\u036f]+")
 /** Those that don't come apart by themselves. */
 private val OTHER_LETTERS = mapOf('ł' to "l", 'Ł' to "L", 'ø' to "o", 'Ø' to "O", 'ı' to "i", 'đ' to "d", 'Đ' to "D", 'ß' to "ss", 'æ' to "ae", 'Æ' to "AE", 'œ' to "oe", 'Œ' to "OE")
 
-/** What is going on in the folder that somebody has just picked, or that nothing was in it. */
+/** What is going on in the folders that somebody has just picked, or that nothing was in the last one. */
 @Composable
 private fun folderWords(library: Library): String? {
     val picked by library.picked.collectAsStateWithLifecycle()
     val looking by library.looking.collectAsStateWithLifecycle()
     val nothing by library.foundNothingIn.collectAsStateWithLifecycle()
-    return picked?.let { if ((looking ?: 0) == 0) "Looking through “$it”" else "Looking through “$it”, ${countWords(looking ?: 0, "file")} so far" } ?: nothing?.let { "No comics in “$it”. Yomu looks for CBZ, ZIP and folders of pictures." }
+    val now = picked.firstOrNull()?.let { if ((looking ?: 0) == 0) "Looking through “$it”" else "Looking through “$it”, ${countWords(looking ?: 0, "file")} so far" }
+    val next = picked.getOrNull(1)?.let { ". “$it” is next" }.orEmpty()
+    return now?.let { it + next } ?: nothing?.let { "No comics in “$it”. Yomu looks for CBZ, ZIP and folders of pictures." }
 }
 
 /** The next touch says that somebody has seen that there was nothing in the folder. */
@@ -540,7 +542,7 @@ private fun SeriesRow.lastWords(): String? {
 private fun AllRead(graph: Graph, last: SeriesRow, isFew: Boolean, top: Dp, titleTop: MutableIntState, onSeries: (Long) -> Unit, onDiscover: () -> Unit) {
     val found = graph.library.covers.found(last.series, last.mayCrop)
     val title = if (last.read == 0) "No chapters yet" else if (last.total == 1) "You’ve read it all" else "You’ve read all ${last.total} chapters"
-    val origin by remember(last.series.id) { graph.library.origin(last.series.id) }.collectAsStateWithLifecycle(null)
+    val origin by remember(last.series.id) { graph.library.origin(last.series.id) }.collectAsStateWithLifecycle(remember(last.series.id) { graph.known.origins.value?.firstOrNull { it.seriesId == last.series.id } })
     val comes = "The next one downloads by itself".takeIf { origin?.newToo == true && origin?.finished != true }
     val small = listOfNotNull(last.series.title.takeIf { found?.picture != null }, comes).joinToString(". ").ifEmpty { null }?.let { if (comes == null) it else "$it." }
     Front(found, last.series.title, title, small, isFew, top, titleTop, onTitle = { onSeries(last.series.id) }) { Button("Find something to read", Modifier.wide(), onClick = onDiscover) }
@@ -686,6 +688,10 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
     val scroll = rememberScrollState()
     var titleHeight by remember { mutableIntStateOf(0) }
     var small by remember { mutableIntStateOf(0) }
+    val folder = folderWords(graph.library)
+    // Its comics come a moment after the folder was looked through. Until then nobody reads that nothing is here.
+    var last by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(folder) { if (folder != null) last = folder else if (graph.library.isEmpty()) last = null }
     Box(Modifier.fillMaxSize().page().readsThat(graph.library)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp + safe.calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().heightIn(min = high), Alignment.BottomCenter) {
@@ -695,7 +701,7 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
                 }
                 Column(Modifier.padding(start = EDGE, end = EDGE, top = top + 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     BigText("Nothing here yet", Modifier.widthIn(max = 240.dp).onSizeChanged { titleHeight = it.height }, TITLES.filter { it <= if (isLying()) 46 else 60 }, line = 0.9f)
-                    Text(folderWords(graph.library) ?: damage?.words() ?: "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 8.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
+                    Text(folder ?: last ?: damage?.words() ?: "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 8.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
                 }
             }
             Column(Modifier.padding(start = EDGE, end = EDGE, top = 20.dp), Arrangement.spacedBy(8.dp)) {

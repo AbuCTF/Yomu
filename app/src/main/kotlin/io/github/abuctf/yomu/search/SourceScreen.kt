@@ -1,6 +1,9 @@
 package io.github.abuctf.yomu.search
 
 import android.os.SystemClock
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,12 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
@@ -96,6 +103,15 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
     // Who couldn't be reached may answer in this network.
     LaunchedEffect(connection.online, connection.wifi) { if (browse.state.value.why.let { it != null && it !is SourceException }) browse.more() }
     val name = server?.name ?: browse.name
+    // Why it is still the old list. That stays while the server is asked once more, or the line about it would go and come back.
+    var old by remember(browse) { mutableStateOf<Exception?>(null) }
+    if (state.since == null) old = null else state.why?.let { old = it }
+    // The list would hold on to its first comic, and the line above that would come in out of sight. Who has scrolled down stays there.
+    val wasOld = remember(browse) { booleanArrayOf(false) }
+    SideEffect {
+        if (old != null && !wasOld[0] && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        wasOld[0] = old != null
+    }
 
     val safe = safeArea()
     val side = LocalLayoutDirection.current
@@ -104,17 +120,15 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
         val aside = sides(most = 720.dp)
         LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = aside, end = aside, bottom = EDGE + safe.calculateBottomPadding())) {
             val (why, since) = state.why to state.since
-            if (why != null && since != null) item(key = "old") {
-                val signIn = why.needsSignIn
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (signIn) onServer(id) else browse.more() }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    val day = remember(since) { dayWords(since, System.currentTimeMillis(), clock = ::clockWords) }
-                    Text("${why.about(name)} This is its list from $day.", Type.small, light.soft, Modifier.weight(1f))
-                    Text(if (signIn) "Sign in" else "Try again", Type.chip)
-                }
-            }
+            old?.let { why -> if (since != null) item(key = "old") {
+                OldList(name, why, since, isAsked = state.why == null, Modifier.animateItem(tween(120, delayMillis = 60), GLIDE, tween(50)), onAgain = browse::again) { onServer(id) }
+            } }
             if (mine != null) items(state.items, key = { it.key.series }) { card ->
                 val own = mine[card.key.series]
-                if (own != null) OwnRow(graph, own.first, own.second) { onSeries(own.first.series.id) } else OfferRow(graph, card) { graph.finder.choose(card, listOf(card)) }
+                // They make room for the line at the top, and close up again when it goes.
+                Box(Modifier.animateItem(null, GLIDE, null)) {
+                    if (own != null) OwnRow(graph, own.first, own.second) { onSeries(own.first.series.id) } else OfferRow(graph, card) { graph.finder.choose(card, listOf(card)) }
+                }
             }
             if (why != null && since == null) item(key = "why") {
                 val isFirst = state.items.isEmpty()
@@ -154,6 +168,29 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
 private val Exception.needsSignIn get() = (this as? SourceException)?.problem == Problem.SIGN_IN
 
 private fun Exception.about(name: String) = if (needsSignIn) "$name wants you to sign in." else if (this is SourceException) "$name can’t show it." else "$name didn’t answer."
+
+private val GLIDE = spring(0.9f, 700f, IntOffset.VisibilityThreshold)
+
+/** The line above a list from [since], with what can be done about it. While the server is asked once more only its words change, and nothing moves. */
+@Composable
+private fun OldList(name: String, why: Exception, since: Long, isAsked: Boolean, modifier: Modifier, onAgain: () -> Unit, onSignIn: () -> Unit) {
+    var asked by remember(isAsked) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val wait = if (isAsked) waitWords(asked) else null
+    val isWaiting = wait != null && wait < Wait.LONG
+    val day = remember(since) { dayWords(since, System.currentTimeMillis(), clock = ::clockWords) }
+    val words = if (wait == null) why.about(name) else if (wait < Wait.SLOW) "Asking $name." else "$name is slow to answer."
+    Row(
+        modifier.fillMaxWidth().clickable(!isWaiting, role = Role.Button) {
+            asked = SystemClock.elapsedRealtime()
+            if (why.needsSignIn) onSignIn() else onAgain()
+        }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    ) {
+        Text("$words This is its list from $day.", Type.small, light.soft, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+        // Its place stays free, or the words would run anew.
+        Text(if (why.needsSignIn) "Sign in" else "Try again", Type.chip, modifier = if (isWaiting) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {} else Modifier)
+    }
+}
 
 /** Only when it takes long enough to wonder about it. In the end somebody can do something about it as well. */
 @Composable

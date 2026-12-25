@@ -28,6 +28,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +86,7 @@ import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.upTo
 import io.github.abuctf.yomu.reader.meltsBelow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -169,7 +171,11 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
                 items(comics, key = { it.first().series.id }) { rows ->
                     val series = rows.first().series
                     val mayCrop = shelf?.firstOrNull { it.series.id == series.id }?.mayCrop != false
-                    ComicRow(graph, series, mayCrop, rows.readWords(), Modifier.animateItem().padding(bottom = 8.dp), sizeWords(rows.sumOf { it.bytes })) { chosen = series.id }
+                    ComicRow(graph, series, mayCrop, rows.readWords(), Modifier.animateItem().padding(bottom = 8.dp), sizeWords(rows.sumOf { it.bytes })) {
+                        // Here and not when it closes, because the sheet is still to be seen for a moment then.
+                        going = null
+                        chosen = series.id
+                    }
                 }
                 if (files.isNotEmpty()) item(key = "opened") { OpenedRow(files, Modifier.animateItem().padding(bottom = 8.dp)) { showsOpened = true } }
                 if (all.isNotEmpty() || files.isNotEmpty()) item(key = "foot") { Text(if (prefs.makesRoom) "Only chapters you’ve read are removed by themselves." else "Nothing is removed unless you ask.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 16.dp), align = TextAlign.Center) }
@@ -185,10 +191,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
     } }
     Sheet(about, onGone = { chosen = null }) { (id, all, origin) ->
         val calm by graph.downloads.calmStatus.collectAsStateWithLifecycle()
-        val close = {
-            chosen = null
-            going = null
-        }
+        val close = { chosen = null }
         val coming = all.filter { row -> row.chapter.download?.let { calm?.all?.get(it) }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
         RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, going, onChoose = { going = it }, onClose = close, onRemove = { way ->
             // A second tap can come before the sheet has heard of the first one.
@@ -254,6 +257,8 @@ private fun OpenedRow(opened: List<Opened>, modifier: Modifier, onClick: () -> U
 @Composable
 private fun OpenedSheet(now: List<Opened>?, onClose: () -> Unit, onRemove: (List<Opened>) -> Unit) = Sheet(now, onClose) { opened ->
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var isResting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f, fill = false).meltsBelow(scroll).verticalScroll(scroll)) {
             Heading("Opened from other apps", modifier = Modifier.fillMaxWidth().padding(horizontal = EDGE), align = TextAlign.Center)
@@ -263,7 +268,17 @@ private fun OpenedSheet(now: List<Opened>?, onClose: () -> Unit, onRemove: (List
                     Text(one.name, Type.name, lines = 2)
                     Text(sizeWords(one.bytes), Type.small, light.soft)
                 }
-                IconButton(Icons.bin, "Remove ${one.name}") { onRemove(listOf(one)) }
+                IconButton(Icons.bin, "Remove ${one.name}") {
+                    // The next row comes to where the finger is, and a second tap of the same finger isn't meant for it.
+                    if (!isResting) {
+                        isResting = true
+                        scope.launch {
+                            delay(350)
+                            isResting = false
+                        }
+                        onRemove(listOf(one))
+                    }
+                }
             }
         }
         Text("You can undo this for 10 seconds.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 12.dp), align = TextAlign.Center)

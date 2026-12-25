@@ -241,7 +241,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         end = {
             Column(Modifier.fillMaxSize().page().night(stage.night, 0.5f).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
                 Box(Modifier.widthIn(max = 600.dp)) {
-                    if (chapter.isArriving) ArrivingPanel(around, chapter, night = null, awaited) else EndPanel(around, chapter, night = null, isPulledFar = false, mayPull = false, isAlone = true, onNext = ::goOn)
+                    if (chapter.isArriving) ArrivingPanel(around, chapter, night = null, awaited) else EndPanel(around, stage, chapter, night = null, isPulledFar = false, mayPull = false, isAlone = true, onNext = ::goOn)
                 }
             }
         },

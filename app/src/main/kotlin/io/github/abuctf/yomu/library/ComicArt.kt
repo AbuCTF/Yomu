@@ -92,7 +92,7 @@ internal fun Covers.found(series: Series, mayCrop: Boolean, isPlace: Boolean = t
     if (!mayCrop) return Found(null)
     val saved by places.collectAsStateWithLifecycle()
     val pixels = with(LocalDensity.current) { box?.toSize()?.roundToIntSize() }
-    val all = listOfNotNull((place(series.id) to saved).takeIf { isPlace }, (scene(series.id) to series.scene).takeIf { series.scene > 0 }, (cover(series.id) to series.cover).takeIf { series.cover > 0 })
+    val all = listOfNotNull((place(series.id) to (saved[series.id] ?: 0)).takeIf { isPlace }, (scene(series.id) to series.scene).takeIf { series.scene > 0 }, (cover(series.id) to series.cover).takeIf { series.cover > 0 })
     val found by produceState(all.firstNotNullOfOrNull { (file, version) -> inMemory(file, version, pixels) }?.let(::Found), all, pixels) { value = Found(all.firstNotNullOfOrNull { (file, version) -> load(file, version, pixels) }) }
     return found
 }

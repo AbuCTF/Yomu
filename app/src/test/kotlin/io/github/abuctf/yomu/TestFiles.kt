@@ -41,6 +41,7 @@ class TestStorage : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? {
         val id = DocumentsContract.getDocumentId(uri)
         val cursor = MatrixCursor(projection ?: ALL)
+        if (uri.lastPathSegment == "children") waitFor(id)
         if (uri.lastPathSegment == "children" && id == vanished) throw IllegalArgumentException("Failed to determine if $id is child of root")
         // The same as on a phone: what isn't there has no list.
         if (uri.lastPathSegment == "children") {
@@ -62,9 +63,12 @@ class TestStorage : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        waitFor(DocumentsContract.getDocumentId(uri))
         val file = file(DocumentsContract.getDocumentId(uri))
         // Not a FileNotFoundException. A phone looks first whether the file is in the picked folder, and fails at that.
         if (!file.exists() || DocumentsContract.getDocumentId(uri) in moved) throw IllegalArgumentException("Failed to determine if $uri is child of root")
+        opened += file.name
+        while (notYet?.let { it in file.name } == true) Thread.sleep(10)
         if (!endsEarly.remove(file.name)) return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         val half = File.createTempFile("half", null)
         half.writeBytes(file.readBytes().let { it.copyOf(it.size / 2) })
@@ -95,6 +99,19 @@ class TestStorage : ContentProvider() {
         /** The next time one of these files is opened, the connection is lost after half of it. */
         val endsEarly: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
 
+        /** The list of this folder, or what is in this file, only comes when a test lets it go, as with a large folder or a slow server. */
+        @Volatile var held: String? = null
+
+        private fun waitFor(id: String) {
+            while (id == held) Thread.sleep(5)
+        }
+
+        /** Every file that was asked for, in that order. */
+        val opened: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+
+        /** Files with this in their name can be asked for, but they don't come yet, as when a storage app has to fetch them first. */
+        @Volatile var notYet: String? = null
+
         private val moved: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
         /** Moves a file that may be open. Windows doesn't allow that, a phone does. So it is copied, and the old one isn't shown any more. */
@@ -111,7 +128,10 @@ class TestStorage : ContentProvider() {
             slow = 0
             sizeless = false
             vanished = null
+            held = null
             endsEarly.clear()
+            opened.clear()
+            notYet = null
             moved.clear()
             Robolectric.buildContentProvider(TestStorage::class.java).create(
                 ProviderInfo().apply {
@@ -122,6 +142,9 @@ class TestStorage : ContentProvider() {
             )
             return DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root")
         }
+
+        /** The address of a folder in [folder], if somebody picks only that one. */
+        fun tree(path: String): Uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root/$path")
 
         fun file(tree: Uri, path: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, "root/$path")
     }

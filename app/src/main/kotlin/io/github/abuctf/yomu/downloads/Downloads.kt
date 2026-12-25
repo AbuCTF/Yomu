@@ -107,10 +107,12 @@ class Chosen(val gone: List<Chapter>, val added: List<Chapter>)
 /**
  * What a start has changed, so that it can be taken back: these [chapters] of [series], which wasn't in the library before if it [isNew].
  * [after] is what was stored if somebody chose for the whole series. [files] are useless files whose place a download has taken, as they were before.
+ * So many chapters as [back] says were about to go, and only stay.
  */
 class Begun(
     val series: Long, val chapters: List<Chapter>, val isNew: Boolean,
     internal val before: Origin?, internal val after: Origin?, internal val dropped: List<Long>, internal val files: List<Chapter> = emptyList(), internal val isUnheardOf: Boolean = false,
+    val back: Int = 0,
 )
 
 /** The parts of a phone that a test brings its own ones for. */
@@ -469,7 +471,7 @@ class Downloads(
         dao.origin(saved.series)?.let { origin -> scope.launch { quietly { saveScene(origin) } } }
         settle(saved)
         val begun = begin(saved.series, picked, choice, onMobile, isNew = there?.hidden != false, before)
-        Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null)
+        Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null, begun.back)
     } }
 
     /** The same for a series in the library. Nothing that is here or on its way goes because of it. */
@@ -507,7 +509,7 @@ class Downloads(
                 }
             }
         }
-        return Begun(id, chapters, isNew, before, after = if (choice != null) dao.origin(id) else null, dropped.toList())
+        return Begun(id, chapters, isNew, before, after = if (choice != null) dao.origin(id) else null, dropped.toList(), back = wanted.size - chapters.size)
     }
 
     /** Everything is as it was before [begin]. What has arrived in the meantime goes too. */

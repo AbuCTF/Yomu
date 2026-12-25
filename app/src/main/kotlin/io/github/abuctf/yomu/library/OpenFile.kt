@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -94,7 +95,8 @@ fun OpenFile(graph: Graph, file: Uri, onChapter: (Chapter) -> Unit, onStorage: (
         }
     }
     BackHandler(onBack = onEnd)
-    Column(Modifier.fillMaxSize().page().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = EDGE, vertical = 16.dp).semantics { paneTitle = "Opening a file" }, horizontalAlignment = Alignment.CenterHorizontally) {
+    // It takes every touch. What lies below it can't be seen, and must not move.
+    Column(Modifier.fillMaxSize().page().pointerInput(Unit) {}.windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = EDGE, vertical = 16.dp).semantics { paneTitle = "Opening a file" }, horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
         BigText(full.substringBeforeLast('.'), Modifier.widthIn(max = 480.dp), listOf(46, 40, 34, 30), line = 0.915f)
         val copies = now as? Opens.Copies

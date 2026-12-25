@@ -26,8 +26,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -94,9 +97,12 @@ class Library(
     val looking: StateFlow<Int?> get() = lookingState.asStateFlow()
     private val lookingState = MutableStateFlow<Int?>(null)
 
-    /** The name of the folder that somebody has just picked, while it is being looked through. */
-    val picked: StateFlow<String?> get() = pickedState.asStateFlow()
-    private val pickedState = MutableStateFlow<String?>(null)
+    /** The names of the folders that somebody has just picked. The first one is being looked through, and the others wait for that. */
+    val picked: StateFlow<List<String>> get() = pickedState.asStateFlow()
+    private val pickedState = MutableStateFlow(emptyList<String>())
+
+    /** Somebody has just picked a folder and wants to see the library with it. Whoever shows that sets it back, so that it comes with the picking and never later. */
+    val wantsToShow = MutableStateFlow(false)
 
     /** The name of the last one, if there was nothing in it, until somebody has read that. */
     val foundNothingIn = MutableStateFlow<String?>(null)
@@ -110,6 +116,24 @@ class Library(
     suspend fun isEmpty(): Boolean = !dao.hasSeries()
 
     val roots: Flow<List<Root>> = dao.rootsFlow()
+
+    /** Goes up with every look at all folders. */
+    private val looks = MutableStateFlow(0)
+
+    /** Lost ones that somebody has just picked again. */
+    private val pickedAgain = MutableStateFlow(emptySet<String>())
+
+    /**
+     * The folders that Yomu may not look into anymore. Somebody took that back in Android, or they stayed behind on the old phone.
+     * One that was picked again is among them until it was looked through, because its files aren't back before that.
+     */
+    val lost: Flow<List<Root>> = combine(dao.rootsFlow(), pickedAgain, looks) { all, again, _ ->
+        val allowed = allowed()
+        all.filter { it.uri !in allowed || it.uri in again }
+    }.flowOn(Dispatchers.IO)
+
+    private fun allowed(): Set<String> = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri.toString() }
+
     val unchecked: Flow<Int> = dao.uncheckedCount()
     val stored: Flow<List<Stored>> = db.downloads().stored()
 
@@ -127,31 +151,74 @@ class Library(
 
     // Adding
 
+    /** One folder that somebody has picked at a time. A large one can take minutes. */
+    private val picking = Mutex()
+
     /** With [shows] the library shows itself with the folder in it, while that is looked through. */
-    suspend fun addFolder(tree: Uri, shows: Boolean = true): Added = lookThrough {
+    suspend fun addFolder(tree: Uri, shows: Boolean = true): Added = withContext(Dispatchers.IO) {
+        lookingState.compareAndSet(null, 0)
+        val uri = tree.toString()
         try {
-            context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
-            return@lookThrough Added.NoAccess
+            // Before Android gives the folder back, or it would not be among the [lost] ones any more.
+            if (uri !in allowed() && dao.roots().any { it.uri == uri }) pickedAgain.update { it + uri }
+            try {
+                context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                return@withContext Added.NoAccess
+            }
+            foundNothingIn.value = null
+            // Before anything has to be waited for. A minute later somebody may be reading.
+            if (shows) wantsToShow.value = true
+            val name = files.folderName(tree)
+            pickedState.update { it + name }
+            try {
+                picking.withLock { lookInto(tree, shows) }
+            } finally {
+                pickedState.update { it - name }
+            }
+        } finally {
+            pickedAgain.update { it - uri }
+            if (pickedState.value.isEmpty()) lookingState.value = null
         }
-        foundNothingIn.value = null
-        if (shows) pickedState.value = files.folderName(tree)
+    }
+
+    private suspend fun lookInto(tree: Uri, shows: Boolean): Added {
+        lookingState.value = 0
+        val before = dao.allFiles().mapTo(HashSet()) { it.id }
+        // Without the lock, for the same reason as in [walk].
         val walked = try {
             files.walk(tree) { lookingState.value = it }
         } catch (_: IOException) {
-            return@lookThrough Added.NoAccess
+            return Added.NoAccess
         } catch (_: SecurityException) {
-            return@lookThrough Added.NoAccess
-        } finally {
-            pickedState.value = null
+            return Added.NoAccess
         }
         val found = findSeries(walked.folder)
         if (found.isEmpty() && walked.whole) {
             if (shows) foundNothingIn.value = walked.folder.name
-            return@lookThrough Added.Nothing(walked.folder.countOther())
+            return Added.Nothing(walked.folder.countOther())
         }
-        dao.save(Root(tree.toString(), walked.folder.name, now()))
-        if (found.isEmpty()) Added.Nothing(0, whole = false) else save(found, unhide = true).copy(whole = walked.whole)
+        return lookThrough {
+            dao.save(Root(tree.toString(), walked.folder.name, now()))
+            if (found.isEmpty()) return@lookThrough Added.Nothing(0, whole = false)
+            val copies = giveBack(found, before)
+            save(found, unhide = true).copy(whole = walked.whole).also { copies.forEach(files::drop) }
+        }
+    }
+
+    /**
+     * Somebody has opened a file out of this folder while it was looked through, and Yomu has made a copy because it didn't know the file yet.
+     * The chapter gets the real one, and stays the same chapter with what was read in it. Returns the copies that nobody needs any more.
+     */
+    private suspend fun giveBack(found: List<FoundSeries<Doc>>, before: Set<Long>): List<String> {
+        val copies = dao.allFiles().filter { it.isCopy && it.id !in before && it.state != State.GONE }
+        if (copies.isEmpty()) return emptyList()
+        val there = found.flatMap { it.chapters }.filter { kindOf(it) == Kind.ZIP }.groupBy { it.ref.bytes }
+        return copies.mapNotNull { copy ->
+            val own = there[copy.bytes].orEmpty().firstOrNull { files.isSame(it.ref.uri, copy.place) } ?: return@mapNotNull null
+            dao.chapter(copy.id)?.let { dao.update(listOf(it.copy(place = own.ref.uri))) }
+            copy.place
+        }
     }
 
     suspend fun addFiles(picked: List<Uri>): Added = lookThrough {
@@ -188,9 +255,9 @@ class Library(
         val bytes = files.sizeOf(copy.place)
         if (copy.isNew && dao.chapterAt(place) == null) {
             // It may be in a folder that was picked. Then it is in the library already, and one of it is enough.
-            val own = dao.allFiles().firstOrNull { it.kind == Kind.ZIP && it.bytes == bytes && it.state != State.GONE && files.isSame(it.place, copy) }
+            val own = dao.allFiles().firstOrNull { it.kind == Kind.ZIP && it.bytes == bytes && it.state != State.GONE && files.isSame(it.place, place) }
             if (own != null) {
-                files.drop(copy)
+                files.drop(place)
                 dao.hide(own.seriesId, false)
                 return@lookThrough own.id
             }
@@ -221,7 +288,9 @@ class Library(
     }
 
     private suspend fun walk() = withContext(Dispatchers.IO) {
-        val allowed = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri.toString() }
+        // So the [lost] folders are known before their chapters are marked.
+        looks.update { it + 1 }
+        val allowed = allowed()
         val roots = dao.roots()
         val known = dao.allFiles()
         val gone = ArrayList<KnownFile>()
@@ -267,14 +336,8 @@ class Library(
         }
     }
 
-    private suspend fun <T> lookThrough(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        lookingState.value = 0
-        try {
-            adding.withLock { block() }
-        } finally {
-            lookingState.value = null
-        }
-    }.also { check() }
+    /** Whatever brings files into the library does it one after the other. After that they are looked at. */
+    private suspend fun <T> lookThrough(block: suspend () -> T): T = withContext(Dispatchers.IO) { adding.withLock { block() } }.also { check() }
 
     /** Everything that is known about the library while files come into it. */
     private class Round(
@@ -514,14 +577,6 @@ class Library(
         val sorted = inOrder(rows.map { FoundChapter(ChapterName(null, it.volume, it.number, it.title), it.fileName, it, it.kind == Kind.FOLDER) }).map { it.ref }
         val moved = sorted.mapIndexedNotNull { i, chapter -> if (chapter.position == i) null else chapter.copy(position = i) }
         if (moved.isNotEmpty()) dao.update(moved)
-    }
-
-    /** The folder of this comic, if Yomu may not look into it anymore. Somebody took that back in Android, or it stayed behind on the old phone. */
-    suspend fun lostFolder(seriesId: Long): Root? = withContext(Dispatchers.IO) {
-        val gone = dao.chapters(seriesId).filter { it.kind != Kind.DOWNLOAD && it.state == State.GONE }
-        if (gone.isEmpty()) return@withContext null
-        val allowed = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri.toString() }
-        dao.roots().firstOrNull { root -> root.uri !in allowed && gone.any { it.place.startsWith(root.uri + "/document/") } }
     }
 
     suspend fun remove(seriesId: Long) = dao.hide(seriesId, true)

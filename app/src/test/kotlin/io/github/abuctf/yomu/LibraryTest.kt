@@ -33,6 +33,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
@@ -305,6 +306,26 @@ class LibraryTest {
         fun hue(y: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(picture.getPixel(540, y), it) }[0]
         assertThat(hue(20)).isWithin(12f).of(135f)
         assertThat(hue(1180)).isWithin(12f).of(216f)
+    }
+
+    @Test
+    fun `the picture of a place is in memory before anybody hears of it, and no other comic has to read its own again`() = test {
+        for (title in listOf("Salt Tower", "Deep Line")) card.putCbz("$title/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val chapter = chapters("Salt Tower").single().chapter
+        val covers = library.covers
+        fun picture() = covers.inMemory(covers.place(chapter.seriesId), covers.places.value[chapter.seriesId] ?: 0)
+        assertThat(picture()).isNull()
+        val pictures = List(2) { i ->
+            library.files.open(chapter).use { library.savePlace(chapter.seriesId, (it.slots[i] as Slot.File).file, Spot(chapter.id, i, 0.25)) }
+            assertWithMessage("only of this comic").that(covers.places.value.keys).containsExactly(chapter.seriesId)
+            picture()
+        }
+        assertThat(pictures).doesNotContain(null)
+        assertThat(pictures[0]).isNotSameInstanceAs(pictures[1])
+        assertWithMessage("a page that is no picture changes nothing").that(covers.savePlace(chapter.seriesId, ByteArray(9), 0.5)).isFalse()
+        assertThat(picture()).isSameInstanceAs(pictures[1])
     }
 
     @Test
@@ -657,11 +678,10 @@ class LibraryTest {
         java.nio.file.Files.delete(cover.toPath())
         library.lookAgain()
         assertThat(chapters("Salt Tower").single().chapter.state).isEqualTo(State.GONE)
-        val id = library.shelf.first().single().series.id
-        assertThat(library.lostFolder(id)!!.name).isEqualTo(card.name)
+        assertThat(library.lost.first().single().name).isEqualTo(card.name)
         library.addFolder(tree)
         checked()
-        assertThat(library.lostFolder(id)).isNull()
+        assertThat(library.lost.first()).isEmpty()
         assertThat(chapters("Salt Tower").single().let { it.page to it.chapter.state }).isEqualTo(3 to State.READY)
         assertThat(cover.exists()).isTrue()
     }
@@ -994,6 +1014,48 @@ class LibraryTest {
         checked()
         assertThat(chapters("Salt Tower").map { it.page }).containsExactly(3, null).inOrder()
         assertThat(File(context.filesDir, "opened").list().orEmpty()).isEmpty()
+    }
+
+    @Test
+    fun `a file from another app opens while a folder is looked through, and that goes on after it`() = test {
+        card.putCbz("Large/Salt Tower/1.cbz", *numbered(strip))
+        card.putCbz("Moss 1.cbz", *numbered(strip.drop(1)))
+        val file = TestStorage.file(tree, "Moss 1.cbz")
+        TestStorage.held = "root/Large"
+        try {
+            val folder = async(Dispatchers.Default) { library.addFolder(treeOf("Large")) }
+            library.picked.first { it == listOf("Large") }
+            val id = withTimeout(20_000) { library.openFile(file) }
+            assertThat(library.seriesNow(library.chapterNow(id!!)!!.seriesId)!!.title).isEqualTo("Moss")
+            assertWithMessage("the folder is still being looked through").that(library.picked.value to library.looking.value).isEqualTo(listOf("Large") to 0)
+            TestStorage.held = null
+            assertThat((folder.await() as Added.Done).series).containsExactly("Salt Tower")
+            assertThat(library.picked.value to library.looking.value).isEqualTo(emptyList<String>() to null)
+        } finally {
+            TestStorage.held = null
+        }
+    }
+
+    @Test
+    fun `a file out of the folder that is looked through right now becomes no second comic`() = test {
+        for (i in 1..2) card.putCbz("Large/Salt Tower/Chapter $i.cbz", *numbered(strip.drop(i)))
+        val file = TestStorage.file(tree, "Large/Salt Tower/Chapter 1.cbz")
+        TestStorage.held = "root/Large"
+        try {
+            val folder = async(Dispatchers.Default) { library.addFolder(treeOf("Large")) }
+            library.picked.first { it == listOf("Large") }
+            val id = withTimeout(20_000) { library.openFile(file) }!!
+            readSome("Chapter 1")
+            TestStorage.held = null
+            folder.await()
+            assertThat(checked().map { it.series.title to it.total }).containsExactly("Salt Tower" to 2)
+            assertThat(chapters("Salt Tower").map { it.chapter.id == id }).containsExactly(true, false).inOrder()
+            assertThat(chapters("Salt Tower").map { it.page }).containsExactly(3, null).inOrder()
+            assertThat(File(context.filesDir, "opened").list().orEmpty()).isEmpty()
+            library.files.open(library.chapterNow(id)!!).use { assertThat(it.slots).hasSize(5) }
+        } finally {
+            TestStorage.held = null
+        }
     }
 
     private fun move(from: String, to: String) {

@@ -124,7 +124,8 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onRead: (Long, Long) -> Unit, onSe
     LaunchedEffect(found?.seriesId) {
         found?.seriesId?.let { id ->
             sheets.of(id).run { if (loaded == null) loaded = withContext(Dispatchers.Default) { Loaded(graph.library.chapters(id).first()) } }
-            withTimeoutOrNull(500) { graph.known.library.first { all -> all?.first?.any { it.series.id == id } == true } }
+            // With what comes next in it. The two are asked for one after the other.
+            withTimeoutOrNull(500) { graph.known.library.first { all -> all?.first?.firstOrNull { it.series.id == id }?.let { it.read >= it.total || id in all.second } == true } }
         }
         complete = found?.seriesId
     }
@@ -135,7 +136,7 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onRead: (Long, Long) -> Unit, onSe
     else if (item != null && origins != null) NewComic(graph, item, place, onRead, onSeries, onServer, onStorage, onBack, onNotice)
     else Box(Modifier.fillMaxSize().page())
     // It leaves while the comic is already in the library, so it belongs to neither of the two.
-    ChosenSheet(graph, onSeries, onServer, onStorage, onNotice, isNamed = true)
+    ChosenSheet(graph, onSeries, onServer, onStorage, onNotice, of = key)
 }
 
 /** What came of asking the source for the chapters. */
@@ -181,19 +182,23 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
     /** Somebody wants to read, and the chapters aren't known yet. It opens as soon as they are, unless they have changed their mind. */
     var isWanted by rememberSaveable { mutableStateOf(false) }
 
+    /** Somebody wants to read, and hasn't tapped on anything else since. */
+    var opens by remember { mutableStateOf(false) }
+
     /** Puts the comic into the library with this one chapter, and nothing else comes by itself. */
     fun read(row: ChapterRow) {
         val from = offer ?: return
         val wanted = row.chapter.download
         if (isStarting) return
         isStarting = true
+        opens = true
         graph.finder.drop()
         graph.scope.launch {
             try {
                 val begun = graph.downloads.begin(from, setOfNotNull(wanted), null)
                 // One that is here already wasn't begun, but it can be read all the same.
                 val chapter = begun.chapters.firstOrNull() ?: graph.library.chapters(begun.series).first().firstOrNull { it.chapter.key == row.chapter.key }?.chapter
-                if (chapter != null) withContext(Dispatchers.Main) { onRead(begun.series, chapter.id) }
+                if (chapter != null) withContext(Dispatchers.Main) { if (opens) onRead(begun.series, chapter.id) }
             } finally {
                 isStarting = false
             }
@@ -220,7 +225,13 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
     fun get(some: List<ChapterRow>) = offer?.let { from -> begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice) { graph.downloads.begin(from, it.picked, null) } }
     ComicPage(
         shelfArt(graph, item), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, item.mature), rows, place, read = at, prefs.newestFirst,
-        onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack, onMore = { asksMore = true },
+        onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
+        // The same as with the download below. Nothing opens over what somebody looks at.
+        onMore = {
+            isWanted = false
+            opens = false
+            asksMore = true
+        },
         chooser = if (some == null) null else { { PickedBar(some, onFill = { picked = some.rows.mapTo(HashSet()) { it.chapter.id } + some.gap.map { it.chapter.id } }, onClose = { picked = null }) } },
         below = if (some == null || some.away.isEmpty()) null else { bottom ->
             PickedButtons(some, bottom, onGet = {
@@ -253,6 +264,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
                 // What was tapped last counts. Whoever wants to choose doesn't want the reader to open over it.
                 onDownload = {
                     isWanted = false
+                    opens = false
                     graph.finder.choose(series.card, listOf(series.card))
                 },
                 atOnce = next == null,

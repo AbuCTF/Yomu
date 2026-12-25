@@ -366,6 +366,50 @@ class ComicPageTest {
     }
 
     @Test
+    fun `whoever looks behind the three dots finds that, and no reader over it`() = test {
+        val answer = CompletableDeferred<Unit>().also { shelf.answer = it }
+        open("Salt Tower")
+        phone.tap("Read chapter 1")
+        phone.waitFor("Getting chapter 1")
+        phone.press("More")
+        phone.waitFor("Choose chapters")
+        answer.complete(Unit)
+        phone.waitFor("to download")
+        phone.settle(12)
+        compose.onNodeWithText("Choose chapters").assertIsDisplayed()
+        assertThat(phone.graph.library.shelf.first()).isEmpty()
+        phone.closeSheet()
+        compose.onNodeWithText("Read chapter 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `whoever goes back while the comic is still written down stays there`() = test {
+        open("Salt Tower")
+        phone.waitFor("to download")
+        phone.isBusy {
+            phone.tap("Read chapter 1")
+            phone.back()
+        }
+        compose.waitUntil(60_000) { runBlocking { phone.graph.library.shelf.first().size == 1 } }
+        phone.settle(12)
+        assertThat(phone.graph.isReading.value).isFalse()
+        compose.onNodeWithText("Winter Line").assertExists()
+    }
+
+    @Test
+    fun `the page of a comic never shows the sheet of another one`() = test {
+        open("Salt Tower")
+        phone.waitFor("to download")
+        fun choose(title: String) = runBlocking { shelf.search(title).items.single { it.title == title } }.let { phone.graph.finder.choose(it, listOf(it)) }
+        choose("Orbit Club")
+        phone.settle(12)
+        assertThat(phone.sees("How many chapters?")).isFalse()
+        choose("Salt Tower")
+        phone.waitFor("How many chapters?")
+        compose.onNodeWithText("All 8").assertIsDisplayed()
+    }
+
+    @Test
     fun `chapters that were read somewhere else are marked with one tap, and that can be taken back`() = test {
         phone.size(360, 800)
         phone.startInLibrary()

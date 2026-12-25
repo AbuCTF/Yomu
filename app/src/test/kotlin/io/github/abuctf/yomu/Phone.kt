@@ -43,6 +43,8 @@ import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.look.Look
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -279,8 +281,55 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     /** Its last chapter came long after the comic itself, and nobody has seen it yet. */
     fun grow(title: String) = db.openHelper.writableDatabase.execSQL("UPDATE Chapter SET addedAt = addedAt + 86400000 WHERE id = (SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId WHERE s.title = ? ORDER BY c.position DESC LIMIT 1)", arrayOf(title))
 
+    /** Nobody gets anything out of the database during [block], as on a slow phone. What is on the screen then is what somebody sees first. */
+    fun <T> holdDatabase(block: () -> T): T {
+        val (isHeld, isOver) = CountDownLatch(1) to CountDownLatch(1)
+        val holds = thread {
+            db.openHelper.writableDatabase.run {
+                beginTransaction()
+                isHeld.countDown()
+                isOver.await()
+                endTransaction()
+            }
+        }
+        isHeld.await()
+        try {
+            return block()
+        } finally {
+            isOver.countDown()
+            holds.join()
+        }
+    }
+
     /** The downloader can't write anything down while this is so. */
     fun isFull(yes: Boolean) = db.openHelper.writableDatabase.execSQL(if (yes) "CREATE TRIGGER isFull BEFORE INSERT ON Note BEGIN SELECT RAISE(ABORT, 'full'); END" else "DROP TRIGGER isFull")
+
+    /** Nothing can be written down until [meanwhile] is over, as on a phone with a slow memory. */
+    fun isBusy(meanwhile: () -> Unit) = db.openHelper.writableDatabase.run {
+        beginTransaction()
+        try { meanwhile() } finally { endTransaction() }
+    }
+
+    /** The library gives no answer while [block] runs, as when the phone is busy with something else. */
+    fun <T> whileBusy(block: () -> T): T {
+        val isBusy = CountDownLatch(1)
+        val isOver = CountDownLatch(1)
+        // In a thread of its own, because the one that is busy with the library can still read in it.
+        val busy = thread {
+            val library = db.openHelper.writableDatabase
+            library.beginTransaction()
+            isBusy.countDown()
+            isOver.await()
+            library.endTransaction()
+        }
+        isBusy.await()
+        return try {
+            block()
+        } finally {
+            isOver.countDown()
+            busy.join()
+        }
+    }
 
     /**
      * For what is further down in the list, and may only come into it in a moment. Rows of covers in it go sideways.

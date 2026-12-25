@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,7 @@ import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.light
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class AddActions(val folder: () -> Unit, val files: () -> Unit)
@@ -89,8 +95,16 @@ internal fun PickAgain(graph: Graph, lost: Root, onNotice: (Notice) -> Unit) = C
 }
 
 @Composable
-private fun Root.words(graph: Graph): String =
-    graph.library.looking.collectAsStateWithLifecycle().value?.let { "Looking through the folder" + if (it > 0) ", ${countWords(it, "file")} so far" else "" } ?: "Yomu can’t look into the folder $name anymore."
+private fun Root.words(graph: Graph): String {
+    val now by graph.library.looking.collectAsStateWithLifecycle()
+    var last by remember { mutableStateOf<Int?>(null) }
+    // When its files are back this leaves, and until then it doesn’t say once more that Yomu can’t look into it.
+    LaunchedEffect(now) {
+        if (now == null) delay(500)
+        last = now
+    }
+    return (now ?: last)?.let { "Looking through the folder" + if (it > 0) ", ${countWords(it, "file")} so far" else "" } ?: "Yomu can’t look into the folder $name anymore."
+}
 
 @Composable
 fun AddSheet(add: AddActions, onServer: (() -> Unit)? = null, isOpen: Boolean = true, onClose: () -> Unit) = Sheet(Unit.takeIf { isOpen }, onClose) {

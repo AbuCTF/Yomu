@@ -1,6 +1,7 @@
 package io.github.abuctf.yomu.search
 
 import android.os.SystemClock
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -9,10 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import kotlinx.coroutines.withContext
 import yomu.engine.Net
 import yomu.engine.State
 import yomu.source.Problem
+import yomu.source.SeriesKey
 import yomu.source.SourceException
 
 /** The room on the phone, asked for again whenever the pace changes. */
@@ -78,7 +81,11 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
         val isOffline = !isLocal && downloads.isOffline.first()
         val begun = start(wish)
         // A second tap on the same button has begun nothing, and would take away the line with "Undo".
-        if (begun.chapters.isEmpty() && !begun.isNew && wish.choice == null) return@launch
+        if (begun.chapters.isEmpty() && !begun.isNew && wish.choice == null) {
+            // They were about to go, and the line that says so isn't true any more.
+            if (begun.back > 0) onNotice(Notice("${countWords(begun.back, "chapter")} kept"))
+            return@launch
+        }
         val open = onSeries?.takeIf { begun.isNew }?.let { to -> "Open" to { to(begun.series) } }
         // Who chose to wait in the sheet has just said so.
         val hurry = if (waits && !isLocal && wish.choice == null) "Use mobile data" to { graph.scope.launch { downloads.useMobile(begun.series, begun.chapters) }; Unit } else null
@@ -86,11 +93,19 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
         onNotice(Notice(words, "Undo", other = hurry ?: open) { graph.scope.launch { downloads.takeBack(begun) } })
     }
 
-/** The sheet for the series that was tapped in a list of a source. [isNamed] says that the screen behind it has its name already. With only a few chapters there is nothing to choose, and they come at once. */
+/** Whether the screen that asks is the one that somebody is on. False as soon as they go on to another, although this one is still to be seen for a moment. A swipe back that is taken back changes nothing. */
+internal val LocalInFront = compositionLocalOf { true }
+
+/** The sheet for the series that was tapped in a list of a source. The page [of] one has its name already, and there it is never about another one. With only a few chapters there is nothing to choose, and they come at once. */
 @Composable
-fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit, isNamed: Boolean = false) {
+fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit, of: SeriesKey? = null) {
     val finder = graph.finder
-    val chosen by finder.chosen.collectAsStateWithLifecycle()
+    // Who has gone on to another screen isn't choosing any more. Not only when this one is gone, because by then something may have been chosen on the next.
+    val isInFront = LocalInFront.current
+    val activity = LocalActivity.current
+    DisposableEffect(isInFront) { onDispose { if (isInFront && activity?.isChangingConfigurations != true) finder.drop() } }
+    val isNamed = of != null
+    val chosen = finder.chosen.collectAsStateWithLifecycle().value?.takeIf { of == null || it.card.key == of }
     // The sheet still shows what it was about while it leaves.
     var last by remember { mutableStateOf(chosen) }
     chosen?.let { last = it }
@@ -132,13 +147,12 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     }
     val name = graph.downloads.sources[now.card.key.source]?.name ?: "Its site"
     // Most answers are there before anybody misses them. A sheet that comes and goes again would only flicker.
-    var tries by remember(now.card.key, isOpen) { mutableIntStateOf(0) }
-    val wait = waitWords(remember(now.card.key, now is Finder.Chosen.Asking, tries) { SystemClock.elapsedRealtime() })
+    // Every question has its own time, also a second one for the same comic. After the answer its words stay for as long as they fade out.
+    var question by remember { mutableStateOf(now as? Finder.Chosen.Asking) }
+    (now as? Finder.Chosen.Asking)?.let { question = it }
+    val wait = waitWords(remember(question) { SystemClock.elapsedRealtime() })
     val said = when {
-        why == null -> Said(if (wait == Wait.QUIET) "" else if (wait == Wait.ASKING) "Asking $name for the chapters" else "$name is slow to answer.", "Try again".takeIf { wait == Wait.LONG }) {
-            tries++
-            finder.choose(now.card, now.cards)
-        }
+        why == null -> Said(if (wait == Wait.QUIET) "" else if (wait == Wait.ASKING) "Asking $name for the chapters" else "$name is slow to answer.", "Try again".takeIf { wait == Wait.LONG }) { finder.choose(now.card, now.cards) }
         signIn -> Said("${why.sourceWords()}.", "Sign in again") {
             finder.drop()
             onServer(now.card.key.source)

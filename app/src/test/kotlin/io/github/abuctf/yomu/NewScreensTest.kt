@@ -447,6 +447,31 @@ class NewScreensTest {
     }
 
     @Test
+    fun `a chapter that is chosen again right after it was removed stays, and is counted once`() = test {
+        phone.size(360, 800)
+        phone.startInLibrary()
+        val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
+        phone.graph.downloads.begin(offer, offer.list.chapters.take(3).mapTo(HashSet()) { it.key }, null)
+        ready("The Lantern Courier", 3)
+        phone.tap("The Lantern Courier", first = true)
+        fun removeSecond() {
+            phone.scrollTo("Chapter 2", part = true)
+            compose.onAllNodesWithText("Chapter 2", substring = true)[0].performTouchInput { longClick() }
+            phone.tap("Remove 1")
+            phone.waitFor("Chapter 2 removed")
+        }
+        removeSecond()
+        phone.press("Choose how many chapters to download")
+        phone.tap("Pick exact ones")
+        repeat(2) { phone.press("Chapter 2") }
+        phone.tap("Download 1 chapter")
+        phone.waitFor("1 chapter kept")
+        assertThat(phone.sees("removed")).isFalse()
+        removeSecond()
+        assertThat(phone.sees("2 chapters removed")).isFalse()
+    }
+
+    @Test
     fun `as many of the next chapters as one wants, and single ones`() = test {
         phone.size(411, 1500)
         choose("The Lantern Courier", "courier")
@@ -870,6 +895,39 @@ class NewScreensTest {
         compose.onNodeWithText("All 22").assertIsDisplayed()
         phone.tap("Download 5 chapters")
         phone.waitFor("Downloading 5 chapters of The Lantern Courier")
+    }
+
+    @Test
+    fun `each time that somebody asks for a comic begins a time of its own`() {
+        phone.size(360, 800)
+        phone.start()
+        phone.search()
+        phone.type("lantern street")
+        phone.waitFor("Download Lantern Street")
+        shelf.answer = kotlinx.coroutines.CompletableDeferred()
+        phone.press("Download Lantern Street")
+        phone.waitFor("Asking Open Shelf for the chapters")
+        repeat(3) { compose.mainClock.advanceTimeBy(10_000) }
+        phone.waitFor("Open Shelf is slow to answer.")
+        phone.closeSheet()
+        assertThat(phone.sees("How many chapters?")).isFalse()
+
+        // Most answers are there before anybody misses them, so nothing is said in the first moment.
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>().also { shelf.answer = it }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Download Lantern Street").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        assertThat(phone.sees("How many chapters?")).isFalse()
+        compose.mainClock.advanceTimeBy(700)
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Asking Open Shelf for the chapters").assertIsDisplayed()
+        assertThat(phone.sees("Try again")).isFalse()
+        // What was said fades out as it was.
+        phone.film("sheet-answer", listOf(0, 17, 34, 50, 100, 200, 400)) {
+            answer.complete(Unit)
+            Thread.sleep(400)
+        }
+        compose.onNodeWithText("All 6").assertIsDisplayed()
     }
 
     @Test

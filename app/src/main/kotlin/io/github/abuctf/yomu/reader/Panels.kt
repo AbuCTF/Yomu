@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -39,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -143,7 +145,7 @@ internal fun Told(title: String, more: String, modifier: Modifier = Modifier, hi
 }
 
 @Composable
-internal fun TryAgain(onClick: () -> Unit) = Button("Try again", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, side = 32.dp, onClick = onClick)
+internal fun TryAgain(isTrying: Boolean = false, onClick: () -> Unit) = Button(if (isTrying) "Trying again" else "Try again", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, side = 32.dp, onClick = onClick)
 
 /** What stands in the place of a page, or on it, if something is wrong with it. At night it is as dark as the pages. */
 @Composable
@@ -200,7 +202,7 @@ private fun BrokenPage(around: Around, page: Page, modifier: Modifier, onTryAgai
     val stop = graph.stopping(asked, sourceName)
     Told(title, if (asked == null) more else if (stop != null) "${stop.line}." else "Yomu is asking for $it again.", modifier, if (isOne) 400.dp else 320.dp) {
         if (asked != null) PushOn(graph, asked, graph.downloads.engine.paused.collectAsStateWithLifecycle().value)
-        else if (trouble.canTryAgain || isLost && !page.chapter.isArriving) TryAgain(onTryAgain)
+        else if (trouble.canTryAgain || isLost && !page.chapter.isArriving) TryAgain(onClick = onTryAgain)
     }
 }
 
@@ -295,9 +297,40 @@ private fun ArrivedLine(chapter: LoadedChapter, part: Float) {
 }
 
 /**
- * A chapter that was opened before its first page is here. Its picture stands where it stood on the page of its comic, and everything
- * that comes later is added below, so that nothing moves. [onRead] is there once pages have come that didn't take the place of all this,
- * because somebody was just touching something.
+ * A chapter of which there is nothing to read yet. Its picture stands where it stood on the page of its comic, its name on that, and right
+ * below it the [words] that say why. Everything that comes later is added below as [more], so that nothing moves.
+ */
+@Composable
+internal fun NotYet(around: Around, chapter: Chapter, words: String?, modifier: Modifier = Modifier, more: @Composable ColumnScope.() -> Unit = {}) {
+    val series = around.reader.series ?: return
+    val high = pictureHeight(400.dp, 250.dp)
+    val covers = around.graph.library.covers
+    val own = chapterPicture(around, chapter)
+    val scene = if (around.mayCrop && series.scene > 0) covers.picture(covers.scene(series.id), series.scene) else null
+    val density = LocalDensity.current
+    var name by remember { mutableIntStateOf(0) }
+    Column(modifier.fillMaxSize().page().verticalScroll(rememberScrollState()).padding(bottom = lowerEdge()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth()) {
+            if (scene != null || own != null) Melting(scene ?: own, high, focus = around.focus.takeIf { scene != null } ?: LookAt(), sides = if (LocalWindowInfo.current.containerDpSize.width > 600.dp) 60.dp else 0.dp, words = { name })
+            else if (!around.mayCrop || chapter.picture <= 0 && series.scene <= 0) Box(Modifier.fillMaxWidth().heightIn(min = high).padding(start = 16.dp, end = 16.dp, top = 88.dp, bottom = with(density) { name.toDp() } + 72.dp), Alignment.Center) {
+                BigText(series.title, color = light.lamp, isHeading = false)
+            }
+            BigText(
+                chapter.title ?: chapter.label(), Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 48.dp).widthIn(max = 520.dp).onSizeChanged { name = it.height },
+                listOf(46, 36, 30), line = 42 / 46f,
+            )
+        }
+        // The first line stands on the last of the picture, where only the page is left of it.
+        Column(Modifier.offset(y = (-40).dp).widthIn(max = 600.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.heightIn(min = Type.body.lineHeight())) { if (words != null) Text(words, modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 440.dp), align = TextAlign.Center) }
+            more()
+        }
+    }
+}
+
+/**
+ * A chapter that was opened before its first page is here. Somebody has waited for it since [since]. [onRead] is there once pages have come
+ * that didn't take the place of all this, because somebody was just touching something.
  */
 @Composable
 internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTouch: () -> Unit, onRead: (() -> Unit)?) {
@@ -318,49 +351,27 @@ internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTo
         wait == Wait.ASKING || (now?.done ?: 0) > 0 -> "The first page is coming"
         else -> "Still waiting for the first page. The connection is slow."
     }
-    val high = pictureHeight(400.dp, 250.dp)
-    val covers = graph.library.covers
-    val own = chapterPicture(around, chapter.chapter)
-    val scene = if (around.mayCrop && series.scene > 0) covers.picture(covers.scene(series.id), series.scene) else null
-    val density = LocalDensity.current
-    var name by remember { mutableIntStateOf(0) }
     val touch by rememberUpdatedState(onTouch)
-    Column(
-        Modifier.fillMaxSize().page().pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    awaitPointerEvent(PointerEventPass.Initial)
-                    touch()
-                }
+    val touches = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial)
+                touch()
             }
-        }.verticalScroll(rememberScrollState()).padding(bottom = lowerEdge()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.fillMaxWidth()) {
-            if (scene != null || own != null) Melting(scene ?: own, high, focus = around.focus.takeIf { scene != null } ?: LookAt(), sides = if (LocalWindowInfo.current.containerDpSize.width > 600.dp) 60.dp else 0.dp, words = { name })
-            else if (!around.mayCrop || chapter.chapter.picture <= 0 && series.scene <= 0) Box(Modifier.fillMaxWidth().heightIn(min = high).padding(start = 16.dp, end = 16.dp, top = 88.dp, bottom = with(density) { name.toDp() } + 72.dp), Alignment.Center) {
-                BigText(series.title, color = light.lamp, isHeading = false)
-            }
-            BigText(
-                chapter.chapter.title ?: chapter.chapter.label(), Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 48.dp).widthIn(max = 520.dp).onSizeChanged { name = it.height },
-                listOf(46, 36, 30), line = 42 / 46f,
-            )
         }
-        // The first line stands on the last of the picture, where only the page is left of it.
-        Column(Modifier.offset(y = (-40).dp).widthIn(max = 600.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.heightIn(min = Type.body.lineHeight())) { if (words != null) Text(words, modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 440.dp), align = TextAlign.Center) }
-            if (now != null && now.total > 0) Box(Modifier.padding(horizontal = 16.dp)) { ArrivedLine(chapter, now.part) }
-            Column(Modifier.below(24.dp).fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                val here = chapter.pages.size
-                if (onRead != null) Button(if (here == 1) "Read the page now" else "Read the $here pages now", Modifier.fillMaxWidth(), Icons.play, onClick = onRead)
-                else if (now != null) {
-                    PushOn(graph, now, paused, ButtonKind.MAIN, graph.mobileFor(chapter.chapter))
-                    if (why == Why.NEEDS_WIFI) sizeOf(around, chapter.chapter, now)?.let { Text("About ${sizeWords(it)}", Type.small, light.soft) }
-                    if (isStopped || wait == Wait.LONG || chapter.chapter.id in waited) TellMe(graph, chapter.chapter.id in waited) { on -> graph.background.tellOf(chapter.chapter.id, on) }
-                }
+    }
+    NotYet(around, chapter.chapter, words, touches) {
+        if (now != null && now.total > 0) Box(Modifier.padding(horizontal = 16.dp)) { ArrivedLine(chapter, now.part) }
+        Column(Modifier.below(24.dp).fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            val here = chapter.pages.size
+            if (onRead != null) Button(if (here == 1) "Read the page now" else "Read the $here pages now", Modifier.fillMaxWidth(), Icons.play, onClick = onRead)
+            else if (now != null) {
+                PushOn(graph, now, paused, ButtonKind.MAIN, graph.mobileFor(chapter.chapter))
+                if (why == Why.NEEDS_WIFI) sizeOf(around, chapter.chapter, now)?.let { Text("About ${sizeWords(it)}", Type.small, light.soft) }
+                if (isStopped || wait == Wait.LONG || chapter.chapter.id in waited) TellMe(graph, chapter.chapter.id in waited) { on -> graph.background.tellOf(chapter.chapter.id, on) }
             }
-            if (onRead == null && (isStopped || wait == Wait.LONG)) ReadyElsewhere(graph, series.id, around.onRead)
         }
+        if (onRead == null && (isStopped || wait == Wait.LONG)) ReadyElsewhere(graph, series.id, around.onRead)
     }
 }
 
@@ -414,12 +425,20 @@ private val SOLID = 43.dp
 /** Nothing is left of the picture this much above its lower end. A page can end in the middle of it, and its edge would be seen. */
 private val GONE = 83.dp
 
+/** What is said of a chapter that somebody waits for. Null at first, because most files are open before anybody could read it, and if there is none. */
+@Composable
+internal fun openingWord(reader: Reader): String? = when (reader.nowOpening?.let { waitWords(it.since) }) {
+    null, Wait.QUIET -> null
+    Wait.ASKING -> "Opening"
+    else -> "Still opening"
+}
+
 /**
  * After the last page of a chapter: the next one, how far that is if it is on its way, or that there is none. If somebody [mayPull] it up,
  * the last line says so. [night] is null if what is around it has it.
  */
 @Composable
-internal fun EndPanel(around: Around, chapter: LoadedChapter, night: Night?, isPulledFar: Boolean, mayPull: Boolean, isAlone: Boolean, onNext: () -> Unit) {
+internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, night: Night?, isPulledFar: Boolean, mayPull: Boolean, isAlone: Boolean, onNext: () -> Unit) {
     val reader = around.reader
     val series = reader.series ?: return
     Box(Modifier.night(night)) {
@@ -432,9 +451,13 @@ internal fun EndPanel(around: Around, chapter: LoadedChapter, night: Night?, isP
             label = if (next.chapter.hasName) next.chapter.label() else "Next", title = next.chapter.title ?: next.chapter.label(),
         ) {
             next.chapter.stateWords()?.let { Text(it, Type.small, light.soft, Modifier.padding(top = 8.dp), align = TextAlign.Center) }
-            Button("Read $name", Modifier.padding(top = 12.dp).fillMaxWidth(), Icons.play, onClick = onNext)
+            val id = next.chapter.id
+            val word = openingWord(reader).takeIf { reader.nowOpening?.chapter?.id == id }
+            val sight = Modifier.onVisibilityChanged { if (it) stage.nextInSight = id else if (stage.nextInSight == id) stage.nextInSight = null }
+            Button("${word ?: "Read"} $name", Modifier.padding(top = 12.dp).then(sight).fillMaxWidth(), Icons.play.takeIf { word == null }, if (word == null) ButtonKind.MAIN else ButtonKind.QUIET, onClick = onNext)
             around.origin?.let { GetNext(around, it) }
-            if (pull != null) PullLine("Pull up to read $name", "Let go to read $name", pull)
+            // It has been asked for, so there is nothing to pull up. Its room stays, or the button would move.
+            if (pull != null) Box(Modifier.alpha(if (word == null) 1f else 0f)) { PullLine("Pull up to read $name", "Let go to read $name", pull) }
         }
     }
 }
@@ -557,9 +580,9 @@ private fun GetNext(around: Around, origin: Origin) {
     }
 }
 
-/** Instead of the whole chapter. */
+/** Instead of the whole chapter. [isTrying] while it is being opened once more. */
 @Composable
-fun CantOpen(chapter: Chapter, trouble: OpenTrouble, onAgain: () -> Unit, onBack: () -> Unit) {
+fun CantOpen(chapter: Chapter, trouble: OpenTrouble, isTrying: Boolean, onAgain: () -> Unit, onBack: () -> Unit) {
     val (title, more) = when (trouble) {
         OpenTrouble.GONE -> "${chapter.label()} isn’t there anymore" to "${chapter.fileName} was moved or deleted, or its memory card is out. What you read of it is kept."
         OpenTrouble.NOT_A_COMIC -> "${chapter.label()} can’t be opened" to "${chapter.fileName} isn’t a ZIP or CBZ, whatever its name says."
@@ -569,7 +592,7 @@ fun CantOpen(chapter: Chapter, trouble: OpenTrouble, onAgain: () -> Unit, onBack
         OpenTrouble.UNREADABLE -> "${chapter.label()} can’t be read" to "${chapter.fileName} is damaged. Getting it again may help."
     }
     Told(title, more, high = 0.dp) {
-        TryAgain(onAgain)
+        TryAgain(isTrying, onAgain)
         Button("Go back to the chapters", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onBack)
     }
 }

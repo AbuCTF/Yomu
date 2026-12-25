@@ -131,7 +131,8 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     fun choose(card: SeriesCard, cards: List<SeriesCard>) {
         asking?.cancel()
         val name = downloads.sources[card.key.source]?.name.orEmpty()
-        _chosen.value = Chosen.Asking(card, cards, name)
+        val question = Chosen.Asking(card, cards, name)
+        _chosen.value = question
         asking = scope.launch {
             val answer = try {
                 Chosen.Here(card, cards, name, downloads.look(card))
@@ -140,7 +141,8 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
             } catch (e: Exception) {
                 Chosen.Failed(card, cards, name, e)
             }
-            _chosen.value = answer
+            // Not if it was dropped in the moment that the answer came.
+            _chosen.compareAndSet(question, answer)
         }
     }
 

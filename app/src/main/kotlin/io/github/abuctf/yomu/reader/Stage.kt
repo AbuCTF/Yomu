@@ -126,6 +126,9 @@ internal class Stage(val night: Night) {
     var open by mutableStateOf(Open.NOTHING)
     var below by mutableStateOf<Below?>(null)
 
+    /** The next chapter, as long as the button that leads to it is on the screen. That says itself how far it is. */
+    var nextInSight by mutableStateOf<Long?>(null)
+
     /** Where a finger holds the slider. */
     var seeking by mutableStateOf<Float?>(null)
 

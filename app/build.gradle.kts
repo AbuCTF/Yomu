@@ -8,8 +8,8 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-// The only place with the version. The code is the same three numbers: 0.1.29 is 100029.
-val version = "0.1.29"
+// The only place with the version. The code is the same three numbers: 0.1.30 is 100030.
+val version = "0.1.30"
 val code = version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1 }
 
 android {

@@ -26,6 +26,7 @@ import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.reader.LoadedChapter
 import io.github.abuctf.yomu.reader.Part
 import io.github.abuctf.yomu.reader.StripState
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -40,6 +41,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 import yomu.comic.ImageSize
 import yomu.comic.Place
 import yomu.comic.Shape
@@ -589,6 +591,33 @@ class ArrivingTest {
         assertThat(phone.sees("internet")).isFalse()
         // It lasts, so it's worth a word.
         phone.waitFor("internet")
+    }
+
+    @Test
+    fun `how long somebody waits for the next chapter counts from when they asked for it`() = test {
+        val offer = graph.downloads.look(source.search("lantern").items.single())
+        graph.downloads.begin(offer, setOf(offer.list.chapters.first().key), choice = null)
+        phone.start()
+        until { state("The Lantern Courier", 1) == State.READY }
+        // Otherwise the next two come as soon as somebody reads the first one.
+        graph.downloads.remove(phone.chapters("The Lantern Courier").drop(1))
+        source.hold("The Lantern Courier", 2, pages = 0)
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Read chapter 1")
+        phone.waitFor(" percent")
+        // Somebody reads it for a minute.
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
+        until {
+            toEnd()
+            phone.sees("Download and read it")
+        }
+        phone.tap("Download and read it")
+        phone.waitFor("The first page is coming")
+        assertThat(phone.sees("Still waiting for the first page")).isFalse()
+        assertThat(phone.sees("Tell me when it’s ready")).isFalse()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(8))
+        compose.mainClock.advanceTimeBy(8000)
+        phone.waitFor("Still waiting for the first page. The connection is slow.")
     }
 
     @Test

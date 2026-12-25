@@ -55,7 +55,6 @@ import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
-import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.Downloads
@@ -237,7 +236,7 @@ private fun goingWords(stoppedAt: Long?): String = when {
 @Composable
 private fun Lights(graph: Graph, chosen: Look, onChoose: (Look) -> Unit) {
     val now = light.page
-    val shelf by produceState<List<SeriesRow>?>(null, graph) { value = graph.library.shelf.first() }
+    val shelf by produceState(remember(graph) { graph.known.comics.value }, graph) { value = graph.library.shelf.first() }
     val row = remember(shelf) { shelf?.let { all -> all.firstOrNull { row -> listOf(true, false).any { row.series.light.shade(it).page == now } } ?: all.maxByOrNull { maxOf(it.series.openedAt, it.series.addedAt) } } }
     // Before there is any comic, it is the one whose light the app begins with.
     val free = if (shelf?.isEmpty() == true) freeComics(graph)?.firstOrNull { it.mayCrop && it.scene != null } else null

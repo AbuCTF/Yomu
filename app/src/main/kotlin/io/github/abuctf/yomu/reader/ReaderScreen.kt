@@ -110,7 +110,6 @@ private fun OpenReader(
 ) {
     val scope = rememberCoroutineScope()
     val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope) }
-    val since = remember(chapterId) { SystemClock.elapsedRealtime() }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val home = reader.series?.id ?: seriesId
     // A list of one or none, and null as long as nobody has looked.
@@ -196,6 +195,7 @@ private fun OpenReader(
         ) {
             val chapter = reader.current
             val trouble = reader.trouble
+            val opening = reader.nowOpening?.chapter
             if (chapter != null && reader.series != null && trouble == null && from != null) {
                 // Whoever is just touching something on the page that waits doesn't lose it under the finger.
                 var isWaiting by remember(chapter) { mutableStateOf(chapter.isArriving && chapter.pages.isEmpty()) }
@@ -207,15 +207,32 @@ private fun OpenReader(
                         snapshotFlow { chapter.pages.isNotEmpty() }.first { it }
                         if (touchedAt >= 0 && SystemClock.elapsedRealtime() - touchedAt < 2000) isHeld = true else isWaiting = false
                     }
-                    FirstPage(around, chapter, since, onTouch = { touchedAt = SystemClock.elapsedRealtime() }, onRead = if (isHeld) { { isWaiting = false } } else null)
+                    FirstPage(around, chapter, reader.askedAt, onTouch = { touchedAt = SystemClock.elapsedRealtime() }, onRead = if (isHeld) { { isWaiting = false } } else null)
                 } else if (reader.shape == Shape.STRIP) StripReader(around, stage, keys, prefs, pictures)
                 else BookReader(around, stage, keys, prefs, pictures, chapter)
                 if (isWaiting) RoundButton(Icons.back, "Back to the series", Modifier.padding(start = 16.dp, top = upperEdge() + 4.dp), onPicture = true, onClick = onBack)
             }
             if (trouble != null) Box(Modifier.fillMaxSize().night(stage.night, SOME).page().verticalScroll(rememberScrollState()).padding(top = 88.dp, bottom = 32.dp), Alignment.Center) {
-                CantOpen(trouble.first, trouble.second, onAgain = { reader.read(trouble.first.id) }, onBack = onBack)
+                CantOpen(trouble.first, trouble.second, isTrying = opening?.id == trouble.first.id, onAgain = { reader.read(trouble.first.id) }, onBack = onBack)
             }
+            OpeningPage(around, opening.takeIf { chapter == null && trouble == null && reader.series != null && from != null }, stage.night, onBack)
             Controls(graph, reader, stage, prefs, chapter, trouble?.first, onBack)
+        }
+    }
+}
+
+/** In place of the pages, until the file of this [chapter] can be read. It comes with the first word about that, and makes room for the pages as soon as they are there. */
+@Composable
+private fun OpeningPage(around: Around, chapter: Chapter?, night: Night, onBack: () -> Unit) {
+    val word = openingWord(around.reader)
+    val isSlow = chapter != null && word != null
+    var last by remember { mutableStateOf<Pair<Chapter, String>?>(null) }
+    if (chapter != null && word != null && last != chapter to word) last = chapter to word
+    AnimatedVisibility(isSlow, enter = fadeIn(COMES), exit = fadeOut(GOES)) {
+        val (what, words) = last ?: return@AnimatedVisibility
+        Box(Modifier.fillMaxSize().night(night, SOME)) {
+            NotYet(around, what, words)
+            RoundButton(Icons.back, "Back to the series", Modifier.padding(start = 16.dp, top = upperEdge() + 4.dp), onPicture = true, onClick = onBack)
         }
     }
 }
@@ -276,10 +293,10 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
         val below = stage.below ?: return@AnimatedVisibility
         Landing({ landing }, backwards, below.isWide(landing), below.missing(landing), night) { with(below) { small(landing) } }
     }
-    // One thing at a time stands above the bar.
     val back = reader.wayBack
     var words by remember { mutableStateOf("") }
     if (back != null) words = back.words
+    // One of the two at a time stands above the bar.
     val hasBack = hasBar && !isSeeking && back != null
     AnimatedVisibility(hasBack, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, onClick = reader::goBack) }
     val hasRoll = hasBar && !isSeeking && back == null && stage.hasRolled && stage.below?.roll != null
@@ -289,9 +306,18 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
             stage.below?.tryRoll()
         }) { stage.below?.roll?.invoke() }
     }
+    val opening = reader.nowOpening?.chapter?.takeIf { (chapter != null || broken != null) && it.id != broken?.id && (hasBar || it.id != stage.nextInSight) }
+    val word = openingWord(reader)
+    var openingWords by remember { mutableStateOf("") }
+    if (opening != null && word != null) openingWords = "$word ${opening.lowLabel()}"
+    val hasOpening = opening != null && word != null && !isSeeking
+    // Where it was, it also fades away.
+    var over by remember { mutableStateOf(0.dp) }
+    if (hasOpening) over = (if (hasBar) BAR_ROOM else 0.dp) + (if (hasBack || hasRoll) 64.dp else 0.dp)
+    AnimatedVisibility(hasOpening, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { OpeningBar(openingWords, night, over) }
     // A message comes above the bar, and not over it.
     val edge = LocalLowerEdge.current
-    val taken = if (hasBar) lowerBarRoom() + (if (hasRoll || hasBack) 64.dp else 0.dp) else 0.dp
+    val taken = (if (hasBar) lowerBarRoom() else if (hasOpening) lowerEdge() else 0.dp) + (if (hasRoll || hasBack) 64.dp else 0.dp) + (if (hasOpening) 64.dp else 0.dp)
     DisposableEffect(edge, taken) {
         edge.height = taken
         onDispose { edge.height = 0.dp }

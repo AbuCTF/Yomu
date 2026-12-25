@@ -185,7 +185,7 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         when (part) {
             is Part.OfPage -> PagePanel(around, stage, part.page, pictures)
             is Part.Divider -> ChapterDivider(reader.rows.firstOrNull { it.chapter.id == part.next.chapter.id }?.chapter ?: part.next.chapter, stage.night)
-            is Part.End -> EndPanel(around, part.chapter, stage.night, isPulledFar = state.isPulledFar, mayPull = !prefs.flow, isAlone = false) { goOnFrom(part.chapter) }
+            is Part.End -> EndPanel(around, stage, part.chapter, stage.night, isPulledFar = state.isPulledFar, mayPull = !prefs.flow, isAlone = false) { goOnFrom(part.chapter) }
             is Part.Arriving -> ArrivingPanel(around, part.chapter, stage.night, state.awaited)
         }
     }

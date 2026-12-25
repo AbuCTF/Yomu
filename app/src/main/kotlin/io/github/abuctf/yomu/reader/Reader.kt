@@ -3,6 +3,7 @@ package io.github.abuctf.yomu.reader
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
@@ -78,6 +80,20 @@ class Reader(
 
     /** The chapter that someone asked for and that isn't there yet. */
     @Volatile private var askedFor: Long? = null
+
+    /** The one that [prepareNext] is opening right now. */
+    private var preparing: Long? = null
+
+    /** Somebody waits for this [chapter], and has asked for it at [since]. */
+    class Opening(val chapter: Chapter, val since: Long)
+
+    /** What was asked for, until it is on the screen or can't be opened. With one of somebody's own files that can take a minute. */
+    var nowOpening by mutableStateOf<Opening?>(null)
+        private set
+
+    /** When somebody asked for the chapter on the screen. */
+    var askedAt by mutableLongStateOf(0L)
+        private set
     private var last: Saved? = null
 
     /** The downloader has heard of this reader, see [hold]. */
@@ -147,50 +163,80 @@ class Reader(
     fun read(chapterId: Long, comesBack: Boolean = false, at: Place? = null) {
         // Tapped once more, because it takes a while. Starting over would only make it longer.
         if (opening?.isActive == true && askedFor == chapterId) return
-        opening?.cancel()
+        // The same goes for one that is being opened ahead.
+        val early = opening?.takeIf { it.isActive && preparing == chapterId }
+        if (early == null) opening?.cancel()
+        preparing = null
         askedFor = chapterId
+        val since = clock()
         opening = scope.launch {
-            library.chapterNow(chapterId)?.let { hold(it) }
-            // It could still go until now. So only this says if it is here.
-            val chapter = library.chapterNow(chapterId)
-            if (chapter == null) {
-                isLost = current == null
-                return@launch
-            }
-            save()
-            // Somebody may have removed it after it was opened ahead. Then it has to come once more.
-            val prepared = ahead?.takeIf { it.chapter.id == chapterId && chapter.state != State.AWAY }
-            val loaded = prepared ?: load(chapter) { trouble = chapter to it }?.also(::soften) ?: return@launch
+            val now = library.chapterNow(chapterId)?.let { Opening(it, since) }
+            nowOpening = now
             try {
-                // By its own row, because it may have been moved since someone tapped it.
-                val now = library.chapterNow(chapterId) ?: chapter
-                val series = library.seriesNow(now.seriesId)
-                if (series == null) {
-                    trouble = chapter to OpenTrouble.GONE
-                    return@launch
+                if (now != null) hold(now.chapter)
+                // At once, because whoever waits can still move in this one, and then it would look as if they had only landed at its end.
+                if (now != null) save()
+                try {
+                    early?.join()
+                } finally {
+                    // Whoever has gone on to another one doesn't need it anymore.
+                    early?.cancel()
                 }
-                val progress = library.progress(series, now)
-                val place = at ?: if (progress == null || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
-                withTimeoutOrNull(250) { getReady?.invoke(loaded, place) }
-                this@Reader.series = series
-                follow(series.id)
-                if (openSince == 0L) openSince = clock()
-                // Before anything in here was read there is nothing else to continue with.
-                if (!isContinued && library.shelf.first().none { it.series.openedAt > 0 }) goOnWith(series)
-                val old = open + listOfNotNull(ahead?.takeIf { it !== loaded })
-                last = null
-                landing = null
-                ahead = null
-                trouble = null
-                open = listOf(loaded)
-                current = loaded
-                order = Order(order.count + 1, loaded, place)
-                old.forEach(::close)
-                begins(loaded, series, isOpen = chapter.state == State.AWAY)
+                bring(chapterId, since, comesBack, at)
             } finally {
-                // Another chapter was asked for before this one was there.
-                if (loaded !in open && loaded !== ahead) close(loaded)
+                // A file that is being fetched can't be stopped, so one that was given up ends late, and then somebody waits for another one.
+                if (nowOpening === now) nowOpening = null
             }
+        }
+    }
+
+    /** Opens what was asked for at [since], unless that was done ahead, and puts it on the screen. */
+    private suspend fun bring(chapterId: Long, since: Long, comesBack: Boolean, at: Place?) {
+        // It could still go until now. So only this says if it is here.
+        val chapter = library.chapterNow(chapterId)
+        if (chapter == null) {
+            isLost = current == null
+            return
+        }
+        save()
+        // It may stand below this one already. Somebody may have removed it after it was opened ahead, and then it has to come once more.
+        val prepared = (listOfNotNull(ahead) + open.filter { it !== current }).firstOrNull { it.chapter.id == chapterId }?.takeIf { chapter.state != State.AWAY }
+        val loaded = prepared ?: load(chapter) { why ->
+            // The same page stays there. A file that is gone fails at once, and nobody would see that Yomu has tried again.
+            if (trouble?.first?.id == chapterId) delay(since + ONE_TRY - clock())
+            trouble = chapter to why
+        }?.also(::soften) ?: return
+        try {
+            // By its own row, because it may have been moved since someone tapped it.
+            val now = library.chapterNow(chapterId) ?: chapter
+            val series = library.seriesNow(now.seriesId)
+            if (series == null) {
+                trouble = chapter to OpenTrouble.GONE
+                return
+            }
+            val progress = library.progress(series, now)
+            val place = at ?: if (progress == null || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
+            withTimeoutOrNull(250) { getReady?.invoke(loaded, place) }
+            this.series = series
+            follow(series.id)
+            if (openSince == 0L) openSince = clock()
+            // Before anything in here was read there is nothing else to continue with.
+            if (!isContinued && library.shelf.first().none { it.series.openedAt > 0 }) goOnWith(series)
+            val old = (open + listOfNotNull(ahead)).filter { it !== loaded }
+            last = null
+            landing = null
+            ahead = null
+            trouble = null
+            nowOpening = null
+            askedAt = since
+            open = listOf(loaded)
+            current = loaded
+            order = Order(order.count + 1, loaded, place)
+            old.forEach(::close)
+            begins(loaded, series, isOpen = chapter.state == State.AWAY)
+        } finally {
+            // Another chapter was asked for before this one was there.
+            if (loaded !in open && loaded !== ahead) close(loaded)
         }
     }
 
@@ -263,7 +309,7 @@ class Reader(
     }
 
     /** Null if it can't be opened, and [onTrouble] hears why. */
-    private suspend fun load(chapter: Chapter, onTrouble: (OpenTrouble) -> Unit): LoadedChapter? {
+    private suspend fun load(chapter: Chapter, onTrouble: suspend (OpenTrouble) -> Unit): LoadedChapter? {
         if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return try {
             loadArriving(chapter)
         } catch (_: IOException) {
@@ -314,6 +360,7 @@ class Reader(
         // The panel at the end of this one says how far the next one is, if it is still on its way.
         if (ahead != null || opening?.isActive == true || after.isArriving || next.id == notAhead || next.state == State.GONE || next.state == State.BROKEN || next.state == State.AWAY) return
         askedFor = null
+        preparing = next.id
         opening = scope.launch {
             val loaded = load(next) { notAhead = next.id } ?: return@launch
             // Somebody may have gone on to another one while this one was opened.
@@ -331,6 +378,8 @@ class Reader(
 
     /** Puts the chapter that is [ahead] below the open one. Null if there is none, or if somebody has removed it since. Then [read] gets it once more. */
     fun goOn(): LoadedChapter? {
+        // Somebody waits for it already, and [read] puts it on the screen.
+        if (opening?.isActive == true && askedFor == ahead?.chapter?.id) return null
         val next = ahead?.takeIf { one -> rows.none { it.chapter.id == one.chapter.id && it.chapter.state == State.AWAY } } ?: return null
         ahead = null
         open = open + next
@@ -505,6 +554,9 @@ class Reader(
 
         /** The same for a chapter of only a few pages, for each of them. */
         const val LOOKING_AT_ONE = 2_000L
+
+        /** So long a second try to open a chapter lasts at least. */
+        const val ONE_TRY = 600L
 
         /** So many screens or pages after a jump, somebody has begun to read there. */
         const val READ_AFTER = 3

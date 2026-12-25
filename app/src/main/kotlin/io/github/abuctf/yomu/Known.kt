@@ -4,6 +4,7 @@ import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.DownloadDao
 import io.github.abuctf.yomu.data.Library
 import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.SeriesRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,9 @@ class Known(own: Library, downloads: DownloadDao, shelf: () -> Shelf, isSeen: St
     /** The same without the chapters. */
     val comics: StateFlow<List<SeriesRow>?> = library.map { it?.first }.stateIn(scope, whileSeen, null)
     val origins: StateFlow<List<Origin>?> = downloads.originsFlow().known()
+
+    /** The folders that Yomu may not look into anymore. */
+    val lost: StateFlow<List<Root>?> = own.lost.known()
 
     /** The comics that Yomu knows from the start. */
     val free: StateFlow<List<ShelfItem>?> = flow { emitAll(shelf().items) }.flowOn(Dispatchers.IO).known()

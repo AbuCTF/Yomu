@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -50,7 +52,6 @@ import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
-import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.next
@@ -139,6 +140,13 @@ internal class Seed(val row: SeriesRow, val next: ChapterRow?, val origin: Origi
     }
 }
 
+/** A list from the last visit, with what the library knows by now. Whatever was read since then is marked, if it is clear which chapters that must be. */
+internal fun List<ChapterRow>.asOf(seed: Seed): List<ChapterRow> {
+    val at = if (seed.next == null) size else indexOfFirst { it.chapter.id == seed.next.chapter.id }
+    val some = take(at.coerceAtLeast(0)).count { !it.isRead }
+    return if (some == 0 || count { it.isRead } + some != seed.row.read) this else mapIndexed { i, row -> if (i < at) row.copy(finished = true) else row }
+}
+
 /** The chapters before the first one that somebody has read, if none of them was ever opened and they are more than a slip. They were read somewhere else, most likely. */
 internal fun List<ChapterRow>.readElsewhere(): List<ChapterRow>? = indexOfFirst { it.isRead }.takeIf { it >= 3 }?.let(::take)?.takeIf { some -> some.none { it.isStarted } }
 
@@ -158,8 +166,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         onGone()
     }
     // Who comes back from a chapter finds the list where it was. So it begins with what it was then, until the library has said what is so now.
+    // At the top it can begin without its list, and does that if the chapter to go on with has only come since then.
+    val wasAtTop = remember(place) { place.isAtTop }
+    val before = remember(id) { sheet.loaded?.takeIf { !wasAtTop || seed?.next == null || it.rows.any { row -> row.chapter.id == seed.next.chapter.id } } }
     var isNew by remember(id) { mutableStateOf(false) }
-    val loaded by produceState(sheet.loaded, id) {
+    val loaded by produceState(before, id) {
         library.chapters(id).map(::Loaded).flowOn(Dispatchers.Default).collect {
             value = it
             sheet.loaded = it
@@ -178,13 +189,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     // Only the comics that Yomu knows from the start have a few words about them, and a picture that somebody has chosen.
     val known = freeComics(graph)?.firstOrNull { it.key.source == from?.origin?.source && it.key.series == from?.origin?.series }
     LitBy(known?.let { shelfLight(graph, it) } ?: now?.light)
-    val wasAtTop = remember(place) { place.isAtTop }
     if (now == null || from == null || loaded == null && (seed == null || !wasAtTop)) return Box(Modifier.fillMaxSize().page())
     val early = seed?.takeIf { loaded == null }
     // Nothing of the downloader is made for a series that only has files.
     val status = if (origin != null) graph.downloads.calmStatus.collectAsStateWithLifecycle().value?.all ?: remember { graph.downloads.status.value } else emptyMap()
     val leaving = if (origin != null) graph.downloads.leaving.collectAsStateWithLifecycle().value else emptySet()
-    val rows = remember(loaded, leaving) { loaded?.rows.orEmpty().map { if (it.chapter.id in leaving) it.copy(chapter = it.chapter.copy(state = State.AWAY)) else it } }
+    val rows = remember(loaded, leaving) { loaded?.rows.orEmpty().map { if (it.chapter.id in leaving) it.copy(chapter = it.chapter.copy(state = State.AWAY)) else it }.let { if (isNew || seed == null) it else it.asOf(seed) } }
     fun statusIn(all: Map<ChapterKey, Status>, row: ChapterRow): Status? = if (row.chapter.state != State.AWAY) null else loaded?.keys?.get(row.chapter.id)?.let(all::get)?.takeIf { it.state == yomu.engine.State.WANTED }
     fun statusOf(row: ChapterRow): Status? = statusIn(status, row)
     val isLocal = origin?.let { graph.downloads.sources[it.source]?.limits?.local } == true
@@ -194,11 +204,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     /** Loose ones. They say nothing about what should happen with the others. */
     fun getSome(some: List<ChapterRow>) = begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice) { graph.downloads.begin(id, it.picked, null) }
     val start = { wish: Wish -> begin(graph, wish, isLocal, onNotice) { graph.downloads.begin(id, it.picked, it.choice, it.onMobile) } }
-    val next = if (early != null) early.next else rows.next()
+    // The library knows it already, whatever the list was the last time. Unless the comic has only just come into it, and what is next in it hasn't yet.
+    val next = if (seed != null && !isNew && (seed.next != null || loaded == null || seed.row.read >= seed.row.total)) seed.next else rows.next()
     // What is above the next one when the page is opened is folded away. It stays that way, so nothing moves while somebody reads on.
     val folded = rememberSaveable(id) { intArrayOf(-1) }
     if (folded[0] < 0 && isNew) folded[0] = rows.indexOf(next).coerceAtLeast(0)
-    val at = if (folded[0] < 0) rows.indexOf(next).coerceAtLeast(0) else folded[0]
+    val at = if (folded[0] < 0) rows.indexOfFirst { it.chapter.id == next?.chapter?.id }.coerceAtLeast(0) else folded[0]
     val scope = rememberCoroutineScope()
     val usual = remember(rows) { Usual.of(rows) }
     val some = remember(rows, picked, status) { picked?.let { Handful(rows, it, usual) { row -> statusOf(row) != null } } }
@@ -313,10 +324,13 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     }
 
     // Android has taken the folder away. If the next chapter is in it, there is nothing to read before it was picked again.
-    val gone = rows.count { it.chapter.kind != Kind.DOWNLOAD && it.chapter.state == State.GONE }
-    val isLooking = library.looking.collectAsStateWithLifecycle().value != null
-    val lost = produceState<Root?>(null, id, gone, isLooking) { value = if (gone == 0) null else library.lostFolder(id) }.value
-    val isLost = lost != null && next?.chapter?.state == State.GONE
+    val folders by graph.known.lost.collectAsStateWithLifecycle()
+    val lost = remember(rows, next, folders) {
+        val gone = (rows + listOfNotNull(next)).map { it.chapter }.filter { it.kind != Kind.DOWNLOAD && it.state == State.GONE }
+        folders?.firstOrNull { root -> gone.any { it.place.startsWith(root.uri + "/document/") } }
+    }
+    val isGone = next?.chapter?.state == State.GONE
+    val isLost = lost != null && isGone
 
     ComicPage(
         art, about, rows, place, read = at, prefs.newestFirst, onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
@@ -348,6 +362,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         isStarted = early?.isStarted ?: (at > 0 || rows.any { it.isRead || it.isStarted }),
         buttons = {
             if (isLost) PickAgain(graph, lost, onNotice)
+            // Nobody knows yet whether there is anything to read.
+            else if (isGone && folders == null) Spacer(Modifier.height(56.dp))
             else if (next != null) ComicButtons(
                 nextStep(next.chapter, next.isStarted, statusOf(next), isOffline && !isLocal), onDownload = getMore,
                 onDo = { does ->

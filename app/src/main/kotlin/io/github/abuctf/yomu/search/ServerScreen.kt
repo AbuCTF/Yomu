@@ -112,13 +112,20 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
     // The cursor goes to where something has to change.
     LaunchedEffect(trouble) { trouble?.let { runCatching { fields.getValue(it.at).requestFocus() } } }
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
+    // Only once. After that it is what somebody has typed, also when Android has closed the app meanwhile.
+    var isFilled by rememberSaveable { mutableStateOf(false) }
+    // If the address that was typed couldn't be kept, the field is empty. The old one isn't where they want to go.
+    var isNewAddress by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(id) {
         val server = sources.servers.first().firstOrNull { it.id == id } ?: return@LaunchedEffect
         before = server
         kind = server.kind
-        name = server.name
-        way = server.kind.signIns.first()
-        address = sources.addressOf(server).orEmpty()
+        if (!isFilled) {
+            name = server.name
+            way = server.kind.signIns.first()
+        }
+        if (!isNewAddress) address = sources.addressOf(server).orEmpty()
+        isFilled = true
     }
 
     // At home that is usual, and said at the end. Anywhere else it is said at the address, but not while the address is still being typed.
@@ -134,6 +141,18 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
         if (yes) tellAgain?.invoke() else trouble = Trouble(Part.ADDRESS, "Android doesn’t let Yomu reach servers in your home network. Allow “Nearby devices” for Yomu.", Way.SETTINGS)
         tellAgain = null
+    }
+
+    /** What is asked is always what stands in the fields. Who changes something there doesn't want to know any more what comes of the old one. */
+    fun stop() {
+        job?.cancel()
+        asking = null
+    }
+
+    fun changeAddress(to: String) {
+        address = to
+        isNewAddress = true
+        stop()
     }
 
     fun connect() {
@@ -153,7 +172,8 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
             return
         }
         trouble = null
-        asking = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        asking = now
         isFound = false
         job = graph.scope.launch {
             try {
@@ -172,9 +192,9 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                trouble = whyNot(e, kind, way, address, user.isNotBlank(), graph.downloads.connection.value)
+                if (asking == now) trouble = whyNot(e, kind, way, address, user.isNotBlank(), graph.downloads.connection.value)
             } finally {
-                asking = null
+                if (asking == now) asking = null
             }
         }
     }
@@ -184,32 +204,39 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
         TopBar(if (before == null) "Your server" else "Sign in again", onBack)
         Column(Modifier.widthIn(max = 600.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
             if (before == null) Choice(ServerKind.entries.map { Triple(it, if (it == ServerKind.OPDS) "OPDS" else it.label, null) }, kind) {
+                // What is chosen already changes nothing, here and below.
+                if (it == kind) return@Choice
                 kind = it
                 way = it.signIns.first()
                 trouble = null
+                stop()
             }
             if (before == null && id != null) Text("Your waiting chapters come from a server that isn’t connected anymore. Connect it again.")
             Text(kind.about, Type.small, light.soft)
-            Asked(address, { address = it }, "Address", fields.getValue(Part.ADDRESS), Modifier.onFocusChanged { isTyping = it.isFocused }, trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
+            Asked(address, ::changeAddress, "Address", fields.getValue(Part.ADDRESS), Modifier.onFocusChanged { isTyping = it.isFocused }, trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
                 if (chosen == Way.HTTP) {
-                    address = "http://" + address.trim().substringAfter("://")
+                    changeAddress("http://" + address.trim().substringAfter("://"))
                     connect()
                 } else context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
             }, hint = kind.example, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Uri, ImeAction.Next))
             if (isWarned) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$OPEN the sign-in.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                Button("Use https://", kind = ButtonKind.QUIET, height = 48.dp) { address = "https://" + address.trim().substringAfter("://") }
+                Button("Use https://", kind = ButtonKind.QUIET, height = 48.dp) { changeAddress("https://" + address.trim().substringAfter("://")) }
             }
-            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way) { way = it }
+            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way) {
+                if (it == way) return@Choice
+                way = it
+                stop()
+            }
             if (way == SignIn.API_KEY) {
-                Asked(key, { key = it }, "API key", fields.getValue(Part.KEY), trouble = trouble?.takeIf { it.at == Part.KEY }, secret = true, keys = SECRET, onDone = ::connect)
+                Asked(key, { key = it; stop() }, "API key", fields.getValue(Part.KEY), trouble = trouble?.takeIf { it.at == Part.KEY }, secret = true, keys = SECRET, onDone = ::connect)
             } else {
-                Asked(user, { user = it }, if (kind == ServerKind.OPDS) "Name, if it asks for one" else "Name or email", fields.getValue(Part.USER), trouble = trouble?.takeIf { it.at == Part.USER }, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Email, ImeAction.Next))
-                Asked(password, { password = it }, "Password", fields.getValue(Part.PASSWORD), trouble = trouble?.takeIf { it.at == Part.PASSWORD }, secret = true, keys = SECRET, onDone = ::connect)
+                Asked(user, { user = it; stop() }, if (kind == ServerKind.OPDS) "Name, if it asks for one" else "Name or email", fields.getValue(Part.USER), trouble = trouble?.takeIf { it.at == Part.USER }, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Email, ImeAction.Next))
+                Asked(password, { password = it; stop() }, "Password", fields.getValue(Part.PASSWORD), trouble = trouble?.takeIf { it.at == Part.PASSWORD }, secret = true, keys = SECRET, onDone = ::connect)
             }
             Field(name, { name = it }, "What to call it", hint = usualName(address, names), keys = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), onDone = ::connect)
             val since = asking
-            Button(if (since != null) "Stop" else "Connect", Modifier.fillMaxWidth(), kind = if (since != null) ButtonKind.QUIET else ButtonKind.MAIN) { if (since != null) job?.cancel() else connect() }
+            Button(if (since != null) "Stop" else "Connect", Modifier.fillMaxWidth(), kind = if (since != null) ButtonKind.QUIET else ButtonKind.MAIN) { if (since != null) stop() else connect() }
             if (since != null) {
                 val words = if (isFound) "Signing in" else if (waitWords(since) >= Wait.SLOW) "Still looking. A server that sleeps can take half a minute." else "Looking for ${hostOf(address) ?: address.trim()}"
                 Text(words, Type.small, light.soft, Modifier.semantics { liveRegion = LiveRegionMode.Polite })

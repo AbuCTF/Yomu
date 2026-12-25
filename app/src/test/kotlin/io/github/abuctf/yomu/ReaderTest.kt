@@ -8,18 +8,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -55,7 +59,10 @@ class ReaderTest {
     }
 
     @After
-    fun tearDown() = phone.close()
+    fun tearDown() {
+        TestStorage.notYet = null
+        phone.close()
+    }
 
     /** Moves the page by this many pixels and lets go when the finger is still. */
     private fun drag(by: Float) {
@@ -529,6 +536,232 @@ class ReaderTest {
         phone.tap("Read chapter 1")
         phone.shoot("gone")
         assertThat(phone.sees("isn’t there anymore") || phone.sees("gone")).isTrue()
+    }
+
+    /** Until nothing else opens the files, neither for a check nor for a picture. */
+    private fun rest() = kotlinx.coroutines.runBlocking { phone.graph.library.rest() }
+    private fun timesOpened(name: String) = TestStorage.opened.count { name in it }
+
+    @Test
+    fun `a file that takes long to open has its name on the screen meanwhile, and a way back`() {
+        phone.addComics()
+        rest()
+        phone.start()
+        phone.tap(courier, first = true)
+        TestStorage.notYet = "bridge"
+        phone.tap("The bridge is out", first = true)
+        phone.waitFor("Opening")
+        phone.settle()
+        compose.onNodeWithText("Opening").assertIsDisplayed()
+        compose.onNodeWithText("The bridge is out").assertIsDisplayed()
+        phone.shoot("reader-opening")
+        // It says that it is still at it.
+        compose.mainClock.advanceTimeBy(8000)
+        phone.waitFor("Still opening")
+        phone.press("Back to the series")
+        phone.waitFor("on this phone")
+
+        phone.tap("The bridge is out", first = true)
+        phone.waitFor("Opening")
+        TestStorage.notYet = null
+        phone.waitFor(" percent")
+        phone.settle()
+        assertThat(phone.sees("Opening")).isFalse()
+        assertThat(phone.sees("Back to the series")).isFalse()
+    }
+
+    @Test
+    fun `a file that opens at once never says that it is being opened`() {
+        phone.addComics()
+        rest()
+        phone.start()
+        phone.tap(courier, first = true)
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodes(androidx.compose.ui.test.hasText("The bridge is out", substring = true))[0].performClick()
+        repeat(100) {
+            compose.mainClock.advanceTimeByFrame()
+            assertThat(phone.sees("Opening")).isFalse()
+            Thread.sleep(5)
+        }
+        compose.mainClock.autoAdvance = true
+        phone.waitFor(" percent")
+    }
+
+    @Test
+    fun `whoever goes on to a file that takes long to open sees that it is coming, and what was done ahead counts`() {
+        phone.addComics()
+        rest()
+        phone.read(courier, 0, 5, 0.97)
+        phone.start()
+        TestStorage.opened.clear()
+        // The reader opens it ahead, near the end of the one before it.
+        TestStorage.notYet = "bridge"
+        phone.tap("Continue")
+        compose.waitUntil(60_000) { timesOpened("bridge") == 1 }
+        toEnd()
+        assertThat(phone.sees("Opening")).isFalse()
+        phone.tap("Read chapter 2")
+        phone.waitFor("Opening chapter 2")
+        phone.settle()
+        // The button itself says so, and nothing else.
+        compose.onNodeWithText("Opening chapter 2").assertIsDisplayed()
+        assertThat(phone.sees("Read chapter 2")).isFalse()
+        phone.shoot("reader-opening-next")
+        // Below the controls nobody would see it.
+        tapMiddle()
+        phone.settle()
+        compose.onAllNodesWithText("Opening chapter 2").assertCountEquals(2).onLast().assertIsDisplayed()
+        phone.shoot("reader-opening-next-controls")
+        TestStorage.notYet = null
+        phone.waitFor(", chapter 2")
+        phone.settle()
+        assertThat(phone.sees("Opening chapter 2")).isFalse()
+        assertThat(timesOpened("bridge")).isEqualTo(1)
+        phone.leave()
+        assertThat(phone.progress(courier, 0)!!.finished).isTrue()
+    }
+
+    @Test
+    fun `when chapters flow, one that somebody goes on to before it is open begins at its beginning, and isn't opened twice`() {
+        phone.graph.settings.change { it.copy(flow = true) }
+        phone.addComics()
+        rest()
+        phone.read(courier, 0, 5, 0.97)
+        phone.start()
+        TestStorage.opened.clear()
+        TestStorage.notYet = "bridge"
+        phone.tap("Continue")
+        compose.waitUntil(60_000) { timesOpened("bridge") == 1 }
+        tapMiddle()
+        phone.press("Next chapter")
+        phone.waitFor("Opening chapter 2")
+        TestStorage.notYet = null
+        phone.waitFor(", chapter 2")
+        phone.settle(12)
+        assertThat(timesOpened("bridge")).isEqualTo(1)
+        phone.leave()
+        phone.progress(courier, 1).let { assertThat((it?.page ?: 0) to (it?.inPage ?: 0.0)).isEqualTo(0 to 0.0) }
+    }
+
+    @Test
+    fun `when chapters flow, one that is open below isn't opened a second time`() {
+        phone.graph.settings.change { it.copy(flow = true) }
+        phone.addComics()
+        rest()
+        phone.read(courier, 0, 5, 0.97)
+        phone.start()
+        TestStorage.opened.clear()
+        phone.tap("Continue")
+        phone.waitFor(" percent")
+        compose.waitUntil(60_000) { timesOpened("bridge") == 1 }
+        phone.settle(20)
+        tapMiddle()
+        phone.press("Next chapter")
+        phone.waitFor(", chapter 2")
+        phone.settle(12)
+        assertThat(timesOpened("bridge")).isEqualTo(1)
+        phone.leave()
+        phone.progress(courier, 1).let { assertThat((it?.page ?: 0) to (it?.inPage ?: 0.0)).isEqualTo(0 to 0.0) }
+    }
+
+    @Test
+    fun `a chapter whose end was seen is read, also if somebody moves in it while the next one opens`() {
+        phone.addComics()
+        rest()
+        phone.read(courier, 0, 2, 0.4)
+        phone.start()
+        TestStorage.notYet = "bridge"
+        phone.tap("Continue")
+        phone.waitFor(" percent")
+        tapMiddle()
+        phone.settle()
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        phone.waitFor("Back to")
+        tapMiddleAway()
+        phone.key(KeyEvent.KEYCODE_SPACE)
+        // Until the place at the end is written down.
+        compose.mainClock.advanceTimeBy(1500)
+        phone.tap("Read chapter 2")
+        phone.waitFor("Opening chapter 2")
+        repeat(2) { compose.onRoot().performTouchInput { swipe(Offset(width / 2f, height * 0.3f), Offset(width / 2f, height * 0.8f), 400) } }
+        phone.settle()
+        TestStorage.notYet = null
+        phone.waitFor(", chapter 2")
+        phone.leave()
+        assertThat(phone.progress(courier, 0)!!.finished).isTrue()
+    }
+
+    @Test
+    fun `in the middle of a chapter it is said too that another one is being opened, and nobody has to wait for that`() {
+        phone.addComics()
+        rest()
+        phone.read(courier, 0, 2, 0.4)
+        phone.start()
+        TestStorage.notYet = "bridge"
+        phone.tap("Continue")
+        phone.waitFor(" percent")
+        tapMiddle()
+        phone.press("Chapters")
+        phone.tap("The bridge is out", first = true)
+        phone.waitFor("Opening chapter 2")
+        phone.settle()
+        compose.onNodeWithText("Opening chapter 2").assertIsDisplayed()
+        phone.shoot("reader-opening-other")
+        phone.film("reader-opening-other-controls") {
+            compose.onRoot().performTouchInput {
+                down(center)
+                up()
+            }
+        }
+        compose.onNodeWithText("Opening chapter 2").assertIsDisplayed()
+        phone.press("Chapters")
+        phone.tap("The wrong address", first = true)
+        phone.waitFor("The wrong address, chapter 3")
+        phone.settle()
+        assertThat(phone.sees("Opening")).isFalse()
+        TestStorage.notYet = null
+        phone.settle(12)
+        assertThat(phone.sees("The wrong address, chapter 3")).isTrue()
+    }
+
+    @Test
+    fun `Try again says that it is trying, also if that fails at once`() {
+        phone.addComics()
+        rest()
+        val file = File(phone.card, courier).listFiles()!!.first { "bridge" in it.name }
+        val aside = file.readBytes()
+        file.delete()
+        phone.start()
+        phone.tap(courier, first = true)
+        phone.tap("The bridge is out", first = true)
+        phone.waitFor("Chapter 2 isn’t there anymore")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Try again").performClick()
+        compose.waitUntil(60_000) {
+            compose.mainClock.advanceTimeByFrame()
+            phone.sees("Trying again")
+        }
+        // By now it is known that the file still isn't there. But somebody has to be able to read it.
+        repeat(20) {
+            Thread.sleep(15)
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.onNodeWithText("Trying again").assertIsDisplayed()
+        compose.mainClock.autoAdvance = true
+        phone.waitFor("Try again")
+        assertThat(phone.sees("Chapter 2 isn’t there anymore")).isTrue()
+
+        // It is there again, but it takes its time.
+        file.writeBytes(aside)
+        TestStorage.notYet = "bridge"
+        phone.tap("Try again")
+        phone.settle(12)
+        compose.onNodeWithText("Trying again").assertIsDisplayed()
+        phone.shoot("reader-trying-again")
+        assertThat(phone.sees("Opening")).isFalse()
+        TestStorage.notYet = null
+        phone.waitFor(" percent")
+        assertThat(phone.sees("Trying again")).isFalse()
     }
 
     @Test

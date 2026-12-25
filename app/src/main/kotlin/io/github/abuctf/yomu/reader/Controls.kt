@@ -1,5 +1,7 @@
 package io.github.abuctf.yomu.reader
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,17 +48,24 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,6 +88,7 @@ import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Slider
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.Toast
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
@@ -90,6 +100,9 @@ import yomu.comic.Shape
 /** The bars get no wider than that, so that a thumb still reaches everything on a tablet. */
 private val WIDEST = 520.dp
 private val HIGH = 60.dp
+
+/** The lower bar, and what is left free above it. */
+internal val BAR_ROOM = HIGH + 8.dp
 
 /** From the edge of a bar to where the slider begins: a button and a little more. */
 private val BESIDE = 54.dp
@@ -184,7 +197,7 @@ private fun Beside(icon: ImageVector, description: String, onClick: (() -> Unit)
 
 /** What stands right above the lower bar, one thing at a time. */
 @Composable
-private fun Modifier.aboveBar(): Modifier = padding(bottom = lowerEdge() + HIGH + 8.dp)
+private fun Modifier.aboveBar(): Modifier = padding(bottom = lowerEdge() + BAR_ROOM)
 
 /** Leads to the place from before a jump, as long as nobody has begun to read where they landed. */
 @Composable
@@ -193,6 +206,22 @@ internal fun BackButton(words: String, night: Night, modifier: Modifier = Modifi
         // The page is behind it, and a quiet button lets it through.
         Button("Back to $words", Modifier.clip(Shapes.round).night(night, SOME).background(light.page), kind = ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
     }
+}
+
+/** Another chapter is being opened, and the pages stay until it is there. It looks like every other message, only that at night it is as dark as [night] says. It stands [over] what is at the lower edge, and makes room when more comes there. */
+@Composable
+internal fun OpeningBar(words: String, night: Night, over: Dp, modifier: Modifier = Modifier) {
+    val dark = Modifier.drawWithCache {
+        // Without its shadow, or it would be darker around the corners.
+        val round = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(28.dp.toPx()))) }
+        onDrawWithContent {
+            drawContent()
+            clipPath(round) { night(night, SOME) }
+        }
+    }
+    val above by animateDpAsState(over, spring(0.9f, 700f), label = "above")
+    // As room below it, because what lies outside of its own place is cut off while it fades.
+    Toast(words, emptyList(), modifier.padding(bottom = (lowerEdge() + above).coerceAtLeast(0.dp)).besideNotch().padding(horizontal = 16.dp).then(dark).semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 /** For a strip that has just moved by itself: it goes on, and slower or faster if somebody wants that. [speed] is one of [ROLL_SPEEDS]. */

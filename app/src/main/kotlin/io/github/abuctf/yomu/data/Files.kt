@@ -413,15 +413,15 @@ class ComicFiles(private val context: Context) {
 
     class Copied(val place: Uri, val name: String, val isNew: Boolean)
 
-    /** Whether the file at [place] is this one, byte for byte. */
-    fun isSame(place: String, copy: Copied): Boolean = try {
-        stream(Uri.parse(place)).use { a -> stream(copy.place).use { b -> hasSameBytes(a, b) } }
+    /** Whether the file at [place] is the one that Yomu has made a [copy] of, byte for byte. */
+    fun isSame(place: String, copy: String): Boolean = try {
+        stream(Uri.parse(place)).use { a -> stream(Uri.parse(copy)).use { b -> hasSameBytes(a, b) } }
     } catch (_: IOException) {
         false
     }
 
-    fun drop(copy: Copied) {
-        File(copy.place.path.orEmpty()).delete()
+    fun drop(copy: String) {
+        File(Uri.parse(copy).path.orEmpty()).delete()
     }
 
     private fun File.hasSameBytesAs(other: File): Boolean =

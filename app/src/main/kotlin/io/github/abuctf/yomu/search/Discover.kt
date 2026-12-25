@@ -134,6 +134,7 @@ import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -441,7 +442,14 @@ private fun Modifier.seam(swipe: PagerState): Modifier {
 private val ALONE = listOf(136, 112, 96, 84, 72, 64, 56, 46, 36, 30)
 
 /** Somebody has tapped on the button of [comic], at [since]. */
-private class Opening(val comic: SeriesKey, val since: Long = SystemClock.elapsedRealtime())
+private class Opening(val comic: SeriesKey, val does: Does, val since: Long = SystemClock.elapsedRealtime()) {
+    var job: Job? = null
+
+    /** Nothing opens any more for somebody who has gone on to something else. What only has to come still does. */
+    fun callOff() {
+        if (does != Does.GET) job?.cancel()
+    }
+}
 
 /** What to do with the comic in front: read it at once, or choose what of it should be on this phone. */
 @Composable
@@ -467,14 +475,14 @@ private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (
     }
 
     var opening by remember { mutableStateOf<Opening?>(null) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    // Nothing opens any more for somebody who has gone on to something else.
-    DisposableEffect(Unit) { onDispose { job?.cancel() } }
+    DisposableEffect(item.key, LocalInFront.current) { onDispose { opening?.callOff() } }
+    // What was tapped last counts, here and below.
     fun open(does: Does) {
-        job?.cancel()
-        val now = Opening(item.key)
+        opening?.callOff()
+        graph.finder.drop()
+        val now = Opening(item.key, does)
         opening = now
-        job = graph.scope.launch {
+        now.job = graph.scope.launch {
             try {
                 if (does == Does.GET) later(graph, item, onNotice) else nextOf(graph, item)?.let { (series, chapter) -> withContext(Dispatchers.Main) { onRead(series, chapter) } }
             } catch (e: SourceException) {
@@ -497,9 +505,12 @@ private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (
         }
         val isStop = wait == Wait.LONG
         Button(words, Modifier.weight(1f), Icons.play.takeIf { step.does == Does.READ && !isStop }, if (step.does == Does.WAIT || isStop) ButtonKind.QUIET else ButtonKind.MAIN) {
-            if (isStop) job?.cancel() else if (wait == null) { if (step.does == Does.WAIT) onOpen(item.key) else open(step.does) }
+            if (isStop) opening?.job?.cancel() else if (wait == null) { if (step.does == Does.WAIT) onOpen(item.key) else open(step.does) }
         }
-        RoundButton(Icons.download, "Download ${item.title}", size = 56.dp) { graph.finder.choose(item.series.card, listOf(item.series.card)) }
+        RoundButton(Icons.download, "Download ${item.title}", size = 56.dp) {
+            opening?.callOff()
+            graph.finder.choose(item.series.card, listOf(item.series.card))
+        }
     }
 }
 
@@ -522,7 +533,8 @@ private suspend fun nextOf(graph: Graph, item: ShelfItem): Pair<Long, Long>? {
         return mine to next.chapter.id
     }
     val offer = downloads.look(item.series.card)
-    val begun = downloads.begin(offer, setOf(offer.list.chapters.first().key), null)
+    // Once it is written down, all of it is, or the comic would be in the library with nothing on its way. Only the reader doesn't open any more.
+    val begun = withContext(NonCancellable) { downloads.begin(offer, setOf(offer.list.chapters.first().key), null) }
     // Not from what has begun. That leaves out what is here already.
     return graph.library.chaptersNow(begun.series).firstOrNull()?.let { begun.series to it.id }
 }

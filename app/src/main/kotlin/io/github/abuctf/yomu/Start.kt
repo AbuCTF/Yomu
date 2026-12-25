@@ -55,7 +55,7 @@ private suspend fun Graph.loadTop() {
     }
     val series = goOnWith(shelf, nexts)?.takeIf { it.mayCrop }?.series ?: return
     val covers = library.covers
-    listOf(covers.place(series.id) to covers.places.value, covers.scene(series.id) to series.scene, covers.cover(series.id) to series.cover).firstOrNull { (file, _) -> file.exists() }?.let { (file, version) -> covers.load(file, version) }
+    listOf(covers.place(series.id) to (covers.places.value[series.id] ?: 0), covers.scene(series.id) to series.scene, covers.cover(series.id) to series.cover).firstOrNull { (file, _) -> file.exists() }?.let { (file, version) -> covers.load(file, version) }
 }
 
 /** Nearly always it is gone before anybody can see it. An update can have a lot to do with a large library. */
