@@ -113,6 +113,8 @@ data class Packed(
     /** Checksum over all pieces of this file, and of the one before it that was damaged. */
     val sum: String? = null,
     val before: String? = null,
+    /** It was too long to come in one go, and is at least this long. Kept when [size] is forgotten, or it would be tried on mobile data every day. */
+    val atLeast: Long = 0,
 ) {
     val whole get() = changes >= 2
 }

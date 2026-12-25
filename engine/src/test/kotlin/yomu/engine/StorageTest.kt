@@ -276,4 +276,131 @@ class StorageTest {
         }
         assertTrue(used <= 250_000, "$used bytes of mobile data in ${r.now / HOUR} hours, with a limit of 200000 a day; counted: ${r.ledger.all()["n/mobile"]}")
     }
+
+    @Test fun `opening a chapter while the disk cannot be read for some seconds does not cost its pages`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 40, size = 1000); r.bytesPerSecond = 1000; var e = r.engine(); val h = host(e); e.add(listOf(c)); r.until { e.chapters.value[c.key]!!.done >= 30 }; val n = r.fetched.size
+        s.world.dead = true; h.cancelAndJoin(); s.world.crash(Loss.KILL); val from = r.now
+        s.disk.before = { op, p -> if (op == "read" && p.endsWith(".png") && r.now < from + 10 * SECOND) throw IOException("Too many open files") }
+        e = r.engine(); host(e); e.open(c); r.until { r.wrong(e, c) == null }
+        assertTrue(r.fetched.size <= n + 11, "$n pages fetched before the restart, ${r.fetched.size - n} after it, for a chapter of 40")
+    }
+    @Test fun `a chapter that was moved but not recorded is not fetched again when the disk cannot be read for some seconds`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 40); var e = r.engine(); val h = host(e); s.disk.before = { op, p -> if (op == "syncDir" && p == "library") s.world.dead = true }
+        e.add(listOf(c)); r.until { s.world.dead }; h.cancelAndJoin(); s.world.crash(Loss.KILL); val from = r.now; val n = r.fetched.size
+        s.disk.before = { op, p -> if (op == "read" && p.endsWith(".png") && r.now < from + 10 * SECOND) throw IOException("Too many open files") }
+        e = r.engine(); host(e); e.start(); delay(DAY); assertNull(r.wrong(e, c)); assertEquals(n, r.fetched.size, "pages fetched")
+    }
+    @Test fun `a disk that cannot be read for ninety seconds does not cost a file that came in one go`() = rig(rules = Rules(piece = 1000)) { s ->
+        val r = s.r; val shelf = r.shelf("shelf"); shelf.ranges = false; val c = shelf.chapter("1", 20, size = 3000); val e = r.engine(); host(e); var from = -1L
+        s.disk.before = { op, p -> if (op.startsWith("read") && p.endsWith("chapter.zip") && (op == "read" || from >= 0)) { if (from < 0) from = r.now; if (r.now < from + 90 * SECOND) throw IOException("Too many open files") } }
+        e.add(listOf(c)); r.until { r.wrong(e, c) == null }; assertEquals(1, r.fetched.size, "times the whole file was fetched")
+    }
+    @Test fun `one failed read after a kill does not cost a file that came in one go`() = rig(rules = Rules(piece = 1000)) { s ->
+        val r = s.r; val shelf = r.shelf("shelf"); shelf.ranges = false; val c = shelf.chapter("1", 20, size = 3000); var e = r.engine(); val h = host(e); var once = true
+        s.disk.before = { op, p -> if (op == "read" && p.endsWith("chapter.zip")) s.world.dead = true }
+        e.add(listOf(c)); r.until { s.world.dead }; h.cancelAndJoin(); s.world.crash(Loss.KILL); s.disk.before = { op, p -> if (once && op == "readAt" && p.endsWith("chapter.zip")) { once = false; throw IOException("EIO") } }
+        e = r.engine(); host(e); r.until { r.wrong(e, c) == null }; assertEquals(1, r.fetched.size, "times the whole file was fetched")
+    }
+    @Test fun `a chapter whose files were removed during a repair is not fetched again`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 20); var e = r.engine(); val h = host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; r.line = { if (it.page == 7) Reply.No(500) else null }; val n = r.fetched.size
+        for (i in listOf(2, 7)) s.world.file(e.pages(c.key)[i].path!!)!!.data = ByteArray(9); e.verify(listOf(c.key)); delay(30 * SECOND)
+        s.world.dead = true; h.cancelAndJoin(); s.world.crash(Loss.KILL); s.world.dir("library")!!.kids.remove(c.key.id); r.line = { null }; e = r.engine(); host(e); delay(DAY)
+        assertEquals(State.MISSING, e.chapters.value[c.key]!!.state, "${r.fetched.size - n} pages fetched")
+    }
+    @Test fun `one failed read does not cost a good page that the source has lost`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 10); val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }
+        val good = r.source.chapters["1"]!![5].bytes; r.source.chapters["1"]!!.add(FakePage("credits", Pictures.png(77))) // the source adds a page at the end, and loses another
+        r.line = { if (it.page == 5) Reply.No(404) else null }
+        s.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(9); e.verify(listOf(c.key)); val old = e.pages(c.key)[5].path!!; var once = true
+        s.disk.before = { op, p -> if (once && op == "read" && p == old) { once = false; throw IOException("Too many open files") } }
+        r.until { e.chapters.value[c.key]!!.toFix == 0 && e.pages(c.key).size == 11 }; assertTrue(!once)
+        assertTrue(e.pages(c.key)[5].path?.let { s.world.disk.read(it) }.contentEquals(good), "page 5 was good before the repair of page 2, and is now ${e.pages(c.key)[5]}; files: ${s.world.disk.list("library/${c.key.id}")}")
+    }
+    @Test fun `a disk that cannot be read for some seconds does not cost a good credits page that the source has lost`() = rig { s ->
+        val r = s.r; val credits = Pictures.png(5050, 3000); val all = (1..3).map { r.source.chapter("$it", 5) }; for (l in all) r.source.chapters.getValue(l.chapter)[4].bytes = credits
+        val e = r.engine(); host(e); e.add(all.take(2)); r.until { all.take(2).all { r.wrong(e, it) == null } }
+        r.line = { if (it.page == 4 && r.fetched.count { g -> g.what == "3/4" } > 1) Reply.No(404) else null }
+        var n = 0; val from = r.now; var at = -1L; s.disk.before = { op, p -> if (op == "read" && p == "library/${all[2].key.id}/0005.png" && r.now > from + 30 * MINUTE) { if (at < 0) at = r.now; if (r.now < at + 10 * SECOND) { n++; throw IOException("Too many open files") } } }
+        e.add(all.drop(2)); delay(4 * DAY); assertEquals(listOf(0, 0, 0), all.map { e.chapters.value[it.key]!!.run { flawed + gaps } }, "failed reads: $n, ${e.pages(all[2].key)}")
+    }
+    @Test fun `a page of zeros in the new version does not replace the good one`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 10); val e = r.engine(); r.canShow = { ImageCheck.check(it) is Check.Whole }; host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }
+        val good = r.source.chapters["1"]!![5].bytes; r.source.chapters["1"]!!.add(FakePage("credits", Pictures.png(77)))
+        r.line = { if (it.page == 5) Reply.Body(ByteArray(good.size), sure = true) else null }
+        s.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(9); e.verify(listOf(c.key)); r.until { e.chapters.value[c.key]!!.toFix == 0 && e.pages(c.key).size == 11 }
+        assertTrue(s.world.disk.read(e.pages(c.key)[5].path!!).contentEquals(good), "page 5 was good before the repair of page 2, and is now ${e.pages(c.key)[5]}")
+    }
+    @Test fun `a credits page is not replaced by a page of zeros`() = rig { s ->
+        val r = s.r; val credits = Pictures.png(5050, 3000); val all = (1..3).map { r.source.chapter("$it", 5) }; for (l in all) r.source.chapters.getValue(l.chapter)[4].bytes = credits
+        val e = r.engine(); r.canShow = { ImageCheck.check(it) is Check.Whole }; host(e); e.add(all.take(2)); delay(MINUTE); for (l in all.take(2)) assertNull(r.wrong(e, l))
+        r.line = { if (it.page == 4 && r.fetched.count { g -> g.what == "3/4" } > 1) Reply.Body(ByteArray(3000), sure = true) else null } // the server spoils the file later
+        e.add(all.drop(2)); delay(4 * DAY); for (l in all) assertNull(r.wrong(e, l), "chapter ${l.chapter}: ${e.chapters.value[l.key]}, ${e.pages(l.key)}")
+    }
+    @Test fun `one failed flush at the end does not cost all pages because one of them is damaged`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 40); val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; val n = r.fetched.size
+        val good = r.source.chapters["1"]!![5].bytes; r.source.chapters["1"]!!.add(FakePage("credits", Pictures.png(77)))
+        r.line = { if (it.page == 5) Reply.Body(good.copyOf(500)) else null }
+        s.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(9); var swapped = false; var once = true
+        s.disk.before = { op, p -> if (op == "rename" && p.endsWith("/manifest.json")) swapped = true; if (once && swapped && op == "syncDir" && p.startsWith("library/")) { once = false; throw IOException("EIO") } }
+        e.verify(listOf(c.key)); r.until { !once }; val m = r.fetched.size; r.until { e.chapters.value[c.key]!!.toFix == 0 && e.pages(c.key).size == 41 }; delay(DAY)
+        assertTrue(r.fetched.size - m <= 5, "${m - n} pages fetched for the repair, and ${r.fetched.size - m} again after one failed flush")
+    }
+    @Test fun `one failed flush at the end of a repair of pages does not cost them because one is as damaged as before`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 40); val bytes = r.source.chapters["1"]!![5].bytes; r.source.chapters["1"]!![5].bytes = bytes.copyOf(500)
+        val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; val n = r.fetched.size
+        for (i in 10 until 40) s.world.file(e.pages(c.key)[i].path!!)!!.data = ByteArray(9); var swapped = false; var once = true
+        s.disk.before = { op, p -> if (op == "rename" && p.endsWith("/manifest.json")) swapped = true; if (once && swapped && op == "syncDir" && p.startsWith("library/")) { once = false; throw IOException("EIO") } }
+        e.verify(listOf(c.key)); r.until { !once }; val m = r.fetched.size; r.until { e.chapters.value[c.key]!!.toFix == 0 }; delay(DAY)
+        assertTrue(r.fetched.size - m <= 5, "${m - n} pages fetched for the repair, and ${r.fetched.size - m} again after one failed flush")
+    }
+    @Test fun `one failed read after a kill at the end does not cost all pages`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 40); var e = r.engine(); val h = host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; val n = r.fetched.size
+        r.source.chapters["1"] = MutableList(40) { FakePage("v2-$it", Pictures.png(500 + it)) }; s.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(9); var swapped = false
+        s.disk.before = { op, p -> if (op == "rename" && p.endsWith("/manifest.json")) swapped = true; if (swapped && op == "syncDir" && p.startsWith("library/")) s.world.dead = true }
+        e.verify(listOf(c.key)); r.until { s.world.dead }; h.cancelAndJoin(); s.world.crash(Loss.KILL); var once = true; val m = r.fetched.size
+        s.disk.before = { op, p -> if (once && op == "read" && p.endsWith("0008-1.png")) { once = false; throw IOException("Too many open files") } }
+        e = r.engine(); host(e); r.until { r.wrong(e, c) == null }; delay(DAY)
+        assertTrue(r.fetched.size - m <= 5, "${m - n} pages fetched for the repair, and ${r.fetched.size - m} again after one failed read, $once")
+    }
+    @Test fun `a page put in front does not cost a good page that the source has lost`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 10); val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }
+        val good = r.source.chapters["1"]!![5].bytes; r.source.chapters["1"]!!.add(0, FakePage("cover", Pictures.png(77)))
+        r.line = { if (it.page == 6) Reply.No(404) else null }
+        s.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(9); e.verify(listOf(c.key)); r.until { e.chapters.value[c.key]!!.toFix == 0 && e.pages(c.key).size == 11 }
+        assertTrue(e.pages(c.key)[6].path?.let { s.world.disk.read(it) }.contentEquals(good), "it was good before the repair of page 2, and is now ${e.pages(c.key)[6]}")
+    }
+    @Test fun `verify brings a page that was zeros at the source and is right by now`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 10); val e = r.engine(); r.canShow = { ImageCheck.check(it) is Check.Whole }; val good = r.source.chapters["1"]!![5].bytes; r.source.chapters["1"]!![5].bytes = ByteArray(good.size)
+        host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; assertEquals(1, e.chapters.value[c.key]!!.flawed)
+        r.source.chapters["1"]!![5].bytes = good; e.verify(listOf(c.key)); delay(3 * DAY); assertNull(r.wrong(e, c), "${e.pages(c.key)[5]}")
+    }
+    @Test fun `one failed read after a restart of the phone does not cost a whole file`() = rig(rules = Rules(piece = 1000)) { s ->
+        val r = s.r; val shelf = r.shelf("shelf"); val c = shelf.chapter("1", 20, size = 3000); var e = r.engine(); val h = host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; val n = r.fetched.size
+        s.world.dead = true; h.cancelAndJoin(); s.world.crash(Loss.KILL); r.boot++; var once = true
+        s.disk.before = { op, p -> if (once && op == "read" && p.endsWith("0008.png")) { once = false; throw IOException("Too many open files") } }
+        e = r.engine(); host(e); delay(DAY); assertNull(r.wrong(e, c)); assertEquals(n, r.fetched.size, "pieces")
+    }
+
+    @Test fun `pages the disk cannot read are found by Verify although the chapter is opened in between`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 10); val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }
+        val spots = e.pages(c.key).take(5).map { it.path!! }.toSet(); s.disk.before = { op, p -> if (op == "read" && p in spots) throw IOException("EIO") } // five bad spots, for good
+        val said = ArrayList<String>(); repeat(5) { said += runCatching { e.verify(listOf(c.key)) }.exceptionOrNull()?.message ?: "fine"; delay(HOUR); e.open(c); delay(HOUR); e.close(c.key) }
+        assertTrue(e.pages(c.key).none { it.path in spots }, "after five times Verify: $said, ${e.chapters.value[c.key]!!.run { "$state, toFix $toFix" }}, pages that cannot be read: ${e.pages(c.key).count { it.path in spots }}")
+    }
+    @Test fun `one bad page after a kill at the end of a repair costs one page`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 40); var e = r.engine(); val h = host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }; val n = r.fetched.size
+        r.source.chapters["1"] = MutableList(40) { FakePage("v2-$it", Pictures.png(500 + it)) }; s.world.file(e.pages(c.key)[2].path!!)!!.data = ByteArray(9); var swapped = false
+        s.disk.before = { op, p -> if (op == "rename" && p.endsWith("/manifest.json")) swapped = true; if (swapped && op == "syncDir" && p.startsWith("library/")) s.world.dead = true }
+        e.verify(listOf(c.key)); r.until { s.world.dead }; h.cancelAndJoin(); s.world.crash(Loss.KILL); val m = r.fetched.size; s.disk.before = { _, _ -> }; s.world.file(e.pages(c.key)[8].path!!)!!.data = ByteArray(9)
+        e = r.engine(); host(e); r.until { r.wrong(e, c) == null }; delay(DAY)
+        assertTrue(r.fetched.size - m <= 5, "${m - n} pages fetched for the repair, and ${r.fetched.size - m} again because of one bad page")
+    }
+
+    @Test fun `a repair does not mix two versions when the disk cannot be read for some seconds`() = rig { s ->
+        val r = s.r; val c = r.source.chapter("1", 10); val e = r.engine(); host(e); e.add(listOf(c)); r.until { r.wrong(e, c) == null }
+        r.source.chapters["1"]!!.add(0, FakePage("cover", Pictures.png(77))); s.world.file(e.pages(c.key)[5].path!!)!!.data = ByteArray(9) // the source puts a page in front, and page 5 is damaged here
+        e.verify(listOf(c.key)); val from = r.now; s.disk.before = { op, p -> if (op == "read" && r.now < from + 10 * SECOND) throw IOException("Too many open files") }
+        delay(DAY); s.disk.before = { _, _ -> }; e.verify(listOf(c.key)); delay(DAY)
+        assertNull(r.wrong(e, c), "pages now: ${e.pages(c.key).map { p -> p.path?.let { f -> r.source.chapters["1"]!!.indexOfFirst { it.bytes.contentEquals(s.world.disk.read(f)) } } }} of the new version, ${e.chapters.value[c.key]!!.run { "$state, toFix $toFix, flawed $flawed" }}")
+    }
 }

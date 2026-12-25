@@ -63,7 +63,7 @@ class ArchiveServerTest {
     fun part(from: Int, to: Int, tag: String?, size: Int = zip.size): MockResponse { val end = minOf(to, zip.size - 1); sent.addAndGet(end - from + 1L); return MockResponse.Builder().code(206).setHeader("Content-Range", "bytes $from-$end/$size").apply { if (tag != null) addHeaderLenient("ETag", tag) }.body(Buffer().write(zip, from, end - from + 1)).build() }
     fun all(tag: String?): MockResponse { sent.addAndGet(zip.size.toLong()); return MockResponse.Builder().apply { if (tag != null) addHeaderLenient("ETag", tag) }.body(Buffer().write(zip)).build() }
 
-    private fun run(seconds: Int = 12, limits: Limits = Limits(1000.0, 1), asideFirst: Long = 500): Status = runBlocking {
+    private fun run(seconds: Int = 40, limits: Limits = Limits(1000.0, 1), asideFirst: Long = 500): Status = runBlocking {
         val source = object : PageSource, ArchiveSource { override val id = "s"; override val limits = limits; override suspend fun pages(chapter: ChapterKey): List<PageRef> = error("no"); override suspend fun archive(chapter: ChapterKey) = ArchiveRef(server.url("/1.cbz").toString()) }
         val clock = object : Clock { override fun running() = System.nanoTime() / 1_000_000; override fun wall() = System.currentTimeMillis() }
         val disk = FileDisk(root)
@@ -139,5 +139,17 @@ class ArchiveServerTest {
             c.dispatcher.executorService.shutdown()
             assertEquals(size, assertIs<Reply.TooBig>(r).size); assertEquals(0, written)
         }
+    }
+
+    /** "Transfer-Encoding: chunked" has an end mark of its own, so here nothing was cut on the way. The file at the server lacks its end. */
+    @Test fun `a file that lacks its end at the source, sent in chunks`() {
+        val zip = ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { z -> z.setLevel(0); for (i in 0 until 20) { z.putNextEntry(ZipEntry("$i.png").apply { time = 0 }); z.write(Pictures.png(i, 5000)); z.closeEntry() } } }.toByteArray().let { it.copyOf(it.size * 6 / 10) }; val asked = AtomicInteger()
+        server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse { asked.incrementAndGet(); return MockResponse.Builder().chunkedBody(Buffer().write(zip), 8192).build() } }
+        val source = object : PageSource, ArchiveSource { override val id = "s"; override val limits = Limits(1000.0, 1); override suspend fun pages(chapter: ChapterKey): List<PageRef> = error("no"); override suspend fun archive(chapter: ChapterKey) = ArchiveRef(server.url("/1.cbz").toString()) }
+        val clock = object : Clock { override fun running() = System.nanoTime() / 1_000_000; override fun wall() = System.currentTimeMillis() }; val disk = FileDisk(root); val label = Label(ChapterKey("s", "x", "1"))
+        val e = Engine(disk, World().ledger, HttpFetcher(client, patience = Duration.ofSeconds(5)), { source }, MutableStateFlow(Net(true)), MutableStateFlow(Settings()), clock, 1, openArchive = { TestArchive(disk.read(it)!!) },
+            rules = Rules(piece = 1000, firstWait = 1, longestWait = 5, look = 50, beat = 50), onError = { it.printStackTrace() })
+        runBlocking { scope.launch { e.work() }; e.add(listOf(label)); val end = System.nanoTime() + 10_000_000_000L; while (System.nanoTime() < end && e.chapters.value[label.key]?.why == null) delay(20); delay(500) }
+        assertTrue(asked.get() <= 2, "downloaded ${asked.get()} times in the first seconds"); assertEquals(Why.FILE_DAMAGED, e.chapters.value.getValue(label.key).why)
     }
 }

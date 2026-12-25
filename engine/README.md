@@ -5,10 +5,11 @@ Downloads chapters on a bad line and keeps them whole. Plain Kotlin, JVM 17, no 
 ## What it promises
 
 - **A chapter marked READY is whole.** Every page was walked to the end of its file, matched the size and checksum if the source gave them, and was flushed to disk before the chapter moved into the library in one step. The few exceptions below are marked and counted, as `flawed` or `gaps`.
-- **A dropped, cut or stalled page is never held against the server.** It is asked for again. Only a bad answer uses up one of six tries. A chapter that is cut twenty times in a row lets others go first for ten minutes, later for an hour. One that hears nothing at all gets another turn after five.
+- **A dropped, cut or stalled page is never held against the server.** It is asked for again. Only a bad answer uses up one of six tries. A chapter that is cut twenty times in a row lets others go first for ten minutes, later for an hour. One that hears nothing at all lets others go first after five tries, or after two that waited to the end.
 - **A page is only given up if the source says it is gone, and says so again an hour later.** Up to three such pages become gaps in a READY chapter. More than that, and the chapter waits.
 - **One bad page costs one page.** A repair fetches that page and leaves the rest alone, and the old version stays readable until the new one is there.
 - **One bad chapter does not hold up the queue.** If all of its pages are refused it steps aside for five minutes, then a little longer each time, up to an hour, and so does the source if the next chapter fares no better. When it is back, the other chapters of that source go first until one of its own pages has arrived. If only a few pages are refused, it is five minutes, an hour, two hours, up to a day, and the source goes on. A time the server asks for is always kept.
+- **One source in trouble does not hold up the others.** While it waits for its next try, or has sent nothing for twelve seconds, they go ahead. The request itself is not given up, because on a slow line a late answer is still an answer. Only if three later pages of the same chapter came first is a page asked for once more. A source that always starts slowly gets up to 48 seconds.
 - **A chapter that comes as one CBZ is fetched in pieces of 1 MB,** and a piece that was cut goes on where it stopped. If the server cannot do pieces, the file is fetched in one go, up to 2 GB. Then each cut costs all of it, and so does a worker that is stopped halfway, so the waits get longer the more it has cost, up to a day. A file that is damaged at the source is not fetched whole again and again.
 - **A page is kept as the source has it, even if it is odd.** A picture that never comes out whole is saved after a day, with a mark. In a CBZ whose own checksums say that nothing went wrong on the way, that happens at once.
 - **Nothing is downloaded that nobody asked for.** Files that were removed are reported as MISSING, not fetched again.
@@ -105,7 +106,7 @@ Some phones freeze apps seconds after they leave the screen. The engine notices,
 
 `./gradlew :engine:test`. No internet, no stored pictures. They run on a pretend clock, so days pass in milliseconds.
 
-- `EngineTest`, `BadDayTest` and `HostTest` have the queue: the usual cases, the days on which something goes wrong for hours, and the calls from the app, partly on real threads.
+- `EngineTest`, `BadDayTest`, `StandstillTest` and `HostTest` have the queue: the usual cases, the days on which something goes wrong for hours, what one page, chapter or source in trouble does to the others, and the calls from the app, partly on real threads.
 - `SafeguardTest` has the small rules, one by one. They come from breaking the code on purpose in 519 places and writing a test for each mistake that went unnoticed.
 - `ArchiveTest`, `ArchiveTroubleTest`, `ArchiveCostTest` and `ArchiveServerTest` have the chapters that come as one file: the usual cases, everything that goes wrong with them, what they may cost on a bad line, and odd servers, with the real fetcher and a real disk.
 - `FetcherTest` and `ImageCheckTest` have single answers of a server and single pictures, `FileDiskTest` the real file system.

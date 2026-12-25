@@ -106,13 +106,16 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
     fun shelf(id: String, limits: Limits = Limits(100.0, 2)) = FakeShelf(id, this, limits).also { sources[id] = it }
     fun add(id: String, limits: Limits = Limits(100.0, 2)) = FakeSource(id, this, limits).also { sources[id] = it }
 
+    /** The engine hears every second how much has come in. */
+    private suspend fun arrive(size: Int, arrived: (Long) -> Unit) { var n = 0; while (n < size) { val now = minOf((size - n).toLong(), bytesPerSecond).toInt(); delay(now * 1000L / bytesPerSecond); n += now; arrived(n.toLong()) } }
+
     val fetcher = object : Fetcher {
         override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply {
             val (source, chapter, index, at) = page.url.split("|")
             val got = Got(now, source, chapter, index.toInt(), at.toLong(), arrived); fetched += got
             line(got)?.let { return it }
             val p = sources.getValue(source).chapters[chapter]?.getOrNull(got.page) ?: return Reply.No(404)
-            delay(p.bytes.size * 1000L / bytesPerSecond)
+            arrive(p.bytes.size, arrived)
             return Reply.Body(p.bytes)
         }
 
@@ -135,7 +138,7 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
                 for (i in zip.indices step 700) { val n = minOf(700, zip.size - i); delay(n * 1000L / bytesPerSecond); write(i.toLong(), zip.copyOfRange(i, i + n), n); arrived(i + n.toLong()) }
                 return Reply.Whole(zip.size.toLong(), sha256(zip))
             }
-            val bytes = zip.copyOfRange(at.toInt(), minOf(zip.size, at.toInt() + count)); delay(bytes.size * 1000L / bytesPerSecond)
+            val bytes = zip.copyOfRange(at.toInt(), minOf(zip.size, at.toInt() + count)); arrive(bytes.size, arrived)
             return Reply.Piece(bytes, zip.size.toLong(), mark)
         }
     }
