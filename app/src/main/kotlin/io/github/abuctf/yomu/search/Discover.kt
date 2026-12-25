@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.search
 
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -36,6 +37,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,9 +84,14 @@ import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
+import io.github.abuctf.yomu.downloads.Wish
+import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.library.AddSheet
+import io.github.abuctf.yomu.library.Does
+import io.github.abuctf.yomu.library.NextStep
+import io.github.abuctf.yomu.library.nextStep
 import io.github.abuctf.yomu.library.rememberAdd
 import io.github.abuctf.yomu.look.BLACK_MELT
 import io.github.abuctf.yomu.look.BigText
@@ -106,10 +113,12 @@ import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopEdge
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.cardName
 import io.github.abuctf.yomu.look.comesIn
 import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.grows
 import io.github.abuctf.yomu.look.hasRail
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
@@ -120,11 +129,17 @@ import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.pictureHeight
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.waitWords
 import java.io.IOException
 import kotlin.math.abs
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import yomu.engine.State as Stage
 import yomu.source.SeriesKey
 import yomu.source.SourceException
@@ -221,6 +236,9 @@ fun DiscoverScreen(
     val first = remember(free) { firstOf(free) }
     val rows = remember(free) { rowsOf(free) }
     val moods = remember(free) { moodsOf(free) }
+    // Only looked up when somebody comes here. Nothing moves if the internet comes or goes meanwhile.
+    val isAlone = remember { !graph.downloads.connection.value.online }
+    val ready = remember(free, onPhone) { if (isAlone) free.filter { it.inside > 0 || onPhone[it.key] == true } else emptyList() }
     val list = rememberLazyListState()
     GoesToTop(list)
     val swipe = rememberPagerState { first.size }
@@ -238,15 +256,26 @@ fun DiscoverScreen(
                 if (first.isNotEmpty()) First(graph, first, swipe, top, onName = { name = it }, onSearch, onComic, onRead, onNotice)
                 else SearchPill(onSearch, Modifier.fillMaxWidth().padding(top = top + 8.dp), onPicture = false)
             }
+            // The marks above it need less room than a card.
+            val below = if (first.size > 1) 28.dp else 32.dp
+            // Without internet most of the others can't be opened. Whoever is here for the first time sees at once what can.
+            if (ready.isNotEmpty()) item(key = "ready") {
+                Section("Ready without internet", top = below, bottom = 4.dp)
+                Text("The others come as soon as you’re online.", Type.small, light.soft, Modifier.padding(horizontal = edge))
+                LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    items(ready, key = { "${it.key.source} ${it.key.series}" }) { item ->
+                        NamedCover(graph, item, onPhone[item.key], coverWidth(), rows = true, line = if (onPhone[item.key] == true) "In your library" else "${countWords(item.inside, "chapter")} ready", onOpen = onComic)
+                    }
+                }
+            }
             rows.forEachIndexed { i, (name, some) ->
                 item(key = "row $name") {
-                    // The marks above it need less room than a card.
-                    Section(name, top = if (i == 0 && first.size > 1) 28.dp else 32.dp)
+                    Section(name, top = if (i == 0 && ready.isEmpty()) below else 32.dp)
                     if (i == 0 && name.startsWith("Finished")) Finished(graph, some, onPhone, onComic)
                     else LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         items(some, key = { "${it.key.source} ${it.key.series}" }) { item ->
                             if (item.isStrip) ComicCard(graph, item, onPhone[item.key], Modifier.size(156.dp, 340.dp), cardName(30), tall = true, onOpen = onComic)
-                            else NamedCover(graph, item, onPhone[item.key], Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)), rows = true, onOpen = onComic)
+                            else NamedCover(graph, item, onPhone[item.key], coverWidth(), rows = true, onOpen = onComic)
                         }
                     }
                 }
@@ -282,19 +311,23 @@ fun DiscoverScreen(
     AddSheet(add, onServer = { onServer(null) }, isOpen = adding) { adding = false }
 }
 
+/** Of a cover in a row. Its name below it needs more room when the text is large. */
+@Composable
+private fun coverWidth() = Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f))
+
 /** A button as wide as the screen, and on a tablet as wide as on a phone. */
 @Composable
 private fun Wide(modifier: Modifier = Modifier, button: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = edge()), Alignment.Center) { button(Modifier.widthIn(max = 400.dp).fillMaxWidth()) }
 
-/** Where the search opens. */
+/** Where the search opens. The field there has its sign and its words at the same place. */
 @Composable
 private fun SearchPill(onClick: () -> Unit, modifier: Modifier, onPicture: Boolean) {
     val light = light
     Box(modifier.padding(horizontal = 16.dp), Alignment.Center) {
         Row(
             Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(Shapes.round).drawBehind { drawRect(if (onPicture) light.solid.copy(alpha = 0.88f) else light.button) }
-                .clickable(null, press(On.DARK), role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 20.dp),
-            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                .clickable(null, press(On.DARK), role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 18.dp),
+            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
             Icon(Icons.search)
             Text("Search for a title", lines = 1)
@@ -325,7 +358,7 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
     // Whatever fills more than half of the screen is the one that all of it is for.
     val now = swipe.currentPage.coerceIn(items.indices)
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxWidth().height(high + marks)) {
+    Box(Modifier.fillMaxWidth().height(high + marks).grows(items[now].title, corner = 0.dp)) {
         HorizontalPager(swipe, Modifier.fillMaxSize().clearAndSetSemantics {}, beyondViewportPageCount = 1, userScrollEnabled = false, key = { items[it].id.ifEmpty { items[it].key.toString() } }, overscrollEffect = stretch) { i ->
             FirstComic(graph, items[i], swipe, high, foot) {
                 if (it > words) words = it
@@ -354,7 +387,7 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
             }
             SearchPill(onSearch, Modifier.fillMaxWidth().padding(top = top + 8.dp), onPicture = true)
             Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(gap), Alignment.CenterHorizontally) {
-                Buttons(graph, items[now], Modifier.padding(horizontal = 24.dp).widthIn(max = 400.dp).onSizeChanged { buttons = it.height }, onRead, onNotice)
+                Buttons(graph, items[now], Modifier.padding(horizontal = 24.dp).widthIn(max = 400.dp).onSizeChanged { buttons = it.height }, onRead, onOpen, onNotice)
                 if (items.size > 1) Marks(swipe, items.size)
             }
         }
@@ -374,7 +407,7 @@ private fun FirstComic(graph: Graph, item: ShelfItem, swipe: PagerState, high: D
     val art = graph.shelfPictures.pictured(item.scene, wide = true)
     val solid = maxOf(if (isWide) 130.dp else 120.dp, with(density) { line.toDp() } + foot)
     Box(Modifier.fillMaxSize()) {
-        Melting(art?.picture, high, Modifier.seam(swipe), solid = solid, fade = if (isWide) 330.dp else 270.dp, sides = if (hasRail()) 80.dp else 0.dp, focus = art?.focus ?: LookAt()) { name }
+        Melting(art?.picture, high, Modifier.seam(swipe), solid = solid, fade = if (isWide) 330.dp else 270.dp, sides = if (hasRail()) 80.dp else 0.dp, focus = art?.focus ?: LookAt(), under = safeArea().calculateTopPadding() + 60.dp) { name }
         Box(Modifier.fillMaxWidth().height(high), Alignment.BottomCenter) {
             Column(Modifier.fillMaxWidth().padding(bottom = foot).onSizeChanged { onWords(it.height) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 val sizes = if (isLying()) NAME_SIZES.drop(2) else if (art == null) ALONE.drop(if (isLow) 3 else 0) else if (isWide) listOf(104, 88) + NAME_SIZES else if (isLow) listOf(60) + NAME_SIZES.drop(1) else NAME_SIZES
@@ -407,42 +440,74 @@ private fun Modifier.seam(swipe: PagerState): Modifier {
 /** For a name that stands in the place of the picture. */
 private val ALONE = listOf(136, 112, 96, 84, 72, 64, 56, 46, 36, 30)
 
+/** Somebody has tapped on the button of [comic], at [since]. */
+private class Opening(val comic: SeriesKey, val since: Long = SystemClock.elapsedRealtime())
+
 /** What to do with the comic in front: read it at once, or choose what of it should be on this phone. */
 @Composable
-private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (Long, Long) -> Unit, onNotice: (Notice) -> Unit) {
-    val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
-    val nexts by remember { graph.library.nexts }.collectAsStateWithLifecycle(emptyMap())
-    val next = origins.firstOrNull { it.source == item.key.source && it.series == item.key.series }?.let { nexts[it.seriesId] }
-    var opening by remember { mutableStateOf<SeriesKey?>(null) }
-    var isSlow by remember { mutableStateOf(false) }
-    fun read() {
-        if (opening != null) return
-        opening = item.key
-        graph.scope.launch {
+private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (Long, Long) -> Unit, onOpen: (SeriesKey) -> Unit, onNotice: (Notice) -> Unit) {
+    val origins = graph.known.origins.collectAsStateWithLifecycle().value
+    val library = graph.known.library.collectAsStateWithLifecycle().value
+    val mine = origins?.firstOrNull { it.source == item.key.source && it.series == item.key.series }?.seriesId
+    val unread = library?.second?.get(mine)
+    // Whoever has read all of it begins again, with the chapter that the button opens then.
+    val first by remember(mine, unread == null) { if (mine == null || unread != null) flowOf(null) else graph.library.chapters(mine).map { it.firstOrNull() } }.collectAsStateWithLifecycle(null)
+    val next = unread ?: first
+    val key = next?.chapter?.download
+    val waits by remember(key) { graph.downloads.status.map { all -> all[key]?.takeIf { it.state == Stage.WANTED } }.distinctUntilChanged() }.collectAsStateWithLifecycle(null)
+    val connection by graph.downloads.connection.collectAsStateWithLifecycle()
+    val isInside = if (next == null) item.inside > 0 else key != null && graph.downloads.sources[key.source]?.isInside(key) == true
+    val isOffline = !connection.online && !isInside
+    val step = when {
+        // For the moment until somebody knows whether it was begun.
+        origins == null || library == null -> NextStep(Does.READ, "Read", "Read")
+        next != null -> nextStep(next.chapter, next.isStarted, waits, isOffline)
+        isOffline -> NextStep(Does.GET, "Get it when I’m online", "Get it later")
+        else -> NextStep(Does.READ, "Read chapter 1", "Read")
+    }
+
+    var opening by remember { mutableStateOf<Opening?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    // Nothing opens any more for somebody who has gone on to something else.
+    DisposableEffect(Unit) { onDispose { job?.cancel() } }
+    fun open(does: Does) {
+        job?.cancel()
+        val now = Opening(item.key)
+        opening = now
+        job = graph.scope.launch {
             try {
-                nextOf(graph, item)?.let { (series, chapter) -> onRead(series, chapter) }
+                if (does == Does.GET) later(graph, item, onNotice) else nextOf(graph, item)?.let { (series, chapter) -> withContext(Dispatchers.Main) { onRead(series, chapter) } }
             } catch (e: SourceException) {
-                onNotice(Notice("${item.title}: ${e.sourceWords().removeSuffix(".")}", "Try again") { read() })
+                onNotice(Notice("${item.title}: ${e.sourceWords().removeSuffix(".")}", "Try again") { open(does) })
             } catch (_: IOException) {
-                onNotice(Notice("The chapters of ${item.title} didn’t come. Yomu needs the internet for them once.", "Try again") { read() })
+                onNotice(Notice("The chapters of ${item.title} didn’t come. Yomu needs the internet for them once.", "Try again") { open(does) })
             } finally {
-                opening = null
+                if (opening === now) opening = null
             }
         }
     }
-    // Mostly the reader is there before anybody could read this.
-    LaunchedEffect(opening) {
-        isSlow = false
-        if (opening != null) {
-            delay(500)
-            isSlow = true
-        }
-    }
     Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        val label = if (next == null) "Read chapter 1" else "${if (next.isStarted) "Continue" else "Read"} ${next.chapter.lowLabel()}"
-        Button(if (isSlow && opening == item.key) "Getting the chapter" else label, Modifier.weight(1f), Icons.play, onClick = ::read)
+        // Mostly the reader is there before anybody could read anything else on it.
+        val wait = opening?.takeIf { it.comic == item.key }?.let { waitWords(it.since) }
+        val words = when (wait) {
+            null, Wait.QUIET -> step.words
+            Wait.ASKING -> "Getting the chapter"
+            Wait.SLOW -> "Still getting it"
+            Wait.LONG -> "Stop"
+        }
+        val isStop = wait == Wait.LONG
+        Button(words, Modifier.weight(1f), Icons.play.takeIf { step.does == Does.READ && !isStop }, if (step.does == Does.WAIT || isStop) ButtonKind.QUIET else ButtonKind.MAIN) {
+            if (isStop) job?.cancel() else if (wait == null) { if (step.does == Does.WAIT) onOpen(item.key) else open(step.does) }
+        }
         RoundButton(Icons.download, "Download ${item.title}", size = 56.dp) { graph.finder.choose(item.series.card, listOf(item.series.card)) }
     }
+}
+
+/** The next chapter comes as soon as there is internet, and a line at the bottom says so. */
+private suspend fun later(graph: Graph, item: ShelfItem, onNotice: (Notice) -> Unit) {
+    val offer = graph.downloads.look(item.series.card)
+    val chapter = offer.list.chapters.getOrNull(offer.place) ?: offer.list.chapters.first()
+    begin(graph, Wish(setOf(chapter.key), null, onMobile = false), isLocal = false, onNotice, item.title) { graph.downloads.begin(offer, it.picked, null) }
 }
 
 /** The chapter to read next, with its series. If the comic isn't in the library, that is its first one, and only that one comes. */

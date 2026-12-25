@@ -2,6 +2,7 @@ package io.github.abuctf.yomu.reader
 
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -11,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -32,15 +34,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.data.SoftCopy
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.night
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import yomu.comic.Place
 import yomu.comic.Tiles
@@ -54,6 +59,7 @@ private val WIDEST = 600.dp
  * Pages are drawn, not laid out. Moving only draws again, which leaves the phone time to do it on every frame. Only
  * what has text or buttons, such as a card for a missing page, is laid out, and it moves along.
  */
+@OptIn(FlowPreview::class)
 @Composable
 internal fun StripView(
     state: StripState,
@@ -72,7 +78,7 @@ internal fun StripView(
     onMoved: () -> Unit,
     /** Let go so far down that the next chapter comes, as fast as the finger was. The answer is whether the strip runs on by itself. */
     onPulledFar: (Float) -> Boolean,
-    onControls: () -> Unit,
+    voice: Voice,
     panel: @Composable (Part) -> Unit,
 ) {
     val tap by rememberUpdatedState(onTap)
@@ -104,11 +110,12 @@ internal fun StripView(
         derivedStateOf {
             state.partsInView(extraScreens = 1.0).mapNotNull { i ->
                 val part = state.parts.getOrNull(i) ?: return@mapNotNull null
-                if (part is Part.OfPage && part.page.note.trouble == null) null else i to part
+                if (part is Part.OfPage && (part.page.note.trouble == null || part.page.isInGap)) null else i to part
             }
         }
     }
-    val pageNow by remember(state) { derivedStateOf { state.pageInView() } }
+    // Only once the strip has come to rest, or somebody who listens would hear nothing but numbers.
+    val placeNow by produceState<String?>(null, state) { snapshotFlow { state.chapterInView()?.let { "${Math.round(state.progress(it) * it.here * 100)} percent" } }.debounce(700).collect { value = it } }
 
     Layout(
         content = {
@@ -119,13 +126,11 @@ internal fun StripView(
         modifier = modifier
             .clipToBounds()
             .semantics {
-                pageNow?.let { contentDescription = "Page ${it.number} of ${it.chapter.count}" }
+                contentDescription = voice.chapter
+                placeNow?.let { stateDescription = it }
                 verticalScrollAxisRange = ScrollAxisRange({ state.offset.toFloat() }, { state.lowest.toFloat() })
                 scrollBy { _, y -> state.scrollNow(y) != 0f }
-                onClick("Show or hide the controls") {
-                    onControls()
-                    true
-                }
+                hasControls(voice)
             }
             .pointerInput(state) {
                 var way = Offset.Zero
@@ -238,12 +243,36 @@ internal inline fun DrawScope.drawPage(page: Page, size: yomu.comic.ImageSize, l
         val top = edgeAt(rows.first)
         val bottom = edgeAt(rows.last + 1)
         if (bottom <= 0f || top >= this.size.height) continue
-        // Until it is there, only the dark around the pages is to be seen.
-        pictures.get(Tile(page, tile, shrink))?.let { drawPiece(it, left, top, right, bottom) }
+        val piece = pictures.get(Tile(page, tile, shrink))
+        // Until it is there, the page is soft. Without a small copy only the dark around the pages is to be seen.
+        if (piece != null) drawPiece(piece, left, top, right, bottom) else page.chapter.soft?.let { drawSoft(it, page.index, left, right, top..bottom, edgeAt(0)..edgeAt(size.height)) }
     }
 }
 
+private val shown = RectF()
 
+/** What is at [part] of the screen of a page that reaches over [whole], out of the small copy of its chapter. */
+@PublishedApi
+internal fun DrawScope.drawSoft(copy: SoftCopy, page: Int, left: Float, right: Float, part: ClosedFloatingPointRange<Float>, whole: ClosedFloatingPointRange<Float>) {
+    val rows = copy.rowsOf(page) ?: return
+    val high = (whole.endInclusive - whole.start) / rows.count()
+    drawIntoCanvas {
+        val canvas = it.nativeCanvas
+        canvas.save()
+        canvas.clipRect(Math.round(left).toFloat(), part.start, Math.round(right).toFloat(), part.endInclusive)
+        for (i in rows.first / SoftCopy.HIGH..rows.last / SoftCopy.HIGH) {
+            val piece = copy.pieces.getOrNull(i) ?: continue
+            val above = i * SoftCopy.HIGH
+            val (first, after) = maxOf(rows.first, above) to minOf(rows.last + 1, above + SoftCopy.HIGH)
+            shown.set(left, whole.start + (first - rows.first) * high, right, whole.start + (after - rows.first) * high)
+            if (shown.bottom <= part.start || shown.top >= part.endInclusive) continue
+            val scale = piece.height / copy.rowsIn(i).toFloat()
+            from.set(0, ((first - above) * scale).toInt(), piece.width, Math.round((after - above) * scale))
+            canvas.drawBitmap(piece, from, shown, smooth)
+        }
+        canvas.restore()
+    }
+}
 
 @PublishedApi
 internal fun DrawScope.drawPiece(picture: android.graphics.Bitmap, left: Float, top: Float, right: Float, bottom: Float) {

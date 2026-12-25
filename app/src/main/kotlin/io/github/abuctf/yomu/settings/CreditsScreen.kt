@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.library.besideWords
+import io.github.abuctf.yomu.library.higher
 import io.github.abuctf.yomu.library.licenseName
 import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.Heading
@@ -111,11 +112,11 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
                 if (picture != null && scene == null) Image(picture, null, Modifier.fillMaxSize().padding(vertical = 6.dp), contentScale = ContentScale.Fit)
                 else if (picture != null) Image(picture, null, Modifier.fillMaxSize().meltsToEnd(), alignment = focus(scene!!.focusX, scene.focusY), contentScale = ContentScale.Crop)
             }
-            Column(Modifier.weight(1f).padding(start = 14.dp, top = 12.dp)) {
+            Column(Modifier.weight(1f).padding(start = 14.dp, top = 16.dp)) {
                 Text(series.card.title, Type.name)
                 if (series.authors.isNotEmpty()) Text(series.authors.joinToString(", "), Type.small, light.soft, Modifier.padding(top = 1.dp))
                 val url = series.rights.licenseUrl
-                if (url == null) Spacer(Modifier.height(12.dp)) else Box(Modifier.clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.heightIn(min = 48.dp).padding(end = 12.dp)) {
+                if (url == null) Spacer(Modifier.height(16.dp)) else Box(Modifier.higher(12.dp).clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.padding(top = 12.dp, bottom = 16.dp)) {
                     Text(licenseName(url), Type.small.copy(textDecoration = TextDecoration.Underline), light.soft)
                 }
             }

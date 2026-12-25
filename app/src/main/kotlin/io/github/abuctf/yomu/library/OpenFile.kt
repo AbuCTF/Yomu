@@ -1,6 +1,7 @@
 package io.github.abuctf.yomu.library
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.FullPhoneException
 import io.github.abuctf.yomu.data.OpenException
 import io.github.abuctf.yomu.data.OpenTrouble
 import io.github.abuctf.yomu.downloads.keepOpened
@@ -73,7 +75,7 @@ fun OpenFile(graph: Graph, file: Uri, onChapter: (Chapter) -> Unit, onStorage: (
         val (title, size) = withContext(Dispatchers.IO) { files.nameOf(file).orEmpty() to files.sizeOf(file) }
         full = title
         now = Opens.Copies(0, size)
-        val free = withContext(Dispatchers.IO) { files.opened.usableSpace }
+        val free = withContext(Dispatchers.IO) { files.free() }
         if (size > free) {
             now = Opens.Fails("It needs ${sizeWords(size)}, and ${sizeWords(free)} are free.", needsSpace = true)
             return@LaunchedEffect
@@ -85,7 +87,10 @@ fun OpenFile(graph: Graph, file: Uri, onChapter: (Chapter) -> Unit, onStorage: (
                 done(it)
             }
         } catch (e: IOException) {
-            now = withContext(Dispatchers.IO) { why(context, file, e) }
+            now = withContext(Dispatchers.IO) { why(context, file, e, files.free()) }
+        } catch (_: SQLiteException) {
+            // The copy has just fitted, and then there was no room to write it down.
+            now = withContext(Dispatchers.IO) { needsRoom(files.free()) }
         }
     }
     BackHandler(onBack = onEnd)
@@ -119,18 +124,21 @@ fun OpenFile(graph: Graph, file: Uri, onChapter: (Chapter) -> Unit, onStorage: (
 private fun megabytes(bytes: Long) = "${bytes / 1_000_000}"
 
 /** In words that say what to do about it. The file itself tells what it is, because many a CBR is called CBZ. */
-private fun why(context: Context, file: Uri, e: IOException): Opens.Fails {
-    val free = context.filesDir.usableSpace
+private fun why(context: Context, file: Uri, e: IOException, free: Long): Opens.Fails {
+    // What was copied until then is gone again, so the phone may have more room now than the file has found.
+    if (e is FullPhoneException) return needsRoom(free)
     return Opens.Fails(
         when ((e as? OpenException)?.trouble) {
             OpenTrouble.NOT_A_COMIC -> if (isRar(context, file)) "This is a CBR file. Yomu reads CBZ and ZIP." else "This isn’t a comic that Yomu knows. It reads CBZ and ZIP."
             OpenTrouble.EMPTY -> "There are no pictures in this file."
             OpenTrouble.LOCKED -> "It’s locked with a password."
             OpenTrouble.UNREADABLE -> "The file is damaged. Try to get it again."
-            else -> if (free < 10_000_000) return Opens.Fails("It needs more space, and ${sizeWords(free)} are free.", needsSpace = true) else "The other app didn’t hand the file over. Save it to the phone first, then open it from there."
+            else -> if (free < 10_000_000) return needsRoom(free) else "The other app didn’t hand the file over. Save it to the phone first, then open it from there."
         },
     )
 }
+
+private fun needsRoom(free: Long) = Opens.Fails("It needs more space, and ${sizeWords(free)} are free.", needsSpace = true)
 
 private fun isRar(context: Context, file: Uri): Boolean = try {
     context.contentResolver.openInputStream(file)?.use { from -> ByteArray(4).let { from.read(it) == 4 && it.decodeToString() == "Rar!" } } == true

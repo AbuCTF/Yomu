@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +48,8 @@ import io.github.abuctf.yomu.look.Poster
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
@@ -110,7 +113,7 @@ fun KnownScreen(graph: Graph, onOpen: (String) -> Unit, onSearch: () -> Unit, on
     val list = rememberLazyListState()
     val across = tilesAcross()
     val wall = remember(titles, kind, across) { wallOf(titles.filter { kind == null || it.kind == kind }, across) }
-    WallScreen("${titles.size} popular titles", "Yomu can’t download these. A tap shows where to read them.", list, onBack, onSearch, chips = {
+    WallScreen(kind?.word ?: "${titles.size} popular titles", "Yomu can’t download these. A tap shows where to read them.", list, onBack, onSearch, chips = {
         for (one in listOf(null) + TitleKind.entries.filter { one -> titles.any { it.kind == one } }) Chip(one?.word ?: "All", kind == one) {
             kind = one
             list.requestScrollToItem(0)
@@ -136,9 +139,15 @@ fun TitleScreen(graph: Graph, id: String, onComic: (SeriesKey) -> Unit, onBack: 
     if (title != null) LitByPoster(title.title)
     val color = light.page
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        Row(Modifier.padding(start = edge(), top = 8.dp, bottom = 8.dp)) { RoundButton(Icons.back, "Back", onClick = onBack) }
-        if (title != null) Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 24.dp + safe.calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
-            BigText(title.title, Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), TITLE_SIZES, line = 0.88f, lines = 3)
+        // On a phone on its side the name stands beside the way back. Below it, the button would be out of sight.
+        val isLying = isLying()
+        Row(Modifier.padding(horizontal = edge(), vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.back, "Back", onClick = onBack)
+            if (isLying && title != null) BigText(title.title, Modifier.weight(1f).padding(start = 16.dp, end = 64.dp), listOf(56, 46, 38, 30), line = 0.88f, lines = 2)
+        }
+        val scroll = rememberScrollState()
+        if (title != null) Column(Modifier.fillMaxWidth().edges(scroll).verticalScroll(scroll).padding(top = if (isLying) 0.dp else 24.dp, bottom = 24.dp + safe.calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!isLying) BigText(title.title, Modifier.widthIn(max = 720.dp).padding(horizontal = 16.dp), TITLE_SIZES, line = 0.88f, lines = 3)
             val about = listOfNotNull(title.line ?: title.description, if (title.mature) "Not for children." else null).joinToString(" ")
             if (about.isNotEmpty()) Text(about, Type.body, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 14.dp).widthIn(max = 440.dp), align = TextAlign.Center)
             val places = title.placesFor(LocalConfiguration.current.locales[0].language)
@@ -151,10 +160,11 @@ fun TitleScreen(graph: Graph, id: String, onComic: (SeriesKey) -> Unit, onBack: 
             if (!connection.online) Text("You’re offline, so the page won’t open right now.", Type.small, light.soft, Modifier.padding(horizontal = 24.dp).padding(top = 8.dp), align = TextAlign.Center)
             Text(whyNot(places.map { it.name }), Type.small, light.soft, Modifier.padding(horizontal = 24.dp).padding(top = 12.dp).widthIn(max = 340.dp), align = TextAlign.Center)
             val like = remember(items, title) { likeIt(title, items.orEmpty()) }
-            if (like.isNotEmpty()) Column(Modifier.fillMaxWidth()) {
+            // Below what stands in the middle, they do so too where the screen is wider than they are.
+            if (like.isNotEmpty()) Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isWide()) Alignment.CenterHorizontally else Alignment.Start) {
                 Section("Like this, and yours to download", top = 36.dp)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = edge()), Arrangement.spacedBy(gap())) {
-                    for (item in like) ComicCard(graph, item, onPhone[item.key], Modifier.size(140.dp, 196.dp), onOpen = onComic)
+                    for (item in like) ComicCard(graph, item, onPhone[item.key], Modifier.size(140.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f), 196.dp), onOpen = onComic)
                 }
             }
         }

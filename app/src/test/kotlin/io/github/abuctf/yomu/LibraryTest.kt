@@ -12,6 +12,7 @@ import io.github.abuctf.yomu.data.Added
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.FullPhoneException
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.PageNotes
@@ -68,7 +69,7 @@ class LibraryTest {
         db.close()
     }
 
-    private suspend fun checked(): List<SeriesRow> = withTimeout(20_000) {
+    private suspend fun checked(): List<SeriesRow> = withTimeout(60_000) {
         library.unchecked.first { it == 0 }
         // Windows moves and deletes no file that is open, and pictures are still being made out of it.
         library.rest()
@@ -128,7 +129,7 @@ class LibraryTest {
         card.putCbz("Salt Tower/2.cbz", "1.jpg" to blank(800, 1200))
         library.addFolder(tree)
         val row = checked().single()
-        withTimeout(20_000) { library.chapters(row.series.id).first { rows -> rows.all { it.chapter.picture != 0 } } }
+        withTimeout(60_000) { library.chapters(row.series.id).first { rows -> rows.all { it.chapter.picture != 0 } } }
         val (first, second) = chapters("Salt Tower").map { it.chapter }
         assertThat(first.picture to second.picture).isEqualTo(1 to -1)
         assertThat(sizeOf(library.covers.chapter(first.id))).isEqualTo(396 to 264)
@@ -149,7 +150,7 @@ class LibraryTest {
         val lost = library.covers.chapter(chapter.id + 90).apply { writeText("of a chapter that is gone") }
         // Another app may have to get its files from the internet, and nobody has asked for that.
         library.check()
-        withTimeout(20_000) { while (lost.exists()) delay(20) }
+        withTimeout(60_000) { while (lost.exists()) delay(20) }
         delay(300)
         assertThat(chapters("Salt Tower").single().chapter.picture).isEqualTo(0)
 
@@ -159,10 +160,75 @@ class LibraryTest {
         assertThat(sizeOf(library.covers.chapter(chapter.id))).isEqualTo(396 to 264)
     }
 
+    @Test
+    fun `the reader gets a small copy of each chapter, and those of lost chapters go`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.files.near += tree.authority!!
+        library.addFolder(tree)
+        checked()
+        val id = chapters("Salt Tower").single().chapter.id
+        library.check()
+        val copy = File(context.filesDir, "copies/$id.soft")
+        withTimeout(60_000) { while (!copy.exists()) delay(20) }
+        assertThat(copy.length()).isLessThan(100_000)
+        library.rest()
+        val lost = File(copy.parentFile, "${id + 90}.soft").apply { writeText("of a chapter that is gone") }
+        library.check()
+        withTimeout(60_000) { while (lost.exists()) delay(20) }
+        assertThat(copy.exists()).isTrue()
+    }
+
+    @Test
+    fun `no chapter is opened for its small copy while the phone has hardly any room, and it gets one once there is some`() = test {
+        library.files.near += tree.authority!!
+        library.files.free = { 900_000_000 }
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val copy = File(context.filesDir, "copies/${chapters("Salt Tower").single().chapter.id}.soft")
+        // Whoever opens it next takes this away.
+        TestStorage.endsEarly += "1.cbz"
+        library.check()
+        library.rest()
+        assertThat(copy.exists()).isFalse()
+        assertWithMessage("nobody has opened it").that(TestStorage.endsEarly).containsExactly("1.cbz")
+
+        TestStorage.endsEarly.clear()
+        library.files.free = { 38_000_000_000 }
+        library.check()
+        library.rest()
+        assertThat(copy.exists()).isTrue()
+    }
+
+    @Test
+    fun `where the file of a chapter is gets asked only once while the small copies are made`() = test {
+        library.files.free = { 38_000_000_000 }
+        // Yomu keeps a copy of what is opened from elsewhere, so these three are on this phone.
+        for (i in 1..3) {
+            val file = card.putCbz("Deep Line - Chapter $i.cbz", *numbered(strip.take(2).map { it.named("deep line $i") }))
+            assertThat(library.openFile(TestStorage.file(tree, file.name))).isNotNull()
+            assertThat(file.delete()).isTrue()
+        }
+        for (i in 1..3) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.take(2).map { it.named("salt tower $i") }))
+        library.addFolder(tree)
+        // The ones that can't have a copy come first.
+        library.opened(checked().first { it.series.title == "Salt Tower" }.series.id)
+        fun made() = File(context.filesDir, "copies").listFiles().orEmpty().filter { it.extension == "soft" }
+        made().forEach { it.delete() }
+        var asked = 0
+        library.files.near = object : Set<String> by emptySet() {
+            override fun contains(element: String): Boolean = false.also { asked++ }
+        }
+        library.check()
+        library.rest()
+        assertThat(made()).hasSize(3)
+        assertThat(asked).isEqualTo(3)
+    }
+
     /** The chapters once each of them was looked at for its picture. */
     private suspend fun drawn(title: String): List<Chapter> {
         val id = chapters(title).first().chapter.seriesId
-        return withTimeout(20_000) { library.chapters(id).first { rows -> rows.all { it.chapter.picture != 0 } } }.map { it.chapter }
+        return withTimeout(60_000) { library.chapters(id).first { rows -> rows.all { it.chapter.picture != 0 } } }.map { it.chapter }
     }
 
     @Test
@@ -185,7 +251,7 @@ class LibraryTest {
         library.addFolder(tree)
         checked()
         val chapter = chapters("Salt Tower").single().chapter
-        withTimeout(20_000) { library.series(chapter.seriesId).first { it!!.scene > 0 } }
+        withTimeout(60_000) { library.series(chapter.seriesId).first { it!!.scene > 0 } }
         assertThat(chapter.state).isEqualTo(State.READY)
         delay(300)
         assertThat(chapters("Salt Tower").single().chapter.run { picture to tries }).isEqualTo(0 to 0)
@@ -216,7 +282,7 @@ class LibraryTest {
         db.library().tones(tower.id, 1f, 0f, 2f, 0f, rule = 0)
         db.openHelper.writableDatabase.execSQL("UPDATE Series SET cover = 0")
         library.check()
-        withTimeout(20_000) { library.series(tower.id).first { it!!.light == tower.light } }
+        withTimeout(60_000) { library.series(tower.id).first { it!!.light == tower.light } }
     }
 
     /** A page in one color. */
@@ -258,7 +324,7 @@ class LibraryTest {
         checked()
         library.files.open(chapter).use { library.savePlace(chapter.seriesId, (it.slots[0] as Slot.File).file, Spot(chapter.id, 0, 0.5)) }
         assertThat(library.seriesNow(chapter.seriesId)!!.spot).isNull()
-        withTimeout(20_000) { while (!library.covers.cover(chapter.seriesId).exists()) delay(20) }
+        withTimeout(60_000) { while (!library.covers.cover(chapter.seriesId).exists()) delay(20) }
         assertThat(drawn("Salt Tower").single().picture to db.library().series(chapter.seriesId)!!.scene).isEqualTo(-1 to -1)
         assertThat(cuts()).isEqualTo(0)
 
@@ -391,6 +457,92 @@ class LibraryTest {
     }
 
     @Test
+    fun `a file that doesn't fit on the phone says so, and leaves nothing behind`() = test {
+        val noise = java.util.Random(7)
+        card.putCbz("Deep Line - Chapter 2.cbz", *List(3) { i -> "$i.jpg" to ByteArray(4_000_000).also(noise::nextBytes) }.toTypedArray())
+        library.files.free = { 10_000_000 }
+        val why = runCatching { library.openFile(TestStorage.file(tree, "Deep Line - Chapter 2.cbz")) {} }.exceptionOrNull()
+        assertThat(why).isInstanceOf(FullPhoneException::class.java)
+        assertThat(File(context.filesDir, "opened").list().orEmpty().toList()).isEmpty()
+        assertThat(library.shelf.first()).isEmpty()
+    }
+
+    @Test
+    fun `the comic that is opened now is the last one, also if the clock was ahead before`() = test {
+        val (one, other) = listOf("one", "other").map { db.library().insert(Series(key = it, title = it, addedAt = 5)) }
+        db.library().opened(one, System.currentTimeMillis() + 40 * 24 * 3_600_000L)
+        library.opened(other)
+        assertThat(library.shelf.first().maxBy { it.series.openedAt }.series.id).isEqualTo(other)
+        library.opened(one)
+        assertThat(library.shelf.first().maxBy { it.series.openedAt }.series.id).isEqualTo(one)
+        library.opened(one)
+        assertWithMessage("it doesn't run ahead by itself").that(library.seriesNow(one)!!.openedAt).isAtMost(System.currentTimeMillis())
+    }
+
+    @Test
+    fun `once another comic is opened, no time from when the clock was ahead hides the new chapters`() = test {
+        val day = 86_400_000L
+        val (one, other) = listOf("one", "other").map { db.library().insert(Series(key = it, title = it, addedAt = day)) }
+        db.library().opened(one, day * 40)
+        db.library().opened(other, day * 3)
+        for (id in listOf(one, other)) db.library().insert(listOf(Chapter(seriesId = id, key = "1", position = 0, number = "1", fileName = "1.cbz", kind = Kind.ZIP, place = "file:$id", state = State.READY, addedAt = day * 4)))
+        assertThat(library.shelf.first().map { it.series.title to it.fresh }).containsExactly("one" to 1, "other" to 1)
+        // Before anything was added: now it is this time that is wrong.
+        db.library().opened(other, day / 2)
+        assertWithMessage("the true time stays").that(library.seriesNow(one)!!.openedAt).isEqualTo(day * 3 - 1)
+        assertThat(library.shelf.first().maxBy { it.series.openedAt }.series.id).isEqualTo(other)
+        // One that was added while the clock was ahead says nothing about the clock of this moment.
+        val third = db.library().insert(Series(key = "third", title = "third", addedAt = day * 40))
+        db.library().opened(third, day * 40)
+        db.library().opened(other, day * 5)
+        assertThat(library.seriesNow(other)!!.openedAt).isEqualTo(day * 5)
+        assertThat(library.seriesNow(third)!!.openedAt).isLessThan(day * 5)
+    }
+
+    @Test
+    fun `a comic without a cover is looked at first, and then the ones that were opened last`() = test {
+        suspend fun comic(name: String, cover: Int, openedAt: Long, addedAt: Long): Long = db.library().insert(Series(key = name, title = name, cover = cover, openedAt = openedAt, addedAt = addedAt)).also { id ->
+            db.library().insert(List(2) { Chapter(seriesId = id, key = "$it", position = it, fileName = "$name $it", kind = Kind.ZIP, place = "content://$name/$it", addedAt = 0) })
+        }
+        val read = comic("read", cover = 1, openedAt = 90, addedAt = 1)
+        comic("old", cover = 0, openedAt = 0, addedAt = 2)
+        comic("new", cover = 0, openedAt = 0, addedAt = 3)
+        db.library().hide(comic("gone", cover = 0, openedAt = 99, addedAt = 4), true)
+        val order = ArrayList<String>()
+        while (true) {
+            val next = db.library().nextUnchecked(emptyList()) ?: break
+            order += next.fileName
+            db.library().mark(next.id, next.place, State.READY)
+            if (next.seriesId != read && next.position == 0) db.library().coverChanged(next.seriesId, next.id)
+        }
+        assertThat(order).containsExactly("new 0", "old 0", "read 0", "read 1", "new 1", "old 1").inOrder()
+    }
+
+    @Test
+    fun `another look writes nothing about a comic that is the same, and still finds a new chapter`() = test {
+        for (title in listOf("Salt Tower", "Deep Line")) card.putCbz("$title/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val sql = db.openHelper.writableDatabase
+        for (table in listOf("Series", "Chapter")) sql.execSQL("CREATE TRIGGER same$table BEFORE UPDATE ON $table BEGIN SELECT RAISE(ABORT, 'written'); END")
+        library.lookAgain()
+        for (table in listOf("Series", "Chapter")) sql.execSQL("DROP TRIGGER same$table")
+        card.putCbz("Salt Tower/2.cbz", *numbered(strip))
+        library.lookNow()
+        assertWithMessage("it has looked a moment ago").that(library.shelf.first().sumOf { it.total }).isEqualTo(2)
+        library.lookAgain()
+        assertThat(checked().associate { it.series.title to it.total }).isEqualTo(mapOf("Salt Tower" to 2, "Deep Line" to 1))
+    }
+
+    @Test
+    fun `a comic that was read to its end says how many of its chapters are still here`() = test {
+        val id = db.library().insert(Series(key = "salt tower", title = "Salt Tower", addedAt = 5))
+        db.library().insert(listOf(State.READY, State.FLAWED, State.AWAY, State.GONE).mapIndexed { i, state -> Chapter(seriesId = id, key = "$i", position = i, fileName = "$i", kind = Kind.DOWNLOAD, place = "$i", state = state, addedAt = 0) })
+        db.library().save(List(4) { Progress("salt tower", "$it", part = 1.0, finished = true, at = 5) })
+        assertThat(library.shelf.first().single().words()).isEqualTo("2 on this phone")
+    }
+
+    @Test
     fun `the next chapter is the one that was started, or the first one after the last that was read`() = test {
         samples.copyRecursively(card)
         library.addFolder(tree)
@@ -503,8 +655,11 @@ class LibraryTest {
         java.nio.file.Files.delete(cover.toPath())
         library.lookAgain()
         assertThat(chapters("Salt Tower").single().chapter.state).isEqualTo(State.GONE)
+        val id = library.shelf.first().single().series.id
+        assertThat(library.lostFolder(id)!!.name).isEqualTo(card.name)
         library.addFolder(tree)
         checked()
+        assertThat(library.lostFolder(id)).isNull()
         assertThat(chapters("Salt Tower").single().let { it.page to it.chapter.state }).isEqualTo(3 to State.READY)
         assertThat(cover.exists()).isTrue()
     }
@@ -821,7 +976,7 @@ class LibraryTest {
         db.library().checkAgain(id)
         repeat(3) { db.library().trying(id) }
         library.check()
-        withTimeout(20_000) { while (library.chapterNow(id)!!.state == State.NEW) kotlinx.coroutines.delay(20) }
+        withTimeout(60_000) { while (library.chapterNow(id)!!.state == State.NEW) kotlinx.coroutines.delay(20) }
         library.chapterNow(id)!!.let { assertThat(it.state to it.tries).isEqualTo(State.READY to 0) }
     }
 

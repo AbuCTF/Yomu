@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.core.content.edit
 import io.github.abuctf.yomu.MainActivity
 import io.github.abuctf.yomu.R
 import io.github.abuctf.yomu.data.Chapter
@@ -18,13 +19,18 @@ import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
+import io.github.abuctf.yomu.downloads.Calm
 import io.github.abuctf.yomu.downloads.Queue
+import io.github.abuctf.yomu.downloads.Stand
+import io.github.abuctf.yomu.downloads.Trouble
 import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.library.rangeWords
 import io.github.abuctf.yomu.library.troubles
 import io.github.abuctf.yomu.look.ComicLight
+import java.util.UUID
 import yomu.engine.Status
 
 /** What a note shows of its comic besides words: the color of its lamp for the buttons and the line, and a picture. */
@@ -48,26 +54,37 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
 
     val areAllowed: Boolean get() = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** Stands in everything that [open] makes, and nobody else knows it. Any app can open Yomu and say where to, and only this tells it from a tap on a note. */
+    private val secret: String by lazy {
+        val store = context.getSharedPreferences("background", Context.MODE_PRIVATE)
+        store.getString(SECRET, null) ?: UUID.randomUUID().toString().also { store.edit { putString(SECRET, it) } }
+    }
+
+    /** From a note or a widget of ours. */
+    fun isOurs(intent: Intent): Boolean = intent.getStringExtra(SECRET) == secret
+
     /** Goes with the job that downloads. Android wants to see it before anything is known. [lastPageAt] is what it counts its age from, so it stays true if the phone freezes the app. */
-    fun arriving(all: Collection<Status> = emptyList(), sight: Sight? = null, sourceName: String = "The source", lastPageAt: Long = 0): Notification {
-        val queue = Queue(all)
-        val now = queue.now
+    fun arriving(calm: Calm? = null, sight: Sight? = null, trouble: Trouble? = null, lastPageAt: Long = 0): Notification {
+        val now = calm?.arrives
         val note = note(QUIET, sight).setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS).setContentIntent(open(1) { putExtra(TO, DOWNLOADS) })
         // Android 12 and newer would hold it back for ten seconds, and the user has just pressed Download.
         if (Build.VERSION.SDK_INT >= 31) note.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (now == null) return note.setContentTitle("Downloading").build()
         if (lastPageAt > 0) note.setWhen(lastPageAt).setShowWhen(true)
-        val after = queue.next.sumOf { it.chapters.size }
-        val why = now.why.takeIf { !now.active }
+        // Beside the name of the app there is room for it at any size of text. After the pages it would be cut in the middle.
+        val after = Queue(calm.all.values).coming.size - 1
+        if (after > 0) note.setSubText("$after more")
+        val slow = calm.going.words
         val name = now.label.chapterTitle.ifEmpty { now.words() }
         // Whatever the title leaves out: the number of a chapter that has a name, and the comic if all it has is a number.
         val which = when {
-            why != null -> "${now.label.seriesTitle}, ${now.lowWords()}"
+            trouble != null -> "${now.label.seriesTitle}, ${now.lowWords()}"
+            slow != null && now.pageWords() != null -> null
             now.label.number != null && now.label.chapterTitle.isNotEmpty() -> now.words()
             else -> now.label.seriesTitle
         }
-        note.setContentTitle(why?.words(sourceName, now.until) ?: name)
-        note.says(listOfNotNull(which, now.pageWords()).joinToString(", "), if (after > 0) "${countWords(after, "chapter")} after it" else null)
+        note.setContentTitle(trouble?.line ?: name)
+        note.says(listOfNotNull(which, now.pageWords(), slow).joinToString(", "))
         if (now.total > 0) note.setProgress(now.total, now.done, false) else note.setProgress(1, 0, true)
         note.addAction(action("Pause", Press.PAUSE))
         note.addAction(action("Stop", Press.STOP))
@@ -141,7 +158,7 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
 
     /** [Intent.filterEquals] doesn't look at extras, so each kind needs a number, and each series and chapter an address. */
     fun open(kind: Int, extras: Intent.() -> Intent): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).setAction("open").extras().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(context, MainActivity::class.java).setAction("open").extras().putExtra(SECRET, secret).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val series = intent.getLongExtra(SERIES, 0)
         if (series != 0L) intent.setAction("open $series ${intent.getLongExtra(CHAPTER, 0)}")
         return PendingIntent.getActivity(context, kind, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -163,6 +180,7 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         const val SERIES = "yomu.series"
         const val CHAPTER = "yomu.chapter"
         const val CHAPTERS = "yomu.chapters"
+        private const val SECRET = "secret"
         private const val WAITING = 2
         private const val READY_ID = 3
         private const val STOPPED = 4
@@ -170,6 +188,16 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         private const val NEWS = "news"
         private const val ASKED = "asked"
     }
+}
+
+/** What arrives, or goes on first. Those that need somebody don't come by themselves, so one that does goes before them. */
+internal val Calm.arrives: Status? get() = now?.takeIf { it.why?.needsYou != true } ?: Queue(all.values).now
+
+/** Nothing comes, and nobody knows why. */
+internal val Stand.words: String? get() = when (this) {
+    Stand.SLOW -> "slow right now"
+    Stand.AGAIN -> "starting again"
+    Stand.DONE, Stand.GOING, Stand.WAITING -> null
 }
 
 /** All of it is on this phone, except for pages that its source has lost. */

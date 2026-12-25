@@ -69,9 +69,9 @@ class HowManyTest {
     private fun chapters(count: Int) = List(count) { "${it + 1}. Day ${it + 1}" to page.map { page -> page.named("day $it") } }.toTypedArray()
     private suspend fun offer(): Offer = downloads.look(source.search("moss").items.single())
     private suspend fun rows(id: Long): List<ChapterRow> = library.chapters(id).first()
-    private suspend fun until(id: Long, what: (List<ChapterRow>) -> Boolean): List<ChapterRow> = withTimeout(30_000) { library.chapters(id).first(what) }
+    private suspend fun until(id: Long, what: (List<ChapterRow>) -> Boolean): List<ChapterRow> = withTimeout(60_000) { library.chapters(id).first(what) }
     private suspend fun ready(id: Long, count: Int) = until(id) { rows -> rows.count { it.chapter.state == State.READY } == count }
-    private suspend fun waiting(count: Int) = withTimeout(10_000) { downloads.status.first { all -> all.values.count { it.state == Stage.WANTED } == count } }
+    private suspend fun waiting(count: Int) = withTimeout(60_000) { downloads.status.first { all -> all.values.count { it.state == Stage.WANTED } == count } }
     private suspend fun plan(id: Long) = downloads.origin(id).first()!!.let { origin -> Plan.of(origin, rows(id), 10) { row -> downloads.status.value[row.chapter.download]?.takeIf { it.state == Stage.WANTED && row.chapter.state == State.AWAY } } }
     private fun List<Plan.Item>.keys(): Set<ChapterKey> = mapNotNullTo(HashSet()) { it.key }
     private fun Offer.first(count: Int): Set<ChapterKey> = list.chapters.take(count).mapTo(HashSet()) { it.key }

@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,6 +50,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State as Live
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +73,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -99,6 +105,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.background.Beat
 import io.github.abuctf.yomu.background.stepMaker
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.DownloadedPage
@@ -158,18 +165,20 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import yomu.engine.Lane
-import yomu.engine.Pace
 import yomu.engine.State
 import yomu.engine.Status
 import yomu.engine.Why
+import yomu.source.ChapterKey
 import yomu.source.SeriesKey
 
 /** The waiting chapters of one series, or those of them that need somebody for the same reason. */
@@ -195,9 +204,9 @@ class Waiting(val chapters: List<Status>) {
 internal fun Status.words() = label.number?.let { "Chapter $it" } ?: label.chapterTitle.ifEmpty { "Chapter" }
 
 /** The queue as someone reads it: what runs now, then a line for each series, and what is stuck at its end. */
-class Queue(all: Collection<Status>) {
+class Queue(all: Collection<Status>, first: Status? = null) {
     private val waiting = all.filter { it.state == State.WANTED || it.toFix > 0 }.sortedWith(compareBy({ it.lane }, { it.place }))
-    val now: Status? = waiting.firstOrNull { it.active } ?: waiting.firstOrNull { it.why?.needsYou != true }
+    val now: Status? = first?.takeIf { it.why?.needsYou != true } ?: waiting.firstOrNull { it.active } ?: waiting.firstOrNull { it.why?.needsYou != true }
     private val rest = waiting.filter { it !== now }
     val next: List<Waiting> = rest.filter { it.why?.needsYou != true }.groupBy { it.label.source to it.label.series }.values.map(::Waiting)
     val stuck: List<Waiting> = rest.filter { it.why?.needsYou == true }.groupBy { Triple(it.label.source, it.label.series, it.why) }.values.map(::Waiting)
@@ -207,9 +216,23 @@ class Queue(all: Collection<Status>) {
     val coming: List<Status> = waiting.filter { it.why?.needsYou != true }
 }
 
+/** What is shown at one moment, and all that has to be counted for it. With many hundred chapters in the line that is no work for the thread that draws. */
+private class Now(val calm: Calm) {
+    val queue = Queue(calm.all.values, calm.now)
+
+    /** One chapter for each reason that a source has. One that only stands behind another has no reason of its own. */
+    val held = queue.coming.filter { it.why != null }.distinctBy { it.why to it.label.source }
+    val here = calm.all.values.mapNotNullTo(HashSet()) { status -> status.label.key.takeIf { status.isHere } }
+}
+
+private val Status.isHere get() = state == State.READY && toFix == 0
+
 /** One chapter that is still to come, with what the library knows of it. [bytes] is a guess unless it [isKnown], and 0 if nobody can guess. */
 private class Coming(val status: Status, val chapter: ChapterRow, val comic: SeriesRow, val bytes: Long, val isKnown: Boolean) {
     val id = idOf(status)
+
+    /** Bytes that still have to come. */
+    fun left(): Long = status.bytesLeft() ?: bytes
 }
 
 private fun idOf(status: Status) = status.label.key.run { "n $source\n$series\n$chapter" }
@@ -236,12 +259,12 @@ private fun List<SeriesRow>.lastRead(): ComicLight = maxByOrNull { maxOf(it.seri
 
 /** The name of the screen with its buttons, and all else below it. On a tablet that stands in the middle, [side] away from the edges. */
 @Composable
-private fun Frame(onSettings: () -> Unit, light: ComicLight?, list: LazyListState = rememberLazyListState(), paused: Boolean? = null, onPause: () -> Unit = {}, content: LazyListScope.(side: Dp) -> Unit) {
+private fun Frame(onSettings: () -> Unit, light: ComicLight?, list: LazyListState = rememberLazyListState(), paused: Boolean? = null, onPause: () -> Unit = {}, modifier: Modifier = Modifier, content: LazyListScope.(side: Dp) -> Unit) {
     LitBy(light)
     val safe = safeArea()
     val direction = LocalLayoutDirection.current
     GoesToTop(list)
-    BoxWithConstraints(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction))) {
+    BoxWithConstraints(modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction))) {
         val side = maxOf(EDGE, (maxWidth - 640.dp) / 2)
         Column(Modifier.fillMaxSize().padding(top = safe.calculateTopPadding() + 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = side), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -260,43 +283,48 @@ private fun Filled(
     onStorage: () -> Unit, onSettings: () -> Unit, onKeepGoing: () -> Unit, onNight: () -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val downloads = graph.downloads
-    // Before it has started, the downloader knows of nothing, and that isn't the same as nothing to do.
-    val isStarted by produceState(remember { downloads.status.value.isNotEmpty() }) {
+    LaunchedEffect(downloads) {
         downloads.start()
-        value = true
+        downloads.showTruth()
     }
-    if (!isStarted) return Box(Modifier.fillMaxSize().page())
-    val status by downloads.status.collectAsStateWithLifecycle()
-    val pace by downloads.engine.pace.collectAsStateWithLifecycle()
+    // Nobody can read more than four changes in a second.
+    val shown = remember(downloads) {
+        downloads.calmStatus.filterNotNull().transform {
+            emit(Now(it))
+            delay(250)
+        }.flowOn(Dispatchers.Default)
+    }.collectAsStateWithLifecycle(remember(downloads) { downloads.calmStatus.value?.let(::Now) })
+    // Before it has started, the downloader knows of nothing, and that isn't the same as nothing to do.
+    val current = shown.value ?: return Box(Modifier.fillMaxSize().page())
+    val (calm, queue) = current.calm to current.queue
     val paused by downloads.engine.paused.collectAsStateWithLifecycle()
+    val reach by downloads.reach.collectAsStateWithLifecycle()
     val origins by remember { downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val leaving by downloads.leaving.collectAsStateWithLifecycle()
     val beat = graph.background.beat
     val stop by beat.stopped.collectAsStateWithLifecycle()
-    val queue = remember(status) { Queue(status.values) }
     val list = rememberLazyListState()
     val touch = rememberTouch()
     val moving = remember(list, touch) { Moving(list, graph.scope, touch) }
-    val now = handedOver(graph, moving)
+    val finger = remember { Finger() }
+    val now = handedOver(shown, queue.now, moving, finger)
     // Once all of it is here, nobody needs to know any more what held it up.
     LaunchedEffect(queue.isEmpty) { if (queue.isEmpty) beat.stopped.value = null }
     // The hand feels it when the last one has come while somebody looks. What was stopped or taken out isn't here.
     var last by remember { mutableStateOf(queue.now?.label?.key) }
     LaunchedEffect(queue.now?.label?.key) {
-        if (queue.isEmpty && status[last]?.state == State.READY) touch.done()
+        if (queue.isEmpty && calm.all[last]?.state == State.READY) touch.done()
         last = queue.now?.label?.key
     }
 
-    val byKey = remember(origins, shelf) { origins.associate { "${it.source}\n${it.series}" to (it to shelf.firstOrNull { row -> row.series.id == it.seriesId }) } }
-    fun of(status: Status) = byKey["${status.label.source}\n${status.label.series}"]
-    fun nameOf(status: Status) = of(status)?.first?.sourceName ?: "The source"
-    val chapters = chaptersOf(graph, (queue.coming + listOfNotNull(now)).mapNotNullTo(HashSet()) { of(it)?.second?.series?.id })
-    val known = remember(chapters) { chapters.values.flatten().associateBy { it.chapter.download } }
-    val usual = remember(chapters) { chapters.mapValues { Usual.of(it.value) } }
+    val byKey = remember(origins, shelf) { shelf.associateBy { it.series.id }.let { rows -> origins.associate { SeriesKey(it.source, it.series) to (it to rows[it.seriesId]) } } }
+    fun of(status: Status) = byKey[SeriesKey(status.label.source, status.label.series)]
+    fun nameOf(status: Status) = graph.routeTo(status.label.source, of(status)?.first?.sourceName ?: "The source").name
+    val chapters = chaptersOf(graph, remember(queue, now, byKey) { (queue.coming + listOfNotNull(now)).mapNotNullTo(HashSet()) { of(it)?.second?.series?.id } })
     fun lineOf(one: Status): Coming? {
         val comic = of(one)?.second ?: return null
-        val row = known[one.label.key] ?: return null
-        return Coming(one, row, comic, row.chapter.bytes.takeIf { it > 0 } ?: usual[comic.series.id]?.of(row.chapter) ?: 0, row.chapter.bytes > 0)
+        val row = chapters.rows[one.label.key] ?: return null
+        return Coming(one, row, comic, row.chapter.bytes.takeIf { it > 0 } ?: chapters.usual[comic.series.id]?.of(row.chapter) ?: 0, row.chapter.bytes > 0)
     }
     val lines = remember(queue, chapters, byKey) { queue.coming.mapNotNull(::lineOf) }
 
@@ -311,71 +339,89 @@ private fun Filled(
     val density = LocalDensity.current
     LaunchedEffect(moving, density) { moving.follow(density) }
 
-    val why = now?.why?.takeIf { !now.active && !paused && it != Why.PAUSED }
-    // One that only stands behind another has no reason of its own.
-    val isMixed = queue.coming.mapNotNullTo(HashSet()) { it.why }.size > 1
-    // A break of a few seconds is nothing that a whole screen has to speak of, and it names a cause only if that is the cause for all of them.
-    val trouble = why?.takeIf { !isMixed && now.until.let { until -> until == null || until > System.currentTimeMillis() + 60_000 } }
-    val asked = stop?.takeIf { now != null && trouble == null && !paused }
     val gone = stored.filter { it.id !in leaving }
-    val isEmpty = now == null && queue.isEmpty
     val ready = shelf.filter { it.ready > 0 }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }
-    val free by produceState<Long?>(null, gone.size) { value = withContext(Dispatchers.IO) { downloads.free() } }
+    val why = now?.why?.takeIf { !now.active && !paused && it != Why.PAUSED }
+    val free by produceState<Long?>(null, gone.size, why) { value = withContext(Dispatchers.IO) { downloads.free() } }
+    val isMixed = remember(current, reach, byKey) { current.held.mapNotNullTo(HashSet()) { graph.trouble(it, nameOf(it), reach = reach)?.title }.size > 1 }
+    val load = if (now == null || why == null) null else {
+        val left = lines.map { it.left() }.takeIf { all -> all.all { it > 0 } }?.sum() ?: 0
+        val largest = queue.coming.maxOfOrNull { if (it.inMegabytes) it.total * 1_000_000L else 0 } ?: 0
+        // What somebody has just removed is still there for as long as they can take that back.
+        val room = free?.let { it + stored.sumOf { one -> if (one.id in leaving) one.bytes else 0 } }
+        val count = if (graph.routeTo(now.label.source, "").isHome) queue.coming.count { it.label.source == now.label.source } else queue.coming.size
+        Load(count, left, now.pageWords().takeIf { now.done > 0 }, if (left == 0L || room == null) 0 else downloads.missing(left, largest, room))
+    }
+    val trouble = if (now == null || load == null) null else graph.trouble(now, nameOf(now), load, reach)
+    // A break of a few seconds is nothing that a whole screen has to speak of, and it names a cause only if that is the cause for all of them.
+    val isLong = why == Why.DISK_FULL || now?.until.let { until -> until == null || until > System.currentTimeMillis() + 60_000 }
+    val isCurrent = now != null && now.label.key == calm.now?.label?.key && now.active && !paused
+    val next = when {
+        now == null && queue.isEmpty -> Top.Done
+        now == null -> Top.NeedsYou(queue.stuck.sumOf { it.chapters.size })
+        trouble != null && isLong && !isMixed -> Top.Waits(now, trouble, load?.missing.takeIf { why == Why.DISK_FULL })
+        stop != null && !paused -> Top.Stopped(stop!!)
+        else -> Top.Arrives(now, lineOf(now), if (paused) null else trouble?.line ?: calm.going.words.takeIf { isCurrent }, calm.left.takeIf { isCurrent && calm.going == Stand.GOING }, nameOf(now))
+    }
+    val top = steady(next, list, finger)
+    val isCalm = top is Top.Arrives
+    val atTop = (top as? Top.Arrives)?.status?.label?.key
+    val rest = remember(lines, atTop) { if (atTop == null) lines else lines.filter { it.status.label.key != atTop } }
+    // What somebody reads or is about to read comes first, whatever the hand says.
+    val (movable, first) = remember(rest) { rest.partition { it.status.lane == Lane.BULK } }
 
-    Spoken(graph, stuck = queue.stuck.firstOrNull()?.let { "${it.words(of(it.first)?.second?.total ?: 0)} ${if (it.chapters.size == 1) "needs" else "need"} you. ${it.trouble?.words(nameOf(it.first)).orEmpty()}" }, trouble = trouble?.words(nameOf(now)))
-    Frame(onSettings, (now ?: queue.stuck.firstOrNull()?.first)?.let { of(it)?.second?.series?.light } ?: shelf.lastRead(), list, paused.takeIf { now != null && trouble == null }, onPause = { graph.scope.launch { downloads.pause(!paused) } }) { side ->
+    Spoken(
+        shown, stuck = queue.stuck.firstOrNull()?.let { "${it.words(of(it.first)?.second?.total ?: 0)} ${if (it.chapters.size == 1) "needs" else "need"} you. ${graph.trouble(it.first, nameOf(it.first))?.line.orEmpty()}" },
+        trouble = (next as? Top.Waits)?.trouble?.title,
+    )
+    Frame(onSettings, (now ?: queue.stuck.firstOrNull()?.first)?.let { of(it)?.second?.series?.light } ?: shelf.lastRead(), list, paused.takeIf { isCalm }, onPause = { graph.scope.launch { downloads.pause(!paused) } }, Modifier.pointerInput(finger) { finger.follow(this) }) { side ->
         val edges = Modifier.padding(horizontal = side)
-        when {
-            isEmpty && gone.isEmpty() -> return@Frame nothingYet(graph, side, onDiscover, onComic)
-            isEmpty -> return@Frame allHere(graph, side, gone, shelf, origins, free, onSeries)
-            now == null -> item(key = "says") { queue.stuck.sumOf { it.chapters.size }.let { Says("${countWords(it, "chapter")} ${if (it == 1) "needs" else "need"} you", "Everything else is here.", edges.fillMaxWidth()) } }
-            trouble != null -> item(key = "says") {
-                Column(edges.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    trouble.says(nameOf(now), now.until).let { (title, words) -> Says(title, words) }
-                    if (trouble == Why.DISK_FULL) Button("Open Storage", Modifier.padding(top = 20.dp).wide(), onClick = onStorage)
-                    Box(Modifier.padding(top = if (trouble == Why.DISK_FULL) 8.dp else 20.dp).wide()) { PushOn(graph, now, paused = false) }
-                }
-            }
-            asked != null -> item(key = "says") {
-                Column(edges.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val steps = if (stepMaker != null) "Three steps keep it going while you’re away." else "One step helps to keep it going while you’re away."
-                    Says(if (asked.byUser) "The download was stopped" else "Your phone stopped the download", "It stopped at ${clockWords(asked.at)} and is downloading again now. Nothing is lost. $steps")
-                    Button(if (stepMaker != null) "Show me the three steps" else "Show me the step", Modifier.padding(top = 20.dp).wide()) {
-                        beat.stopped.value = null
-                        onKeepGoing()
+        if (top is Top.Done) return@Frame if (gone.isEmpty()) nothingYet(graph, side, onDiscover, onComic) else allHere(graph, side, gone, shelf, origins, free, onSeries)
+        item(key = "top") {
+            // The name, the pages and the line belong together, so they change together.
+            AnimatedContent(top, edges.fillMaxWidth(), { fadeIn(tween(130, delayMillis = 70)) togetherWith fadeOut(tween(70)) }, label = "top", contentKey = { it.key }) { one ->
+                when (one) {
+                    is Top.Arrives -> Arriving(graph, one, paused, Modifier.fillMaxWidth(), onSeries, onRead)
+                    is Top.NeedsYou -> Says("${countWords(one.count, "chapter")} ${if (one.count == 1) "needs" else "need"} you", "Everything else is here.", Modifier.fillMaxWidth())
+                    is Top.Waits -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // Then all that Yomu has wouldn’t be enough.
+                        val areOthers = one.missing != null && gone.sumOf { it.bytes } < one.missing
+                        Says(one.trouble.title, if (areOthers) "Other apps fill this phone. ${one.trouble.words}" else one.trouble.words)
+                        Box(Modifier.padding(top = 20.dp).wide()) {
+                            if (one.missing != null) MakeRoom(graph, one.missing, areOthers, gone, onStorage, onNotice) else PushOn(graph, one.now, paused = false, onServer = onServer, onStorage = onStorage)
+                        }
                     }
-                    Button("Carry on while I watch", Modifier.padding(top = 8.dp).wide(), kind = ButtonKind.QUIET) {
-                        beat.stopped.value = null
-                        onNight()
+                    is Top.Stopped -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val steps = if (stepMaker != null) "Three steps keep it going while you’re away." else "One step helps to keep it going while you’re away."
+                        Says(if (one.stop.byUser) "The download was stopped" else "Your phone stopped the download", "It stopped at ${clockWords(one.stop.at)} and is downloading again now. Nothing is lost. $steps")
+                        Button(if (stepMaker != null) "Show me the three steps" else "Show me the step", Modifier.padding(top = 20.dp).wide()) {
+                            beat.stopped.value = null
+                            onKeepGoing()
+                        }
+                        Button("Carry on while I watch", Modifier.padding(top = 8.dp).wide(), kind = ButtonKind.QUIET) {
+                            beat.stopped.value = null
+                            onNight()
+                        }
                     }
-                }
-            }
-            else -> item(key = "now") {
-                val latest = Arrives(now, lineOf(now), if (paused) null else why?.words(nameOf(now), now.until))
-                // The name, the pages and the line belong together, so they change together.
-                AnimatedContent(latest, edges.fillMaxWidth(), { fadeIn(tween(130, delayMillis = 70)) togetherWith fadeOut(tween(70)) }, label = "chapter", contentKey = { it.status.label.key }) {
-                    Arriving(graph, it.status, it.line, it.why, pace, paused, Modifier.fillMaxWidth(), onSeries, onRead)
+                    Top.Done -> Unit
                 }
             }
         }
         if (queue.stuck.isNotEmpty()) {
             if (now != null) item(key = "stuck") { Section("Needs you", countWords(queue.stuck.sumOf { it.chapters.size }, "chapter"), edges) } else item(key = "space") { Box(Modifier.padding(top = 12.dp)) }
-            items(queue.stuck, key = { "x ${it.first.label.key}" }) { Stuck(graph, it, byKey[it.key]?.second ?: return@items, nameOf(it.first), Modifier.animateItem().then(edges).padding(bottom = 8.dp), onSeries, onServer) }
+            items(queue.stuck, key = { "x ${it.first.label.key}" }) { Stuck(graph, it, of(it.first)?.second ?: return@items, nameOf(it.first), Modifier.animateItem().then(edges).padding(bottom = 8.dp), onSeries, onServer) }
         }
-        val isCalm = now != null && trouble == null && asked == null
         if (!isCalm && ready.isNotEmpty()) item(key = "ready") {
             Column {
                 Section("Read what’s on this phone", null, edges)
                 Here(graph, ready, side, onRead)
             }
         }
-        val rest = if (isCalm) lines.filter { it.status.label.key != now.label.key } else lines
         if (rest.isNotEmpty()) {
-            item(key = "next") { Section(if (isCalm) "Next" else if (asked != null) "Downloading again" else "Waiting", leftWords(rest, now.takeIf { asked != null }, pace.bytesPerSecond.takeIf { !paused && trouble == null } ?: 0, isCalm || asked != null), edges) }
-            val nextUp = rest.firstOrNull { it.status !== now }.takeIf { asked != null }
-            // What somebody reads or is about to read comes first, whatever the hand says.
-            val (free, first) = rest.partition { it.status.lane == Lane.BULK }
-            val sorted = moving.sorted(free)
+            val isStopped = top is Top.Stopped
+            item(key = "next") { Section(if (isCalm) "Next" else if (isStopped) "Downloading again" else "Waiting", leftWords(rest, calm.allLeft.takeIf { !paused && (isCalm || isStopped) }, isCalm || isStopped), edges) }
+            val nextUp = rest.firstOrNull { it.status.label.key != now?.label?.key }.takeIf { isStopped }
+            val sorted = moving.sorted(movable)
             val ids = sorted.map { it.id }
             fun move(id: String, to: Int) = settle(ids.toMutableList().apply { add(to, removeAt(ids.indexOf(id))) })
             items(first + sorted, key = { it.id }) { one ->
@@ -384,20 +430,25 @@ private fun Filled(
                 val chapter = one.chapter.chapter
                 val actions = listOfNotNull(
                     ("Download it first" to { move(one.id, 0) }).takeIf { mayMove && at > 0 }, ("Move up" to { move(one.id, at - 1) }).takeIf { mayMove && at > 0 }, ("Move down" to { move(one.id, at + 1) }).takeIf { mayMove && at < ids.lastIndex },
-                    "Don’t download it" to {
+                    // One that is saved and only gets a page again would be gone from the phone.
+                    ("Don’t download it" to {
                         graph.scope.launch {
                             downloads.remove(listOf(chapter))
                             removeWithUndo(graph, emptyList(), onNotice, stopped = listOf(chapter))
                         }
-                    },
+                        Unit
+                    }).takeIf { one.status.state == State.WANTED },
                 ).map { (label, act) ->
                     CustomAccessibilityAction(label) {
                         act()
                         true
                     }
                 }
+                val sourceName = nameOf(one.status)
+                // What holds up all of them alike is said once, at the top.
+                val waits = if (one.status.label.key == now?.label?.key || isMixed && one.status.why != null) graph.trouble(one.status, sourceName, reach = reach)?.line.orEmpty() else null
                 Next(
-                    one, saysWhy = one.status === now || isMixed && one.status.why != null, isNextUp = one === nextUp, sourceName = nameOf(one.status), showsComic = one.comic.series.id != now?.let { of(it)?.second?.series?.id },
+                    one, waits, isNextUp = one === nextUp, sourceName, showsComic = one.comic.series.id != now?.let { of(it)?.second?.series?.id },
                     // The held one follows the finger and nothing else.
                     (if (moving.held == one.id) Modifier.zIndex(1f).graphicsLayer { translationY = moving.by } else Modifier.animateItem(placementSpec = spring(0.9f, 700f))).then(edges).padding(bottom = 8.dp).lifted(moving.held == one.id && moving.isDown)
                         .semantics { customActions = actions },
@@ -418,44 +469,128 @@ private fun Filled(
     }
 }
 
-/** The chapter at the top with all that is known of it, so that one that goes keeps its own while the next one comes. */
-private class Arrives(val status: Status, val line: Coming?, val why: String?)
+/** What the top of the screen is about, and with that the order of all below. With the same [kind] only its numbers are others, and with the same [key] nothing fades. */
+private sealed class Top(val kind: Any, val key: Any = kind) {
+    /** Nothing is on its way. */
+    data object Done : Top("done")
+
+    /** A chapter with all that is known of it, so that one that goes keeps its own while the next one comes. [waits] is what it waits for, and [left] how long the rest of it takes. */
+    class Arrives(val status: Status, val line: Coming?, val waits: String?, val left: Long?, val sourceName: String) : Top("arrives", status.label.key)
+
+    /** The same holds up everything. Only on a full phone something is [missing], and that is how many bytes, or 0 if nobody knows. */
+    class Waits(val now: Status, val trouble: Trouble, val missing: Long?) : Top(trouble.title)
+
+    class Stopped(val stop: Beat.Stop) : Top("stopped")
+
+    /** Nothing goes on by itself. */
+    class NeedsYou(val count: Int) : Top("needs you")
+}
+
+/** Whether somebody touches the screen, or did so a moment ago. */
+@Stable
+private class Finger {
+    var isDown by mutableStateOf(false)
+    var wasHere by mutableStateOf(false)
+
+    suspend fun follow(screen: PointerInputScope) = screen.awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+        isDown = true
+        wasHere = true
+        try {
+            while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) {}
+        } finally {
+            isDown = false
+        }
+    }
+}
+
+/** What is at the top now, and since when. */
+private class Shown(var top: Top) {
+    var kind by mutableStateOf(top.kind)
+    var since = 0L
+}
+
+/**
+ * [next], as soon as nobody would lose their place by it: whoever reads further down or has a finger on the screen comes first. Then it
+ * stays for four seconds, or nobody could read it on a bad line. What somebody has done themselves shows at once.
+ */
+@Composable
+private fun steady(next: Top, list: LazyListState, finger: Finger): Top {
+    val shown = remember { Shown(next) }
+    if (shown.kind == next.kind) shown.top = next
+    val latest by rememberUpdatedState(next)
+    LaunchedEffect(next.kind) {
+        if (shown.kind == latest.kind) return@LaunchedEffect
+        val isUrgent = finger.wasHere || latest is Top.Done || (latest as? Top.Waits)?.trouble?.help.let { it == Help.SPACE || it == Help.SIGN_IN }
+        if (!isUrgent) delay(shown.since + STAYS - withFrameMillis { it })
+        // With nothing left on its way there is no place to lose, and "Stop all" stands at the end of the list.
+        snapshotFlow { !finger.isDown && (latest is Top.Done || !list.canScrollBackward) }.first { it }
+        if (latest is Top.Done) list.requestScrollToItem(0)
+        shown.top = latest
+        shown.kind = latest.kind
+        shown.since = withFrameMillis { it }
+    }
+    LaunchedEffect(finger.isDown) {
+        delay(1000)
+        if (!finger.isDown) finger.wasHere = false
+    }
+    return shown.top
+}
+
+private const val STAYS = 4000L
+
+/** Nothing comes, and nobody knows why. */
+private val Stand.words: String? get() = when (this) {
+    Stand.SLOW -> "slow right now"
+    Stand.AGAIN -> "starting again"
+    Stand.DONE, Stand.GOING, Stand.WAITING -> null
+}
+
+/** The way to more room that is enough. If [others] fill the phone, Yomu itself has too little to give. */
+@Composable
+private fun MakeRoom(graph: Graph, missing: Long, others: Boolean, stored: List<Stored>, onStorage: () -> Unit, onNotice: (Notice) -> Unit) {
+    val context = LocalContext.current
+    val read = stored.filter { it.finished == true }
+    val frees = read.sumOf { it.bytes }
+    if (others) Button("Open the phone’s storage", Modifier.fillMaxWidth()) { if (!context.openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) onStorage() }
+    else if (missing in 1..frees) Button("Remove what I’ve read, frees ${sizeWords(frees)}", Modifier.fillMaxWidth(), kind = ButtonKind.WHITE, side = 16.dp) { removeStored(graph, read, onNotice) }
+    else Button(Help.SPACE.words, Modifier.fillMaxWidth(), onClick = onStorage)
+}
 
 /**
  * The chapter at the top. When it is done it stays for half a second, so that its line is seen to reach the end. If several are done
- * in that time, only the last one comes. While a finger holds another chapter, the top waits too.
+ * in that time, only the last one comes. While a finger is on the screen or holds another chapter, the top waits too.
  */
 @Composable
-private fun handedOver(graph: Graph, moving: Moving): Status? {
-    val status = graph.downloads.status
-    val shown by produceState(remember { Queue(status.value.values).now }, graph, moving) {
-        status.collect { all ->
+private fun handedOver(shown: Live<Now?>, first: Status?, moving: Moving, finger: Finger): Status? {
+    val held by produceState(first, shown, moving, finger) {
+        snapshotFlow { shown.value }.filterNotNull().collect { now ->
             val key = value?.label?.key
-            if (key != null && Queue(all.values).now?.label?.key != key) {
-                val last = all[key]
-                if (last != null && last.state == State.READY && last.toFix == 0) {
+            if (key != null && now.queue.now?.label?.key != key) {
+                val last = now.calm.all[key]
+                if (last?.isHere == true) {
                     value = last
                     delay(500)
                 }
-                snapshotFlow { moving.held }.first { it == null }
+                snapshotFlow { moving.held == null && !finger.isDown }.first { it }
             }
-            value = Queue(status.value.values).now
+            value = shown.value?.queue?.now
         }
     }
-    return shown
+    return held
 }
 
 /** For a screen reader, and only while this screen is open: what became of the downloads, in one sentence, and not more often than every ten seconds. Never the single pages. */
 @Composable
-private fun Spoken(graph: Graph, stuck: String?, trouble: String?) {
+private fun Spoken(shown: Live<Now?>, stuck: String?, trouble: String?) {
     var words by remember { mutableStateOf("") }
     val latest by rememberUpdatedState(stuck ?: trouble)
-    LaunchedEffect(graph) {
-        val done = graph.downloads.status.map { all -> all.values.filter { it.state == State.READY && it.toFix == 0 }.mapTo(HashSet()) { it.label.key } to all }.distinctUntilChanged { a, b -> a.first == b.first }
-        var known = done.first().first
-        merge(done.map { it }, snapshotFlow { latest }.map { null }).conflate().collect { news ->
-            val new = news?.let { (keys, all) -> (keys - known).also { known = keys }.mapNotNull(all::get) }.orEmpty()
-            val next = if (new.isEmpty()) latest else if (Queue(graph.downloads.status.value.values).isEmpty) "Everything is here" else "${new.last().words()} is on this phone"
+    LaunchedEffect(shown) {
+        val done = snapshotFlow { shown.value }.filterNotNull().distinctUntilChanged { a, b -> a.here == b.here }
+        var known: Set<ChapterKey> = done.first().here
+        merge(done, snapshotFlow { latest }.map { null }).conflate().collect { news ->
+            val new = news?.let { now -> (now.here - known).also { known = now.here }.mapNotNull(now.calm.all::get) }.orEmpty()
+            val next = if (new.isEmpty()) latest else if (news?.calm?.going == Stand.DONE) "Everything is here" else "${new.last().words()} is on this phone"
             if (next == null || next == words) return@collect
             words = next
             delay(10_000)
@@ -467,13 +602,19 @@ private fun Spoken(graph: Graph, stuck: String?, trouble: String?) {
     })
 }
 
-/** The chapters of these comics, by the comic. Empty for as long as nobody has looked. */
+/** The chapters of the comics that wait, by the name that the downloader has for each, and how large a chapter of a comic usually is. */
+private class Known(all: Map<Long, List<ChapterRow>>) {
+    val rows = HashMap<ChapterKey, ChapterRow>().apply { for (some in all.values) for (row in some) row.chapter.download?.let { put(it, row) } }
+    val usual = all.mapValues { Usual.of(it.value) }
+}
+
+/** All that is known of the chapters of these comics. Nothing for as long as nobody has looked. */
 @Composable
-private fun chaptersOf(graph: Graph, comics: Set<Long>): Map<Long, List<ChapterRow>> {
-    val rows by produceState(emptyMap<Long, List<ChapterRow>>(), comics) {
-        if (comics.isEmpty()) value = emptyMap() else combine(comics.map { id -> graph.library.chapters(id).map { id to it } }) { it.toMap() }.flowOn(Dispatchers.Default).collect { value = it }
+private fun chaptersOf(graph: Graph, comics: Set<Long>): Known {
+    val known by produceState(remember { Known(emptyMap()) }, comics) {
+        if (comics.isEmpty()) value = Known(emptyMap()) else combine(comics.map { id -> graph.library.chapters(id).map { id to it } }) { Known(it.toMap()) }.flowOn(Dispatchers.Default).collect { value = it }
     }
-    return rows
+    return known
 }
 
 /** What stands below it, and at the end of the line how much that is. Large text has no room for both on one line. */
@@ -483,29 +624,18 @@ private fun Section(title: String, more: String?, modifier: Modifier) = FlowRow(
     if (more != null) Text(more, Type.small, light.soft, Modifier.alignByBaseline())
 }
 
-/** One sentence that is large, and what else there is to say about it. */
+/** One sentence that is large, and what else there is to say about it. A short one gets smaller until it fits on so many [lines]. */
 @Composable
-internal fun Says(title: String, words: String, modifier: Modifier = Modifier) = Column(modifier.padding(top = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    BigText(title, Modifier.widthIn(max = 480.dp), if (isLying()) listOf(46, 40) else listOf(60, 46, 40), line = 0.915f)
-    Text(words, color = light.soft, modifier = Modifier.padding(top = 8.dp).widthIn(max = if (LocalWindowInfo.current.containerDpSize.width < 600.dp) 296.dp else 400.dp), align = TextAlign.Center)
+internal fun Says(title: String, words: String?, modifier: Modifier = Modifier, lines: Int? = null) = Column(modifier.padding(top = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    BigText(title, Modifier.widthIn(max = 480.dp), if (isLying()) listOf(46, 40) else if (lines == 1) listOf(60, 56, 52, 46, 40) else listOf(60, 46, 40), line = 0.915f, lines = lines)
+    if (words != null) Text(words, color = light.soft, modifier = Modifier.padding(top = 8.dp).widthIn(max = if (LocalWindowInfo.current.containerDpSize.width < 600.dp) 296.dp else 400.dp), align = TextAlign.Center)
 }
 
-/** What became of the downloads, in one sentence, and how they go on. Waiting is no failure, and nobody has to do anything about most of it. */
-private fun Why.says(sourceName: String, until: Long?): Pair<String, String> = when (this) {
-    Why.NO_CONNECTION -> "No internet right now" to "It carries on by itself when you’re back. Nothing is lost."
-    Why.NEEDS_WIFI -> "Waiting for Wi-Fi" to "It carries on by itself on Wi-Fi. Nothing is lost."
-    Why.DISK_FULL -> "Not enough space" to "It carries on by itself when there is room. Nothing is lost."
-    Why.DAILY_LIMIT -> "Enough mobile data for today" to "It carries on tomorrow, or on Wi-Fi. Nothing is lost."
-    else -> words(sourceName).substringBefore(". ") to "${if (until == null) "It tries again by itself." else "It tries again at ${clockWords(until)}."} Nothing is lost."
-}
-
-/** How much the chapters are that are left, and how long they take. A guess that rests on nothing is left out. */
-private fun leftWords(lines: List<Coming>, now: Status?, speed: Long, hasSize: Boolean): String {
+/** How much the chapters are that are left, and how long all of it takes. A guess that rests on nothing is left out. */
+private fun leftWords(lines: List<Coming>, left: Long?, hasSize: Boolean): String {
     val count = countWords(lines.size, "chapter")
     if (!hasSize || lines.any { it.bytes == 0L }) return count
-    // Of the one that has begun only the rest.
-    val bytes = lines.sumOf { if (it.status === now) now.bytesLeft() ?: it.bytes else it.bytes }
-    return if (speed > 0) "$count, ${timeWords(bytes * 1000 / speed)}" else "$count, ${if (lines.all { it.isKnown }) "" else "about "}${sizeWords(bytes)}"
+    return if (left != null) "$count, ${timeWords(left)}" else "$count, ${if (lines.all { it.isKnown }) "" else "about "}${sizeWords(lines.sumOf { it.left() })}"
 }
 
 /** Comics with something to read right now. */
@@ -516,7 +646,7 @@ internal fun Here(graph: Graph, ready: List<SeriesRow>, side: Dp, onRead: (Long,
 private fun LazyListScope.nothingYet(graph: Graph, side: Dp, onDiscover: () -> Unit, onComic: (SeriesKey) -> Unit) {
     item(key = "says") {
         Column(Modifier.fillMaxWidth().padding(horizontal = side), horizontalAlignment = Alignment.CenterHorizontally) {
-            Says("No chapters yet", "Chapters you download arrive here and open without internet.")
+            Says("No chapters yet", "Chapters you download arrive here and open without internet.", lines = 1)
             Button("Find something to read", Modifier.padding(top = 20.dp).wide(), onClick = onDiscover)
         }
     }
@@ -534,8 +664,8 @@ private fun LazyListScope.allHere(graph: Graph, side: Dp, stored: List<Stored>, 
     item(key = "count") {
         Column(Modifier.fillMaxWidth().padding(start = side, end = side, top = 17.dp, bottom = 25.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${stored.size}", Type.big.copy(fontSize = 136.sp, lineHeight = (112 / 136f).em).upTo(1.08f).counting(), light.lamp, lines = 1)
-                BigText(if (stored.size == 1) "chapter on this phone" else "chapters on this phone", Modifier.padding(top = 7.dp), listOf(34, 30), line = 1f, isHeading = false)
+                Text("${stored.size}", Type.big.copy(fontSize = 136.sp, lineHeight = (112 / 136f).em).upTo(1.08f).counting(), light.lamp, Modifier.closer(15.dp), lines = 1)
+                BigText(if (stored.size == 1) "chapter on this phone" else "chapters on this phone", Modifier, listOf(34, 30), line = 1f, isHeading = false)
             }
             Text(listOfNotNull("${sizeWords(stored.sumOf { it.bytes })} used", free?.let { "${sizeWords(it)} free" }).joinToString(", ", if (stored.size == 1) "It opens without internet. " else "They open without internet. ", "."), Type.small, light.soft, Modifier.padding(top = 5.dp), align = TextAlign.Center)
         }
@@ -550,14 +680,15 @@ private fun LazyListScope.allHere(graph: Graph, side: Dp, stored: List<Stored>, 
     }
 }
 
-/** The chapter that is arriving, with its pages as they come. [why] is what it waits for right now. */
+/** The chapter that is arriving, with its pages as they come. */
 @Composable
-private fun Arriving(graph: Graph, now: Status, line: Coming?, why: String?, pace: Pace, paused: Boolean, modifier: Modifier, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Arriving(graph: Graph, one: Top.Arrives, paused: Boolean, modifier: Modifier, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    val (now, line, why) = Triple(one.status, one.line, one.waits)
     val label = now.label
     val title = line?.chapter?.chapter?.title ?: label.chapterTitle.takeIf { it.isNotEmpty() && line == null }
-    val left = now.bytesLeft()?.takeIf { pace.bytesPerSecond > 0 && !paused && why == null }?.let { timeWords(it * 1000 / pace.bytesPerSecond) }
+    val left = one.left?.let(::timeWords)
     val open = if (line == null) Modifier else Modifier.clip(Shapes.card).clickable(role = Role.Button, onClickLabel = "Show its chapters") { onSeries(line.comic.series.id) }
-    val state = listOfNotNull(if (paused) "paused" else why?.low(line?.comic?.series?.title) ?: "arriving", now.pageWords(), left?.let { "$it left" }).joinToString(", ")
+    val state = listOfNotNull(if (paused) "paused" else why?.low(one.sourceName) ?: "arriving", now.pageWords(), left?.let { "$it left" }).joinToString(", ")
     Column(open.semantics(mergeDescendants = true) {
         stateDescription = state
         if (now.total > 0) progressBarRangeInfo = ProgressBarRangeInfo(now.done / now.total.toFloat(), 0f..1f)
@@ -571,13 +702,10 @@ private fun Arriving(graph: Graph, now: Status, line: Coming?, why: String?, pac
         val at = rememberProgress(now.label.key, now.done / now.total.toFloat())
         PlaceLine({ at.value }, Modifier.padding(top = 16.dp).height(6.dp), waits = paused || why != null)
     }
-    val words = listOfNotNull("Paused".takeIf { paused }, now.pageWords(), why?.let { if (now.pageWords() == null) it else it.low(line?.comic?.series?.title) }, left?.let { "$it left" })
+    val words = listOfNotNull("Paused".takeIf { paused }, now.pageWords(), why?.let { if (now.pageWords() == null) it.replaceFirstChar(Char::uppercase) else it.low(one.sourceName) }, left?.let { "$it left" })
     // Said already, together with the name.
     Text(words.joinToString(", ").ifEmpty { "Starting" }, Type.small, light.soft, Modifier.padding(top = 7.dp).semantics { hideFromAccessibility() }, align = TextAlign.Center)
 }
-
-/** In the middle of a sentence, except for a name. */
-private fun String.low(name: String?) = if (name != null && startsWith(name)) this else replaceFirstChar { it.lowercase() }
 
 /** More pages than this don't all fit. Then it is the last ones that came, and the next ones. */
 private const val MOST_TILES = 12
@@ -637,13 +765,12 @@ private fun smallPage(file: File): ImageBitmap? = try {
     null
 }
 
-/** A chapter that waits for its turn. The one of another comic than the screen is about says so, and has the light of that one. */
+/** A chapter that waits for its turn, or for what it [waits] for. The one of another comic than the screen is about says so, and has the light of that one. */
 @Composable
-private fun Next(one: Coming, saysWhy: Boolean, isNextUp: Boolean, sourceName: String, showsComic: Boolean, modifier: Modifier, grip: Modifier?, onClick: () -> Unit) {
+private fun Next(one: Coming, waits: String?, isNextUp: Boolean, sourceName: String, showsComic: Boolean, modifier: Modifier, grip: Modifier?, onClick: () -> Unit) {
     val chapter = one.chapter.chapter
-    // What holds up all of them alike is said once, at the top.
     val size = one.bytes.takeIf { it > 0 }?.let { "${if (one.isKnown) "" else "about "}${sizeWords(it)}" } ?: if (chapter.pages > 0) countWords(chapter.pages, "page") else "in line"
-    val words = if (saysWhy) lineWords(one.chapter, one.status, sourceName) else listOfNotNull(chapter.label().takeIf { chapter.title != null && chapter.title != it }, "next".takeIf { isNextUp }, size).joinToString(", ").replaceFirstChar { it.uppercase() }
+    val words = if (waits != null) lineWords(one.chapter, one.status, sourceName, waitsFor = waits.ifEmpty { null }) else listOfNotNull(chapter.label().takeIf { chapter.title != null && chapter.title != it }, "next".takeIf { isNextUp }, size).joinToString(", ").replaceFirstChar { it.uppercase() }
     val card = @Composable {
         ChapterCard(
             one.chapter, if (chapter.picture > 0) Cards.USUAL else Cards.PLAIN, modifier.then(if (showsComic) Modifier.clip(Shapes.card).page() else Modifier), waits = one.status,
@@ -660,17 +787,28 @@ private fun Next(one: Coming, saysWhy: Boolean, isNextUp: Boolean, sourceName: S
 @Composable
 private fun Stuck(graph: Graph, line: Waiting, row: SeriesRow, sourceName: String, modifier: Modifier, onSeries: (Long) -> Unit, onServer: (String?) -> Unit) {
     val why = line.trouble ?: return
-    // The pages that did arrive are kept, so it says how many didn't.
     val one = line.first
-    val lost = if (one.toFix > 0) one.toFix else one.total - one.done
-    val isCounted = line.chapters.size == 1 && (why == Why.PAGE_REFUSED || why == Why.PAGES_GONE) && !one.inMegabytes && one.total > 0 && lost > 0
-    val what = if (isCounted) "${countWords(lost, "page")} didn’t arrive${againWords(one.until)}" else why.words(sourceName, one.until).low(sourceName)
-    val help: (@Composable () -> Unit)? = when (why) {
-        Why.NOT_ALLOWED -> null
-        Why.SIGN_IN, Why.SOURCE_MISSING -> { -> Button("Sign in", kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
-        else -> { -> Button("Try again", kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } } }
+    val help: (@Composable () -> Unit)? = when (trouble(why, Route(sourceName)).help) {
+        Help.SIGN_IN -> { -> Button(Help.SIGN_IN.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
+        Help.CONNECT -> { -> Button(Help.CONNECT.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
+        Help.RETRY -> { -> Button(Help.RETRY.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } } }
+        else -> null
     }
-    ComicRow(graph, row.series, row.mayCrop, "${line.words(row.total)}, $what", modifier, end = help) { onSeries(row.series.id) }
+    ComicRow(graph, row.series, row.mayCrop, line.stuckWords(row.total, sourceName), modifier, end = help) { onSeries(row.series.id) }
+}
+
+/** "Chapter 21, 2 pages didn’t come". The pages that did come are kept, so it says how many are missing, if anybody knows. */
+internal fun Waiting.stuckWords(total: Int, sourceName: String): String {
+    val (what, isOne) = words(total) to (chapters.size == 1)
+    val site = sourceName.let { if (it == THE_SITE) "the site" else it }
+    val lost = (if (first.toFix > 0) first.toFix else first.total - first.done).takeIf { isOne && !first.inMegabytes && it in 1..<first.total }
+    return when (trouble) {
+        Why.PAGE_REFUSED -> if (lost != null) "$what, ${countWords(lost, "page")} didn’t come" else "$what didn’t come"
+        Why.PAGES_GONE -> "$what, $site doesn’t have ${if (lost != null) "$lost of its pages" else if (isOne) "it" else "them"} anymore"
+        Why.FILE_DAMAGED -> "$what, the ${if (isOne) "file is" else "files are"} broken at $site"
+        null -> what
+        else -> "$what, ${trouble.words(sourceName).low(sourceName)}"
+    }
 }
 
 /** A row that a finger has picked up: filled, with a bright edge, and a little larger. */

@@ -1,5 +1,7 @@
 package io.github.abuctf.yomu.look
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -47,12 +51,12 @@ private const val WORDS = 0.55f
 @Composable
 fun Modifier.melts(solid: Dp, fade: Dp, veil: Float = 0f, sides: Dp = 0.dp, height: () -> Int = { 0 }): Modifier {
     val isLow = isLow()
-    return melts(veil, sides) { solid.toPx() to fadeOf(size.height, solid, fade, height(), isLow) }
+    return melts(veil, sides) { solid.toPx() to fadeOf(size.height, solid.toPx(), fade, height(), isLow) }
 }
 
-/** On a screen that isn't 700 high the fade is shorter, like the picture itself. */
-private fun Density.fadeOf(high: Float, solid: Dp, fade: Dp, words: Int, isLow: Boolean): Float =
-    maxOf(words / WORDS, if (isLow) minOf(fade.toPx(), 0.55f * (high - solid.toPx())) else fade.toPx())
+/** On a screen that isn't 700 high the fade is shorter, like the picture itself. [solid] is in pixels. */
+internal fun Density.fadeOf(high: Float, solid: Float, fade: Dp, words: Int, isLow: Boolean): Float =
+    maxOf(words / WORDS, if (isLow) minOf(fade.toPx(), 0.55f * (high - solid)) else fade.toPx())
 
 /** How much higher a picture has to be, because the words on it are so high that the fade is longer than usual. */
 internal fun Density.higherBy(fade: Dp, words: Int): Float = (words / WORDS - fade.toPx()).coerceAtLeast(0f)
@@ -60,25 +64,29 @@ internal fun Density.higherBy(fade: Dp, words: Int): Float = (words / WORDS - fa
 /** A wide picture only has to reach down to where nothing is left of it. Any larger, and a face in it would stand behind the name. */
 internal val ImageBitmap.isWide get() = width > 0.75f * height
 
-/** Ends this much before the lower edge. */
+/** Ends this much before the lower edge, and never any earlier: a wide picture would only be as high as its width gives, and end in a line before it has melted. */
 internal fun Modifier.shorter(by: Density.() -> Float) = layout { inner, room ->
-    val placed = inner.measure(room.copy(minHeight = 0, maxHeight = (room.maxHeight - by().roundToInt()).coerceAtLeast(0)))
+    val high = (room.maxHeight - by().toInt()).coerceAtLeast(0)
+    val placed = inner.measure(room.copy(minHeight = high, maxHeight = high))
     layout(placed.width, room.maxHeight) { placed.place(0, 0) }
 }
 
 @Composable
-private fun isLow(): Boolean = LocalWindowInfo.current.containerDpSize.height < 700.dp
+internal fun isLow(): Boolean = LocalWindowInfo.current.containerDpSize.height < 700.dp
 
 /** [where] says how high the solid part is, and the fade above it. */
 @Composable
-fun Modifier.melts(veil: Float, sides: Dp, where: CacheDrawScope.() -> Pair<Float, Float>): Modifier {
+fun Modifier.melts(veil: Float, sides: Dp, where: CacheDrawScope.() -> Pair<Float, Float>): Modifier = melts(veil, { sides.toPx() }, where)
+
+@Composable
+private fun Modifier.melts(veil: Float, sides: CacheDrawScope.(solid: Float) -> Float, where: CacheDrawScope.() -> Pair<Float, Float>): Modifier {
     val light = light
     val dark = if (LocalDim.current) 0.35f else 0f
     return drawWithCache {
         val (solid, fade) = where()
         val (low, high) = size.height - solid to size.height - solid - fade
         val below = Brush.verticalGradient(*BLACK_MELT, startY = low, endY = high)
-        val wide = sides.toPx()
+        val wide = sides(solid)
         val left = Brush.horizontalGradient(*BLACK_MELT, startX = 0f, endX = wide)
         val right = Brush.horizontalGradient(*BLACK_MELT, startX = size.width, endX = size.width - wide)
         onDrawWithContent {
@@ -111,29 +119,55 @@ fun Modifier.shaded(): Modifier {
 }
 
 /**
- * The art of a comic behind the top of a screen. It is as wide as the screen and begins at its top edge. [picture] is null while
- * it loads, and then there is only the page. With [closer] it is a part of it, larger. [words] is how high the ones are that stand on it.
+ * A picture is never wider than so many times what can be seen of its height. On a phone on its side it would fill the screen with a
+ * nose, and the face would be behind the name.
+ */
+private const val WIDEST = 2f
+
+/** Not wider than [WIDEST] allows, in the middle of its place. */
+private fun Modifier.narrow(solid: Dp) = layout { inner, room ->
+    val wide = minOf(room.maxWidth, (WIDEST * (room.maxHeight - solid.toPx())).roundToInt().coerceAtLeast(0))
+    val placed = inner.measure(Constraints.fixed(wide, room.maxHeight))
+    layout(room.maxWidth, room.maxHeight) { placed.place((room.maxWidth - wide) / 2, 0) }
+}
+
+/**
+ * The art of a comic behind the top of a screen. It is as wide as the screen and begins at its top edge, but on a wide and low screen it
+ * ends before the sides and melts there too. [picture] is null while it loads, and then there is only the page, in which it comes up.
+ * With [closer] it is a part of it, larger. [under] is how much of its top lies behind something, such as the field of the search.
+ * [words] is how high the ones are that stand on it.
  */
 @Composable
 fun Melting(
     picture: ImageBitmap?, height: Dp, modifier: Modifier = Modifier, solid: Dp = 42.dp, fade: Dp = 190.dp, veil: Float = 0f, closer: Float = 1f, sides: Dp = 0.dp,
-    focus: LookAt = LookAt(), words: () -> Int = { 0 },
+    focus: LookAt = LookAt(), under: Dp = 0.dp, words: () -> Int = { 0 },
 ) {
     val isLow = isLow()
     val density = LocalDensity.current
     val now by rememberUpdatedState(words)
     val isWide = picture?.isWide == true
-    val seen = remember(focus, solid, fade, isLow, isWide, density) {
+    val seen = remember(focus, solid, fade, under, isLow, isWide, density) {
         focus.over { space ->
             with(density) {
                 val high = if (isWide) space + solid.toPx() else space
-                minOf(0.4f * high, high - solid.toPx() - 0.87f * fadeOf(high, solid, fade, now(), isLow))
+                val usual = minOf(0.4f * high, high - solid.toPx() - 0.87f * fadeOf(high, solid.toPx(), fade, now(), isLow))
+                // On a phone on its side that can be behind the field. Then it is in the middle between that and the name.
+                if (under > 0.dp) maxOf(usual, (under.toPx() + high - solid.toPx() - now()) / 2) else usual
             }
         }
     }
+    val isThere = picture != null
+    val comes = remember { Animatable(if (isThere) 1f else 0f) }
+    LaunchedEffect(isThere) { if (isThere) comes.animateTo(1f, tween(150)) else comes.snapTo(0f) }
+    val melts = Modifier.melts(
+        veil, { low -> if (closer == 1f && size.width >= WIDEST * (size.height - low) - 2) maxOf(sides.toPx(), minOf(80.dp.toPx(), size.width / 4)) else sides.toPx() },
+    ) { solid.toPx() to fadeOf(size.height, solid.toPx(), fade, now(), isLow) }
     Box(modifier.fillMaxWidth().height(height).clipToBounds()) {
         if (picture != null) Image(
-            picture, null, Modifier.matchParentSize().melts(solid, fade, veil, sides, words).shaded().shorter { if (picture.isWide) solid.toPx() else 0f }.graphicsLayer { scaleX = closer; scaleY = closer },
+            picture, null,
+            // With a veil it is only what lies behind another picture.
+            Modifier.matchParentSize().then(if (veil == 0f) Modifier.growsAlong() else Modifier).graphicsLayer { alpha = comes.value }.then(if (closer == 1f) Modifier.narrow(solid) else Modifier).then(melts).shaded()
+                .shorter { if (picture.isWide) solid.toPx() else 0f }.graphicsLayer { scaleX = closer; scaleY = closer }.whole(picture, seen, ContentScale.Crop),
             alignment = seen, contentScale = ContentScale.Crop,
         )
     }

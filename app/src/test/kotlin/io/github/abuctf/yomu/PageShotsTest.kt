@@ -1,8 +1,10 @@
 package io.github.abuctf.yomu
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -62,11 +64,17 @@ class PageShotsTest {
         phone.size(360, 800)
         phone.start()
         phone.tap("Discover")
-        phone.scrollTo("See all 17 comics")
-        phone.tap("See all 17 comics")
+        phone.scrollTo("See all 20 comics")
+        phone.tap("See all 20 comics")
         phone.scrollTo(title)
         phone.tap(title)
         phone.waitFor("Read chapter 1")
+    }
+
+    private fun largest(name: String) {
+        phone.size(360, 640, text = 2f)
+        phone.shoot("$name-largest")
+        phone.size(360, 800)
     }
 
     private fun inLibrary(title: String) {
@@ -105,6 +113,7 @@ class PageShotsTest {
         inLibrary("Pepper&Carrot")
         phone.waitFor("Show 12 read")
         phone.shootAll("series")
+        largest("series")
         phone.press("More")
         phone.shoot("series-more")
         phone.tap("Remove from this phone")
@@ -116,9 +125,11 @@ class PageShotsTest {
         phone.press("Choose how many chapters to download")
         phone.waitFor("How many chapters?")
         phone.shootAll("how-39")
+        largest("how-39")
         phone.tap("Pick exact ones")
         phone.waitFor("Which chapters?")
         phone.shootAll("how-exact")
+        largest("how-exact")
     }
 
     @Test
@@ -152,7 +163,10 @@ class PageShotsTest {
         phone.shootAll("how-186")
         phone.tap("Pick exact ones")
         phone.waitFor("Which chapters?")
+        // It begins in the middle, and still says of which chapters.
+        compose.onNodeWithText("51 to 100").assertIsDisplayed()
         phone.shootAll("how-exact-long")
+        largest("how-exact-long")
         phone.closeSheet()
         phone.press("Back")
         for ((title, name) in listOf("The Extraordinarily Long Afternoon of Professor Wintergreen" to "series-long-name", "겨울의 노래" to "series-other-script")) {
@@ -169,8 +183,8 @@ class PageShotsTest {
         phone.size(360, 800)
         phone.start()
         phone.tap("Discover")
-        phone.scrollTo("See all 17 comics")
-        phone.tap("See all 17 comics")
+        phone.scrollTo("See all 20 comics")
+        phone.tap("See all 20 comics")
         phone.waitFor("Pepper&Carrot")
         phone.film("moves-series-opening") { phone.tap("Pepper&Carrot", first = true) }
         phone.waitFor("Read chapter 1")

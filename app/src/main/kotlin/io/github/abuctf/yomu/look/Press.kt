@@ -22,8 +22,12 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
@@ -84,7 +88,7 @@ data class Press(private val on: On, private val shape: Shape, private val light
         translate(line / 2, line / 2) { drawOutline(outline, Color.White, alpha, Stroke(line)) }
     }
 
-    private inner class PressNode(private val touches: InteractionSource) : Modifier.Node(), DrawModifierNode {
+    private inner class PressNode(private val touches: InteractionSource) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
         private val part = Animatable(0f)
         private var hasFocus by mutableStateOf(false)
 
@@ -123,7 +127,7 @@ data class Press(private val on: On, private val shape: Shape, private val light
                 edge(now)
             }
             // Only there with a keyboard or a remote. A touch takes it away.
-            if (hasFocus) {
+            if (hasFocus && currentValueOf(LocalInputModeManager).inputMode == InputMode.Keyboard) {
                 val line = 3.dp.toPx()
                 fun ring(color: Color, inset: Float, wide: Float) {
                     val outline = shape.createOutline(Size(size.width - 2 * inset - wide, size.height - 2 * inset - wide), layoutDirection, this)

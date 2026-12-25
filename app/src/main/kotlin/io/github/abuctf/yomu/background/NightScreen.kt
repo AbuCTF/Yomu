@@ -45,10 +45,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.downloads.Queue
+import io.github.abuctf.yomu.downloads.Reach
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.countWords
-import io.github.abuctf.yomu.downloads.words
-import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.downloads.trouble
+import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Unlit
@@ -60,17 +61,21 @@ import yomu.engine.Why
 /** Black, and on until the last chapter is here. For phones that stop every app that isn't on the screen. */
 @Composable
 fun NightScreen(graph: Graph, onBack: () -> Unit) {
-    val status by graph.downloads.status.collectAsStateWithLifecycle()
-    val pace by graph.downloads.engine.pace.collectAsStateWithLifecycle()
-    val queue = remember(status) { Queue(status.values) }
-    val left = if (queue.now == null) 0 else 1 + queue.next.sumOf { it.chapters.size }
+    val calm by graph.downloads.calmStatus.collectAsStateWithLifecycle()
+    val queue = remember(calm) { Queue(calm?.all?.values.orEmpty()) }
+    val left = queue.coming.size
     val stuck = queue.stuck.sumOf { it.chapters.size }
     var most by rememberSaveable { mutableIntStateOf(0) }
     if (left + stuck > most) most = left + stuck
     val isLow by isBatteryLow()
     val origins by graph.downloads.origins.collectAsStateWithLifecycle(emptyList())
-    val why = queue.now?.takeIf { !it.active }?.run { why?.let { if (it == Why.NO_CONNECTION) "No internet right now" else it.words(origins.firstOrNull { origin -> origin.source == label.source && origin.series == label.series }?.sourceName ?: "The source", until) } }
-    val done = remember { Done() }.at(pace.msLeft?.takeIf { why == null })
+    // This screen ends a pause, so that isn't one of the reasons.
+    val reach by graph.downloads.reach.collectAsStateWithLifecycle()
+    val why = calm?.arrives?.takeIf { it.why != Why.PAUSED }?.let { now ->
+        val name = origins.firstOrNull { it.source == now.label.source && it.series == now.label.series }?.sourceName ?: "The source"
+        graph.trouble(now, name, reach = reach)?.run { if (now.why == Why.NO_CONNECTION && reach == Reach.NONE) title else line }
+    }
+    val done = remember { Done() }.at(calm?.allLeft?.takeIf { why == null })
 
     val view = LocalView.current
     val window = (view.context as? Activity)?.window
@@ -126,20 +131,23 @@ fun NightScreen(graph: Graph, onBack: () -> Unit) {
                     translationX = x.dp.toPx()
                     translationY = y.dp.toPx()
                 },
-            Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            Arrangement.Center, Alignment.CenterHorizontally,
         ) {
             fun here(count: Int) = "${countWords(count, "chapter")} ${if (count == 1) "is" else "are"} here"
             val words = when {
                 left > 0 && isLow -> "Stopped at $LOW% battery. ${countWords(left, "chapter")} ${if (left == 1) "is" else "are"} left."
                 left > 0 && why != null -> why
-                left > 0 -> "${countWords(left, "chapter")}${if (done == null) " left" else ",\ndone at about ${clockWords(done)}"}"
+                left > 0 -> "${countWords(left, "chapter")}${if (done == null) " left" else ", done at about ${clockWords(done)}"}"
                 stuck > 0 -> (if (most > stuck) "${here(most - stuck)}, $stuck" else countWords(stuck, "chapter")) + if (stuck == 1) " needs you" else " need you"
                 most > 1 -> "All ${here(most)}"
                 else -> "Everything is here"
             }
-            Heading(words, Type.section, soft, Modifier.widthIn(max = 296.dp), lines = 4, align = TextAlign.Center)
-            if (left > 0 && !isLow) Text(if (why == null) "Plug your phone in. The screen stays on." else "${countWords(left, "chapter")} left", color = soft, modifier = Modifier.widthIn(max = 296.dp), align = TextAlign.Center)
-            Text("Tap to go back", Type.small, soft, align = TextAlign.Center)
+            // Until the downloads are known there is nothing true to say about them.
+            if (calm != null) {
+                BigText(words, Modifier.widthIn(max = 296.dp), listOf(46, 40, 34), line = 42 / 46f, color = soft, lines = 4)
+                if (left > 0 && !isLow) Text(if (why == null) "Plug your phone in. The screen stays on." else "${countWords(left, "chapter")} left", color = soft, modifier = Modifier.widthIn(max = 296.dp).padding(top = 12.dp), align = TextAlign.Center)
+            }
+            Text("Tap to go back", Type.small, soft, Modifier.padding(top = 24.dp), align = TextAlign.Center)
         }
     }
 }

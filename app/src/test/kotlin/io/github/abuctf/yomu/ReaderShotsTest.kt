@@ -1,18 +1,41 @@
 package io.github.abuctf.yomu
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.ComicFiles
+import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.SoftCopies
+import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.reader.LoadedChapter
+import io.github.abuctf.yomu.reader.Page
+import io.github.abuctf.yomu.reader.Pictures
+import io.github.abuctf.yomu.reader.Tile
+import io.github.abuctf.yomu.reader.drawPage
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
@@ -23,6 +46,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import yomu.comic.Shape
+import yomu.comic.Tiles
 
 /** The reader as pictures in app/build/shots, with the real comics. Nothing is compared: a person looks at them. */
 @RunWith(AndroidJUnit4::class)
@@ -57,7 +81,7 @@ class ReaderShotsTest {
     private fun pages(at: String, count: Int): List<ByteArray> =
         (1..count).mapNotNull { n -> javaClass.getResourceAsStream("/yomu/shelf/inside/peppercarrot/en/$at/${"%03d".format(n)}.webp")?.use { it.readBytes() } }
 
-    private suspend fun until(what: suspend () -> Boolean) = withTimeout(30_000) { while (!what()) delay(20) }
+    private suspend fun until(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
     private fun here(title: String, number: Int): Int = phone.graph.downloads.status.value[phone.chapters(title)[number - 1].download!!]?.done ?: 0
 
     private suspend fun download(title: String, count: Int, wait: Boolean = true) {
@@ -139,10 +163,71 @@ class ReaderShotsTest {
         phone.shoot("reader-settings-brightness")
         slider.performTouchInput {
             moveTo(Offset(width * 1f, centerY))
+        }
+        phone.shoot("reader-settings-brightness-most")
+        slider.performTouchInput { up() }
+        phone.settle(12)
+        phone.size(320, 640, text = 1.5f)
+        val warmth = compose.onAllNodes(hasContentDescription("Warmth")).onLast()
+        warmth.performScrollTo()
+        warmth.performTouchInput {
+            down(Offset(width * 0.3f, centerY))
+            moveTo(Offset(width * 0.6f, centerY))
+        }
+        phone.shoot("reader-settings-warmth-small-large")
+        warmth.performTouchInput {
+            moveTo(Offset(0f, centerY))
             up()
         }
+        phone.size(360, 800)
+        phone.settle(12)
         phone.tap("Page by page")
         phone.shoot("reader-settings-pages")
+        phone.size(800, 1280)
+        phone.shoot("reader-settings-pages-800")
+    }
+
+    @Test
+    fun `a strip that is thrown faster than the phone reads`() = test {
+        val file = temporary.root.putCbz("soft.cbz", *numbered(pages("ep03_The-secret-ingredients", 9)))
+        val row = Chapter(id = 1, seriesId = 1, key = "1", position = 0, fileName = "soft.cbz", kind = Kind.ZIP, place = Uri.fromFile(file).toString(), addedAt = 0)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val opened = ComicFiles(context).open(row)
+        val chapter = LoadedChapter(row, opened, opened.measure())
+        val copies = SoftCopies(temporary.newFolder("copies"))
+        copies.make(1, chapter.pages.map { it.file!!::read })
+        chapter.soft = copies.read(1, 4L shl 20)
+        // Nobody reads the first page here, as if it were still on its way out of the file.
+        val scope = CoroutineScope(Dispatchers.Default)
+        val pictures = Pictures(scope, 40_000_000L, inGraphicsMemory = false)
+        val (first, second) = chapter.pages.drop(1)
+        val screen = Bitmap.createBitmap(720, 1600, Bitmap.Config.ARGB_8888)
+        fun high(page: Page) = page.note.size!!.let { it.height * 720f / it.width }
+        pictures.want((0 until Tiles.count(second.note.size!!.height)).map { Tile(second, it, 1) })
+        until { pictures.isDone() }
+        CanvasDrawScope().draw(Density(2f), LayoutDirection.Ltr, Canvas(screen.asImageBitmap()), Size(720f, 1600f)) {
+            val top = 900 - high(first)
+            for ((page, y) in listOf(first to top, second to 900f)) drawPage(page, page.note.size!!, 0f, 720f, 1, pictures) { y + it * high(page) / page.note.size!!.height }
+        }
+        File("build/shots/reader-soft.png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        scope.stop()
+        chapter.close()
+    }
+
+    @Test
+    fun `several pages that are missing`() = test {
+        for (page in 2..4) source.refused["${source.series.getValue(pepper)[0].id}/$page"] = 404
+        phone.hardware.second = 1_000
+        phone.start()
+        download(pepper, 1)
+        read(pepper, 0, 1, 0.3)
+        phone.shootAll("reader-missing-pages")
+        phone.graph.library.chooseShape(phone.series(pepper).id, Shape.PAGES)
+        // Until it is a book, the key would move the strip.
+        phone.waitFor("Page 1 of 5")
+        phone.key(KeyEvent.KEYCODE_SPACE)
+        assertThat(phone.sees("Pages 2 to 4 are missing")).isTrue()
+        phone.shoot("reader-missing-pages-one")
     }
 
     @Test

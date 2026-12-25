@@ -59,15 +59,23 @@ A webtoon chapter can be 100,000 pixels high. `StripLayout` knows the height of 
 
 `Pictures` cuts pages into tiles 1,024 lines high and as wide as the screen needs. It decodes what is on the screen first, then what comes next in the direction of the finger, and lets go of what is far away. The budget is a share of the memory that Android gives the app. Tiles are drawn without a gap, because their edges are rounded once, for the whole strip.
 
+Whoever scrolls fast comes to pages that aren't decoded yet. They show a soft copy of themselves, 100 pixels wide, until the sharp tiles are there. `SoftCopies` makes one small file of them for each chapter, in the background after the check, and none if the phone is nearly full.
+
 Pages, for manga, use the same tiles in a pager. Two side by side are one place in it, a `Spread`. The cover, a page that is wide already and one that can't be shown stay alone. A chapter that still arrives has single pages, or the one that somebody looks at would change its side with every page that comes.
 
 ## The backup file
 
-It is JSON, with how far somebody is in every chapter and what they chose in the settings. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It has no server, no key and nothing that was searched for. When it comes back, the later place counts, for each chapter on its own.
+It is JSON, with how far somebody is in every chapter, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
+
+After the first save `Keeper` writes it again by itself when somebody leaves the app: once a day at most, only if something is different, and never while the library is empty.
+
+`Copies` keeps two copies of the database on the phone, from two different days. Android deletes a damaged database and begins an empty one. Then the last copy that is whole takes its place, and the library says from which day it is. Whoever opens the library in that moment waits for the copy. The backup file may know what the copy doesn’t, so it is read back once before it is written again.
 
 ## Your place
 
 `Progress` is apart from the chapter's file. It stays when a series leaves the library or a file disappears, and it is there again when they come back. It is written when the scroll rests, when the app leaves the screen and when the chapter changes.
+
+Whoever left in the middle of a chapter is back in it when the app opens again within two hours, also if Android has ended it. Later it opens on the library.
 
 It goes along when Android moves the apps from one phone straight to the next, from Android 9 on. It is left out of Android's backup on Google's servers, so uninstalling Yomu deletes it.
 

@@ -3,8 +3,12 @@ package yomu.engine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import yomu.source.ChapterKey
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * Where the engine keeps its notes: a plain table of text keys and text values.
@@ -94,6 +98,8 @@ data class Trouble(
     val brokenSince: Long = 0,
     /** When the source first said that it does not have this page. */
     val lostSince: Long = 0,
+    /** After how many bytes it was cut, if that was the same place each time. Otherwise -1. */
+    val cutAt: Long = 0,
 )
 
 /** A chapter that comes as one CBZ or ZIP file. It is fetched in pieces, or in one go if the server cannot do pieces, and then unpacked. */
@@ -110,11 +116,15 @@ data class Packed(
     val damaged: Int = 0,
     /** Length and mark of a file that is of no use, so that it is not fetched again only to find that out. */
     val useless: String? = null,
+    /** What is wrong with it if it is not damaged. */
+    val noUse: Why? = null,
     /** Checksum over all pieces of this file, and of the one before it that was damaged. */
     val sum: String? = null,
     val before: String? = null,
     /** It was too long to come in one go, and is at least this long. Kept when [size] is forgotten, or it would be tried on mobile data every day. */
     val atLeast: Long = 0,
+    /** Its pages take more room than there was, and so many bytes had come out by then. */
+    val needs: Long = 0,
 ) {
     val whole get() = changes >= 2
 }
@@ -166,6 +176,9 @@ enum class Why {
     NO_CONNECTION, NEEDS_WIFI, DISK_FULL, DISK_ERROR, SERVER_BUSY, SERVER_NOT_REACHABLE, PAGE_REFUSED, PAGES_GONE, FILE_DAMAGED,
     LINE_TOO_BAD, SIGN_IN, NOT_ALLOWED, SOURCE_MISSING, PAUSED,
 
+    /** The file is whole, and no comic that can be opened: a RAR, 7-Zip or PDF file with another name, or one with a password. */
+    NOT_A_CBZ,
+
     /** Reading ahead has used up the day's mobile data. It goes on the next day. */
     DAILY_LIMIT,
 }
@@ -198,7 +211,7 @@ class Book(private val ledger: Ledger) {
         // A row that cannot be read is dropped: if its chapter is in the library, the manifest brings it back.
         fun <T> pick(prefix: String, read: (String) -> T) = all.filterKeys { it.startsWith(prefix) }
             .mapNotNull { (k, v) -> runCatching { k.removePrefix(prefix) to read(v) }.getOrNull() }.toMap()
-        rows = pick(CHAPTER) { json.decodeFromString<Row>(it) }
+        rows = pick(CHAPTER) { json.decodeFromString<Row>(loose(it)) }
         sources = pick(SOURCE) { json.decodeFromString<SourceRow>(it) }
         notes += pick(NOTE) { it }
     }
@@ -207,7 +220,7 @@ class Book(private val ledger: Ledger) {
     fun put(changed: Map<String, Row>) {
         val new = changed.filter { (id, row) -> rows[id] != row }
         if (new.isEmpty()) return
-        write(new.entries.associate { (id, row) -> CHAPTER + id to json.encodeToString(row) }); rows = rows + new
+        write(new.entries.associate { (id, row) -> CHAPTER + id to text(row) }); rows = rows + new
     }
 
     /** Changes a row in memory only. It goes along with the next write. For work that can be done again if it is lost. */
@@ -234,10 +247,18 @@ class Book(private val ledger: Ledger) {
 
     /** Whatever a database throws, to the engine it is trouble with the disk. */
     private fun write(changes: Map<String, String?>) {
-        val late = held.filter { CHAPTER + it !in changes && it in rows }.associate { CHAPTER + it to json.encodeToString(rows.getValue(it)) }
+        val late = held.filter { CHAPTER + it !in changes && it in rows }.associate { CHAPTER + it to text(rows.getValue(it)) }
         try { ledger.write(waiting + late + changes) } catch (e: RuntimeException) { throw IOException("the database: ${e.message}", e) }
         waiting.clear(); held.clear()
     }
 
-    private companion object { const val CHAPTER = "c/"; const val SOURCE = "s/"; const val NOTE = "n/" }
+    /** A chapter of many thousand pages would be longer than what Android can read back from one row, which is 2 MB. */
+    private fun text(row: Row): String {
+        val plain = json.encodeToString(row); if (plain.length < 1 shl 20) return plain
+        val out = ByteArrayOutputStream(); GZIPOutputStream(out).use { it.write(plain.toByteArray()) }
+        return PACKED + Base64.getEncoder().encodeToString(out.toByteArray())
+    }
+    private fun loose(text: String) = if (!text.startsWith(PACKED)) text else GZIPInputStream(Base64.getDecoder().decode(text.removePrefix(PACKED)).inputStream()).use { it.readBytes().decodeToString() }
+
+    private companion object { const val CHAPTER = "c/"; const val SOURCE = "s/"; const val NOTE = "n/"; const val PACKED = "gzip " }
 }

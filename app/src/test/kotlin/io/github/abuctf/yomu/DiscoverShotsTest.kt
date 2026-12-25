@@ -1,12 +1,15 @@
 package io.github.abuctf.yomu
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.common.truth.Truth.assertThat
 import io.github.abuctf.yomu.look.Look
 import org.junit.After
 import org.junit.Before
@@ -47,11 +50,52 @@ class DiscoverShotsTest {
         phone.settle()
     }
 
+    /** Also on a phone on its side, a small tablet and one that is folded open. */
+    private fun everywhere(name: String) {
+        phone.shootAll(name)
+        for ((width, height) in listOf(640 to 360, 900 to 360, 600 to 960, 840 to 1100)) {
+            phone.size(width, height)
+            phone.shoot("$name-$width")
+        }
+        phone.size(360, 800)
+    }
+
+    @Test
+    fun `without internet the first row is what can be read right now`() {
+        // Here the chapters are the ones that are inside the app.
+        val alone = Phone(compose, temporary.newFolder("Alone"), isReal = true)
+        alone.use {
+            alone.size(360, 800)
+            alone.hardware.net.value = Net(online = false, wifi = false)
+            alone.start()
+            alone.waitFor("Read chapter 1")
+            alone.scrollTo("Ready without internet")
+            for (title in listOf("MiniFantasyTheater", "Coded Resistance")) assertThat(alone.sees(title)).isTrue()
+            alone.shootAll("discover-offline")
+        }
+    }
+
+    @Test
+    fun `the field stays where it is from Discover to the search and back`() {
+        phone.start()
+        phone.waitFor("Pepper&Carrot")
+        phone.settle(20)
+        phone.film("search-in", listOf(0, 32, 64, 96, 160, 240)) { compose.onNodeWithText("Search for a title").performClick() }
+        // To any other screen it goes as a whole.
+        phone.type("order of")
+        phone.waitFor("Order of Tales")
+        phone.film("search-comic", listOf(0, 32, 64, 96, 160, 240)) { compose.onNodeWithText("Order of Tales").performClick() }
+        phone.back()
+        phone.waitFor("Order of Tales")
+        phone.film("search-out", listOf(0, 32, 64, 96, 160, 240)) { compose.onNodeWithContentDescription("Back").performClick() }
+        phone.waitFor("Read chapter 1")
+    }
+
     @Test
     fun `what is there to begin with`() {
         phone.start()
         phone.waitFor("Pepper&Carrot")
-        phone.shootAll("discover")
+        everywhere("discover")
         swipe()
         phone.shoot("discover-swiped")
         swipe(2)
@@ -63,20 +107,20 @@ class DiscoverShotsTest {
     @Test
     fun `the lists behind it`() {
         phone.start()
-        phone.scrollTo("See all 17 comics")
-        phone.tap("See all 17 comics")
-        phone.waitFor("All 17 comics")
-        phone.shootAll("comics-all")
+        phone.scrollTo("See all 20 comics")
+        phone.tap("See all 20 comics")
+        phone.waitFor("All 20 comics")
+        everywhere("comics-all")
         phone.tap("Dark")
         phone.shoot("comics-dark")
         phone.back()
         phone.scrollTo("See all 113 titles")
         phone.tap("See all 113 titles")
         phone.waitFor("Solo Leveling")
-        phone.shootAll("popular-all")
+        everywhere("popular-all")
         phone.tap("Omniscient Reader")
         phone.waitFor("Read on WEBTOON")
-        phone.shootAll("popular-one")
+        everywhere("popular-one")
         phone.back()
         phone.scrollTo("One Piece")
         phone.tap("One Piece")
@@ -95,9 +139,9 @@ class DiscoverShotsTest {
         phone.waitFor("Solo Leveling")
         phone.shoot("popular-all-dimmed")
         phone.back()
-        phone.scrollTo("See all 17 comics")
-        phone.tap("See all 17 comics")
-        phone.waitFor("All 17 comics")
+        phone.scrollTo("See all 20 comics")
+        phone.tap("See all 20 comics")
+        phone.waitFor("All 20 comics")
         phone.shoot("comics-all-dimmed")
     }
 
@@ -113,13 +157,13 @@ class DiscoverShotsTest {
         phone.shoot("search-server")
         phone.type("towr")
         phone.waitFor("Tower of God")
-        phone.shootAll("search-results")
+        everywhere("search-results")
         phone.type("pepper")
         phone.waitFor("Pepper&Carrot")
         phone.shoot("search-free")
         phone.type("zzebra moon")
         phone.waitFor("No match for")
-        phone.shootAll("search-nothing")
+        everywhere("search-nothing")
         server.trouble = java.io.IOException("off")
         phone.type("order of")
         phone.waitFor("Home server didn’t answer.")
@@ -134,7 +178,7 @@ class DiscoverShotsTest {
         phone.graph.settings.change { it.copy(searches = listOf("towr", "paper tigers"), titles = phone.graph.shelf.elsewhere.value.take(2).map { title -> title.id }) }
         phone.press("Clear")
         phone.waitFor("Recent")
-        phone.shootAll("search-recent")
+        everywhere("search-recent")
     }
 
     /** On a screen that is as high as all of it. */

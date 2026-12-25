@@ -4,6 +4,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CharacterCodingException
+import yomu.source.OtherFile
 import yomu.sources.cbz.LocalComic.Companion.broken
 
 /**
@@ -26,9 +27,9 @@ internal class ZipItem(
 internal fun readTable(raw: RandomAccessFile, maxFiles: Int): List<ZipItem> {
     val head = raw.bytes(0, minOf(raw.length(), 8).toInt())
     when {
-        head.starts("Rar!") -> throw broken("This is a RAR file, whatever its name says. Yomu reads ZIP files, so convert it to CBZ first")
-        head.starts("7z\u00BC\u00AF") -> throw broken("This is a 7-Zip file, whatever its name says. Yomu reads ZIP files, so convert it to CBZ first")
-        head.starts("%PDF") -> throw broken("This is a PDF file, whatever its name says")
+        head.starts("Rar!") -> throw OtherFile("This is a RAR file, whatever its name says. Yomu reads ZIP files, so convert it to CBZ first")
+        head.starts("7z\u00BC\u00AF") -> throw OtherFile("This is a 7-Zip file, whatever its name says. Yomu reads ZIP files, so convert it to CBZ first")
+        head.starts("%PDF") -> throw OtherFile("This is a PDF file, whatever its name says")
     }
     val tailSize = minOf(raw.length(), END_SIZE + 0xFFFFL).toInt()
     val tailStart = raw.length() - tailSize
@@ -64,11 +65,11 @@ internal fun readTable(raw: RandomAccessFile, maxFiles: Int): List<ZipItem> {
         // The count above is only what the file claims.
         if (items.size >= maxFiles) throw tooMany()
         val flags = table.short(at + 8)
-        if (flags and 1 != 0) throw broken("This file is locked with a password. Unpack it on a computer first")
+        if (flags and 1 != 0) throw OtherFile("This file is locked with a password. Unpack it on a computer first")
         val method = table.short(at + 10)
         // 0 is stored and 8 is deflate, the two Java can undo.
         if (method != 0 && method != 8) {
-            throw broken("This file is packed in a way Yomu cannot read. Unpack it on a computer and pack it again as a normal ZIP")
+            throw OtherFile("This file is packed in a way Yomu cannot read. Unpack it on a computer and pack it again as a normal ZIP")
         }
         val extra = at + ENTRY_SIZE + table.short(at + 28)
         val comment = extra + table.short(at + 30)
@@ -99,7 +100,7 @@ internal fun ByteArray.utf8(): String? = try {
     null
 }
 
-private fun tooMany() = broken("This file holds more than a comic should")
+private fun tooMany() = OtherFile("This file holds more than a comic should")
 private fun damaged() = broken("This CBZ file is damaged. If it was downloaded, download it again")
 
 internal fun RandomAccessFile.bytes(at: Long, size: Int): ByteBuffer {

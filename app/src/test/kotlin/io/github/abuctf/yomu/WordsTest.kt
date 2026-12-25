@@ -3,18 +3,50 @@ package io.github.abuctf.yomu
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Damage
 import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Sort
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.Waiting
+import io.github.abuctf.yomu.downloads.Dates
+import io.github.abuctf.yomu.downloads.Help
+import io.github.abuctf.yomu.downloads.Load
+import io.github.abuctf.yomu.downloads.MadeRoom
+import io.github.abuctf.yomu.downloads.Queue
+import io.github.abuctf.yomu.downloads.Reach
+import io.github.abuctf.yomu.downloads.Route
+import io.github.abuctf.yomu.downloads.THE_SITE
+import io.github.abuctf.yomu.downloads.Trouble
+import io.github.abuctf.yomu.downloads.clockWords
+import io.github.abuctf.yomu.downloads.stuckWords
+import io.github.abuctf.yomu.downloads.trouble
+import io.github.abuctf.yomu.downloads.unsavedWords
+import io.github.abuctf.yomu.downloads.whenWords
+import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.library.Usual
 import io.github.abuctf.yomu.library.factWords
 import io.github.abuctf.yomu.library.licenseName
 import io.github.abuctf.yomu.library.lineWords
 import io.github.abuctf.yomu.library.numbered
+import io.github.abuctf.yomu.library.order
 import io.github.abuctf.yomu.library.peopleWords
+import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.library.withLicenseInOnePiece
+import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.LookAt
+import java.lang.reflect.Proxy
+import java.security.cert.CertificateNotYetValidException
+import java.time.Instant
+import java.time.ZoneOffset
+import javax.net.ssl.SSLHandshakeException
+import okhttp3.Interceptor
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Test
 import yomu.engine.Label
 import yomu.engine.Status
@@ -76,15 +108,26 @@ class WordsTest {
         assertThat(licenseName("https://example.org/terms")).isEqualTo("License")
     }
 
+    private fun line(row: ChapterRow, waits: Status? = null, next: Boolean = false, usual: Usual = Usual.NONE, plain: Boolean = false) = lineWords(row, waits, "Komga", next, usual, plain)
+
+    /** The line to a site whose certificate isn’t valid yet, or not any more. */
+    private class Refusing(private val host: String) : Interceptor.Chain by Proxy.newProxyInstance(Interceptor::class.java.classLoader, arrayOf(Interceptor.Chain::class.java), { _, _, _ -> null }) as Interceptor.Chain {
+        override fun request(): Request = Request.Builder().url("https://$host/").build()
+        override fun proceed(request: Request): Response = throw SSLHandshakeException("date").initCause(CertificateNotYetValidException())
+    }
+
     @Test
     fun `the line of a chapter says which one it is and what is with it`() {
-        fun line(row: ChapterRow, waits: Status? = null, next: Boolean = false, usual: Usual = Usual.NONE, plain: Boolean = false) = lineWords(row, waits, "Komga", next, usual, plain)
         fun waits(done: Int, why: Why? = null, active: Boolean = false) = Status(Label("", "", ""), yomu.engine.State.WANTED, done, 8, active = active, why = why)
         assertThat(line(row(14, State.READY, "The Dragon’s Tooth"))).isEqualTo("Chapter 14, on this phone")
         // Its name is "Chapter 14" already.
         assertThat(line(row(14, State.READY))).isEqualTo("On this phone")
-        assertThat(line(row(13, State.READY, "The Pyjama Party", part = 0.4))).isEqualTo("Chapter 13, 5 of 12 pages read")
+        assertThat(line(row(13, State.READY, "The Pyjama Party", part = 0.4))).isEqualTo("Chapter 13, 4 of 12 pages read")
+        // Only pages that were read to their end count, and before the first one there is none to name.
+        assertThat(line(row(13, State.READY, "The Pyjama Party", part = 0.05))).isEqualTo("Chapter 13, 5% read")
         assertThat(line(row(12, State.READY, "Autumn Clearout", part = 1.0, finished = true))).isEqualTo("Chapter 12, read")
+        // Somebody has only jumped there.
+        assertThat(line(row(13, State.READY, "The Pyjama Party", part = 1.0))).isEqualTo("Chapter 13, at its last page")
         assertThat(line(row(12, title = "Autumn Clearout", bytes = 12_000_000, part = 1.0, finished = true))).isEqualTo("Chapter 12, read, 12 MB")
         assertThat(line(row(17, title = "A Fresh Start", bytes = 12_000_000))).isEqualTo("Chapter 17, 12 MB")
         assertThat(line(row(17, title = "A Fresh Start"))).isEqualTo("Chapter 17, 12 pages")
@@ -94,12 +137,119 @@ class WordsTest {
         assertThat(line(row(21, title = "The Magic Contest"), waits(5, active = true))).isEqualTo("Chapter 21, 5 of 8 pages")
         assertThat(line(row(21, title = "The Magic Contest"), waits(5, Why.NO_CONNECTION))).isEqualTo("Chapter 21, 5 of 8 pages, waiting for internet")
         // A name keeps its large letter.
-        assertThat(line(row(21, title = "The Magic Contest"), waits(5, Why.SERVER_BUSY))).isEqualTo("Chapter 21, 5 of 8 pages, Komga asked for a break")
-        assertThat(line(row(21), waits(0, Why.PAGES_GONE))).isEqualTo("Komga has lost some pages")
+        assertThat(line(row(21, title = "The Magic Contest"), waits(5, Why.SERVER_BUSY))).isEqualTo("Chapter 21, 5 of 8 pages, Komga needs a break")
+        assertThat(line(row(21), waits(0, Why.PAGES_GONE))).isEqualTo("Komga doesn’t have some pages anymore")
         assertThat(line(row(9, State.GONE, "The Remedy"))).isEqualTo("Chapter 9, the file isn’t there anymore")
         // The number stands beside it.
         assertThat(line(row(3, bytes = 21_000_000), plain = true)).isEqualTo("21 MB to download")
         assertThat(line(row(3, State.READY, "Salt"), plain = true)).isEqualTo("On this phone")
+    }
+
+    @Test
+    fun `whatever stops a chapter has its own sentence, and nobody gets the blame for somebody else`() {
+        fun Trouble.all() = listOfNotNull(title, words, help?.words)
+        val site = Route(THE_SITE, reach = Reach.PROVEN)
+        val home = Route("Home server", isHome = true, reach = Reach.PROVEN)
+        val none = Reach.NONE
+        assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = none)).all()).isEqualTo(listOf("No internet right now", "It carries on by itself when you’re back."))
+        assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = Reach.SILENT)).all().first()).isEqualTo("This Wi-Fi has no internet")
+        assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = Reach.SIGN_IN)).all().last()).isEqualTo("Open Wi-Fi settings")
+        assertWithMessage("the internet works, so it is the site").that(trouble(Why.NO_CONNECTION, site).all()).isEqualTo(listOf("The site doesn’t answer", "Your internet works. Yomu keeps trying by itself.", "Try again"))
+        assertThat(trouble(Why.NEEDS_WIFI, site, load = Load(10, 120_000_000)).all()).isEqualTo(listOf("Waiting for Wi-Fi", "10 chapters, about 120 MB. They start by themselves.", "Use mobile data once"))
+        assertWithMessage("mobile data wouldn’t help").that(trouble(Why.NEEDS_WIFI, home, load = Load(9)).all()).isEqualTo(listOf("Waiting for your home Wi-Fi", "9 chapters from Home server."))
+        assertThat(trouble(Why.SERVER_NOT_REACHABLE, home).all().first()).isEqualTo("Home server doesn’t answer")
+        assertThat(trouble(Why.SIGN_IN, home).all()).isEqualTo(listOf("Home server wants you to sign in again", "Sign in"))
+        assertThat(trouble(Why.SOURCE_MISSING, home).all()).isEqualTo(listOf("Home server isn’t connected anymore", "Connect it"))
+        assertThat(trouble(Why.LINE_TOO_BAD, site, load = Load(pages = "5 of 8 pages")).words).isEqualTo("5 of 8 pages are safe. Yomu keeps trying by itself.")
+        assertThat(trouble(Why.DISK_FULL, site, load = Load(10, 500_000_000, missing = 340_000_000)).all()).isEqualTo(listOf("Not enough space", "Free 340 MB and the 10 waiting chapters fit.", "Open Storage"))
+        assertThat(trouble(Why.DISK_FULL, site, load = Load(1, 5_000_000, missing = 10_000_000)).words).isEqualTo("Free 10 MB and the waiting chapter fits.")
+        assertThat(trouble(Why.DISK_ERROR, site).title).isEqualTo("Yomu couldn’t save a page")
+        val at = System.currentTimeMillis() + 3_600_000
+        assertThat(trouble(Why.SERVER_BUSY, home, at).words).isEqualTo("It carries on ${whenWords(at)}.")
+        assertThat(trouble(Why.SERVER_BUSY, home, at).line).isEqualTo("Home server needs a break, next try ${whenWords(at)}")
+    }
+
+    @Test
+    fun `what is only tried again after days says on which`() {
+        val now = Instant.parse("2026-12-25T18:00:00Z").toEpochMilli()
+        fun after(hours: Int) = (now + hours * 3_600_000L).let { it to whenWords(it, now, ZoneOffset.UTC) }
+        assertThat(after(3).second).isEqualTo("at ${clockWords(after(3).first)}")
+        assertWithMessage("after midnight").that(after(7).second).isEqualTo("tomorrow at ${clockWords(after(7).first)}")
+        assertThat(after(72).second).isEqualTo("on Monday")
+        assertThat(after(7 * 24).second).isEqualTo("on 1 January")
+    }
+
+    @Test
+    fun `a wrong date is only named when a site on the internet can’t be reached`() {
+        val then = 1_551_600_000_000L
+        val away = Route(THE_SITE, reach = Reach.PROVEN, wrongDate = then)
+        assertThat(trouble(Why.LINE_TOO_BAD, away).title).isEqualTo("Your phone’s date is wrong")
+        assertThat(trouble(Why.NO_CONNECTION, away).help).isEqualTo(Help.DATE)
+        assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = Reach.NONE, wrongDate = then)).title).isEqualTo("No internet right now")
+        assertThat(trouble(Why.DISK_FULL, away).title).isEqualTo("Not enough space")
+        // Where Android has it from, two sites say more than one.
+        var today = Instant.parse("2027-02-01T12:00:00Z").toEpochMilli()
+        val dates = Dates { today }
+        fun says(host: String) = runCatching { dates.intercept(Refusing(host)) }
+        assertThat(dates.wrong).isNull()
+        says("one.example")
+        assertWithMessage("one site alone may be to blame itself").that(dates.wrong).isNull()
+        says("two.example")
+        assertThat(dates.wrong).isEqualTo(today)
+        today = Instant.parse("2019-03-03T12:00:00Z").toEpochMilli()
+        assertWithMessage("Yomu is younger than that").that(Dates { today }.wrong).isEqualTo(today)
+    }
+
+    @Test
+    fun `a chapter that is stuck says what is missing`() {
+        fun stuck(why: Why, count: Int = 1, name: String = THE_SITE, missing: Int = 0, state: yomu.engine.State = yomu.engine.State.WANTED) =
+            List(count) { Status(Label("site", "fox", "${it + 21}", number = "${it + 21}"), state, 6, 8, toFix = missing, why = why) }.let { Queue(it).stuck.single() }.stuckWords(40, name)
+        assertThat(stuck(Why.PAGE_REFUSED)).isEqualTo("Chapter 21, 2 pages didn’t come")
+        assertThat(stuck(Why.PAGE_REFUSED, count = 3)).isEqualTo("Chapters 21 to 23 didn’t come")
+        assertThat(stuck(Why.PAGES_GONE)).isEqualTo("Chapter 21, the site doesn’t have 2 of its pages anymore")
+        assertThat(stuck(Why.PAGES_GONE, count = 3, name = "Home server")).isEqualTo("Chapters 21 to 23, Home server doesn’t have them anymore")
+        assertThat(stuck(Why.FILE_DAMAGED)).isEqualTo("Chapter 21, the file is broken at the site")
+        assertThat(stuck(Why.NOT_A_CBZ, name = "Home server")).isEqualTo("Chapter 21, the file at Home server isn’t a CBZ, or it’s locked. Convert it there, then try again")
+        assertThat(stuck(Why.NOT_ALLOWED, name = "Home server")).isEqualTo("Chapter 21, your account on Home server may not download")
+        assertThat(stuck(Why.SIGN_IN, name = "Home server")).isEqualTo("Chapter 21, Home server wants you to sign in again")
+    }
+
+    @Test
+    fun `only a phone that is measured to be full is called full`() {
+        assertThat(unsavedWords(20_000_000)).isEqualTo("Your phone is full. Your place may not be saved.")
+        assertThat(unsavedWords(38_000_000_000)).isEqualTo("Yomu couldn’t save that. Try again.")
+    }
+
+    @Test
+    fun `small sizes are told so that they add up`() {
+        assertThat(listOf(1L, 50_000, 999_400, 999_600, 1_240_000, 9_960_000, 21_000_000, 1_000_000_000, 5_940_000_000, 38_000_000_000).map(::sizeWords))
+            .isEqualTo(listOf("1 KB", "50 KB", "999 KB", "1 MB", "1.2 MB", "10 MB", "21 MB", "1 GB", "5.9 GB", "38 GB"))
+        assertThat(line(row(3, bytes = 210_000), plain = true)).isEqualTo("210 KB to download")
+    }
+
+    @Test
+    fun `a title with an accent stands where somebody looks for it`() {
+        val titles = listOf("Zorro", "Élan", "Ødland", "eden", "Łódź", "Orbit", "Lodge", "Straße 2", "Strasse 10", "가람", "Æon")
+        val rows = titles.mapIndexed { i, title -> SeriesRow(Series(id = i.toLong(), key = title, title = title, addedAt = 0), 1, 0, 0, 0, 0, 0) }
+        assertThat(rows.sortedWith(Sort.TITLE.order()).map { it.series.title }).containsExactly("Æon", "eden", "Élan", "Lodge", "Łódź", "Ødland", "Orbit", "Straße 2", "Strasse 10", "Zorro", "가람").inOrder()
+    }
+
+    @Test
+    fun `what Yomu did by itself is told with its day`() {
+        fun at(day: String) = Instant.parse("${day}T12:00:00Z").toEpochMilli()
+        val made = MadeRoom(at("2026-12-03"), 12, 140_000_000)
+        assertThat(made.words(at("2026-12-25"))).isEqualTo("Yomu removed 12 chapters you’d read, 140 MB, on 3 December.")
+        assertThat(made.words(at("2027-01-05"))).isEqualTo("Yomu removed 12 chapters you’d read, 140 MB, on 3 December 2026.")
+        assertThat(MadeRoom.of("${made.and(MadeRoom(made.at + 1000, 1, 10_000_000))}")!!.words(made.at)).isEqualTo("Yomu removed 13 chapters you’d read, 150 MB, on 3 December.")
+        assertThat(made.and(MadeRoom(at("2026-12-05"), 1, 10_000_000)).words(made.at)).isEqualTo("Yomu removed 1 chapter you’d read, 10 MB, on 5 December.")
+        assertThat(MadeRoom.of("nonsense")).isNull()
+
+        fun damaged(from: String) = Damage(0, at(from), false).words(at("2026-12-25"))
+        assertThat(damaged("2026-12-22")).isEqualTo("Yomu’s list was damaged. This is how it was on Tuesday.")
+        assertThat(damaged("2026-12-25")).isEqualTo("Yomu’s list was damaged. This is how it was earlier today.")
+        assertThat(damaged("2026-12-03")).isEqualTo("Yomu’s list was damaged. This is how it was on 3 December.")
+        assertThat(Waiting(setOf(1), Waiting.FROM_FILE).words()).isEqualTo("1 comic is back, its chapters aren’t yet")
+        assertThat(Waiting(setOf(1, 2), Waiting.MOVED_TOLD).words()).isEqualTo("Your comics are here, their chapters aren’t yet")
     }
 
     @Test

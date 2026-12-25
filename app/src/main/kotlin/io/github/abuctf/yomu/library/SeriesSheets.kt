@@ -1,6 +1,5 @@
 package io.github.abuctf.yomu.library
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,11 +35,11 @@ import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
-import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.downloads.plainDigits
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Choice
@@ -59,11 +58,11 @@ import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.rememberTouch
 import io.github.abuctf.yomu.look.waitWords
-import io.github.abuctf.yomu.reader.Sheet
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.util.Locale
 import yomu.comic.NumberOrder
 import yomu.comic.Shape
 
@@ -138,10 +137,11 @@ private fun Series.lookWords() = when (look()) {
     null -> "Yomu decides when it sees the first page"
 }
 
-internal fun lookedWords(at: Long): String = when {
-    at == 0L -> "Yomu hasn’t looked yet"
-    DateUtils.isToday(at) -> "Last looked today, ${clockWords(at)}"
-    else -> "Last looked on ${DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))}"
+/** "Last looked today, 9:12", or the day, and its year only if that is another one than [today]. */
+internal fun lookedWords(at: Long, today: LocalDate = LocalDate.now()): String {
+    if (at == 0L) return "Yomu hasn’t looked yet"
+    val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+    return if (day == today) "Last looked today, ${clockWords(at)}" else "Last looked on ${day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "d MMMM" else "d MMMM yyyy", Locale.ENGLISH))}"
 }
 
 /** [ahead] is how many of the next ones it is. */
@@ -190,15 +190,15 @@ internal fun KeepPage(from: Origin, chapters: Int, onKeep: (Keep, ahead: Int?) -
 @Composable
 internal fun ShapePage(series: Series, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit) = ListPage("Reading settings") {
     Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        Choice(listOf(Triple(Shape.STRIP, "Long strips", Icons.strip), Triple(Shape.PAGES, "Pages", Icons.book)), series.look(), onChoose = { if (it != null) onShape(it) })
-        if (series.look() == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), series.rightToLeft, onChoose = onDirection)
+        Choice(listOf(Triple(Shape.STRIP, "Long strips", Icons.strip), Triple(Shape.PAGES, "Pages", Icons.book)), series.look(), even = true, onChoose = { if (it != null) onShape(it) })
+        if (series.look() == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), series.rightToLeft, even = true, onChoose = onDirection)
         Text("Only for ${series.title}", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 8.dp), align = TextAlign.Center)
     }
 }
 
 /** The chapter with this number, or else the first one after it. Null for something that is no number, or after the last one. */
 internal fun List<ChapterRow>.numbered(typed: String): ChapterRow? {
-    val wanted = typed.trim().replace(',', '.').trimStart('0').ifEmpty { "0" }
+    val wanted = typed.plainDigits().trim().replace(',', '.').trimStart('0').ifEmpty { "0" }
     if (wanted.toDoubleOrNull() == null) return null
     val counted = filter { it.chapter.number != null }
     // A comic in volumes only, or with names only, is counted through.

@@ -135,6 +135,7 @@ class KavitaSource(
         // the chapter. The page count is no better alone: it is old when the file was replaced since the last scan.
         // Past the last page Kavita sends that one again instead of an error. Its tag tells: same tag, same picture.
         var count = maxOf(dto.pages, shapes.size)
+        if (count > MOST_PAGES) throw SourceException(Problem.BROKEN, "Kavita says that this chapter has $count pages, and no chapter is that long")
         var last: String? = null
         while (count > maxOf(shapes.size, 1)) {
             last = last ?: tag(image(count - 1)) ?: break
@@ -216,6 +217,7 @@ class KavitaSource(
 
     private companion object {
         const val PAGE_SIZE = 100
+        const val MOST_PAGES = 10_000
 
         /** Kavita names every picture of every chapter in one answer, and has no way to ask for less. */
         const val LONG_LIST = 40L * 1024 * 1024

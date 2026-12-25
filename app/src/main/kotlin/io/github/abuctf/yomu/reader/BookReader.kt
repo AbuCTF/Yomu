@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -44,19 +45,22 @@ import yomu.comic.Shape
 @Composable
 internal fun BookReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs, pictures: Pictures, chapter: LoadedChapter) {
     val reader = around.reader
-    var two by remember(chapter) { mutableStateOf(prefs.twoPages) }
-    LaunchedEffect(prefs.twoPages) {
-        if (two != prefs.twoPages) {
-            reader.stayHere()
-            two = prefs.twoPages
+    val wanted = prefs.twoPages && fitsTwoPages()
+    var two by remember(chapter) { mutableStateOf(wanted) }
+    // The page to stay at when the phone turns. One past the last is the panel after it, and in a chapter that is on its way also a page that isn't here yet.
+    val stay = remember(chapter) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(wanted) {
+        if (two != wanted) {
+            reader.stayHere(stay.value)
+            two = wanted
         }
     }
     // For each chapter its own pager, or the last page of this one could count for the next.
-    key(chapter, two) { Book(around, stage, keys, prefs, pictures, chapter, two) }
+    key(chapter, two) { Book(around, stage, keys, prefs, pictures, chapter, two, stay) }
 }
 
 @Composable
-private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, pictures: Pictures, chapter: LoadedChapter, two: Boolean) {
+private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, pictures: Pictures, chapter: LoadedChapter, two: Boolean, stay: MutableState<Int?>) {
     val reader = around.reader
     val scope = rememberCoroutineScope()
     val decay = splineBasedDecay<Float>(LocalDensity.current)
@@ -121,6 +125,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
             awaited = awaited?.let(::missing)
         }
     }
+    LaunchedEffect(pager) { snapshotFlow { awaited }.collect { if (it != null) stay.value = it } }
     LaunchedEffect(pager) {
         pager.interactionSource.interactions.collect {
             if (it !is DragInteraction.Start) return@collect
@@ -133,6 +138,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         // A page can also change under the reader: the announcement turns into the page itself.
         snapshotFlow { Triple(pager.settledPage, spreads, chapter.isArriving).takeIf { awaited == null } }.collect { now ->
             val (at, all, isArriving) = now ?: return@collect
+            if (at >= all.size) stay.value = chapter.pages.size
             // The place after the last page that is here belongs to one that isn't.
             if (isArriving && at >= all.size) return@collect
             if (at > all.size) return@collect goOn()
@@ -144,6 +150,8 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
             }
             val spread = all.getOrNull(if (lost != null) placeOf(lost) else at.coerceAtMost(all.size - 1)) ?: return@collect
             reading = spread.first
+            // The second of two pages stays the one to come back to, for as long as both are on the screen.
+            if (at < all.size && stay.value !in spread.first..spread.last) stay.value = spread.first
             val last = all.last().last
             reader.isAt(chapter, Place(spread.first, 0.0), if (last <= 0) 1.0 else spread.last.toDouble() / last, hasSeenEnd = at >= all.size - 1 && !isArriving, way = spread.first.toDouble())
             reader.save()
@@ -200,6 +208,13 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
                 if (before != null && abs(to - before.first) > 1) reader.landed(to.toDouble(), from) else if (to != before?.first && to == spreads.last().first) reader.landed(to.toDouble())
             }
 
+            override fun step(part: Float) {
+                val now = spreadNow()
+                val page = pageAt(part)
+                // The first of two pages is on the screen already.
+                seek(if (now != null && last() > 0 && page >= now.first && page < now.last) (now.first - 1).coerceAtLeast(0) / last().toFloat() else part)
+            }
+
             override fun look(part: Float?) {
                 sought = part
             }
@@ -221,7 +236,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         onTap = { right -> if (right != null) turn(right != rightToLeft) else stage.toggle() },
         onZoom = { stage.bars = false },
         onMoved = stage::readsOn,
-        onControls = stage::toggle,
+        voice = voiceOf(reader, stage),
         panel = { page -> PagePanel(around, stage, page, pictures) },
         end = {
             Column(Modifier.fillMaxSize().page().night(stage.night, 0.5f).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {

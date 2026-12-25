@@ -2,6 +2,7 @@ package io.github.abuctf.yomu
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -68,6 +69,8 @@ class LibraryShotsTest {
 
     private fun download(title: String, count: Int) = runBlocking {
         val downloads = phone.graph.downloads
+        // As it is in the list. Nothing of its pictures may be cut off or faded.
+        source.licenseUrl = "https://creativecommons.org/licenses/by-nc-nd/3.0/".takeIf { title == "Gaia" }
         val offer = downloads.look(source.search(title).items.first { it.title == title })
         downloads.begin(offer, offer.list.chapters.take(count).mapTo(HashSet()) { it.key }, null)
         ready(title, count)
@@ -130,6 +133,9 @@ class LibraryShotsTest {
         shelf()
         start()
         shoot("library")
+        phone.size(800, 480)
+        phone.shoot("lying-library-480")
+        phone.size(360, 800)
         phone.press("Sort")
         phone.shoot("library-sort")
         phone.tap("Last added")
@@ -162,6 +168,9 @@ class LibraryShotsTest {
         phone.size(360, 800)
         phone.shoot("library-white-page")
         phone.read("Gaia", 1, 1, 0.7)
+        // It only decides what is at the top when somebody comes back.
+        phone.tap("Discover")
+        phone.tap("Library")
         phone.settle(12)
         phone.shoot("library-whole")
         phone.size(320, 640)
@@ -242,6 +251,12 @@ class LibraryShotsTest {
         open("Storage")
         shoot("storage")
         phone.press("Back")
+        runBlocking { phone.graph.keeper.saveTo(Uri.fromFile(temporary.newFile("yomu.json"))) }
+        open("Backup file")
+        phone.shoot("settings-backup-kept")
+        // The sheet is a window of its own, so this leaves the settings with it.
+        phone.back()
+        phone.press("Settings")
         open("Credits and licenses")
         shoot("credits")
     }

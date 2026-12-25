@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,11 +36,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -56,6 +54,7 @@ import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Melting
+import io.github.abuctf.yomu.look.Middle
 import io.github.abuctf.yomu.look.NAME_SIZES
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
@@ -63,11 +62,14 @@ import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.even
+import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.higherBy
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.pictureHeight
 import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.look.together
+import io.github.abuctf.yomu.look.whole
 import io.github.abuctf.yomu.search.MatureNote
 import io.github.abuctf.yomu.search.show
 import kotlin.math.roundToInt
@@ -128,6 +130,12 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
     val wide = LocalWindowInfo.current.containerDpSize.width
     // On one line it doesn't have to be the largest.
     val name = @Composable { BigText(about.title, watched.padding(horizontal = 16.dp), if (wide < 340.dp || isLying()) NAME_SIZES.drop(2) else NAME_SIZES, oneLine = if (wide in 340.dp..599.dp) 56 else null) }
+    if (room == null && isLying()) return if (art.kind != Art.Kind.NONE) Beside(art, top, modifier, name, words) else Column(modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(top + 8.dp))
+        // Between the two buttons, and never so high that nothing else is in sight.
+        BigText(about.title, watched.padding(start = 72.dp, end = 72.dp, bottom = 6.dp), ALONE.filter { it <= 96 }, color = light.lamp)
+        words()
+    }
     when (art.kind) {
         Art.Kind.SCENE -> {
             val high = pictureHeight(if (isStarted) 380.dp else 400.dp, low = 250.dp)
@@ -141,7 +149,7 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
             val behind = @Composable { words: () -> Int ->
                 Box(contentAlignment = Alignment.TopCenter) {
                     Melting(art.picture, below + 112.dp, Modifier.matchParentSize(), solid = 62.dp, veil = 0.35f, closer = closer, sides = if (room != null) 80.dp else 0.dp, words = words)
-                    CoverPicture(art.picture, Modifier.padding(top = top + 40.dp).size(wide, wide * 1.5f).shadow(24.dp, Shapes.cover).clip(Shapes.cover))
+                    CoverPicture(art.picture, Modifier.padding(top = top + 40.dp).size(wide, wide * 1.5f).shadow(24.dp, Shapes.cover).growsAlong(above = true).clip(Shapes.cover))
                 }
             }
             // Below the cover, however many lines the name has.
@@ -153,7 +161,7 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
             val isHigh = shape < 0.8f
             val wide = if (room != null) 280.dp else pictureHeight(216.dp, low = 150.dp).coerceAtMost(280.dp)
             Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Layout({ CoverPicture(art.picture, Modifier) }, Modifier.padding(horizontal = if (isHigh) 72.dp else 16.dp).padding(top = top + if (isHigh) 8.dp else 68.dp, bottom = 8.dp)) { (picture), limits ->
+                Layout({ CoverPicture(art.picture, Modifier.growsAlong(above = true)) }, Modifier.padding(horizontal = if (isHigh) 72.dp else 16.dp).padding(top = top + if (isHigh) 8.dp else 68.dp, bottom = 8.dp)) { (picture), limits ->
                     val width = (if (isHigh) wide else wide * 1.5f * minOf(shape, 1.4f)).roundToPx().coerceAtMost(limits.maxWidth)
                     val placed = picture.measure(Constraints.fixed(width, (width / shape).roundToInt()))
                     layout(placed.width, placed.height) { placed.place(0, 0) }
@@ -167,6 +175,39 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
             BigText(about.title, watched.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), ALONE, color = light.lamp)
             words()
         }
+    }
+}
+
+/**
+ * For a phone on its side: the art at the left, where it melts into the page on all sides, and beside it the name and what to do next.
+ * So all of that is in sight at once, and nothing stands on a face.
+ */
+@Composable
+private fun Beside(art: Art, top: Dp, modifier: Modifier, name: @Composable () -> Unit, words: @Composable () -> Unit) = Layout({
+    Box(propagateMinConstraints = true) {
+        val isScene = art.kind == Art.Kind.SCENE
+        if (art.kind != Art.Kind.WHOLE) Melting(art.picture, 232.dp, solid = 12.dp, fade = 96.dp, veil = if (isScene) 0f else 0.35f, closer = if (isScene) 1f else 1.6f, sides = 72.dp, focus = if (isScene) art.focus else LookAt())
+        // Beside the way back, and never below it.
+        if (!isScene) Box(Modifier.padding(start = 72.dp, end = 12.dp, top = top + 12.dp, bottom = 12.dp), Alignment.Center) {
+            val shape = if (art.kind == Art.Kind.COVER) 2 / 3f else art.shape ?: art.picture?.let { it.width / it.height.toFloat() } ?: (2 / 3f)
+            val cover = Modifier.heightIn(max = 240.dp).aspectRatio(shape, matchHeightConstraintsFirst = shape < 1f)
+            CoverPicture(art.picture, if (art.kind == Art.Kind.COVER) cover.shadow(24.dp, Shapes.cover).growsAlong(above = true).clip(Shapes.cover) else cover.growsAlong(above = true))
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        name()
+        words()
+    }
+}, modifier.fillMaxWidth()) { (picture, beside), limits ->
+    val wide = minOf(limits.maxWidth * 2 / 5, 300.dp.roundToPx())
+    // The other button stands at the end.
+    val text = beside.measure(limits.copy(minHeight = 0, minWidth = 0, maxWidth = limits.maxWidth - wide - 56.dp.roundToPx()))
+    val from = (top + 8.dp).roundToPx()
+    val high = maxOf(232.dp.roundToPx(), from + text.height + 8.dp.roundToPx())
+    val behind = picture.measure(Constraints.fixed(wide, high))
+    layout(limits.maxWidth, high) {
+        behind.placeRelative(0, 0)
+        text.placeRelative(wide, from + (high - from - text.height) / 2)
     }
 }
 
@@ -193,9 +234,9 @@ private fun OnArt(high: Dp, least: Dp, modifier: Modifier, art: @Composable (() 
     }
 }
 
-/** Closer to what is above it. */
-private fun Modifier.higher(by: Dp) = layout { inner, limits ->
-    val placed = inner.measure(limits)
+/** Closer to what is above it. In a place that is only as high as it asks for, it has that room as well. */
+internal fun Modifier.higher(by: Dp) = layout { inner, limits ->
+    val placed = inner.measure(if (limits.hasBoundedHeight) limits.copy(maxHeight = limits.maxHeight + by.roundToPx()) else limits)
     layout(placed.width, placed.height - by.roundToPx()) { placed.place(0, -by.roundToPx()) }
 }
 
@@ -203,35 +244,30 @@ private fun Modifier.higher(by: Dp) = layout { inner, limits ->
 private val SOLID = 42.dp
 
 @Composable
-private fun CoverPicture(picture: ImageBitmap?, modifier: Modifier) = if (picture != null) Image(picture, null, modifier, contentScale = ContentScale.Fit) else Box(modifier)
+private fun CoverPicture(picture: ImageBitmap?, modifier: Modifier) = if (picture != null) Image(picture, null, modifier.whole(picture), contentScale = ContentScale.Fit) else Box(modifier)
 
 /** "By David Revoy, CC BY 4.0", with the way to the license, because it asks for that, and the facts on a line of their own. */
 @Composable
 private fun Facts(about: About, modifier: Modifier) {
     val browser = LocalUriHandler.current
     val url = about.licenseUrl
-    fun words(license: String, facts: String) = buildAnnotatedString {
-        if (about.authors.isNotEmpty()) append("By ${peopleWords(about.authors)}")
+    fun words(authors: String, license: String, facts: String) = buildAnnotatedString {
+        if (authors.isNotEmpty()) append("By ${peopleWords(authors)}")
         if (license.isNotEmpty()) {
-            if (about.authors.isNotEmpty()) append(", ")
+            if (authors.isNotEmpty()) append(", ")
             withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(license) }
         }
         if (facts.isNotEmpty()) append(if (length > 0) "\n$facts" else facts)
     }
     val license = url?.let(::licenseName).orEmpty()
-    // Its second sentence goes to the next line as a whole, as long as it fits there.
-    val at = about.facts.lastIndexOf(". ") + 2
-    val facts = if (at < 2 || LocalDensity.current.fontScale > 1.6f) about.facts else about.facts.take(at) + about.facts.drop(at).inOnePiece()
     val press = if (url == null) Modifier else Modifier.clip(Shapes.lowCard).clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.heightIn(min = 48.dp)
-    Box(modifier.then(press).padding(horizontal = 8.dp, vertical = 4.dp), Alignment.Center) {
-        // Whoever has it read aloud gets the words without what holds them together.
-        BasicText(words(license.inOnePiece(), facts), Modifier.clearAndSetSemantics { text = words(license, about.facts) }, Type.small.even.copy(color = light.soft, textAlign = TextAlign.Center))
-    }
+    // Each sentence stands on one line as long as it fits there. Whoever has it read aloud gets the words without what holds them together.
+    Box(modifier.then(press).padding(horizontal = 8.dp, vertical = 4.dp), Alignment.Center) { Middle(words(about.authors.split(", ").joinToString(", ") { it.asOneName() }, license.inOnePiece(), about.facts.together()), Type.small, light.soft, spoken = words(about.authors, license, about.facts)) }
 }
 
-/** The one thing to do next, and beside it the way to choose what to download. With large text the first says only what it does. It never becomes another one under a finger. */
+/** The one thing to do next, and beside it the way to choose what to download. With large text the first says only what it does. It never becomes another one under a finger, unless that finger has done it: then [atOnce]. */
 @Composable
-internal fun ComicButtons(next: NextStep, onDo: (Does) -> Unit, onDownload: (() -> Unit)?) {
+internal fun ComicButtons(next: NextStep, onDo: (Does) -> Unit, onDownload: (() -> Unit)?, atOnce: Boolean = false) {
     var touchedAt by remember { mutableLongStateOf(0L) }
     var shown by remember { mutableStateOf(next) }
     LaunchedEffect(next.words) {
@@ -239,7 +275,7 @@ internal fun ComicButtons(next: NextStep, onDo: (Does) -> Unit, onDownload: (() 
         shown = next
     }
     // What is done with it is the answer to a tap, and that comes at once.
-    val step = if (shown.does == Does.GET && next.does == Does.WAIT) next else shown
+    val step = if (atOnce || shown.does == Does.GET && next.does == Does.WAIT) next else shown
     val watched = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.isNotEmpty()) touchedAt = SystemClock.elapsedRealtime() } }
     Row(watched.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Button(if (textRoom == TextRoom.USUAL) step.words else step.short, Modifier.weight(1f), Icons.play.takeIf { step.does == Does.READ }, if (step.does == Does.WAIT) ButtonKind.QUIET else ButtonKind.MAIN, side = 16.dp) { onDo(step.does) }

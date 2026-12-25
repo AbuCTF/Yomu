@@ -75,7 +75,9 @@ class FakeShelf(id: String, private val rig: Rig, limits: Limits = Limits(100.0,
     override suspend fun pages(chapter: ChapterKey): List<PageRef> = if (asPages || isInside(chapter)) super.pages(chapter) else throw SourceException(Problem.NOT_ALLOWED, "only to read online")
     /** Puts the file together in another order each time, with the same length. */
     var anew = false; private var turn = false
-    fun zip(chapter: String): ByteArray = (if (anew) HashMap() else zips).getOrPut(chapters.getValue(chapter).map { it.bytes }) {
+    /** Something else than a comic, which the server sends for the chapter [only], or for each of them. [sent] counts the bytes. */
+    var file: ByteArray? = null; var only: String? = null; var sent = 0L
+    fun zip(chapter: String): ByteArray = file?.takeIf { only == null || only == chapter } ?: (if (anew) HashMap() else zips).getOrPut(chapters.getValue(chapter).map { it.bytes }) {
         turn = !turn; ByteArrayOutputStream().also { out -> ZipOutputStream(out).use { z -> z.setLevel(0); chapters.getValue(chapter).withIndex().let { if (anew && turn) it.reversed() else it.toList() }.forEach { (i, p) -> z.putNextEntry(ZipEntry("page $i.png").apply { time = 0 }); z.write(p.bytes); z.closeEntry() } } }.toByteArray()
     }
 }
@@ -152,10 +154,10 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
             if (count == null || !shelf.ranges || tag != null && tag != mark) {
                 if (at > 0) return Reply.Changed
                 if (zip.size > most) return Reply.TooBig(zip.size.toLong())
-                for (i in zip.indices step 700) { val n = minOf(700, zip.size - i); delay(n * 1000L / bytesPerSecond); write(i.toLong(), zip.copyOfRange(i, i + n), n); arrived(i + n.toLong()) }
+                for (i in zip.indices step 700) { val n = minOf(700, zip.size - i); delay(n * 1000L / bytesPerSecond); shelf.sent += n; write(i.toLong(), zip.copyOfRange(i, i + n), n); arrived(i + n.toLong()) }
                 return Reply.Whole(zip.size.toLong(), sha256(zip))
             }
-            val bytes = zip.copyOfRange(at.toInt(), minOf(zip.size, at.toInt() + count)); arrive(bytes.size, arrived)
+            val bytes = zip.copyOfRange(at.toInt(), minOf(zip.size, at.toInt() + count)); shelf.sent += bytes.size; arrive(bytes.size, arrived)
             return Reply.Piece(bytes, zip.size.toLong(), mark)
         }
     }

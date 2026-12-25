@@ -22,10 +22,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Added
+import io.github.abuctf.yomu.data.Root
+import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
@@ -41,13 +46,13 @@ class AddActions(val folder: () -> Unit, val files: () -> Unit)
 
 private val NO_PICKER = Notice("This phone has no app to pick files with. Install a file manager first.")
 
-/** Android's own pickers, and what came of it as a line at the bottom. */
+/** Android's own pickers, and what came of it as a line at the bottom. Without [onSeries] whoever picks a folder stays where they are. */
 @Composable
-fun rememberAdd(graph: Graph, onSeries: (Long) -> Unit, onNotice: (Notice) -> Unit): AddActions {
+fun rememberAdd(graph: Graph, onSeries: ((Long) -> Unit)?, onNotice: (Notice) -> Unit): AddActions {
     val library = graph.library
     fun tell(added: Added) = onNotice(
         when (added) {
-            is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 }) { onSeries(added.firstSeries) }
+            is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 && onSeries != null }) { onSeries?.invoke(added.firstSeries) }
             is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of images.")
             Added.TooMany -> Notice("Too many files for Android to keep open for one app. Pick the folder they are in instead.")
             Added.NoAccess -> Notice("Android didn’t give Yomu access to that. Try picking it again.")
@@ -55,9 +60,9 @@ fun rememberAdd(graph: Graph, onSeries: (Long) -> Unit, onNotice: (Notice) -> Un
     )
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) graph.scope.launch {
-            val added = library.addFolder(uri)
+            val added = library.addFolder(uri, shows = onSeries != null)
             // That there was nothing in it stands in the library until somebody has read it.
-            if (added !is Added.Nothing || !added.whole || added.other > 0) tell(added)
+            if (onSeries == null || added !is Added.Nothing || !added.whole || added.other > 0) tell(added)
         }
     }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) graph.scope.launch { tell(library.addFiles(uris)) } }
@@ -71,6 +76,21 @@ private fun Added.Done.words(): String {
     val more = if (whole) "" else ". The folder is still loading, and Yomu looks again the next time you open it"
     return (if (newChapters == 0) "$name ${if (series.size == 1) "was" else "were"} already in your library" else "$name, $chapters") + more
 }
+
+/** The files of a comic are still there, but Android doesn’t show them to Yomu anymore. As soon as the folder was picked again they are back, with all that was read of them. */
+@Composable
+internal fun LostFolder(graph: Graph, lost: Root, onNotice: (Notice) -> Unit) = TellingRow(lost.words(graph), Modifier, "Pick it again", rememberAdd(graph, onSeries = null, onNotice).folder, onClose = null)
+
+/** The same in the place of the main button, if the next chapter is in there. */
+@Composable
+internal fun PickAgain(graph: Graph, lost: Root, onNotice: (Notice) -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Button("Pick the folder again", Modifier.fillMaxWidth(), Icons.folder, onClick = rememberAdd(graph, onSeries = null, onNotice).folder)
+    Text(lost.words(graph), Type.small, light.soft, Modifier.padding(top = 8.dp), align = TextAlign.Center)
+}
+
+@Composable
+private fun Root.words(graph: Graph): String =
+    graph.library.looking.collectAsStateWithLifecycle().value?.let { "Looking through the folder" + if (it > 0) ", ${countWords(it, "file")} so far" else "" } ?: "Yomu can’t look into the folder $name anymore."
 
 @Composable
 fun AddSheet(add: AddActions, onServer: (() -> Unit)? = null, isOpen: Boolean = true, onClose: () -> Unit) = Sheet(Unit.takeIf { isOpen }, onClose) {
@@ -108,8 +128,8 @@ fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ligh
     ) {
         Box(Modifier.size(48.dp).clip(Shapes.card).background(ground), Alignment.Center) { Icon(icon) }
         Column(Modifier.weight(1f)) {
-            Text(title, Type.strong)
-            Text(more, Type.small, if (needsYou) light.text else light.soft)
+            Text(title, Type.name)
+            Text(more, Type.small, if (needsYou) light.text else light.soft, Modifier.padding(top = 2.dp))
         }
         if (needsYou) NeedsYouMark(description = null) else Icon(Icons.right, color = light.soft)
     }

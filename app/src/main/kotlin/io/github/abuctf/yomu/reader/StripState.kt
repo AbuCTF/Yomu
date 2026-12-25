@@ -106,6 +106,9 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
 
     /** Where the strip should be. It holds until someone moves it, because panels further up may still turn out higher. */
     private var wish by mutableStateOf<Pair<LoadedChapter, Place>?>(null)
+
+    /** The same for somebody who looks at what comes after a chapter, where it has no place: what is at the lower edge of the screen, and how far down in it that is. */
+    private var foot: Pair<Part, Double>? = null
     private var movement: Job? = null
 
     /** Where the presses of a key lead that it is still on its way for. */
@@ -175,7 +178,8 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
 
     fun resize(view: IntSize, width: Int, head: Int = 0) {
         if (view == this.view && width == this.width && head == this.head) return
-        val kept = wish ?: place()
+        val below = foot ?: if (wish == null) footOfScreen() else null
+        val kept = if (below == null) wish ?: place() else null
         this.view = view
         this.width = width
         this.head = head
@@ -185,7 +189,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         panels.clear()
         layout = StripLayout(IntArray(parts.size) { heightOf(parts[it]) })
         wish = kept
+        foot = below
         fulfil()
+    }
+
+    /** What is at the lower edge once the last page has left it. Null in the middle of a chapter, and as long as nobody has moved. */
+    private fun footOfScreen(): Pair<Part, Double>? {
+        if (view.height == 0 || layout.count == 0 || plainOffset <= highest + 0.5) return null
+        val edge = plainOffset + view.height
+        if (edge <= (chapterInView()?.let(::section) ?: return null).bottom + 0.5) return null
+        val i = layout.at(edge - 0.001)
+        return parts[i] to ((edge - layout.top(i)) / layout.heightOf(i).coerceAtLeast(1)).coerceAtMost(1.0)
     }
 
     /** A panel was laid out and is as high as it turned out to be. */
@@ -200,8 +214,9 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     fun pageChanged() = layOut()
 
     private fun heightOf(part: Part): Int {
-        val size = (part as? Part.OfPage)?.page?.note?.size
-        return if (size != null && width > 0) shownHeight(size, width) else panels[part] ?: panelHeight
+        val page = (part as? Part.OfPage)?.page
+        val size = page?.note?.size
+        return if (size != null && width > 0) shownHeight(size, width) else if (page?.isInGap == true) 0 else panels[part] ?: panelHeight
     }
 
     /** Lays everything out again, and keeps what is in the middle of the screen where it is. [before] is what was there until now. */
@@ -283,12 +298,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         zoom = 1f
         left = (view.width - width) / 2f
         wish = chapter to place
+        foot = null
         fulfil()
     }
 
     private fun fulfil() {
-        val (chapter, place) = wish ?: return
         if (view.height == 0) return
+        foot?.let { (part, inPart) ->
+            val i = parts.indexOf(part)
+            if (i >= 0) offset = (layout.top(i) + inPart * layout.heightOf(i) - view.height).coerceIn(highest, lowest)
+        }
+        val (chapter, place) = wish ?: return
         val section = section(chapter) ?: return
         offset = (if (place == Place.Start) startOf(section) else section.offset(place)).coerceIn(highest, lowest)
     }
@@ -299,6 +319,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     fun goTo(chapter: LoadedChapter, progress: Double) {
         stop()
         wish = null
+        foot = null
         val section = section(chapter) ?: return
         offset = (if (progress <= 0) startOf(section) else section.offset(progress) + (view.height - visibleHeight) / 2).coerceIn(highest, lowest)
     }
@@ -306,6 +327,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     /** Moves the strip by [delta] pixels of the screen. False when it can't go any further. */
     private fun move(delta: Float): Boolean {
         wish = null
+        foot = null
         if (delta != 0f) forward = delta > 0
         val to = offset + delta / zoom
         offset = to.coerceIn(highest, lowest)
@@ -591,6 +613,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     fun zoomBy(factor: Float, around: Offset, pan: Offset = Offset.Zero) {
         if (width == 0) return
         wish = null
+        foot = null
         target = null
         val to = (zoom * factor).coerceIn(1f, LARGEST)
         val y = offset + around.y / zoom

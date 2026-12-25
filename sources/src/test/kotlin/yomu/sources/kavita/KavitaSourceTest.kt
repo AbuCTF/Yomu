@@ -10,6 +10,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import yomu.source.Problem
 import yomu.source.SeriesKey
 import yomu.sources.FakeServer
@@ -156,6 +157,16 @@ class KavitaSourceTest {
         server.json("GET /kavita/api/Series/chapter", chapter(11, "1").replace("\"pages\":3", "\"pages\":6").also { assertTrue("\"pages\":6" in it) })
         server.on("GET /kavita/api/Reader/image") { picture(minOf(it.url.queryParameter("page")!!.toInt(), 3)) }
         assertEquals(4, source.pages(series.chapter("11")).size)
+    }
+
+    @Test
+    fun `a chapter that says it has far too many pages is refused, and costs neither memory nor a request for each`() = runBlocking {
+        for (count in listOf(2_000_000_000, 60_000)) {
+            server.json("GET /kavita/api/Series/chapter", chapter(11, "1").replace("\"pages\":3", "\"pages\":$count"))
+            server.on("GET /kavita/api/Reader/image") { picture(2) }
+            assertTrue("$count pages" in withTimeout(20_000) { assertProblem(Problem.BROKEN) { source.pages(series.chapter("11")) } }.message!!)
+        }
+        assertTrue(server.requests.none { "image" in it.url.encodedPath })
     }
 
     @Test

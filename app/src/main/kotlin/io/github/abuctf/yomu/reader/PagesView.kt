@@ -37,8 +37,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -87,7 +87,7 @@ internal fun PagesView(
     onTap: (zone: Boolean?) -> Unit,
     onZoom: () -> Unit,
     onMoved: () -> Unit,
-    onControls: () -> Unit,
+    voice: Voice,
     panel: @Composable (Page) -> Unit,
     end: @Composable () -> Unit,
 ) {
@@ -118,7 +118,7 @@ internal fun PagesView(
     fun zoneOn(side: Int) = { at: Offset -> zoneOf(at + Offset(side * view.width / 2f, 0f), view) }
     // A finger that rests is no tap, and there is nothing to make larger.
     fun tappable(side: Int) = Modifier.fillMaxSize().pointerInput(side) { detectTapGestures(onLongPress = {}) { tap(zoneOn(side)(it)) } }
-        .semantics { onClick("Show or hide the controls") { onControls(); true } }
+        .semantics { hasControls(voice) }
     HorizontalPager(
         pager,
         modifier.onSizeChanged { view = it },
@@ -143,7 +143,7 @@ internal fun PagesView(
                         // Half a book lies against its middle.
                         val lean = if (halves.size == 1) 0.5f else if (side == 0) 1f else 0f
                         key(piece.size, halves.size) {
-                            ZoomPage(piece, rightToLeft, lean, isAlone = halves.size == 1, zooms[piece], pictures, night, Modifier.fillMaxSize(), zoneOn(side), waits, onTap, onZoom, onMoved, onControls)
+                            ZoomPage(piece, rightToLeft, lean, isAlone = halves.size == 1, zooms[piece], pictures, night, Modifier.fillMaxSize(), zoneOn(side), waits, onTap, onZoom, onMoved, voice)
                         }
                         if (page.note.trouble != null) Box(Modifier.align(Alignment.BottomCenter)) { panel(page) }
                     }
@@ -357,7 +357,7 @@ internal class ZoomState(private val scope: CoroutineScope, private val decay: D
 @Composable
 private fun ZoomPage(
     spread: Spread, rightToLeft: Boolean, lean: Float, isAlone: Boolean, state: ZoomState, pictures: Pictures, night: Night, modifier: Modifier,
-    zone: (Offset) -> Boolean?, waits: () -> Boolean, onTap: (Boolean?) -> Unit, onZoom: () -> Unit, onMoved: () -> Unit, onControls: () -> Unit,
+    zone: (Offset) -> Boolean?, waits: () -> Boolean, onTap: (Boolean?) -> Unit, onZoom: () -> Unit, onMoved: () -> Unit, voice: Voice,
 ) {
     val tap by rememberUpdatedState(onTap)
     val zoneOf by rememberUpdatedState(zone)
@@ -368,11 +368,9 @@ private fun ZoomPage(
         modifier
             .clipToBounds()
             .semantics {
-                contentDescription = spread.words()
-                onClick("Show or hide the controls") {
-                    onControls()
-                    true
-                }
+                contentDescription = voice.chapter
+                stateDescription = spread.words()
+                hasControls(voice)
             }
             .onSizeChanged { view ->
                 val size = spread.size ?: return@onSizeChanged
@@ -421,5 +419,5 @@ private fun ZoomPage(
 /** "Page 5 of 20", "Pages 5 and 6 of 20" */
 internal fun Spread.words(): String {
     val count = pages.first().chapter.count
-    return if (pages.size == 1) "Page ${pages.first().number} of $count" else "Pages ${pages.first().number} and ${pages.last().number} of $count"
+    return "${if (pages.size == 1) "Page ${pages.first().number}" else pagesWords(pages.first().number, pages.last().number)} of $count"
 }

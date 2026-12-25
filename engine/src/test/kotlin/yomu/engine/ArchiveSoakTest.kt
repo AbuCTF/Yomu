@@ -46,7 +46,7 @@ class ArchiveSoakTest {
         calm = true; r.net.value = Net(true); while (true) { try { e.pause(false); for (c in all) e.close(c.key); e.add(want.toList()); val k = all.filter { it !in want }.map { it.key }; e.delete(k); break } catch (_: IOException) {} }
         r.bytesPerSecond = 1_000_000; val h2 = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { e.work() }; delay(3 * DAY)
         for (c in want) e.chapters.value[c.key]?.let { if (it.state == State.READY) e.verify(listOf(c.key)) }; delay(3 * DAY)
-        for (c in want) { val x = r.wrong(e, c); val now = e.pages(c.key).map { it.path?.let(w.disk::read) }; if (x != null && old[c.key.id].orEmpty().none { v -> v.size == now.size && v.indices.all { i -> v[i].contentEquals(now[i]) } }) out = (out ?: "") + "; ${c.source}/${c.chapter}: $x ${r.ledger.all()["c/${c.key.id}"]?.take(500)}" }
+        for (c in want) { val x = r.wrong(e, c); val now = e.pages(c.key).map { it.path?.let(w.disk::read) }; if (x != null && old[c.key.id].orEmpty().none { v -> v.size == now.size && v.indices.all { i -> v[i].contentEquals(now[i]) || now[i] == null && v.size > 4 * r.sources.getValue(c.source).chapters.getValue(c.chapter).size } }) out = (out ?: "") + "; ${c.source}/${c.chapter}: $x ${r.ledger.all()["c/${c.key.id}"]?.take(500)}" }
         val left = w.disk.list("staging"); if (left.isNotEmpty()) out = (out ?: "") + "; staging ${left.map { id -> "$id ${w.disk.list("staging/$id")} ${r.ledger.all()["c/$id"]?.takeLast(300)}" }}"
         if (hs.open > 1 || hs.closedTwice > 0) out = (out ?: "") + "; handles open ${hs.open}, twice ${hs.closedTwice}"; if (r.errors.isNotEmpty()) out = (out ?: "") + "; errors ${r.errors.take(3).map { it.stackTraceToString().take(600) }}"
     }; return out }

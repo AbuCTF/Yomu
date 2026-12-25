@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -18,6 +19,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
@@ -31,7 +33,6 @@ import io.github.abuctf.yomu.downloads.Said
 import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.asksWhich
 import io.github.abuctf.yomu.downloads.countWords
-import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.Sheet
@@ -39,7 +40,6 @@ import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.waitWords
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,11 +105,12 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     val how = rememberSaveable(saver = Kept.Saver) { Kept() }
     val state = how.of((now.cards.firstOrNull() ?: now.card).key.toString(), isOpen = chosen != null)
     val take = { wish: Wish ->
-        // A second tap can come before the sheet has heard of the first one.
-        val isFirst = finder.chosen.value != null
-        finder.drop()
-        how.isTaken = true
-        if (offer != null && isFirst) begin(graph, wish, isLocal, onNotice, now.card.title, onSeries) { graph.downloads.begin(offer, it.picked, it.choice, it.onMobile) }
+        // A second tap can come before the sheet has heard of the first one. And while another source is asked, there is nothing yet that could begin.
+        if (offer != null && finder.chosen.value != null) {
+            finder.drop()
+            how.isTaken = true
+            begin(graph, wish, isLocal, onNotice, now.card.title.takeIf { !isNamed }, onSeries.takeIf { !isNamed }) { graph.downloads.begin(offer, it.picked, it.choice, it.onMobile) }
+        }
     }
     val isOpen = chosen != null
     val atOnce = plan?.takeIf { isOpen && shelf != null && !isMature && now.cards.size == 1 && it.isFew(room.left) }
@@ -119,11 +120,11 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
         if (!hasAll) return@LaunchedEffect
         finder.drop()
         val home = offer.home
-        if (home != null) return@LaunchedEffect onNotice(Notice("Every chapter is on this phone or on its way", "Open") { onSeries(home) })
+        if (home != null) return@LaunchedEffect onNotice(Notice("Every chapter is on this phone or on its way", "Open".takeIf { !isNamed }) { onSeries(home) })
         // It was taken out of the library, and its files are still there.
         graph.scope.launch {
             val back = graph.downloads.begin(offer, emptySet(), null)
-            onNotice(Notice("${now.card.title} is in your library again", "Undo", other = "Open" to { onSeries(back.series) }) { graph.scope.launch { graph.downloads.takeBack(back) } })
+            onNotice(Notice("${now.card.title} is in your library again", "Undo", other = if (isNamed) null else "Open" to { onSeries(back.series) }) { graph.scope.launch { graph.downloads.takeBack(back) } })
         }
     }
     val name = graph.downloads.sources[now.card.key.source]?.name ?: "Its site"
@@ -137,18 +138,20 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
         }
         else -> Said(if (why is java.io.IOException) "$name didn’t answer." else "${why.sourceWords()}.", "Try again") { finder.choose(now.card, now.cards) }
     }
-    val isThere = isOpen && atOnce == null && !hasAll && !(now is Finder.Chosen.Asking && wait == Wait.QUIET)
-    Sheet(plan.asksWhich(state).takeIf { isThere }, finder::drop, page = { it }) { which -> HowPage(
-        which, plan, room, prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, onTake = take,
+    val isQuiet = now is Finder.Chosen.Asking && wait == Wait.QUIET
+    val isThere = how.isThere(isOpen && atOnce == null && !hasAll, isQuiet)
+    val seen = how.held(plan, isQuiet)
+    Sheet(seen.asksWhich(state).takeIf { isThere }, finder::drop, page = { it }) { which -> HowPage(
+        which, seen, room, prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, onTake = take,
         onStorage = {
             finder.drop()
             onStorage()
         },
         state, title = now.card.title.takeIf { !isNamed }, said,
     ) {
-        if (isMature) MatureNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+        if (isMature) MatureNote(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), TextAlign.Center)
         // The same title at several places. They are shown as one, and the user says from where.
-        if (now.cards.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+        if (now.cards.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (which) 12.dp else 4.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
             for (card in now.cards) Chip(graph.downloads.sources[card.key.source]?.name ?: card.title, card.key == now.card.key) { if (card.key != now.card.key) finder.choose(card, now.cards) }
         }
     } }
@@ -161,11 +164,27 @@ private class Kept {
     private var how = HowState()
     private var wasOpen = false
     var isTaken = false
+    private var isUp = false
+
+    /** A sheet that has come stays, also while another source is asked. */
+    fun isThere(isWanted: Boolean, isQuiet: Boolean): Boolean {
+        isUp = isWanted && (isUp || !isQuiet)
+        return isUp
+    }
+
+    private var plan: Plan? = null
+
+    /** What the last source has is still to be seen for a moment. Most answer before anybody misses it. */
+    fun held(now: Plan?, isQuiet: Boolean): Plan? {
+        if (now != null || !isQuiet) plan = now
+        return plan
+    }
 
     /** What was taken is over when the sheet opens the next time. While it leaves it still shows what was chosen. */
     fun of(now: String, isOpen: Boolean): HowState {
         if (now != key || isTaken && isOpen && !wasOpen) {
             how = HowState()
+            plan = null
             isTaken = false
         }
         key = now

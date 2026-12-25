@@ -30,10 +30,10 @@ import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
-import io.github.abuctf.yomu.downloads.Queue
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.place
+import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.widget.squareOf
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -162,17 +164,22 @@ class Background(private val context: Context, private val graph: Graph) {
         // The phone may have frozen the app for hours. What stands outside of it is put right before anything else.
         graph.widgets.draw()
         graph.widgets.follow()
-        val before = downloads.origins.first().associate { origin -> origin.seriesId to graph.library.chaptersNow(origin.seriesId).filter { it.isHere }.mapTo(HashSet()) { it.id } }
+        val told = Told(downloads.origins.first().associate { origin -> origin.seriesId to graph.library.chaptersNow(origin.seriesId).filter { it.isHere }.mapTo(HashSet()) { it.id } })
         var rest: Rest? = null
         // A short one has no note.
         val telling = if (short) null else launch {
-            downloads.status.collect { all ->
-                val now = Queue(all.values).now
-                say(notes.arriving(all.values, now?.let { sightOf(it) }, now?.takeIf { it.why != null }?.let { originOf(it) }?.sourceName ?: "The source", downloads.engine.pace.value.lastProgress))
+            downloads.calmStatus.filterNotNull().collect { calm ->
+                val now = calm.arrives
+                say(notes.arriving(calm, now?.let { sightOf(it) }, now?.takeIf { it.why != null }?.let { graph.trouble(it, originOf(it)?.sourceName ?: "The source") }, downloads.engine.pace.value.lastProgress))
                 delay(1000)
             }
         }
-        val looking = launch { lookForNews(before) }
+        val looking = launch {
+            combine(downloads.status, graph.library.shelf, downloads.origins, ::Triple).conflate().collect { (all, shelf, origins) ->
+                lookForNews(told, all, shelf, origins)
+                delay(300)
+            }
+        }
         val beating = launch { beat.go() }
         val working = launch { rest = if (short) downloads.work(PATIENCE, SILENCE) else downloads.work(PATIENCE) }
         // Nobody has to wait for a minute of nothing after the last page.
@@ -190,8 +197,10 @@ class Background(private val context: Context, private val graph: Graph) {
         telling?.cancel()
         // The last chapter is looked at once more after it arrived, and the note about its series waits for that.
         withTimeoutOrNull(20_000) { graph.library.unchecked.first { it == 0 } }
-        delay(500)
-        looking.cancel()
+        looking.cancelAndJoin()
+        // The last chapter can have come after the last look, on a slow phone. So there is always one more, and a few if the library hasn't heard of it yet.
+        var tries = 50
+        while (!lookForNews(told, downloads.status.value, graph.library.shelf.first(), downloads.origins.first()) && --tries > 0) delay(100)
         rest
     }
 
@@ -218,42 +227,60 @@ class Background(private val context: Context, private val graph: Graph) {
         Sight(series.light.shine().lamp, graph.squareOf(series, chapter, (72 * context.resources.displayMetrics.density).toInt()))
     }
 
-    /** [before] are the chapters of each series that were here already. */
-    private suspend fun lookForNews(before: Map<Long, Set<Long>>) {
+    /** What nobody has to hear of any more: the chapters of each series that were here before, or were told on their own. */
+    private class Told(before: Map<Long, Set<Long>>) {
         val old = HashMap(before)
+
+        /** How each series was when it was looked at. */
         val looked = HashMap<Long, SeriesRow>()
-        combine(downloads.status, graph.library.shelf, downloads.origins, ::Triple).conflate().collect { (all, shelf, origins) ->
-            for (id in waitedFor.value) {
-                val chapter = graph.library.chapterNow(id)
-                if (chapter != null && (chapter.state == State.AWAY || chapter.state == State.NEW)) continue
-                tellOf(id, false)
-                if (chapter == null || isSeen.value) continue
-                notes.ready(chapter, graph.library.seriesNow(chapter.seriesId)?.title ?: continue, sightOf(chapter.seriesId, chapter))
+    }
+
+    /** The downloader knows of a chapter a moment before the library does, and that one looks at it once more. */
+    private fun Chapter.isComing(all: Map<ChapterKey, Status>) = state == State.NEW || state == State.AWAY && download?.let { all[it] }?.let { it.state == yomu.engine.State.READY && it.toFix == 0 } == true
+
+    /** One look at all that came. It can be cut off at any point and done again. False if some of it is only about to come into the library. */
+    private suspend fun lookForNews(told: Told, all: Map<ChapterKey, Status>, shelf: List<SeriesRow>, origins: List<Origin>): Boolean {
+        val (old, looked) = told.old to told.looked
+        var isAll = true
+        for (id in waitedFor.value) {
+            val chapter = graph.library.chapterNow(id)
+            if (chapter?.isComing(all) == true) isAll = false
+            if (chapter != null && (chapter.state == State.AWAY || chapter.state == State.NEW)) continue
+            val title = chapter?.takeIf { !isSeen.value }?.let { graph.library.seriesNow(it.seriesId)?.title }
+            if (chapter != null && title != null) {
+                notes.ready(chapter, title, sightOf(chapter.seriesId, chapter))
                 // It isn't told a second time together with the others.
                 old[chapter.seriesId] = old[chapter.seriesId].orEmpty() + id
             }
-            for (origin in origins) {
-                val row = shelf.firstOrNull { it.series.id == origin.seriesId } ?: continue
-                val mine = all.values.filter { it.label.source == origin.source && it.label.series == origin.series }
-                // While it is paused nothing can go on, and that doesn't make anything ready.
-                if (row.unchecked > 0 || downloads.engine.paused.value || mine.any { it.canGoOn }) continue
-                if (looked[origin.seriesId] == row) continue
-                val rows = graph.library.chapters(origin.seriesId).first()
-                // The downloader knows of the last chapter a moment before the library does. Until then the number would be too small.
-                if (rows.any { it.chapter.state == State.NEW || it.chapter.state == State.AWAY && it.chapter.download?.let { key -> all[key] }?.let { now -> now.state == yomu.engine.State.READY && now.toFix == 0 } == true }) continue
-                looked[origin.seriesId] = row
-                // What came while the app was open was seen there.
-                if (isSeen.value) old[origin.seriesId] = rows.filter { it.chapter.isHere }.mapTo(HashSet()) { it.chapter.id }
-                val came = rows.filter { it.chapter.isHere && !it.isRead && it.chapter.id !in old[origin.seriesId].orEmpty() }
-                if (came.isEmpty()) {
-                    news.remove(origin.seriesId)
-                    continue
-                }
+            tellOf(id, false)
+        }
+        // While it is paused nothing can go on, and that doesn't make anything ready.
+        if (downloads.engine.paused.value) return isAll
+        // This comes again with each page, and there can be hundreds of comics. So only those with something new are looked at any closer.
+        val series = shelf.associateBy { it.series.id }
+        val byComic by lazy(LazyThreadSafetyMode.NONE) { all.values.groupBy { it.label.source to it.label.series } }
+        for (origin in origins) {
+            val row = series[origin.seriesId] ?: continue
+            if (looked[origin.seriesId] == row) continue
+            val mine = byComic[origin.source to origin.series].orEmpty()
+            if (mine.any { it.canGoOn }) continue
+            val rows = if (row.unchecked > 0) null else graph.library.chapters(origin.seriesId).first()
+            // Until all of it is there the number would be too small.
+            if (rows == null || rows.any { it.chapter.isComing(all) }) {
+                isAll = false
+                continue
+            }
+            // What came while the app was open was seen there.
+            if (isSeen.value) old[origin.seriesId] = rows.filter { it.chapter.isHere }.mapTo(HashSet()) { it.chapter.id }
+            val came = rows.filter { it.chapter.isHere && !it.isRead && it.chapter.id !in old[origin.seriesId].orEmpty() }
+            if (came.isEmpty()) news.remove(origin.seriesId)
+            else {
                 val sight = sightOf(origin.seriesId, came.first().chapter)
                 news[origin.seriesId] = { notes.ready(origin.seriesId, row.series.title, rows, came, missing = mine.count { it.state == yomu.engine.State.WANTED }, sight) }
             }
-            delay(300)
+            looked[origin.seriesId] = row
         }
+        return isAll
     }
 
     /** What is left is tried again when it makes sense, for a few minutes each time. */

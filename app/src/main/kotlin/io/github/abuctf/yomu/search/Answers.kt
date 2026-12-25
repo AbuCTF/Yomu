@@ -53,8 +53,14 @@ internal class AtHome(private val shelf: List<SeriesRow>, origins: List<Origin>,
     private val rows = shelf.associateBy { it.series.id }
     private val mine = origins.mapNotNull { origin -> rows[origin.seriesId]?.let { SeriesKey(origin.source, origin.series) to it } }.toMap()
     private val comics = free.associateBy { it.key }
-    private val shelfNames = shelf.map { Names(it.series.title) }
-    private val freeNames = free.map { Names(it.title, *it.series.card.otherTitles.toTypedArray(), *it.series.authors.toTypedArray()) }
+    private val wellKnown = HashMap<String, KnownTitle>().apply { for (title in known) for (name in title.all()) putIfAbsent(name.lowercase(), title) }
+
+    /** In the library a comic has one name. Who knows it by another one, or knows who made it, finds it too. */
+    private val shelfNames = shelf.map { row ->
+        val comic = keys[row.series.id]?.let(comics::get)
+        Names(row.series.title, *comic?.all().orEmpty().toTypedArray(), *wellKnown[row.series.title.lowercase()]?.all().orEmpty().toTypedArray())
+    }
+    private val freeNames = free.map { Names(*it.all().toTypedArray()) }
     private val knownNames = known.map { it.names() }
 
     private fun own(row: SeriesRow) = keys[row.series.id].let { Hit.Own(row, it, it?.let(comics::get), finished[row.series.id]) }
@@ -99,7 +105,9 @@ internal class AtHome(private val shelf: List<SeriesRow>, origins: List<Origin>,
     }
 }
 
-private fun KnownTitle.names() = Names(title, original, romanized, *otherTitles.toTypedArray())
+private fun ShelfItem.all(): List<String> = listOf(title) + series.card.otherTitles + series.authors
+private fun KnownTitle.all(): List<String> = listOfNotNull(title, original, romanized) + otherTitles
+private fun KnownTitle.names() = Names(*all().toTypedArray())
 
 /** Whether the service has a part in it, that has to be credited. */
 internal val Hit.isCredited get() = this is Hit.Official && !OwnTitles.isOwn(title)

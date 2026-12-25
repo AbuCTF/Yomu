@@ -129,6 +129,17 @@ class DiscoverTest {
     }
 
     @Test
+    fun `a comic in the library is found by its other names, and by who made it`() {
+        val pepper = items.first { it.id == "peppercarrot" }
+        val god = titles.first { it.title == "Tower of God" }
+        val other = listOfNotNull(god.original, god.romanized).plus(god.otherTitles).first { it != god.title }
+        val phone = AtHome(listOf(row(1, "My witch"), row(2, "Tower of God")), listOf(Origin(1, pepper.key.source, pepper.key.series, "Somewhere")), items, titles)
+        for (words in listOf("My witch", "Pepper", "Revoy")) assertWithMessage(words).that(phone.answers(words, null).hits.names()).contains("My witch")
+        // Somebody's own files have no other names. Those of a well-known title do.
+        assertThat((phone.answers(other, null).hits.first() as Hit.Own).row.series.title).isEqualTo("Tower of God")
+    }
+
+    @Test
     fun `a comic is there once, wherever it was found, and keeps its place when it comes into the library`() {
         val gaia = items.first { it.id == "gaia" }
         val before = AtHome(emptyList(), emptyList(), items, titles).answers("gaia", said("gaia", "Gaia of the Sea")).hits

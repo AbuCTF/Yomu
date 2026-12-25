@@ -1,9 +1,6 @@
 package io.github.abuctf.yomu.reader
 
-import android.Manifest
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
@@ -65,13 +63,15 @@ import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.downloads.Plan
 import io.github.abuctf.yomu.downloads.PushOn
 import io.github.abuctf.yomu.downloads.ReadyElsewhere
+import io.github.abuctf.yomu.downloads.Trouble
 import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.bytesLeft
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.pageWords
+import io.github.abuctf.yomu.downloads.rememberAskForNotes
 import io.github.abuctf.yomu.downloads.timeWords
-import io.github.abuctf.yomu.downloads.words
+import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
@@ -104,7 +104,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import yomu.engine.Pace
 import yomu.engine.Status
 import yomu.engine.Why
 import yomu.source.ChapterKey
@@ -157,6 +156,25 @@ internal fun PagePanel(around: Around, stage: Stage, page: Page, pictures: Pictu
     }
 }
 
+/** What is shown of a chapter that is on its way. [left] is how many milliseconds the rest of it takes, if anybody can say. */
+private data class Coming(val now: Status?, val left: Long?)
+
+/** As calm as everywhere else: on a bad line the downloader changes its mind every few seconds, and nobody can read that. */
+@Composable
+private fun coming(graph: Graph, chapter: Chapter): Coming {
+    val key = chapter.download
+    return remember(key) {
+        graph.downloads.calmStatus.map { calm -> Coming(calm?.all?.get(key), calm?.left?.takeIf { calm.now?.label?.key == key }) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(Coming(null, null)).value
+}
+
+/** What stops a chapter that is on its way, in the words that every other screen has for it. Null if nothing does. */
+@Composable
+private fun Graph.stopping(now: Status?, sourceName: String): Trouble? {
+    val reach by downloads.reach.collectAsStateWithLifecycle()
+    return now?.takeIf { it.why != Why.PAUSED }?.let { trouble(it, sourceName, reach = reach) }
+}
+
 /** The reader speaks of one chapter, so a yes to mobile data is for that one. The others go on waiting. */
 private fun Graph.mobileFor(chapter: Chapter): () -> Unit = { scope.launch { downloads.useMobile(chapter.seriesId, listOf(chapter)) } }
 
@@ -167,12 +185,20 @@ private fun BrokenPage(around: Around, page: Page, modifier: Modifier, onTryAgai
     val graph = around.graph
     val sourceName = around.sourceName
     val isLost = trouble == PageTrouble.MISSING && page.chapter.chapter.kind == Kind.DOWNLOAD
-    val isOnlyOne = !page.chapter.isArriving && page.chapter.pages.all { it === page || it.note.trouble == null }
-    val (title, more) = if (isLost) "Page ${page.number} is missing" to "$sourceName doesn’t have it anymore.${if (isOnlyOne) " The rest of this chapter is on your phone." else ""}" else words(trouble, page.number)
+    // Those that are missing in a row share one card, or somebody would have to scroll past the same words again and again.
+    val gap = page.gap()
+    val isOne = gap.size < 2
+    val isAllElse = !page.chapter.isArriving && page.chapter.pages.all { it === page || it in gap || it.note.trouble == null }
+    val it = if (isOne) "it" else "them"
+    val (title, more) = when {
+        !isLost && isOne -> words(trouble, page.number)
+        else -> (if (isOne) "Page ${page.number} is missing" else "${pagesWords(page.number, gap.last().number)} are missing") to
+            if (isLost) "$sourceName doesn’t have $it anymore.${if (isAllElse) " The rest of this chapter is on your phone." else ""}" else "The file was made without them: the page numbers jump over them."
+    }
     // Asking for it again takes a while, and the source can still say no.
-    val asked = if (!isLost) null else remember(page.chapter) { graph.downloads.progress(page.chapter.chapter) }.collectAsStateWithLifecycle(null).value?.takeIf { it.toFix > 0 }
-    val why = asked?.takeIf { !it.active }?.let { it.why?.words(sourceName, it.until) }
-    Told(title, if (asked == null) more else if (why != null) "$why." else "Yomu is asking for it again.", modifier) {
+    val asked = if (!isLost) null else coming(graph, page.chapter.chapter).now?.takeIf { it.toFix > 0 }
+    val stop = graph.stopping(asked, sourceName)
+    Told(title, if (asked == null) more else if (stop != null) "${stop.line}." else "Yomu is asking for $it again.", modifier, if (isOne) 400.dp else 320.dp) {
         if (asked != null) PushOn(graph, asked, graph.downloads.engine.paused.collectAsStateWithLifecycle().value)
         else if (trouble.canTryAgain || isLost && !page.chapter.isArriving) TryAgain(onTryAgain)
     }
@@ -182,10 +208,10 @@ private fun BrokenPage(around: Around, page: Page, modifier: Modifier, onTryAgai
 @Composable
 private fun LatePage(around: Around, page: Page, modifier: Modifier) {
     val graph = around.graph
-    val status by remember(page.chapter) { graph.downloads.progress(page.chapter.chapter) }.collectAsStateWithLifecycle(null)
+    val status = coming(graph, page.chapter.chapter).now
     val paused by graph.downloads.engine.paused.collectAsStateWithLifecycle()
-    val why = status?.takeIf { !it.active && !paused }?.let { it.why?.words(around.sourceName, it.until) }
-    Told("Page ${page.number} is late", listOfNotNull(why?.let { "$it." }, "It will be here as soon as it comes, and you can read on.").joinToString(" "), modifier) {
+    val stop = graph.stopping(status, around.sourceName).takeIf { !paused }
+    Told("Page ${page.number} is late", listOfNotNull(stop?.let { "${it.line}." }, "You can read on. It takes its place here when it comes.").joinToString(" "), modifier) {
         status?.let { PushOn(graph, it, paused, onMobile = graph.mobileFor(page.chapter.chapter)) }
     }
 }
@@ -228,19 +254,16 @@ private fun Chapter.stateWords(): String? = when (state) {
 }
 
 /** What a chapter that is on its way waits for, or how long the rest of it takes. Null if nobody knows. */
-private fun restWords(now: Status, paused: Boolean, pace: Pace, sourceName: String): String? {
-    val why = now.why.takeIf { !now.active && it != Why.PAUSED }
-    val left = now.msLeft(pace)?.let(::timeWords)
+private fun restWords(now: Status, paused: Boolean, ms: Long?, stop: Trouble?): String? {
+    val left = ms?.let(::timeWords)
     return when {
         paused -> "Downloads are paused"
-        why != null -> why.words(sourceName, now.until)
+        stop != null -> stop.line
         left != null -> "The rest should take ${if (left.startsWith("less")) left else if (left == "1 min") "a minute" else "about $left"}"
         now.total == 0 -> "It’s about to start"
         else -> null
     }
 }
-
-private fun Status.msLeft(pace: Pace): Long? = bytesLeft()?.takeIf { active && pace.bytesPerSecond > 0 }?.let { it * 1000 / pace.bytesPerSecond }
 
 /** Where the pages end that are here so far. The next one takes its place. [awaited] is the page that somebody comes back to, counted from 0, if it isn't here yet. [night] is null if what is around it has it. */
 @Composable
@@ -248,12 +271,11 @@ internal fun ArrivingPanel(around: Around, chapter: LoadedChapter, night: Night?
     val graph = around.graph
     // The ones at the end can all be here while one before them is late.
     val missing = if (awaited != null) awaited + 1 else chapter.pages.firstOrNull { it.isLate }?.number?.takeIf { chapter.pages.size >= chapter.count } ?: (chapter.pages.size + 1)
-    val status by remember(chapter) { graph.downloads.progress(chapter.chapter) }.collectAsStateWithLifecycle(null)
+    val now = coming(graph, chapter.chapter).now
     val paused by graph.downloads.engine.paused.collectAsStateWithLifecycle()
-    val now = status
     val here = now?.pageWords()?.let { "$it ${if (now.done == 1 && now.total == 1) "is" else "are"} here" }
     // How long it takes is said by the line. Only what stops it needs words.
-    val stopped = now?.let { stopWords(it, paused, around.sourceName) }
+    val stopped = graph.stopping(now, around.sourceName)?.line.let { if (now != null && paused) "Downloads are paused" else it }
     Column(Modifier.night(night).fillMaxWidth().page().heightIn(min = 320.dp).padding(horizontal = 16.dp, vertical = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         BigText("Page $missing is coming", Modifier.widthIn(max = 280.dp), listOf(60, 46, 36, 30), line = 0.9f)
         Text(listOfNotNull(here, stopped).joinToString(". ").let { if (stopped != null) "$it." else it }.ifEmpty { "It’s about to start" }, color = light.soft, modifier = Modifier.widthIn(max = 440.dp).padding(top = 12.dp), align = TextAlign.Center)
@@ -272,9 +294,6 @@ private fun ArrivedLine(chapter: LoadedChapter, part: Float) {
     PlaceLine({ at.value }, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).widthIn(max = 440.dp).height(6.dp))
 }
 
-/** Why nothing comes, if that is so. */
-private fun stopWords(now: Status, paused: Boolean, sourceName: String): String? = if (paused) "Downloads are paused" else now.why.takeIf { !now.active && it != Why.PAUSED }?.words(sourceName, now.until)
-
 /**
  * A chapter that was opened before its first page is here. Its picture stands where it stood on the page of its comic, and everything
  * that comes later is added below, so that nothing moves. [onRead] is there once pages have come that didn't take the place of all this,
@@ -284,18 +303,17 @@ private fun stopWords(now: Status, paused: Boolean, sourceName: String): String?
 internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTouch: () -> Unit, onRead: (() -> Unit)?) {
     val graph = around.graph
     val series = around.reader.series ?: return
-    val status by remember(chapter) { graph.downloads.progress(chapter.chapter) }.collectAsStateWithLifecycle(null)
+    val now = coming(graph, chapter.chapter).now
     val paused by graph.downloads.engine.paused.collectAsStateWithLifecycle()
     val waited by graph.background.waitedFor.collectAsStateWithLifecycle()
     val wait = waitWords(since)
-    val now = status
     val why = now?.why.takeIf { now?.active == false }
+    val stop = graph.stopping(now, around.sourceName)
     val isStopped = paused || why != null
     val words = when {
         paused -> "Downloads are paused."
-        why == Why.NO_CONNECTION -> "No internet right now. The chapter comes by itself when you’re back."
-        why == Why.NEEDS_WIFI -> "This chapter waits for Wi-Fi."
-        why != null -> "${why.words(around.sourceName, now?.until)}."
+        why == Why.NEEDS_WIFI -> "This chapter waits for ${if (stop?.help == null) "your home Wi-Fi" else "Wi-Fi"}."
+        stop != null -> "${stop.title}.${stop.words?.let { " $it" }.orEmpty()}"
         wait == Wait.QUIET -> null
         wait == Wait.ASKING || (now?.done ?: 0) > 0 -> "The first page is coming"
         else -> "Still waiting for the first page. The connection is slow."
@@ -363,18 +381,18 @@ private fun chapterPicture(around: Around, chapter: Chapter): ImageBitmap? =
 /**
  * A picture that rises out of the color of the comic, and large words below it. If there is none, or none may be cut out of this
  * comic, [name] stands in its place. [part] is how much of the chapter is here, and so much of the picture has its colors.
- * If it [isAlone] on the screen, and not a piece of a strip, it melts at its sides as well where there is more room than it takes. [focus] is what matters in it.
+ * On a wide screen it melts at its sides as well, where a page often has nothing but its white margin. [focus] is what matters in it.
  */
 @Composable
 private fun Rising(
-    picture: ImageBitmap?, name: String?, isAlone: Boolean, part: Float = 1f, focus: LookAt = LookAt(), label: String?, title: String, sizes: List<Int> = listOf(68, 56, 46, 36), words: @Composable ColumnScope.() -> Unit,
+    picture: ImageBitmap?, name: String?, part: Float = 1f, focus: LookAt = LookAt(), label: String?, title: String, sizes: List<Int> = listOf(68, 56, 46, 36), words: @Composable ColumnScope.() -> Unit,
 ) {
     val high = pictureHeight(300.dp, 240.dp)
-    val sides = if (isAlone && LocalWindowInfo.current.containerDpSize.width > 600.dp) 60.dp else 0.dp
+    val sides = if (LocalWindowInfo.current.containerDpSize.width > 600.dp) 60.dp else 0.dp
     val isNarrow = LocalWindowInfo.current.containerDpSize.width < 340.dp
     Box(Modifier.fillMaxWidth().page().heightIn(min = high + 300.dp)) {
         if (name != null) Box(Modifier.fillMaxWidth().height(high - SOLID).padding(horizontal = 16.dp), Alignment.Center) { BigText(name, color = light.lamp, isHeading = false) }
-        else if (picture != null) Box(Modifier.fillMaxWidth().height(high).edges(top = { 1f }, high = 90.dp).melts(GONE, 140.dp, sides = sides)) {
+        else if (picture != null) Box(Modifier.fillMaxWidth().height(high).clipToBounds().edges(top = { 1f }, high = 90.dp).melts(GONE, 140.dp, sides = sides)) {
             val page = light.page
             val density = LocalDensity.current
             // It stays clear of what melts at both ends.
@@ -405,12 +423,12 @@ internal fun EndPanel(around: Around, chapter: LoadedChapter, night: Night?, isP
     val reader = around.reader
     val series = reader.series ?: return
     Box(Modifier.night(night)) {
-        val next = reader.next(chapter) ?: return@Box LastEnd(around, series, chapter, isAlone)
+        val next = reader.next(chapter) ?: return@Box LastEnd(around, series, chapter)
         val pull = if (isAlone || !mayPull) null else isPulledFar
-        if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, next, pull, isAlone, onNext)
+        if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, next, pull, onNext)
         val name = next.chapter.lowLabel()
         Rising(
-            chapterPicture(around, next.chapter), series.title.takeIf { !around.mayCrop || next.chapter.picture <= 0 }, isAlone,
+            chapterPicture(around, next.chapter), series.title.takeIf { !around.mayCrop || next.chapter.picture <= 0 },
             label = if (next.chapter.hasName) next.chapter.label() else "Next", title = next.chapter.title ?: next.chapter.label(),
         ) {
             next.chapter.stateWords()?.let { Text(it, Type.small, light.soft, Modifier.padding(top = 8.dp), align = TextAlign.Center) }
@@ -428,7 +446,7 @@ private fun PullLine(before: String, after: String, isFar: Boolean) =
 
 /** There is no chapter after this one. It says why, and leads on to something else to read. */
 @Composable
-private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter, isAlone: Boolean) {
+private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
     val graph = around.graph
     val origin = around.origin
     val rows = around.reader.rows
@@ -455,7 +473,7 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter, isAl
                 .firstNotNullOfOrNull { row -> nexts[row.series.id]?.takeIf { it.chapter.state != State.GONE && it.chapter.state != State.BROKEN }?.let { row.series to it.chapter } } to true
         }
     }.collectAsStateWithLifecycle(null to false)
-    Rising(if (hasArt) covers.picture(covers.scene(series.id), series.scene) else null, series.title.takeIf { !hasArt }, isAlone, focus = around.focus ?: LookAt(), label = null, title = title, sizes = listOf(68, 56, 50, 46, 36)) {
+    Rising(if (hasArt) covers.picture(covers.scene(series.id), series.scene) else null, series.title.takeIf { !hasArt }, focus = around.focus ?: LookAt(), label = null, title = title, sizes = listOf(68, 56, 50, 46, 36)) {
         Text(more, color = light.soft, modifier = Modifier.widthIn(max = 440.dp), align = TextAlign.Center)
         Column(Modifier.padding(top = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             val (found, isKnown) = other
@@ -472,20 +490,20 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter, isAl
 
 /** The next chapter isn't here. It says how far it is, and if that takes long, what else there is to read. [pull] says whether it is pulled far enough, or null if it can't be. */
 @Composable
-private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boolean?, isAlone: Boolean, onNext: () -> Unit) {
+private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boolean?, onNext: () -> Unit) {
     val graph = around.graph
     val chapter = next.chapter
-    val status by remember(chapter.id) { graph.downloads.progress(chapter) }.collectAsStateWithLifecycle(null)
+    val (status, left) = coming(graph, chapter)
     val paused by graph.downloads.engine.paused.collectAsStateWithLifecycle()
-    val pace by graph.downloads.engine.pace.collectAsStateWithLifecycle()
     val waited by graph.background.waitedFor.collectAsStateWithLifecycle()
     val now = status?.takeIf { it.state == yomu.engine.State.WANTED || it.state == yomu.engine.State.READY }
     val isThere = now?.state == yomu.engine.State.READY
-    val isSoon = isThere || !paused && now?.msLeft(pace)?.let { it < 60_000 } == true
+    // It is rounded up to whole minutes.
+    val isSoon = isThere || !paused && now?.active == true && left != null && left <= 60_000
     Column(Modifier.fillMaxWidth().page()) {
         Rising(
-            chapterPicture(around, chapter), series.title.takeIf { !around.mayCrop || chapter.picture <= 0 }, isAlone, part = if (isThere) 1f else now?.part ?: 0f,
-            label = listOfNotNull(if (chapter.hasName) chapter.label() else "Next", now?.pageWords()?.takeIf { !isThere }?.let { "$it downloaded" }).joinToString(", "), title = chapter.title ?: chapter.label(),
+            chapterPicture(around, chapter), series.title.takeIf { !around.mayCrop || chapter.picture <= 0 }, part = if (isThere) 1f else now?.part ?: 0f,
+            label = listOfNotNull(if (chapter.hasName) chapter.label() else "Next", now?.pageWords()?.takeIf { !isThere }?.let { "$it here" }).joinToString(", "), title = chapter.title ?: chapter.label(),
         ) {
             val first = Modifier.padding(top = 12.dp).fillMaxWidth()
             val pages = now?.done?.takeIf { !now.inMegabytes } ?: 0
@@ -499,7 +517,7 @@ private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boo
                 Box(Modifier.below(8.dp)) { PushOn(graph, now, paused, onMobile = graph.mobileFor(chapter)) }
                 if (!isSoon || chapter.id in waited) Box(Modifier.padding(top = 8.dp)) { TellMe(graph, chapter.id in waited) { on -> graph.background.tellOf(chapter.id, on) } }
             }
-            val line = if (now == null) "It isn’t on this phone yet" else if (isThere) null else restWords(now, paused, pace, around.sourceName)
+            val line = if (now == null) "It isn’t on this phone yet" else if (isThere) null else restWords(now, paused, left, graph.stopping(now, around.sourceName))
             if (pull == true) PullLine("", "Let go to open ${chapter.lowLabel()}", true) else if (line != null) Text(line, Type.small, light.soft, Modifier.padding(top = 12.dp), align = TextAlign.Center)
         }
         if (!isSoon) ReadyElsewhere(graph, series.id, around.onRead)
@@ -508,10 +526,8 @@ private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boo
 
 @Composable
 private fun TellMe(graph: Graph, on: Boolean, onChange: (Boolean) -> Unit) {
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) onChange(true) }
-    Button(if (on) "Yomu will tell you" else "Tell me when it’s ready", Modifier.fillMaxWidth(), if (on) Icons.check else Icons.bell, ButtonKind.QUIET) {
-        if (on || Build.VERSION.SDK_INT < 33 || graph.background.notes.areAllowed) onChange(!on) else ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    val ask = rememberAskForNotes(graph) { onChange(true) }
+    Button(if (on) "Yomu will tell you" else "Tell me when it’s ready", Modifier.fillMaxWidth(), if (on) Icons.check else Icons.bell, ButtonKind.QUIET) { if (on) onChange(false) else ask() }
 }
 
 /** So many more chapters are one tap away at the end of each. */

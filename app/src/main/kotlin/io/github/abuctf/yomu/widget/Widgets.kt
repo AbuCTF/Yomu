@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -124,9 +125,11 @@ class Widgets(private val context: Context, private val graph: Graph) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun changes(): Flow<Boolean> {
         val arriving = graph.hasDownloads.flatMapLatest { has ->
-            if (has) graph.downloads.run { combine(status, engine.paused, graph.background.isRunning, isOnline, waitsForWifi) { all, _, _, _, _ -> all.values.any { it.active } } } else flowOf(false)
+            if (has) graph.downloads.run { combine(calmStatus, engine.paused, graph.background.isRunning, isOnline, waitsForWifi) { calm, _, _, _, _ -> calm?.now?.active == true } } else flowOf(false)
         }
-        return combine(graph.library.shelf, graph.library.nexts, graph.library.covers.places, graph.settings.prefs.map { it.look }.distinctUntilChanged(), arriving) { _, _, _, _, isArriving -> isArriving }
+        val all = combine(graph.library.shelf, graph.library.nexts, graph.library.covers.places, graph.settings.prefs.map { it.look }.distinctUntilChanged(), arriving) { _, _, _, _, isArriving -> isArriving }
+        // While the app is open nothing is drawn, so nobody has to count its chapters after every page. As soon as it is left, all of this comes anew.
+        return graph.isSeen.flatMapLatest { isSeen -> if (isSeen) emptyFlow() else all }
     }
 
     /** The phone has become dark, or its text larger. */

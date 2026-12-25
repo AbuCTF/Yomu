@@ -43,7 +43,13 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     private data class Typed(val words: String, val now: Boolean = false, val round: Int = 0)
 
     private val typed = MutableStateFlow(Typed(""))
-    val words: StateFlow<String> = typed.map { it.words }.stateIn(scope, SharingStarted.Eagerly, "")
+    private val _words = MutableStateFlow("")
+    val words: StateFlow<String> = _words
+
+    private fun look(next: Typed) {
+        _words.value = next.words
+        typed.value = next
+    }
 
     /** Null while nothing is looked for. */
     val state: StateFlow<SearchState?> = combine(typed, settings.prefs.map { it.lookup }.distinctUntilChanged(), ::Pair).transformLatest { (what, asks) ->
@@ -79,12 +85,12 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     val lookupName get() = lookup.name
 
     fun type(words: String) {
-        typed.value = Typed(words.take(200), round = typed.value.round)
+        look(Typed(words.take(MOST), round = typed.value.round))
     }
 
     /** Enter, or a search from before. */
     fun go(words: String = typed.value.words) {
-        typed.value = Typed(words.take(200), now = true, round = typed.value.round + 1)
+        look(Typed(words.take(MOST), now = true, round = typed.value.round + 1))
         remember()
     }
 
@@ -160,6 +166,12 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         /** False after somebody signed in again, maybe as somebody else. */
         val isCurrent: Boolean get() = source == null || source === downloads.sources[id]
 
+        /** Somebody doesn't want to wait any longer for the answer to the first question. */
+        fun again() {
+            job?.cancel()
+            more()
+        }
+
         fun more() {
             if (job?.isActive == true || _state.value.isWhole) return
             _state.value = _state.value.copy(loading = true, why = null)
@@ -207,11 +219,14 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         browsing = null
     }
 
-    private companion object {
+    companion object {
+        /** So many letters are enough for every title. */
+        const val MOST = 200
+
         /** Long enough that nobody is asked for every letter. */
-        const val PAUSE = 600L
-        const val RECENT = 8
-        const val TITLES = 4
-        const val QUIET = 10 * 60_000L
+        private const val PAUSE = 600L
+        private const val RECENT = 8
+        private const val TITLES = 4
+        private const val QUIET = 10 * 60_000L
     }
 }

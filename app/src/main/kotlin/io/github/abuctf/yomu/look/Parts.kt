@@ -26,9 +26,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -87,7 +87,6 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -165,13 +164,13 @@ fun Button(
     }
 }
 
-/** Only the sign, for a row or a bar. */
+/** Only the sign, for a row or a bar. Where that has to reach the margin, [sign] moves it, see [ink]. */
 @Composable
-fun IconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, color: Color = light.text, enabled: Boolean = true, onClick: () -> Unit) {
+fun IconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, color: Color = light.text, enabled: Boolean = true, sign: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(48.dp).clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, if (enabled) color else color.copy(alpha = 0.4f)) }
+    ) { Icon(icon, description, if (enabled) color else color.copy(alpha = 0.4f), modifier = sign) }
 }
 
 /** A sign in a circle. [onPicture] lets a little of the picture through, until the page has come in behind it as far as [onPage] says, from 0 to 1. */
@@ -204,7 +203,8 @@ internal fun onChosen(on: Boolean): Color = animateColorAsState(if (on) light.on
 fun Chip(label: String, chosen: Boolean, modifier: Modifier = Modifier, side: Dp = 18.dp, onClick: () -> Unit) {
     Box(
         modifier
-            .heightIn(min = 48.dp)
+            // Also around a single digit.
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(Shapes.round)
             .chosen(chosen)
             .selectable(chosen, null, press(if (chosen) On.WHITE else On.DARK), role = Role.RadioButton, onClick = onClick)
@@ -543,7 +543,8 @@ fun TopBar(title: String?, onBack: (() -> Unit)?, modifier: Modifier = Modifier,
 fun Cover(picture: androidx.compose.ui.graphics.ImageBitmap?, title: String, modifier: Modifier = Modifier, shape: Shape = Shapes.cover, whole: Boolean = false) {
     Box(modifier.clip(shape).background(light.card), contentAlignment = Alignment.BottomStart) {
         if (picture != null) {
-            androidx.compose.foundation.Image(picture, null, Modifier.matchParentSize(), contentScale = if (whole) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
+            val scale = if (whole) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop
+            androidx.compose.foundation.Image(picture, null, Modifier.matchParentSize().whole(picture, scale = scale), contentScale = scale)
         } else {
             Text(title, Type.card, light.lamp, Modifier.padding(12.dp).clearAndSetSemantics {}, lines = 4)
         }

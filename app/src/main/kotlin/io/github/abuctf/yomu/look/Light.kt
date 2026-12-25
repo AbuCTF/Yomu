@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +36,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
@@ -55,8 +58,17 @@ fun ComicLight.shade(dim: Boolean, strong: Boolean = false): Shade = shine(dim, 
  * white, and everything else is white or black that lets some of the page through. So a new light only needs the page drawn again.
  */
 @Stable
-class Light(start: Shade) {
-    var shade by mutableStateOf(start)
+class Light(start: Shade, private val follows: (() -> Shade)? = null) {
+    private var own by mutableStateOf(start)
+    var shade: Shade
+        get() = follows?.invoke() ?: own
+        set(value) {
+            own = value
+        }
+
+    // Most of what follows stays the same while one light crosses over to another. Whatever is built with it isn't built again then.
+    private val isStrong by derivedStateOf { shade.strong }
+    private val lineAlpha by derivedStateOf { shade.line }
 
     /** Read these where something is drawn and not where it is built, or a swipe builds the whole screen again and again. */
     val page: Color get() = shade.page
@@ -69,11 +81,11 @@ class Light(start: Shade) {
     val onWhite: Color get() = shade.onWhite
 
     val text = Color.White
-    val soft: Color get() = Color.White.copy(alpha = if (shade.strong) 1f else 0.9f)
-    val line: Color get() = Color.White.copy(alpha = shade.line)
+    val soft: Color get() = Color.White.copy(alpha = if (isStrong) 1f else 0.9f)
+    val line: Color get() = Color.White.copy(alpha = lineAlpha)
 
     /** How thick an outline is. */
-    val outline: Dp get() = if (shade.strong) 2.dp else 1.5.dp
+    val outline: Dp get() = if (isStrong) 2.dp else 1.5.dp
 
     /** What is on this phone, and groups of settings. */
     val card = Color.Black.copy(alpha = 0.16f)
@@ -102,7 +114,10 @@ internal val LocalStrong = staticCompositionLocalOf { false }
 
 /** The color of the page behind it. */
 @Composable
-fun Modifier.page(): Modifier = light.let { light -> drawBehind { drawRect(light.page) } }
+fun Modifier.page(): Modifier {
+    val (light, ground) = light to LocalGround.current
+    return drawBehind { if (!ground.isDrawnFor(size)) drawRect(light.page) }
+}
 
 /** What a screen asks for. If it [moves], it is followed at once. */
 internal class Asked(val moves: Boolean = false, val shade: (dim: Boolean, strong: Boolean) -> Shade)
@@ -125,12 +140,24 @@ class Lights(start: Shade) {
         asked -= screen
     }
 
-    /** [screens] is all that are open, the one in front last. */
-    suspend fun follow(screens: () -> List<Any>): Nothing {
+    /** That of a page that comes or goes, and before it has asked for anything that of its card. */
+    internal fun above(move: Move): Shade? = asked[move.page]?.shade?.invoke(dim, strong) ?: move.opened?.shade
+
+    /** [screens] is all that are open, the one in front last. While a page [grows], the light goes with it from one screen to the other. */
+    suspend fun follow(grows: Growth, screens: () -> List<Any>): Nothing {
         // Without any comic yet it is the light of the last time, or the one that Yomu begins with.
         var last = if (light.shade == FIRST) Asked { dim, strong -> ComicLight.PEPPER_AND_CARROT.shade(dim, strong) } else null
         var isFirst = light.shade == FIRST
-        snapshotFlow { Triple(screens().asReversed().firstNotNullOfOrNull { asked[it] } ?: last, dim, strong) }.collectLatest { (now, dim, strong) ->
+        snapshotFlow { Wanted(screens().asReversed().firstNotNullOfOrNull { asked[it] } ?: last, dim, strong, grows.now) }.collectLatest { (now, dim, strong, move) ->
+            if (move != null) {
+                // The page may already be taken from the open ones, but never what lies below it.
+                val below = screens().let { all -> all.take(all.indexOf(move.under) + 1) }.asReversed().firstNotNullOfOrNull { asked[it] }
+                val start = light.shade
+                snapshotFlow {
+                    val from = below?.shade?.invoke(dim, strong) ?: start
+                    from.toward(above(move) ?: from, grows.part.coerceIn(0f, 1f))
+                }.collect { light.shade = it }
+            }
             last = now ?: return@collectLatest
             val before = light.shade
             // Nobody has seen another light yet, so there is nothing to cross over from.
@@ -142,6 +169,8 @@ class Lights(start: Shade) {
         awaitCancellation()
     }
 }
+
+private data class Wanted(val asked: Asked?, val dim: Boolean, val strong: Boolean, val move: Move?)
 
 val LocalLights = staticCompositionLocalOf { Lights(FIRST) }
 
@@ -214,7 +243,8 @@ fun YomuTheme(look: Look, lights: Lights, content: @Composable () -> Unit) {
         lights.dim = dim
         lights.strong = strong
     }
-    CompositionLocalProvider(LocalLight provides lights.light, LocalLights provides lights, LocalDim provides dim, LocalStrong provides strong) {
+    // The app has only English words, and from right to left their numbers and full stops would change places. So it stands the same way on a phone in Arabic.
+    CompositionLocalProvider(LocalLight provides lights.light, LocalLights provides lights, LocalDim provides dim, LocalStrong provides strong, LocalLayoutDirection provides LayoutDirection.Ltr) {
         MaterialTheme(colorScheme = remember { darkColorScheme(primary = Color.White, onPrimary = Color.Black) }, motionScheme = Movement) {
             // Always the first one: a screen that moves to another place while the size changes, as on a tablet that is folded, can't take a new one along, and Compose would end the app.
             val overscroll = rememberPlatformOverscrollFactory(glowColor = Color.White.copy(alpha = 0.24f)).let { remember { it } }

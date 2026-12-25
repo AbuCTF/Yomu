@@ -117,9 +117,10 @@ fun WithTabs(areThere: Boolean, content: @Composable () -> Unit) {
     val light = light
     val bars = bars().asPaddingValues()
     val hasRail = hasRail()
+    val rail = railWidth()
     val start = if (areThere && hasRail) bars.calculateStartPadding(LocalLayoutDirection.current) else 0.dp
     val bottom = if (areThere && !hasRail) barHeight() + bars.calculateBottomPadding() else 0.dp
-    val room = if (!areThere) Modifier else if (hasRail) Modifier.padding(start = start + RAIL) else Modifier.drawWithCache {
+    val room = if (!areThere) Modifier else if (hasRail) Modifier.padding(start = start + rail) else Modifier.drawWithCache {
         val high = size.height - (bottom + EDGE).toPx()
         // Below its beginning it is all page, so the same brush covers what lies behind the bar.
         val brush = Brush.verticalGradient(*BLACK_MELT, startY = size.height - bottom.toPx(), endY = high)
@@ -134,13 +135,14 @@ fun WithTabs(areThere: Boolean, content: @Composable () -> Unit) {
 /** The tabs of the whole app, over whatever screen is open: a bar below it on a phone, and a rail at its side where the screen is wide or low. [now] is the one that the screen belongs to. */
 @Composable
 fun BoxScope.Tabs(now: Tab, areThere: Boolean, busy: Boolean, onTab: (Tab) -> Unit) {
-    val part by animateFloatAsState(if (areThere) 1f else 0f, tween(if (areThere) 150 else 100), label = "tabs")
+    // The words of the page that somebody leaves go first.
+    val part by animateFloatAsState(if (areThere) 1f else 0f, if (areThere) tween(150, delayMillis = 70) else tween(100), label = "tabs")
     val isGone by remember { derivedStateOf { part == 0f } }
     if (isGone && !areThere) return
     val tap = { tab: Tab -> if (areThere) onTab(tab) }
     val all = Modifier.graphicsLayer { alpha = part }.selectableGroup().then(if (areThere) Modifier else Modifier.clearAndSetSemantics {})
     if (hasRail()) Column(
-        all.align(Alignment.CenterStart).fillMaxHeight().windowInsetsPadding(bars().only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).width(RAIL),
+        all.align(Alignment.CenterStart).fillMaxHeight().windowInsetsPadding(bars().only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).width(railWidth()),
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) { for (tab in Tab.entries) TabButton(tab, tab == now, busy, Modifier.fillMaxWidth()) { tap(tab) } }
     else Row(all.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(bars().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 8.dp)) {
@@ -163,7 +165,10 @@ fun hasTwoSides(): Boolean {
 }
 
 private val BAR = 64.dp
-private val RAIL = 88.dp
+
+/** "Downloads" has to fit into it, also in large letters. */
+@Composable
+private fun railWidth(): Dp = 88.dp + 40.dp * (LocalDensity.current.fontScale.coerceIn(1f, 1.5f) - 1)
 
 /** The words in the bar grow up to one and a half, and it with them. */
 @Composable

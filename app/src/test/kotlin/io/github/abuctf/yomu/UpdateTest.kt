@@ -10,6 +10,7 @@ import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.Tones
 import java.io.File
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
@@ -51,6 +52,12 @@ class UpdateTest {
                 db.execSQL("INSERT INTO Server (id, kind, name, host, secret, addedAt) VALUES ('home', 'KOMGA', 'Home', '192.168.1.20', 'sealed', 5)")
                 db.execSQL("INSERT INTO Note (`key`, value) VALUES ('c/shelf series 7', '{}')")
             }
+            if (version >= 7) {
+                db.execSQL("UPDATE Series SET sceneOf = 'tower.jpg', spotChapter = 1, spotPage = 4, spotInPage = 0.25, earlierAsked = 1 WHERE id = 7")
+                db.execSQL("UPDATE Chapter SET isListed = 1 WHERE id = 2")
+                db.execSQL("INSERT INTO CoverLight (name, pageHue, pageStrength, lightHue, lightStrength, rule) VALUES ('moss.jpg', 120, 0.03, 40, 0.1, 1)")
+                db.execSQL("INSERT INTO Parting (chapterId, comesBack) VALUES (2, 1)")
+            }
             db.version = version
         }
     }
@@ -85,6 +92,19 @@ class UpdateTest {
     }
 
     @Test
+    fun `the update for large folders changes nothing at all`() = test {
+        write(7, "large.db")
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("large.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(7) { db.rawQuery(it, null) } }
+        assertThat(schema(7).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "large.db")
+        try {
+            assertThat(everything(7) { db.openHelper.readableDatabase.query(it) }).isEqualTo(before)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun `the library and the places in it are still there after an update`() = test {
         val newest = schema(File("schemas/io.github.abuctf.yomu.data.Db").list()!!.maxOf { it.removeSuffix(".json").toInt() }).getInt("version")
         assertThat(newest).isAtLeast(4)
@@ -101,7 +121,7 @@ class UpdateTest {
                 assertThat(chapters.map { it.part }).containsExactly(0.7, null).inOrder()
                 // Yomu looks for these after the update.
                 assertThat(chapters.map { it.chapter.picture }).containsExactly(0, if (version < 6) 0 else 2).inOrder()
-                assertThat(row.series.scene to row.series.tones).isEqualTo((if (version < 6) 0 else 3) to null)
+                assertThat(row.series.scene to row.series.tones).isEqualTo((if (version < 6) 0 else 3) to if (version < 7) null else Tones(210f, 0.04f, 60f, 0.15f, 1))
                 val origin = db.downloads().origin(7)
                 if (version < 3) assertThat(origin).isNull() else {
                     assertThat(origin!!.keep).isEqualTo(Keep.NEXT)

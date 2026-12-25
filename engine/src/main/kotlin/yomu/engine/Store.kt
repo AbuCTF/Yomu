@@ -207,6 +207,12 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         book.put(id, row.copy(packed = row.packed!!.copy(here = true, sum = sum(row)), list = names.map { Want(it) }, staged = emptyMap(), trouble = emptyMap()))
     }
 
+    /** Takes the pages that came out of a file off the disk again. The file stays, so nothing has to be fetched for them. */
+    fun clearPages(id: String, needs: Long) {
+        for (f in disk.list(staging(id))) if (f != ZIP) disk.delete("${staging(id)}/$f")
+        val row = book.rows.getValue(id); book.put(id, row.copy(packed = row.packed!!.copy(needs = needs), staged = emptyMap()))
+    }
+
     fun sum(row: Row) = sha256(row.staged.entries.sortedBy { it.key }.joinToString { it.value.sha256 }.toByteArray())
 
     private fun hash(path: String, at: Long, count: Int): String? {

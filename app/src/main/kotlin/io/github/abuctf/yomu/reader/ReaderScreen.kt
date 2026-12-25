@@ -8,7 +8,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +17,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,11 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
@@ -61,6 +67,7 @@ import io.github.abuctf.yomu.data.Backdrop
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Prefs
 import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LitBy
 import io.github.abuctf.yomu.look.LocalLowerEdge
@@ -90,14 +97,16 @@ private const val AWAKE = 5 * 60_000L
 @Composable
 fun ReaderScreen(
     graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onRead: (Long, Long) -> Unit, onDiscover: () -> Unit, onComic: (SeriesKey) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit,
+    /** The chapter was open when Yomu left the screen. One that was just read to its end doesn't begin again. */
+    comesBack: Boolean = false,
 ) {
     // The book says which way it is read, not the language of the phone.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { OpenReader(graph, seriesId, chapterId, keys, onRead, onDiscover, onComic, onBack, onNotice) }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { OpenReader(graph, seriesId, chapterId, comesBack, keys, onRead, onDiscover, onComic, onBack, onNotice) }
 }
 
 @Composable
 private fun OpenReader(
-    graph: Graph, seriesId: Long, chapterId: Long, keys: Keys, onRead: (Long, Long) -> Unit, onDiscover: () -> Unit, onComic: (SeriesKey) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit,
+    graph: Graph, seriesId: Long, chapterId: Long, comesBack: Boolean, keys: Keys, onRead: (Long, Long) -> Unit, onDiscover: () -> Unit, onComic: (SeriesKey) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope) }
@@ -112,20 +121,33 @@ private fun OpenReader(
     LitBy(around.known?.let { shelfLight(graph, it) } ?: reader.series?.light)
     val context = LocalContext.current
     val pictures = remember { Pictures(scope, memoryFor(context.getSystemService()), graph.graphicsMemory) }
+    LaunchedEffect(reader, pictures) { snapshotFlow { (reader.open + listOfNotNull(reader.ahead)).sumOf { it.soft?.bytes ?: 0 } }.collect { pictures.aside = it } }
     val stage = remember { Stage(Night(prefs.light, prefs.warmth)) }
 
     // Not always the one that was tapped. After Android closed the app, it goes on with the one that was being read.
     var here by rememberSaveable(chapterId) { mutableLongStateOf(0L) }
     var kept by rememberSaveable(chapterId, stateSaver = WayBackSaver) { mutableStateOf<WayBack?>(null) }
     LaunchedEffect(reader) {
-        if (here == 0L) reader.read(chapterId) else reader.read(here, comesBack = true)
+        if (here == 0L) reader.read(chapterId, comesBack) else reader.read(here, comesBack = true)
         if (kept != null) reader.wayBack = kept
-        launch { snapshotFlow { reader.wayBack }.collect { kept = it } }
+        launch { snapshotFlow { reader.wayBack }.collect {
+            kept = it
+            graph.scope.launch { graph.library.ranAlone(it?.unread.orEmpty()) }
+        } }
         snapshotFlow { reader.current?.chapter?.id }.collect { if (it != null) here = it }
     }
     LaunchedEffect(reader.isLost) { if (reader.isLost) onBack() }
     DisposableEffect(reader) { onDispose { reader.close() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { reader.save(withScene = true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        reader.save(withScene = true)
+        graph.settings.leftOpen = reader.current?.let { it.chapter.id to System.currentTimeMillis() }
+    }
+    // The very first time, the controls stand there already, and leave as soon as somebody reads. So everybody has seen where they are.
+    LaunchedEffect(stage) {
+        if (graph.settings.hasRead) return@LaunchedEffect
+        if (!graph.library.hasRead()) stage.bars = true
+        graph.settings.hasRead = true
+    }
 
     // Somebody who listens to the screen has to find the controls where they were.
     val accessibility = remember { context.getSystemService<AccessibilityManager>() }
@@ -137,7 +159,7 @@ private fun OpenReader(
         keys.owner = me
         onDispose { if (keys.owner === me) keys.owner = null }
     }
-    HideSystemBars(hidden = !stage.bars) { keys.owner == null || keys.owner === me }
+    SystemBars(stage, isStrip = reader.shape == Shape.STRIP) { keys.owner == null || keys.owner === me }
     StayAwake(stage, prefs.keepScreenOn) { keys.owner == null || keys.owner === me }
     StayUpright(prefs.stayUpright && !(prefs.twoPages && reader.shape == Shape.PAGES)) { keys.owner == null || keys.owner === me }
     val controls = remember { stage::toggle }
@@ -157,7 +179,7 @@ private fun OpenReader(
         }
     }
 
-    CompositionLocalProvider(LocalNight provides Modifier.night(stage.night, SOME)) {
+    CompositionLocalProvider(LocalNight provides remember(stage) { Modifier.night(stage.night, SOME) { stage.others } }) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -206,22 +228,32 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
     // Before the first page is here, there is nothing to control.
     val bars = stage.bars && hasPages
     val shape = reader.shape
-    AnimatedVisibility(bars && broken == null, enter = fadeIn(COMES), exit = fadeOut(GOES)) { EdgeShade() }
-    AnimatedVisibility(bars || broken != null, Modifier.align(Alignment.TopCenter), enter = fadeIn(COMES) + slideInVertically(tween(180, easing = LinearOutSlowInEasing)) { -it / 5 }, exit = fadeOut(GOES) + slideOutVertically(tween(120, easing = FastOutLinearInEasing)) { -it / 10 }) {
+    // Whoever tries out the brightness or the warmth sees only the page and that one slider, until a moment after the finger is gone.
+    LaunchedEffect(stage, stage.isJudging) {
+        val isJudging = stage.isJudging
+        if (!isJudging) delay(300)
+        animate(stage.others, if (isJudging) 0f else 1f, animationSpec = tween(if (isJudging) 120 else 150)) { value, _ -> stage.others = value }
+    }
+    val leaves = Modifier.graphicsLayer { alpha = stage.others }
+    AnimatedVisibility(bars && broken == null, leaves, enter = fadeIn(COMES), exit = fadeOut(GOES)) { EdgeShade() }
+    AnimatedVisibility(bars || broken != null, leaves.align(Alignment.TopCenter).semantics { paneTitle = "Reader controls" }, enter = fadeIn(COMES) + slideInVertically(tween(180, easing = LinearOutSlowInEasing)) { -it / 5 }, exit = fadeOut(GOES) + slideOutVertically(tween(120, easing = FastOutLinearInEasing)) { -it / 10 }) {
         val series = reader.series
         val now = broken ?: chapter?.chapter
-        val name = if (now == null || now.hasName || now.title == null) now?.label() else series?.title
+        val isChapter = now == null || now.hasName || now.title == null
+        // What changes comes first. The upper bar has no room for much, and cuts off the end.
+        fun more(where: String?) = if (where == null) (if (isChapter) now?.label() else series?.title).orEmpty() else listOfNotNull(where.replaceFirstChar { it.uppercase() }, if (isChapter) now?.lowLabel() else series?.title).joinToString(", ")
         ReaderTopBar(
-            now?.title ?: series?.title.orEmpty(), more = { listOfNotNull(name, stage.below?.let { below -> stage.seeking?.let(below::words) ?: below.where.words }.takeIf { broken == null }).joinToString(", ") }, night,
+            now?.title ?: series?.title.orEmpty(), more = { more(stage.below?.let { below -> stage.seeking?.let(below::words) ?: below.where.words }.takeIf { broken == null }) }, night,
             onBack = onBack, onChapters = { stage.open = Open.CHAPTERS }, onReading = { stage.open = Open.READING }.takeIf { broken == null },
         )
     }
     val backwards = shape == Shape.PAGES && reader.series?.rightToLeft == true
     val hasBar = bars && chapter != null && broken == null
-    AnimatedVisibility(hasBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(COMES) + slideInVertically(tween(180, easing = LinearOutSlowInEasing)) { it / 5 }, exit = fadeOut(GOES) + slideOutVertically(tween(120, easing = FastOutLinearInEasing)) { it / 10 }) {
+    AnimatedVisibility(hasBar, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES) + slideInVertically(tween(180, easing = LinearOutSlowInEasing)) { it / 5 }, exit = fadeOut(GOES) + slideOutVertically(tween(120, easing = FastOutLinearInEasing)) { it / 10 }) {
         ReaderBottomBar(
             { stage.below }, backwards, mark = { mark(reader, stage) }, night,
             onSeek = { stage.seeking = it },
+            onStep = { to -> if (to != stage.below?.where?.part) stage.below?.step(to) },
             onDone = { to ->
                 val now = stage.below?.where?.part
                 if (reader.wayBack?.let { it.chapter == reader.current?.chapter?.id && it.part == to } == true) reader.goBack() else if (to != now) stage.below?.seek(to)
@@ -249,9 +281,9 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
     var words by remember { mutableStateOf("") }
     if (back != null) words = back.words
     val hasBack = hasBar && !isSeeking && back != null
-    AnimatedVisibility(hasBack, Modifier.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, onClick = reader::goBack) }
+    AnimatedVisibility(hasBack, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, onClick = reader::goBack) }
     val hasRoll = hasBar && !isSeeking && back == null && stage.hasRolled && stage.below?.roll != null
-    AnimatedVisibility(hasRoll, Modifier.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) {
+    AnimatedVisibility(hasRoll, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) {
         RollBar(prefs.rollSpeed, night, onSpeed = { to ->
             graph.settings.change { it.copy(rollSpeed = to) }
             stage.below?.tryRoll()
@@ -273,12 +305,9 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
             reader.read(it.chapter.id)
         }
     }
-    // While somebody tries out the brightness or the warmth, the page can be seen as it is.
-    var isJudging by remember { mutableStateOf(false) }
-    val scrim by animateFloatAsState(if (isJudging) 0f else 0.5f, tween(120), label = "scrim")
-    Sheet(stage.open.takeIf { it == Open.READING }, close, scrim) {
+    Sheet(stage.open.takeIf { it == Open.READING }, close, scrim = 0.5f * stage.others, ground = { stage.others }) {
         ReadingChoices(
-            held(shape), reader.series?.rightToLeft == true, prefs, night,
+            held(shape), reader.series?.rightToLeft == true, prefs, stage,
             onShape = {
                 reader.stayHere()
                 reader.choose(it)
@@ -291,7 +320,6 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
                     roll()
                 }
             },
-            onJudge = { isJudging = it },
         )
     }
 }
@@ -317,18 +345,33 @@ private fun memoryFor(manager: ActivityManager?): Long {
     return if (manager?.isLowRamDevice == true) 48L shl 20 else (info.totalMem / 24).coerceIn(80L shl 20, 256L shl 20)
 }
 
+/**
+ * The bars of the phone come and go with the controls. In a strip the first swipe from the side leaves the reader, as everywhere else, and one from the
+ * upper edge brings those bars and the controls together. Page by page a swipe from the side turns the page, so there the first one only shows them for a moment.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HideSystemBars(hidden: Boolean, mayUndo: () -> Boolean) {
+private fun SystemBars(stage: Stage, isStrip: Boolean, mayUndo: () -> Boolean) {
     val view = LocalView.current
     val window = (view.context as? Activity)?.window ?: return
-    DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, view)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        onDispose { if (mayUndo()) controller.show(WindowInsetsCompat.Type.systemBars()) }
+    val controller = remember(window, view) { WindowCompat.getInsetsController(window, view) }
+    DisposableEffect(controller) { onDispose { if (mayUndo()) controller.show(WindowInsetsCompat.Type.systemBars()) } }
+    LaunchedEffect(controller, isStrip) {
+        controller.systemBarsBehavior = if (isStrip) WindowInsetsControllerCompat.BEHAVIOR_DEFAULT else WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
-    LaunchedEffect(window, hidden) {
-        val controller = WindowCompat.getInsetsController(window, view)
-        if (hidden) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
+    LaunchedEffect(controller, stage.bars) {
+        if (stage.bars) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+    // While the reader comes to the front the bars are still on their way out, and nobody has asked for them.
+    var since by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { since = SystemClock.elapsedRealtime() }
+    val areThere = WindowInsets.areStatusBarsVisible
+    var wereGone by remember { mutableStateOf(false) }
+    LaunchedEffect(areThere) {
+        if (areThere && wereGone && isStrip && !stage.bars) {
+            if (SystemClock.elapsedRealtime() - since > 500) stage.bars = true else controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        wereGone = !areThere
     }
 }
 

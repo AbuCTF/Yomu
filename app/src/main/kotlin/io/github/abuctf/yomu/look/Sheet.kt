@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -42,6 +41,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,10 +85,11 @@ private fun Modifier.deaf() = pointerInput(Unit) {
 /**
  * A sheet for as long as [now] is something, and it leaves in its own time after that: it glides down with what it showed last.
  * [onGone] is for a pull or a tap beside it. If it shows another [page] of itself, the sheet stays and only its content changes.
+ * [ground] is how much of what lies behind its content is to be seen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun <T : Any> Sheet(now: T?, onGone: () -> Unit, scrim: Float = 0.5f, page: (T) -> Any = { it::class }, content: @Composable (T) -> Unit) {
+fun <T : Any> Sheet(now: T?, onGone: () -> Unit, scrim: Float = 0.5f, page: (T) -> Any = { it::class }, ground: () -> Float = { 1f }, content: @Composable (T) -> Unit) {
     var last by remember { mutableStateOf(now) }
     val shown = now ?: last ?: return
     val window = LocalWindowInfo.current.containerSize.height
@@ -97,9 +98,17 @@ fun <T : Any> Sheet(now: T?, onGone: () -> Unit, scrim: Float = 0.5f, page: (T) 
     val most = LocalWindowInfo.current.containerDpSize.height - if (isLying()) bar + 8.dp else maxOf(48.dp, bar + 16.dp)
     var high by remember { mutableIntStateOf(0) }
     val state = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+    var isGoing by remember { mutableStateOf(false) }
     LaunchedEffect(now) {
-        if (now != null) last = now
-        else {
+        if (now != null) {
+            last = now
+            // It is wanted again before it was gone.
+            if (isGoing) {
+                isGoing = false
+                state.show()
+            }
+        } else {
+            isGoing = true
             // A second tap while it closes ends this early. Without the last line its window would stay over the app, with nothing in it to see.
             try { state.hide() } finally { if (isActive) last = null }
         }
@@ -117,8 +126,9 @@ fun <T : Any> Sheet(now: T?, onGone: () -> Unit, scrim: Float = 0.5f, page: (T) 
         contentWindowInsets = { WindowInsets(0) },
         properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = false, isAppearanceLightNavigationBars = false),
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = most).onSizeChanged { high = it.height }.clip(Shapes.sheet).page().then(LocalNight.current).then(if (now == null) Modifier.deaf() else Modifier).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
-            Box(Modifier.fillMaxWidth().height(26.dp).semantics { dismiss("Close") { true.also { onGone() } } }, Alignment.Center) { Box(Modifier.padding(bottom = 2.dp).size(32.dp, 4.dp).background(light.line, Shapes.round)) }
+        val light = light
+        Column(Modifier.fillMaxWidth().heightIn(max = most).onSizeChanged { high = it.height }.clip(Shapes.sheet).drawBehind { drawRect(light.page, alpha = ground()) }.then(LocalNight.current).then(if (now == null) Modifier.deaf() else Modifier).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+            Box(Modifier.fillMaxWidth().height(26.dp).semantics { dismiss("Close") { true.also { onGone() } } }, Alignment.Center) { Box(Modifier.padding(bottom = 2.dp).size(32.dp, 4.dp).clip(Shapes.round).drawBehind { drawRect(light.line, alpha = ground()) }) }
             AnimatedContent(
                 shown, contentKey = page, contentAlignment = Alignment.TopCenter, label = "sheet",
                 transitionSpec = { fadeIn(tween(150, 60)) togetherWith fadeOut(tween(90)) using SizeTransform { _, _ -> spring(0.9f, 700f, IntSize(1, 1)) } },

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,15 +29,19 @@ import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Covers
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
@@ -59,10 +62,13 @@ import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.focus
+import io.github.abuctf.yomu.look.grows
+import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.meltsToEnd
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.look.whole
 import io.github.abuctf.yomu.search.picture
 import io.github.abuctf.yomu.search.shelfLight
 import yomu.sources.shelf.ShelfItem
@@ -80,13 +86,14 @@ internal fun Modifier.wide() = if (LocalWindowInfo.current.containerDpSize.width
 /** What there is where a picture may stand. Null in it means that there is none, and then the name takes its place. */
 internal class Found(val picture: ImageBitmap?)
 
-/** The page where somebody stopped if [isPlace], or else the large picture or the cover. Null for as long as nobody knows. */
+/** The page where somebody stopped if [isPlace], or else the large picture or the cover. Null for as long as nobody knows. One of many says how large its [box] is. */
 @Composable
-internal fun Covers.found(series: Series, mayCrop: Boolean, isPlace: Boolean = true): Found? {
+internal fun Covers.found(series: Series, mayCrop: Boolean, isPlace: Boolean = true, box: DpSize? = null): Found? {
     if (!mayCrop) return Found(null)
     val saved by places.collectAsStateWithLifecycle()
+    val pixels = with(LocalDensity.current) { box?.toSize()?.roundToIntSize() }
     val all = listOfNotNull((place(series.id) to saved).takeIf { isPlace }, (scene(series.id) to series.scene).takeIf { series.scene > 0 }, (cover(series.id) to series.cover).takeIf { series.cover > 0 })
-    val found by produceState(all.firstNotNullOfOrNull { (file, version) -> inMemory(file, version) }?.let(::Found), all) { value = Found(all.firstNotNullOfOrNull { (file, version) -> load(file, version) }) }
+    val found by produceState(all.firstNotNullOfOrNull { (file, version) -> inMemory(file, version, pixels) }?.let(::Found), all, pixels) { value = Found(all.firstNotNullOfOrNull { (file, version) -> load(file, version, pixels) }) }
     return found
 }
 
@@ -100,8 +107,8 @@ private object NoHeight : LayoutModifier {
 internal fun Modifier.besideWords(wide: Dp): Modifier = then(NoHeight).width(wide).fillMaxHeight()
 
 /**
- * A comic in a list, in its own light: its picture melts toward the words. With large text and on a narrow phone its [size] stands below them. A [part] is
- * how far something has come, as a line below. A [small] one lies beside others.
+ * A comic in a list, in its own light: its picture melts toward the words. With large text and on a narrow phone its [size] stands below them, and what
+ * is at its [end] does so on every phone. A [part] is how far something has come, as a line below. A [small] one lies beside others.
  */
 @Composable
 internal fun ComicRow(
@@ -111,32 +118,34 @@ internal fun ComicRow(
     val covers = graph.library.covers
     val large = textRoom != TextRoom.USUAL
     val below = large || LocalWindowInfo.current.containerDpSize.width < 340.dp
+    val under = large || LocalWindowInfo.current.containerDpSize.width < 600.dp
     val high = if (small) (if (large) 104.dp else 76.dp) else if (large) 116.dp else 76.dp
     Row(
-        modifier.then(if (small) Modifier.width(if (large) 288.dp else 232.dp) else Modifier.fillMaxWidth()).heightIn(min = high).height(IntrinsicSize.Min)
-            .clip(Shapes.card).page().edge().clickable(role = Role.Button, onClick = onClick).then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }),
+        modifier.then(if (small) Modifier.width(if (large) 308.dp else 242.dp) else Modifier.fillMaxWidth()).heightIn(min = high).height(IntrinsicSize.Min)
+            .clip(Shapes.card).page().edge().clickable(role = Role.Button, onClick = onClick).grows(series.title).then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val wide = if (small) 80.dp else if (large) 88.dp else 104.dp
         val place = Modifier.besideWords(wide)
         val isAlone = !mayCrop && series.cover <= 0
         if (mayCrop) {
-            val found = covers.found(series, true, isPlace = false)
-            Box(place) { found?.picture?.let { Image(it, null, Modifier.fillMaxSize().meltsToEnd(37 / 80f), alignment = LookAt(), contentScale = ContentScale.Crop) } }
+            // A row grows with its words.
+            val found = covers.found(series, true, isPlace = false, box = DpSize(wide, high * (if (end != null) 2f else 1.5f)))
+            Box(place) { found?.picture?.let { Image(it, null, Modifier.fillMaxSize().growsAlong().meltsToEnd(37 / 80f).whole(it, LookAt(), ContentScale.Crop), alignment = LookAt(), contentScale = ContentScale.Crop) } }
         } else if (!isAlone) {
             // One that may not be changed stands whole and alone.
-            covers.picture(covers.cover(series.id), series.cover).let { cover -> Box(place.padding(vertical = 6.dp), Alignment.Center) { if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
+            covers.picture(covers.cover(series.id), series.cover).let { cover -> Box(place.padding(vertical = 6.dp), Alignment.Center) { if (cover != null) Image(cover, null, Modifier.fillMaxSize().growsAlong().whole(cover), contentScale = ContentScale.Fit) } }
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (isAlone) 16.dp else if (small) 12.dp else 14.dp, end = 14.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = if (small) 2.dp else 8.dp)) {
-                    Text(series.title, Type.name, lines = if (large && !small) 3 else 2)
-                    Text(line, Type.small, light.soft, Modifier.padding(top = 1.dp), lines = if (small) 1 else if (large) Int.MAX_VALUE else 3)
+                    Text(series.title, Type.name, lines = if (small) 1 else if (large) 3 else 2)
+                    Text(line, Type.small, light.soft, Modifier.padding(top = 1.dp), lines = if (small) 1 else if (large || end != null) Int.MAX_VALUE else 3)
                     if (below && size != null) Text(size, Type.chip, modifier = Modifier.padding(top = 2.dp))
-                    if (large && end != null) Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) { end() }
+                    if (under && end != null) Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) { end() }
                 }
                 if (!below && size != null) Text(size, Type.chip, modifier = Modifier.padding(start = 12.dp, end = 2.dp))
-                if (!large && end != null) Box(Modifier.padding(start = 12.dp)) { end() }
+                if (!under && end != null) Box(Modifier.padding(start = 12.dp)) { end() }
             }
             if (part != null) PlaceLine({ part }, Modifier.padding(bottom = 6.dp))
         }
@@ -157,9 +166,12 @@ internal fun FreeCard(graph: Graph, item: ShelfItem, onClick: () -> Unit) {
 @Composable
 internal fun HereCard(graph: Graph, row: SeriesRow, modifier: Modifier = Modifier, onRead: (Long, Long) -> Unit) {
     val series = row.series
-    val chapters by remember(series.id) { graph.library.chapters(series.id) }.collectAsStateWithLifecycle(emptyList())
-    val next = (chapters.next()?.takeIf { it.chapter.state != State.AWAY } ?: chapters.firstOrNull { !it.isRead && it.chapter.state == State.READY })?.chapter
-    val found = graph.library.covers.found(series, row.mayCrop)
+    val known by graph.known.library.collectAsStateWithLifecycle()
+    val here = known?.second?.get(series.id)?.chapter?.takeIf { it.state != State.AWAY }
+    // Only if the one to go on with isn't here, somebody has to look for another one.
+    val other by produceState<Chapter?>(null, series.id, here == null) { if (here == null) graph.library.firstReady(series.id).collect { value = it } }
+    val next = here ?: other
+    val found = graph.library.covers.found(series, row.mayCrop, box = DpSize(156.dp, 212.dp))
     val name = (if (found != null && found.picture == null) null else next?.title) ?: series.title
     val spoken = listOfNotNull(series.title, next?.title, next?.lowLabel()).distinct().joinToString(", ")
     ArtCard(name, next?.label().orEmpty(), series.light, if (found != null && found.picture == null) null else Pictured(found?.picture), modifier.size(156.dp, 212.dp).semantics { contentDescription = spoken }) { if (next != null) onRead(series.id, next.id) }

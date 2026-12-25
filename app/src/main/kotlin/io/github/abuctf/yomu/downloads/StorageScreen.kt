@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -31,12 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -56,11 +59,14 @@ import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
+import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopBar
@@ -76,6 +82,7 @@ import io.github.abuctf.yomu.look.upTo
 import io.github.abuctf.yomu.reader.meltsBelow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,31 +99,36 @@ fun removeWithUndo(graph: Graph, chapters: List<Chapter>, onNotice: (Notice) -> 
     onNotice(Notice(words, "Undo", onGone = { going?.finish() }, removed = removed))
 }
 
+/** The rows only say how large they are. What is removed is looked up when somebody asks for it. */
+internal fun removeStored(graph: Graph, some: List<Stored>, onNotice: (Notice) -> Unit) = graph.scope.launch {
+    val ids = some.mapTo(HashSet()) { it.id }
+    removeWithUndo(graph, some.map { it.series.id }.distinct().flatMap { graph.library.chaptersNow(it) }.filter { it.id in ids }, onNotice)
+}
+
 /** What the downloads take up, and the only place besides a comic where they are taken away. */
 @Composable
 fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val stored by remember { graph.library.stored }.collectAsStateWithLifecycle(null)
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(null)
     val leaving by graph.downloads.leaving.collectAsStateWithLifecycle()
+    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
+    // A list of one or none, and null as long as nobody has looked.
+    val made by remember { graph.downloads.madeRoom.map(::listOfNotNull) }.collectAsStateWithLifecycle(null)
     var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
     var going by rememberSaveable { mutableStateOf<Going?>(null) }
     var showsOpened by remember { mutableStateOf(false) }
     val filesOff by filesLeaving.collectAsStateWithLifecycle()
     val all = stored?.filter { it.id !in leaving }
-    val opened by produceState(emptyList<Opened>(), shelf, filesOff) { shelf?.let { value = openedFiles(graph, it) } }
+    val opened by produceState<List<Opened>?>(null, shelf, filesOff) { value = openedFiles(graph) }
     val free by produceState<Long?>(null, all?.size, filesOff) { value = withContext(Dispatchers.IO) { graph.downloads.free() } }
-
-    /** The rows say how large they are. What is removed is looked up when it is asked for. */
-    fun remove(some: List<Stored>) = graph.scope.launch {
-        val ids = some.mapTo(HashSet()) { it.id }
-        removeWithUndo(graph, some.map { it.series.id }.distinct().flatMap { graph.library.chaptersNow(it) }.filter { it.id in ids }, onNotice)
-    }
 
     val safe = safeArea()
     val direction = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction), top = safe.calculateTopPadding())) {
         TopBar("Storage", onBack)
-        if (all == null) return@Column
+        // All of it comes at once, or the rows would jump when the last of it is counted.
+        val files = opened
+        if (all == null || files == null || free == null || made == null) return@Column
         val comics = remember(all) { all.groupBy { it.series.id }.values.sortedByDescending { rows -> rows.sumOf { it.bytes } } }
         val read = all.filter { it.finished == true }
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -131,7 +143,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
                         } else {
                             Sum(all.sumOf { it.bytes }, Modifier.padding(top = 10.dp))
                             Text(listOfNotNull("used by ${countWords(all.size, "chapter")}", free?.let { "${sizeWords(it)} free" }).joinToString(". ", postfix = "."), color = light.soft, modifier = Modifier.padding(top = 8.dp), align = TextAlign.Center)
-                            if (read.isNotEmpty()) Button("Remove what I’ve read, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.padding(top = 16.dp).wide(), kind = ButtonKind.WHITE, side = 16.dp) { remove(read) }
+                            if (read.isNotEmpty()) Button("Remove what I’ve read, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.padding(top = 16.dp).wide(), kind = ButtonKind.WHITE, side = 16.dp) { removeStored(graph, read, onNotice) }
                             Text(
                                 if (read.isEmpty()) "None of these are read yet." else "${countWords(read.size, "chapter")}. You can undo this for 10 seconds.", Type.small, light.soft,
                                 Modifier.padding(top = if (read.isEmpty()) 4.dp else 9.dp), align = TextAlign.Center,
@@ -139,13 +151,21 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
                         }
                     }
                 }
+                if (all.isNotEmpty() || prefs.makesRoom) item(key = "room") {
+                    Column(Modifier.animateItem().padding(bottom = 21.dp)) {
+                        CompositionLocalProvider(LocalSide provides 18.dp) {
+                            Group { SwitchRow("Make room by itself", prefs.makesRoom, more = "When less than 500 MB is free, Yomu removes the chapters you read longest ago. The last 3 of each comic stay.") { on -> graph.settings.change { it.copy(makesRoom = on) } } }
+                        }
+                        made?.firstOrNull()?.let { Text(it.words(), Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 9.dp), align = TextAlign.Center) }
+                    }
+                }
                 items(comics, key = { it.first().series.id }) { rows ->
                     val series = rows.first().series
                     val mayCrop = shelf?.firstOrNull { it.series.id == series.id }?.mayCrop != false
                     ComicRow(graph, series, mayCrop, rows.readWords(), Modifier.animateItem().padding(bottom = 8.dp), sizeWords(rows.sumOf { it.bytes })) { chosen = series.id }
                 }
-                if (opened.isNotEmpty()) item(key = "opened") { OpenedRow(opened, Modifier.animateItem().padding(bottom = 8.dp)) { showsOpened = true } }
-                if (all.isNotEmpty() || opened.isNotEmpty()) item(key = "foot") { Text("Nothing is removed unless you ask.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 16.dp), align = TextAlign.Center) }
+                if (files.isNotEmpty()) item(key = "opened") { OpenedRow(files, Modifier.animateItem().padding(bottom = 8.dp)) { showsOpened = true } }
+                if (all.isNotEmpty() || files.isNotEmpty()) item(key = "foot") { Text(if (prefs.makesRoom) "Only chapters you’ve read are removed by themselves." else "Nothing is removed unless you ask.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 16.dp), align = TextAlign.Center) }
             }
         }
     }
@@ -153,28 +173,37 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
     Sheet(chosen, onGone = { chosen = null }) { id ->
         val rows by remember(id) { graph.library.chapters(id) }.collectAsStateWithLifecycle(null)
         val origin by remember(id) { graph.library.origin(id) }.collectAsStateWithLifecycle(null)
-        val status by graph.downloads.status.collectAsStateWithLifecycle()
+        val calm by graph.downloads.calmStatus.collectAsStateWithLifecycle()
         val close = {
             chosen = null
             going = null
         }
         rows?.let { all ->
-            val coming = all.filter { row -> row.chapter.download?.let { status[it] }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
+            val coming = all.filter { row -> row.chapter.download?.let { calm?.all?.get(it) }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
             RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, going, onChoose = { going = it }, onClose = close, onRemove = { way ->
                 close()
                 graph.scope.launch { removeWay(graph, id, graph.library.origin(id).first(), way, onNotice) }
             })
         }
     }
-    OpenedSheet(opened.takeIf { showsOpened && it.isNotEmpty() }, onClose = { showsOpened = false }) { some ->
-        if (some.size == opened.size) showsOpened = false
+    OpenedSheet(opened?.takeIf { showsOpened && it.isNotEmpty() }, onClose = { showsOpened = false }) { some ->
+        if (some.size == opened?.size) showsOpened = false
         removeOpened(graph, some, onNotice)
     }
 }
 
+/** "Yomu removed 12 chapters you’d read, 140 MB, on 3 December." */
+internal fun MadeRoom.words(now: Long = System.currentTimeMillis()): String = "Yomu removed ${countWords(count, "chapter")} you’d read, ${sizeWords(bytes)}, on ${dayWords(at, now)}."
+
 /** "31 read, 25 to read" */
 private fun List<Stored>.readWords(): String = count { it.finished == true }.let { read ->
     listOfNotNull(if (read > 0) "$read read" else null, if (size > read) "${size - read} to read" else null).joinToString(", ")
+}
+
+/** Digits have nothing below their line, and such large ones keep a lot of room there. What belongs to them comes nearer [by] so much. */
+internal fun Modifier.closer(by: Dp) = layout { inner, room ->
+    val placed = inner.measure(room)
+    layout(placed.width, placed.height - by.roundToPx()) { placed.place(0, 0) }
 }
 
 /** A size as the one large thing on a screen. After something was removed it counts to where it is now. */
@@ -182,7 +211,7 @@ private fun List<Stored>.readWords(): String = count { it.finished == true }.let
 private fun Sum(bytes: Long, modifier: Modifier) {
     val now by animateFloatAsState(bytes.toFloat(), tween(400), label = "sum")
     val words = sizeWords(if (now == bytes.toFloat()) bytes else now.toLong())
-    Row(modifier.clearAndSetSemantics {
+    Row(modifier.closer(17.dp).clearAndSetSemantics {
         contentDescription = sizeWords(bytes)
         heading()
     }, Arrangement.spacedBy(8.dp)) {

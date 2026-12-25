@@ -79,8 +79,8 @@ fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier 
                 }
             }
         }
-        // The numbers say it well enough on their own, as long as there are only a few.
-        if (!hasTiles || Mark.GOES in marks) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // The numbers say it well enough on their own as long as there are only a few, and so do the pictures of those that stay.
+        if (!hasTiles || Mark.GOES in marks && shots.none { it != null }) Column(horizontalAlignment = Alignment.CenterHorizontally) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
                 for (mark in Mark.entries) if (mark != Mark.AWAY && mark in shown) Legend(mark, light, hasDot = !hasTiles)
             }
@@ -123,8 +123,9 @@ private fun DrawScope.dot(at: Offset, size: Size, light: Light) = drawCircle(lig
 private fun Light.on(mark: Mark) = when (mark) {
     Mark.CHOSEN -> onLamp
     Mark.HERE, Mark.STAYS -> onWhite
-    Mark.READ -> soft
-    Mark.GOES, Mark.AWAY, Mark.COMING -> text
+    // The line through one that goes is white.
+    Mark.READ, Mark.GOES -> soft
+    Mark.AWAY, Mark.COMING -> text
 }
 
 private fun DrawScope.draw(mark: Mark, at: Offset, size: Size, corner: Float, light: Light) {

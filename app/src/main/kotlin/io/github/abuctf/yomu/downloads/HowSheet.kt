@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -40,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -50,14 +48,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,8 +79,8 @@ import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
-import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Chip
+import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
@@ -91,20 +88,21 @@ import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.chosen
+import io.github.abuctf.yomu.look.costStays
 import io.github.abuctf.yomu.look.counting
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.light
-import io.github.abuctf.yomu.look.lineHeight
 import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.onChosen
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.rememberTouch
+import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.upTo
-import io.github.abuctf.yomu.reader.Sheet
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -127,6 +125,9 @@ class HowState {
     internal var stay by mutableStateOf<Boolean?>(null)
     internal var newToo by mutableStateOf<Boolean?>(null)
     internal val picking = Picking()
+
+    /** How high it was with its last plan, in pixels. */
+    internal var high = 0
 
     /** The question about mobile data was on the screen, and the answer was yes. It isn't kept: who comes back later is on another connection, maybe. */
     internal var saidMobile by mutableStateOf(false)
@@ -194,6 +195,18 @@ fun HowPage(
     which: Boolean, plan: Plan?, room: Room, useMobile: Boolean, onUseMobile: (Boolean) -> Unit, onTake: (Wish) -> Unit, onStorage: () -> Unit, state: HowState,
     title: String? = null, said: Said? = null, more: @Composable () -> Unit = {},
 ) {
+    // While another source is asked it stays as high as it was. Otherwise it would go down and come up again.
+    val least = if (plan == null && said?.button == null) with(LocalDensity.current) { state.high.toDp() } else 0.dp
+    Box(Modifier.fillMaxWidth().onSizeChanged { if (plan != null) state.high = it.height }.heightIn(min = least)) {
+        HowOrWhich(which, plan, room, useMobile, onUseMobile, onTake, onStorage, state, title, said, more)
+    }
+}
+
+@Composable
+private fun HowOrWhich(
+    which: Boolean, plan: Plan?, room: Room, useMobile: Boolean, onUseMobile: (Boolean) -> Unit, onTake: (Wish) -> Unit, onStorage: () -> Unit, state: HowState,
+    title: String?, said: Said?, more: @Composable () -> Unit,
+) {
     @Suppress("NAME_SHADOWING") val plan = held(plan)
     @Suppress("NAME_SHADOWING") val room = held(room)
     // The plan changes while the sheet is open: a chapter arrives, or somebody takes another source. What was chosen stays.
@@ -214,6 +227,14 @@ fun HowPage(
         WhichChapters(plan, state.picking, start.first() to start.last(), room, waits = asks && !onMobile, onBack = { isPicking = false }.takeIf { canGoBack }, onStorage, title, more) { onTake(Wish(it, null, onMobile)) }
     } else {
         val chosen = remember(plan, now) { plan?.left.orEmpty().take(now) }
+        val stays = costStays()
+        val cost = @Composable { place: Modifier ->
+            if (plan != null && plan.left.isNotEmpty()) Text(
+                if (most == 0) "${sizeWords(room.free)} free. ${if (room.promised > 0) "${sizeWords(room.promised)} of that is for what is on its way, and " else ""}Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
+                else costWords(plan.bytes(chosen), room, plan.takeIf { most < it.left.size }),
+                Type.small, light.soft, place.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center,
+            )
+        }
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll)) {
                 if (title != null) Text(title, Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 16.dp), lines = 2, align = TextAlign.Center)
@@ -248,16 +269,13 @@ fun HowPage(
                         }
                     }
                 }
+                if (!stays) cost(Modifier.padding(bottom = EDGE))
             }
             val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             if (plan == null) said?.button?.let { Button(it, end, onClick = said.onButton) }
             else if (plan.left.isNotEmpty()) {
                 val whole = most == plan.left.size
-                Text(
-                    if (most == 0) "${sizeWords(room.free)} free. ${if (room.promised > 0) "${sizeWords(room.promised)} of that is for what is on its way, and " else ""}Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
-                    else costWords(plan.bytes(chosen), room, plan.takeIf { most < it.left.size }),
-                    Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center,
-                )
+                if (stays) cost(Modifier)
                 if (most == 0) Button("Open Storage", end, onClick = onStorage)
                 else Button("Download ${countWords(now, "chapter")}", end) {
                     val keep = if (now == plan.left.size) Keep.ALL else if (stay ?: plan.chosen?.first ?: whole) Keep.NEXT else Keep.PICKED
@@ -435,7 +453,8 @@ private fun Amounts(amounts: List<Int>, now: Int, most: Int, all: String, onChoo
         ) { Text(label, Type.strong, onChosen(on), lines = 1) }
     }
     val rows = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp).selectableGroup()
-    if (LocalDensity.current.fontScale < 1.5f) Row(rows, Arrangement.spacedBy(6.dp)) {
+    // Only with the largest text, or on a narrow phone with large text, "All 186" needs a row of its own.
+    if (LocalDensity.current.fontScale < 1.5f || textRoom != TextRoom.HUGE && LocalWindowInfo.current.containerDpSize.width >= 340.dp) Row(rows, Arrangement.spacedBy(6.dp)) {
         for (count in amounts) one(count, "$count", Modifier.weight(1f))
         one(most, all, Modifier.weight(if (amounts.isEmpty()) 1f else 1.7f))
     } else Column(rows, Arrangement.spacedBy(6.dp)) {
@@ -448,7 +467,8 @@ private fun Amounts(amounts: List<Int>, now: Int, most: Int, all: String, onChoo
 @Composable
 private fun Span(words: String, onPick: () -> Unit) {
     val pick = @Composable { start: Dp ->
-        Row(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onPick).heightIn(min = 48.dp).padding(start = start), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        Row(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onPick).heightIn(min = 48.dp).padding(start = start), Arrangement.spacedBy((-6).dp), Alignment.CenterVertically) {
+            // Its ink ends at the margin and begins 11 after the words, and there is much empty room beside it.
             Text("Pick exact ones", Type.nameSmall)
             Icon(Icons.right, modifier = Modifier.ink(end = 7.5.dp))
         }

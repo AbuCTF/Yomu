@@ -20,6 +20,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.abuctf.yomu.look.ComicLight
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import yomu.comic.Shape
 import yomu.sources.ServerKind
 
@@ -98,7 +99,7 @@ enum class State {
 }
 
 @Entity(
-    indices = [Index("seriesId", "key", unique = true), Index("place")],
+    indices = [Index("seriesId", "key", unique = true), Index("place"), Index("seriesId", "state")],
     foreignKeys = [ForeignKey(Series::class, ["id"], ["seriesId"], onDelete = ForeignKey.CASCADE)],
 )
 data class Chapter(
@@ -195,6 +196,17 @@ data class Parting(@PrimaryKey val chapterId: Long, val comesBack: Boolean)
 /** How large a chapter is that isn't here yet, as far as its source has said. */
 data class SizeAway(val place: String, val bytes: Long)
 
+/** Comics that are in the library again without their chapters, from a backup file or because Android has moved the apps to a new phone. [ids] don't get any by themselves until somebody asks for one of them. */
+class Waiting(val ids: Set<Long>, val why: String?) {
+    companion object {
+        const val FROM_FILE = "file"
+        const val MOVED = "moved"
+
+        /** The same once it was its turn to be shown. It stays until somebody has seen to it. */
+        const val MOVED_TOLD = "moved, told"
+    }
+}
+
 /** What the downloader writes down for itself. */
 @Entity
 data class Note(@PrimaryKey val key: String, val value: String)
@@ -223,12 +235,17 @@ data class KnownFile(
 /** A downloaded chapter that takes up room. */
 data class Stored(@ColumnInfo(name = "chapterId") val id: Long, val bytes: Long, val finished: Boolean?, @Embedded val series: Series)
 
+/** A downloaded chapter that was read to its end, and what says whether it may go by itself. */
+data class ReadHere(val id: Long, val seriesId: Long, val position: Int, val place: String, val bytes: Long, val isListed: Boolean?, val readAt: Long, val source: String, val lookedAt: Long)
+
 data class SeriesRow(
     @Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int, val away: Int = 0,
     /** Came after the series was last opened, and not with it. */
     val fresh: Int = 0,
     /** See [Origin.mayCrop]. */
     val mayCrop: Boolean = true,
+    /** On this phone, read or not. */
+    val here: Int = 0,
 )
 
 data class ChapterRow(
@@ -255,7 +272,8 @@ interface LibraryDao {
             IFNULL(SUM(c.state = 'NEW'), 0) AS unchecked,
             IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away,
             IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh,
-            NOT EXISTS (SELECT 1 FROM Origin o WHERE o.seriesId = s.id AND o.licenseUrl LIKE '%-nd/%') AS mayCrop
+            NOT EXISTS (SELECT 1 FROM Origin o WHERE o.seriesId = s.id AND o.licenseUrl LIKE '%-nd/%') AS mayCrop,
+            IFNULL(SUM(c.state NOT IN ('AWAY', 'GONE')), 0) AS here
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -317,6 +335,15 @@ interface LibraryDao {
     )
     fun chapterRows(seriesId: Long): Flow<List<ChapterRow>>
 
+    @Query(
+        """
+        SELECT c.* FROM Chapter c JOIN Series s ON s.id = c.seriesId
+        LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        WHERE c.seriesId = :seriesId AND c.state = 'READY' AND NOT IFNULL(p.finished, 0) ORDER BY c.position LIMIT 1
+        """,
+    )
+    fun firstReady(seriesId: Long): Flow<Chapter?>
+
     @Query("SELECT * FROM Chapter WHERE seriesId = :seriesId ORDER BY position")
     suspend fun chapters(seriesId: Long): List<Chapter>
 
@@ -331,15 +358,18 @@ interface LibraryDao {
     suspend fun allFiles(): List<KnownFile>
 
     /**
-     * The chapter to look at next: series that were just opened first, and in them the chapters in order.
+     * The chapter to look at next: series that were just opened first, and in them the chapters in order. One without a cover comes
+     * before all others, so this is asked anew for each chapter. It finds the series first, which is quick with many thousand chapters too.
      *
      * [busy] has to stay short. Up to Android 11 a query can't take more than 999 values.
      */
     @Query(
         """
-        SELECT c.* FROM Chapter c JOIN Series s ON s.id = c.seriesId
-        WHERE c.state = 'NEW' AND NOT s.hidden AND c.id NOT IN (:busy)
-        ORDER BY s.cover = 0 DESC, s.openedAt DESC, s.addedAt DESC, c.position LIMIT 1
+        SELECT * FROM Chapter WHERE state = 'NEW' AND id NOT IN (:busy) AND seriesId = (
+            SELECT s.id FROM Series s
+            WHERE NOT s.hidden AND EXISTS (SELECT 1 FROM Chapter c WHERE c.seriesId = s.id AND c.state = 'NEW' AND c.id NOT IN (:busy))
+            ORDER BY s.cover = 0 DESC, s.openedAt DESC, s.addedAt DESC LIMIT 1
+        ) ORDER BY position LIMIT 1
         """,
     )
     suspend fun nextUnchecked(busy: List<Long>): Chapter?
@@ -349,6 +379,10 @@ interface LibraryDao {
 
     @Query("SELECT * FROM Progress")
     suspend fun allProgress(): List<Progress>
+
+    /** When somebody has read last, or 0. */
+    @Query("SELECT IFNULL(MAX(at), 0) FROM Progress")
+    suspend fun lastRead(): Long
 
     /** Somebody has read a page of anything. */
     @Query("SELECT EXISTS (SELECT 1 FROM Progress)")
@@ -378,8 +412,22 @@ interface LibraryDao {
     @Update
     suspend fun update(series: Series)
 
-    @Query("UPDATE Series SET openedAt = :at WHERE id = :id")
-    suspend fun opened(id: Long, at: Long)
+    /** It is the last one from now on, also if the clock was ahead when another one was opened. That one would stay at the top until its time has come. */
+    @Transaction
+    suspend fun opened(id: Long, at: Long) {
+        openedBefore(id, at)
+        openedLast(id, at)
+    }
+
+    /**
+     * The others were opened before this one, whatever the clock said then. With a time that hasn't come yet, none of their chapters would be new until then.
+     * If most comics were added later than now, it is the clock of this moment that is wrong, and nobody loses the true time because of that. A few of them are from when it was ahead.
+     */
+    @Query("UPDATE Series SET openedAt = :at - 1 WHERE openedAt >= :at AND id != :id AND (SELECT COUNT(*) FROM Series WHERE addedAt > :at) * 2 <= (SELECT COUNT(*) FROM Series)")
+    suspend fun openedBefore(id: Long, at: Long)
+
+    @Query("UPDATE Series SET openedAt = MAX(:at, (SELECT IFNULL(MAX(openedAt), 0) + 1 FROM Series WHERE id != :id)) WHERE id = :id")
+    suspend fun openedLast(id: Long, at: Long)
 
     @Query("UPDATE Series SET hidden = :hidden WHERE id = :id")
     suspend fun hide(id: Long, hidden: Boolean)
@@ -476,6 +524,28 @@ interface LibraryDao {
 
     @Query("SELECT id FROM Chapter")
     suspend fun allChapterIds(): List<Long>
+
+    /** Those that are on this phone, or were until their file went away. What somebody may read next comes first. */
+    @Query(
+        """
+        SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId
+        LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        WHERE c.state != 'AWAY'
+        ORDER BY s.hidden, IFNULL(p.finished, 0), s.openedAt DESC, c.position
+        """,
+    )
+    suspend fun onThisPhone(): List<Long>
+
+    /** The same without those that can't be read right now. */
+    @Query(
+        """
+        SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId
+        LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        WHERE c.state IN ('READY', 'FLAWED')
+        ORDER BY s.hidden, IFNULL(p.finished, 0), s.openedAt DESC, c.position
+        """,
+    )
+    suspend fun readable(): List<Long>
 
     @Query("UPDATE Series SET scene = CASE WHEN :found THEN MAX(scene, 0) + 1 ELSE -1 END, sceneOf = :of WHERE id = :id")
     suspend fun sceneChanged(id: Long, found: Boolean, of: String? = null)
@@ -597,6 +667,16 @@ interface DownloadDao {
     )
     fun stored(): Flow<List<Stored>>
 
+    @Query(
+        """
+        SELECT c.id, c.seriesId, c.position, c.place, c.bytes, c.isListed, p.at AS readAt, o.source, o.lookedAt
+        FROM Chapter c JOIN Series s ON s.id = c.seriesId JOIN Origin o ON o.seriesId = s.id
+        JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        WHERE c.kind = 'DOWNLOAD' AND c.state = 'READY' AND p.finished
+        """,
+    )
+    suspend fun readHere(): List<ReadHere>
+
     @Query("SELECT * FROM Chapter WHERE place IN (:places)")
     suspend fun chaptersAt(places: List<String>): List<Chapter>
 
@@ -622,17 +702,39 @@ interface DownloadDao {
     @Query("DELETE FROM Server WHERE id = :id")
     suspend fun forgetServer(id: String)
 
-    @Query("SELECT * FROM Note")
+    /** Without those that are too long: Android can't hand out a row above 2 MB, and one of them would keep all the others back. */
+    @Query("SELECT * FROM Note WHERE length(CAST(value AS BLOB)) < 2000000")
     fun notes(): List<Note>
 
     @Query("SELECT value FROM Note WHERE `key` = :key")
     suspend fun note(key: String): String?
+
+    @Query("SELECT value FROM Note WHERE `key` = :key")
+    fun noteFlow(key: String): Flow<String?>
 
     @Upsert
     fun write(notes: List<Note>)
 
     @Query("DELETE FROM Note WHERE `key` = :key")
     fun erase(key: String)
+
+    suspend fun waiting(): Set<Long> = note("waiting").ids()
+
+    /** See [Waiting]. [why] is told in the library until somebody has seen to it. */
+    @Transaction
+    suspend fun wait(ids: Set<Long>, why: String) = write(listOf(Note("waiting", (waiting() + ids).joinToString(",")), Note("waiting why", why)))
+
+    @Transaction
+    suspend fun waitNoMore(id: Long) = waiting().let { if (id in it) write(listOf(Note("waiting", (it - id).joinToString(",")))) }
+
+    /** Null while nothing waits. */
+    @Query("SELECT * FROM Note WHERE `key` IN ('waiting', 'waiting why')")
+    fun waitingNotes(): Flow<List<Note>>
+
+    fun waitingFlow(): Flow<Waiting?> = waitingNotes().map { notes ->
+        val said = notes.associate { it.key to it.value }
+        said["waiting"].ids().takeIf { it.isNotEmpty() }?.let { Waiting(it, said["waiting why"]) }
+    }
 
     /** All of it or none of it. */
     @Transaction
@@ -642,14 +744,16 @@ interface DownloadDao {
     }
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class], version = 7)
+private fun String?.ids(): Set<Long> = orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { it.toLongOrNull() }
+
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class], version = 8)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings).addCallback(careful).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -707,6 +811,11 @@ abstract class Db : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS CoverLight (name TEXT NOT NULL, pageHue REAL NOT NULL, pageStrength REAL NOT NULL, lightHue REAL NOT NULL, lightStrength REAL NOT NULL, rule INTEGER NOT NULL, PRIMARY KEY(name))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS Parting (chapterId INTEGER NOT NULL, comesBack INTEGER NOT NULL, PRIMARY KEY(chapterId))")
             }
+        }
+
+        /** For the look at a large folder, which asks for the next chapter after each one. */
+        private val addStateIndex = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("CREATE INDEX IF NOT EXISTS index_Chapter_seriesId_state ON Chapter (seriesId, state)")
         }
 
         private val addWished = object : Migration(4, 5) {

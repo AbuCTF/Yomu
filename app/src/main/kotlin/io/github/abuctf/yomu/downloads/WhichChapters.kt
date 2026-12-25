@@ -54,7 +54,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -81,7 +80,10 @@ import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.band
+import io.github.abuctf.yomu.look.costStays
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.rememberTouch
@@ -122,12 +124,15 @@ internal class Picking {
     }
 }
 
+/** "25" for "٢٥". Some keyboards write the digits of their own language, and the point too. */
+internal fun String.plainDigits(): String = map { c -> if (c == '٫') '.' else Character.digit(c, 10).let { if (it < 0) c else '0' + it } }.joinToString("")
+
 /**
  * The chapter that somebody means with the number they typed, or null.
  * Every season can have a chapter 5. Then it is the first one that isn't before [notBefore], or else the one closest to [near].
  */
 internal fun placeOf(all: List<String?>, typed: String, near: Int, notBefore: Int? = null): Int? {
-    val number = numberLabel(typed.trim().replace(',', '.').trim('.').ifEmpty { return null })
+    val number = numberLabel(typed.plainDigits().trim().replace(',', '.').trim('.').ifEmpty { return null })
     val those = all.indices.filter { all[it] == number }
     val from = notBefore ?: 0
     if (notBefore != null) those.firstOrNull { it >= from }?.let { return it }
@@ -142,7 +147,7 @@ internal fun placeOf(all: List<String?>, typed: String, near: Int, notBefore: In
 /** The same, but a number that there isn't leads to the nearest one, and to the lower of two that are as near. Without any numbers the chapters are counted through. */
 internal fun nearestOf(all: List<String?>, typed: String, near: Int): Int? {
     placeOf(all, typed, near)?.let { return it }
-    val wanted = typed.trim().replace(',', '.').trim('.').toBigDecimalOrNull() ?: return null
+    val wanted = typed.plainDigits().trim().replace(',', '.').trim('.').toBigDecimalOrNull() ?: return null
     val known = all.indices.mapNotNull { i -> all[i]?.toBigDecimalOrNull()?.let { i to it } }
     if (known.isEmpty()) return if (all.isEmpty()) null else (wanted.toInt() - 1).coerceIn(all.indices)
     return known.minWith(compareBy({ (it.second - wanted).abs() }, { it.second }, { abs(it.first - near) })).first
@@ -206,11 +211,11 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
     val head = @Composable {
         if (onBack == null && title != null) Text(title, Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 16.dp), lines = 2, align = TextAlign.Center)
         Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 48.dp), Alignment.Center) {
-            if (onBack != null) IconButton(Icons.back, "Back", Modifier.align(Alignment.CenterStart), onClick = onBack)
+            if (onBack != null) IconButton(Icons.back, "Back", Modifier.align(Alignment.CenterStart), sign = Modifier.ink(start = 3.5.dp), onClick = onBack)
             Heading("Which chapters?", modifier = Modifier.padding(horizontal = 52.dp), align = TextAlign.Center)
         }
         if (onBack == null) more()
-        Tabs(listOf(Triple(false, "From and to", null), Triple(true, "One by one", null)), picking.byOne, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)) { now ->
+        Tabs(listOf(Triple(false, "From and to", null), Triple(true, "One by one", null)), picking.byOne, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), even = true) { now ->
             focus.clearFocus()
             picking.byOne = now
         }
@@ -221,8 +226,19 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
             )
         }
     }
-    // On a phone that lies on its side there is no room for anything that stays where it is.
-    val isLow = LocalWindowInfo.current.containerDpSize.height < 480.dp
+    val chosen = remember(all, picked) { picked.sorted().map { all[it] } }
+    val bytes = plan.bytes(chosen)
+    val isTooMuch = bytes != null && bytes > room.left - Plan.SPARE
+    val cost = @Composable {
+        val words = when {
+            chosen.isEmpty() -> "Nothing is chosen yet"
+            isTooMuch -> "That is ${sizeWords(bytes)}. ${sizeWords(room.free)} are free${if (room.promised > 0) ", ${sizeWords(room.promised)} of that for what is on its way" else ""}, and Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
+            else -> costWords(bytes, room) + if (waits) " Waits for Wi-Fi." else ""
+        }
+        Text(words, Type.small, if (isTooMuch) light.text else light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
+    }
+    // On a phone that lies on its side, or with large text on a low one, there is no room for anything that stays where it is, except the button.
+    val isLow = !costStays()
     val shift = if (isLow) 1 else 0
 
     Column(Modifier.fillMaxWidth()) {
@@ -230,23 +246,36 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
         BoxWithConstraints(Modifier.weight(1f, fill = false).padding(top = if (isLow) 0.dp else 8.dp)) {
             val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
             val across = if (hasTiles) ((maxWidth - 32.dp + 8.dp) / (48.dp * scale + 8.dp)).toInt().coerceIn(3, 12) else 1
-            fun rowOf(i: Int) = shift + if (blocks.size == 1) i / across else (0 until i / step).sumOf { 1 + if (it in open) (blocks[it].size + across - 1) / across else 0 } + 1 + i % step / across
-            // The list begins where the first chosen one is, not at chapter 1.
-            val list = rememberLazyListState(if (isLow) 0 else (rowOf(ends.first) - 1).coerceAtLeast(0))
+            fun lineOf(block: Int) = shift + (0 until block).sumOf { 1 + if (it in open) (blocks[it].size + across - 1) / across else 0 }
+            fun rowOf(i: Int) = if (blocks.size == 1) shift + i / across else lineOf(i / step) + 1 + i % step / across
+            // The list begins where the first chosen one is, not at chapter 1. It stands clear of the line of its block.
+            val clear = with(LocalDensity.current) { 64.dp.roundToPx() }
+            val list = if (blocks.size == 1) rememberLazyListState(if (isLow) 0 else (rowOf(ends.first) - 1).coerceAtLeast(0)) else rememberLazyListState(if (isLow) 0 else rowOf(ends.first), if (isLow) 0 else -clear)
+            fun isStuck(block: Int) = list.firstVisibleItemIndex.let { it > lineOf(block) || it == lineOf(block) && list.firstVisibleItemScrollOffset > 0 }
             val pictures = smallPictures(remember(all) { if (all.size <= 400) all.map { it.picture } else emptyList() })
             // Whoever types a number wants to see it.
             LaunchedEffect(show) {
                 val row = rowOf(show ?: return@LaunchedEffect)
-                if (list.layoutInfo.run { visibleItemsInfo.none { it.index == row && it.offset >= 0 && it.offset + it.size <= viewportEndOffset } }) list.animateScrollToItem((row - 1).coerceAtLeast(0))
+                val covered = if (blocks.size == 1) 0 else list.layoutInfo.visibleItemsInfo.firstOrNull { it.contentType == "block" }?.size ?: 0
+                if (list.layoutInfo.run { visibleItemsInfo.none { it.index == row && it.offset >= covered && it.offset + it.size <= viewportEndOffset } }) if (blocks.size == 1) list.animateScrollToItem((row - 1).coerceAtLeast(0)) else list.animateScrollToItem(row, -clear)
                 show = null
             }
             val side = if (hasTiles) 16.dp else 0.dp
-            LazyColumn(Modifier.fillMaxWidth().edges(list, top = true), list, PaddingValues(bottom = EDGE)) {
-                if (isLow) item(key = "head") { Column(Modifier.padding(bottom = 8.dp)) { head() } }
+            LazyColumn(Modifier.fillMaxWidth().edges(list, top = blocks.size == 1), list, PaddingValues(bottom = EDGE)) {
+                if (isLow) item(key = "head") {
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        head()
+                        cost()
+                    }
+                }
                 blocks.forEachIndexed { number, block ->
                     val isOpen = blocks.size == 1 || number in open
-                    if (blocks.size > 1) item(key = "block $number") {
-                        BlockLine(all, block, picked, isOpen) { open = if (isOpen) open - number else open + number }
+                    // It stays in sight above its chapters, so nobody has to guess which ones these are, and that there are others before them.
+                    if (blocks.size > 1) stickyHeader(key = "block $number", contentType = "block") {
+                        BlockLine(all, block, picked, isOpen, Modifier.band { if (isOpen && isStuck(number)) 1f else 0f }) {
+                            if (isOpen && isStuck(number)) list.requestScrollToItem(lineOf(number))
+                            open = if (isOpen) open - number else open + number
+                        }
                     }
                     if (isOpen) items(block.chunked(across), key = { it.first() }) { row ->
                         if (hasTiles) Row(Modifier.padding(horizontal = side, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
@@ -257,15 +286,12 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
                 }
             }
         }
-        val chosen = remember(all, picked) { picked.sorted().map { all[it] } }
-        val bytes = plan.bytes(chosen)
-        val isTooMuch = bytes != null && bytes > room.left - Plan.SPARE
-        val words = when {
-            chosen.isEmpty() -> "Nothing is chosen yet"
-            isTooMuch -> "That is ${sizeWords(bytes)}. ${sizeWords(room.free)} are free${if (room.promised > 0) ", ${sizeWords(room.promised)} of that for what is on its way" else ""}, and Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
-            else -> costWords(bytes, room) + if (waits) " Waits for Wi-Fi." else ""
+        if (!isLow) cost()
+        else if (isTooMuch) {
+            // The words about it have scrolled away, and the button is another one now.
+            val fits = room.left - Plan.SPARE
+            Text("${sizeWords(bytes)} don’t fit. ${if (fits > 0) "${sizeWords(fits)} are free for this." else "There is no room left for more."}", Type.small, light.text, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), align = TextAlign.Center)
         }
-        Text(words, Type.small, if (isTooMuch) light.text else light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
         val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
         when {
             chosen.isEmpty() -> Button("Pick a chapter first", end, kind = ButtonKind.QUIET) {}
@@ -276,7 +302,8 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
 }
 
 private val tile = RoundedCornerShape(14.dp)
-private val darker = ColorFilter.tint(Color.Black.copy(alpha = 0.5f), BlendMode.SrcAtop)
+/** So dark that white becomes 118, and a white number can be read on it. */
+private val darker = ColorFilter.tint(Color.Black.copy(alpha = 0.537f), BlendMode.SrcAtop)
 
 /** A square with its number. The two ends of a range have a ring inside, and [end] is true for the last one of it. One that is here shows its [picture], if it has one. */
 @Composable
@@ -316,7 +343,7 @@ private fun stateWords(item: Plan.Item, on: Boolean) = when {
 
 /** "101 to 200", with a bar that shows what is chosen in it. */
 @Composable
-private fun BlockLine(all: List<Plan.Item>, block: List<Int>, picked: Set<Int>, isOpen: Boolean, onTap: () -> Unit) = Column(Modifier.padding(horizontal = 16.dp)) {
+private fun BlockLine(all: List<Plan.Item>, block: List<Int>, picked: Set<Int>, isOpen: Boolean, modifier: Modifier, onTap: () -> Unit) = Column(modifier.padding(horizontal = 16.dp)) {
     val count = block.count { it in picked }
     val name = (all[block.first()].number ?: "${block.first() + 1}") + " to " + (all[block.last()].number ?: "${block.last() + 1}")
     Row(

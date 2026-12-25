@@ -1,17 +1,25 @@
 package io.github.abuctf.yomu.reader
 
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.IntSize
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Night
 import yomu.comic.Shape
@@ -41,6 +49,37 @@ internal class Around(
 
 internal enum class Open { NOTHING, CHAPTERS, READING }
 
+/** What nobody can choose without looking at the page. */
+internal enum class Judged { BRIGHTNESS, WARMTH }
+
+/** For somebody who listens to the screen: which [chapter] that is, and everything that can be done without looking for the controls. */
+internal class Voice(val chapter: String, val hasControls: () -> Boolean, val onControls: () -> Unit, val actions: List<CustomAccessibilityAction>)
+
+@Composable
+internal fun voiceOf(reader: Reader, stage: Stage): Voice {
+    val chapter = reader.current?.chapter
+    val next = reader.next()?.chapter?.id
+    val previous = reader.previous()?.chapter?.id
+    val title = reader.series?.title.orEmpty()
+    return remember(reader, stage, chapter, title, next, previous) {
+        fun does(what: String, block: () -> Unit) = CustomAccessibilityAction(what) { true.also { block() } }
+        Voice(
+            chapter?.let { if (it.title != null && !it.hasName) it.title else "${it.title ?: title}, ${it.lowLabel()}" }.orEmpty(), { stage.bars }, stage::toggle,
+            listOfNotNull(
+                next?.let { id -> does("Next chapter") { reader.read(id) } },
+                previous?.let { id -> does("Previous chapter") { reader.read(id) } },
+                does("Chapters") { stage.open = Open.CHAPTERS },
+                does("Reading settings") { stage.open = Open.READING },
+            ),
+        )
+    }
+}
+
+internal fun SemanticsPropertyReceiver.hasControls(voice: Voice) {
+    onClick(if (voice.hasControls()) "hide the controls" else "show the controls") { true.also { voice.onControls() } }
+    customActions = voice.actions
+}
+
 /** Where somebody is in a chapter: how much of it that is, and in words, such as "43%" or "page 9 of 24". */
 internal class Where(val part: Float, val words: String)
 
@@ -53,6 +92,9 @@ internal interface Below {
 
     /** Somebody lets go of the slider there. */
     fun seek(part: Float)
+
+    /** The same for a key or a screen reader, which moves the slider by one of its places. That always leads to something else than what is on the screen. */
+    fun step(part: Float) = seek(part)
 
     /** A finger on the slider rests there, or on null if it is gone. */
     fun look(part: Float?)
@@ -92,6 +134,20 @@ internal class Stage(val night: Night) {
 
     /** It moves by itself right now. */
     var isRolling by mutableStateOf(false)
+
+    /** What somebody tries out, or did just now, and whether a finger still holds it. */
+    var judged by mutableStateOf<Judged?>(null)
+        private set
+    var isJudging by mutableStateOf(false)
+        private set
+
+    /** How much is to be seen of everything but that. Whoever tries out the brightness wants to see the page, and nothing else. */
+    var others by mutableFloatStateOf(1f)
+
+    fun judges(what: Judged?) {
+        isJudging = what != null
+        if (what != null) judged = what
+    }
 
     /** Somebody listens to the screen. Then the controls stay until they are sent away. */
     var isSpoken = false

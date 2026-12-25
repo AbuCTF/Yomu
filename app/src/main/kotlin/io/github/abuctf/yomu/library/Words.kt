@@ -9,6 +9,7 @@ import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.downloads.low
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.readWords
 import io.github.abuctf.yomu.downloads.words
@@ -52,17 +53,14 @@ class Usual(val chapter: Long, val page: Long) {
     }
 }
 
-/** What stands below the name of a chapter: which one it is, and what is with it. In a list that is [isPlain] its number stands beside it already. */
-internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false): String {
+/** What stands below the name of a chapter: which one it is, and what is with it. In a list that is [isPlain] its number stands beside it already. [waitsFor] is better than what only the name of a source can say about it. */
+internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false, waitsFor: String? = null): String {
     val chapter = row.chapter
-    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual)) else stateWords(row, sizeWords(chapter, usual), isPlain)
+    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual), waitsFor) else stateWords(row, sizeWords(chapter, usual), isPlain)
     // Without a title its number is the name already.
     if (isPlain && chapter.number ?: chapter.volume != null || chapter.title == null || chapter.number == null && chapter.volume == null) return words
-    return "${chapter.label()}, ${words.goOn(sourceName)}"
+    return "${chapter.label()}, ${words.low(sourceName)}"
 }
-
-/** Small letters in the middle of a sentence, but not for a name. */
-private fun String.goOn(name: String) = if (name.isNotEmpty() && startsWith(name)) this else replaceFirstChar { it.lowercase() }
 
 private fun sizeWords(chapter: Chapter, usual: Usual): String? = when {
     chapter.bytes > 0 -> sizeWords(chapter.bytes)
@@ -83,19 +81,19 @@ private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean): String
         State.GONE -> "The file isn’t there anymore"
         State.AWAY -> {
             // With nothing in front of it, a size alone could be anything.
-            val more = if (isPlain && place == null && size != null && "MB" in size) "$size to download" else size
+            val more = if (isPlain && place == null && size != null && !size.endsWith("pages") && !size.endsWith("page")) "$size to download" else size
             listOfNotNull(place, more).ifEmpty { listOf("Not on this phone") }.joinToString(", ").replaceFirstChar { it.uppercase() }
         }
     }
 }
 
 /** How far it is and what it waits for. */
-private fun waitWords(status: Status, sourceName: String, isNextUp: Boolean, size: String?): String {
+private fun waitWords(status: Status, sourceName: String, isNextUp: Boolean, size: String?, waitsFor: String?): String {
     val pages = status.pageWords()
-    val why = status.why
+    val why = waitsFor ?: status.why?.words(sourceName, status.until)
     return when {
         status.active -> pages ?: "Starting"
-        why != null -> listOfNotNull(pages.takeIf { status.done > 0 }, why.words(sourceName, status.until).let { if (status.done > 0) it.goOn(sourceName) else it }).joinToString(", ")
+        why != null -> listOfNotNull(pages.takeIf { status.done > 0 }, if (status.done > 0) why.low(sourceName) else why).joinToString(", ")
         isNextUp -> "Next"
         status.done > 0 -> "$pages, in line"
         else -> (size ?: "in line").replaceFirstChar { it.uppercase() }
@@ -124,6 +122,8 @@ internal fun nextStep(chapter: Chapter, isStarted: Boolean, waits: Status? = nul
 internal fun peopleWords(authors: String): String = authors.split(", ").let { all -> if (all.size < 2) authors else "${all.dropLast(1).joinToString(", ")} and ${all.last()}" }
 
 /** The same words, but they stay on one line. */
+internal fun String.asOneName(): String = if (length <= 20) inOnePiece() else this
+
 internal fun String.inOnePiece(): String = replace(' ', '\u00A0').replace("-", "-\u2060")
 
 /** "Pepper&Carrot by David Revoy, CC BY 4.0", which never ends in a line with nothing but "4.0". */
@@ -161,14 +161,14 @@ private fun PageTrouble.inShort(): Pair<String, String> = when (this) {
     else -> "is damaged" to "are damaged"
 }
 
-/** "340 MB", "5.9 GB", "38 GB" */
+/** "340 KB", "8.4 MB", "340 MB", "5.9 GB", "38 GB". Small ones have no point, or a few of them wouldn’t add up to their sum. */
 fun sizeWords(bytes: Long): String {
     val mb = bytes / 1_000_000.0
     return when {
         mb >= 9_950 -> "${Math.round(mb / 1000)} GB"
         mb >= 1000 -> "%.1f GB".format(java.util.Locale.ROOT, mb / 1000).replace(".0 ", " ")
         mb >= 10 -> "${Math.round(mb)} MB"
-        mb >= 0.1 -> "%.1f MB".format(java.util.Locale.ROOT, mb).replace(".0 ", " ")
-        else -> "${(bytes / 1000).coerceAtLeast(1)} KB"
+        mb >= 0.9995 -> "%.1f MB".format(java.util.Locale.ROOT, mb).replace(".0 ", " ")
+        else -> "${((bytes + 500) / 1000).coerceAtLeast(1)} KB"
     }
 }

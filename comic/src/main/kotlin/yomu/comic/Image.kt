@@ -105,6 +105,7 @@ private class Walk(val b: ByteArray, val sizeOnly: Boolean = false) {
         var scans = 0
         while (true) {
             var mark = u8()
+            while (mark == 0) mark = u8() // padding, which decoders skip. The downloader lets it through as well
             if (mark != 0xFF) throw Broken("no mark at ${p - 1}")
             while (mark == 0xFF) mark = u8()
             when (mark) {

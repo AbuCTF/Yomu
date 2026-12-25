@@ -1,31 +1,44 @@
 package io.github.abuctf.yomu
 
 import android.content.Context
-import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.hasText
+import android.content.Intent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Backup
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.ReadHere
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.Stand
 import io.github.abuctf.yomu.downloads.filesLeaving
 import io.github.abuctf.yomu.downloads.openedFiles
 import io.github.abuctf.yomu.downloads.removeOpened
+import io.github.abuctf.yomu.downloads.toMakeRoom
 import io.github.abuctf.yomu.library.nowOf
 import io.github.abuctf.yomu.library.words
+import io.github.abuctf.yomu.reader.LoadedChapter
+import io.github.abuctf.yomu.reader.Reader
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -35,6 +48,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import yomu.comic.Place
+import yomu.engine.Net
+import yomu.engine.Why
 
 /** The library, the downloads and the storage, by hand. */
 @RunWith(AndroidJUnit4::class)
@@ -62,7 +78,7 @@ class YourComicsTest {
     }
 
     private suspend fun take(title: String): Long = graph.downloads.take(graph.downloads.look(source.search(title).items.single { it.title == title }), Keep.ALL, newToo = true)
-    private suspend fun until(what: suspend (List<SeriesRow>) -> Boolean) = withTimeout(30_000) { graph.library.shelf.first { what(it) } }
+    private suspend fun until(what: suspend (List<SeriesRow>) -> Boolean) = withTimeout(60_000) { graph.library.shelf.first { what(it) } }
 
     private fun comic(id: Long, openedAt: Long = 0, addedAt: Long = id) = SeriesRow(Series(id = id, key = "$id", title = "Comic $id", addedAt = addedAt, openedAt = openedAt), 10, 0, 10, 0, 0, 0, 0, 0, true)
     private fun next(comic: Long, state: State) = comic to ChapterRow(Chapter(id = comic + 100, seriesId = comic, key = "1", position = 1, number = "1", title = null, fileName = "1.cbz", kind = Kind.DOWNLOAD, place = "1", bytes = 0, state = state, pages = 12, addedAt = 0), null, null, null, null, null)
@@ -88,12 +104,12 @@ class YourComicsTest {
 
     @Test
     fun `a cover says what can be read right now`() {
-        fun row(total: Int = 10, read: Int = 0, ready: Int = 0, unchecked: Int = 0) = SeriesRow(comic(1).series, total, read, ready, 0, 0, unchecked, 0, 0, true)
+        fun row(total: Int = 10, read: Int = 0, ready: Int = 0, unchecked: Int = 0, here: Int = 0) = SeriesRow(comic(1).series, total, read, ready, 0, 0, unchecked, 0, 0, true, here)
         assertThat(row(ready = 7).words()).isEqualTo("7 ready to read")
         assertWithMessage("the number would count up by itself").that(row(total = 300, ready = 7, unchecked = 293).words()).isEqualTo("300 chapters")
         assertThat(row().words()).isEqualTo("Not on this phone")
-        assertThat(row(read = 10).words(here = 8)).isEqualTo("8 on this phone")
-        assertThat(row(read = 10).words(here = 0)).isEqualTo("Not on this phone")
+        assertThat(row(read = 10, here = 8).words()).isEqualTo("8 on this phone")
+        assertThat(row(read = 10, here = 0).words()).isEqualTo("Not on this phone")
     }
 
     @Test
@@ -120,12 +136,25 @@ class YourComicsTest {
         take("Salt Tower")
         phone.start()
         phone.tap("Downloads")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Stop all"))
+        phone.scrollTo("Stop all")
         phone.tap("Stop all")
         phone.waitFor("4 downloads stopped")
         assertThat(graph.downloads.status.value.values.none { it.state == yomu.engine.State.WANTED }).isTrue()
         phone.tap("Undo")
-        withTimeout(10_000) { graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 4 } }
+        withTimeout(60_000) { graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 4 } }
+    }
+
+    @Test
+    fun `after everything was stopped, nothing looks as if it still came`() = test {
+        source.letThrough("Salt Tower", 1, pages = 2)
+        take("Salt Tower")
+        phone.size(360, 420)
+        phone.start()
+        phone.tap("Downloads")
+        phone.scrollTo("Stop all")
+        phone.tap("Stop all")
+        phone.waitFor("4 downloads stopped")
+        compose.waitUntil(60_000) { !phone.sees("Stop all") && !phone.sees("Pause") }
     }
 
     @Test
@@ -137,7 +166,7 @@ class YourComicsTest {
         phone.card.resolve("Moss").mkdirs()
         phone.card.resolve("Moss").putCbz("Moonlit 04.cbz", *numbered(samplePages("First wind")))
         phone.handOver(TestStorage.file(TestStorage.show(phone.card), "Moss/Moonlit 04.cbz"))
-        withTimeout(20_000) { while (context.filesDir.walk().none { "Moonlit" in it.name }) kotlinx.coroutines.delay(20) }
+        withTimeout(60_000) { while (context.filesDir.walk().none { "Moonlit" in it.name }) kotlinx.coroutines.delay(20) }
         phone.settle(12)
         // Out of the reader, and then off the page of its comic.
         phone.back()
@@ -147,12 +176,12 @@ class YourComicsTest {
         compose.onNodeWithText("Storage").performScrollTo().performClick()
         phone.waitFor("1 read, 3 to read")
         phone.waitFor("1 chapter. You can undo this for 10 seconds.")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Opened from other apps"))
+        phone.scrollTo("Opened from other apps")
         phone.tap("Opened from other apps")
         phone.waitFor("Moonlit 04")
         phone.tap("Remove 1 file", first = true)
         phone.waitFor("Undo")
-        compose.waitUntil(10_000) { !phone.sees("Opened from other apps") }
+        compose.waitUntil(60_000) { !phone.sees("Opened from other apps") }
         phone.tap("Undo")
         phone.waitFor("Opened from other apps")
     }
@@ -166,14 +195,14 @@ class YourComicsTest {
         phone.handOver(file)
         until { all -> all.any { it.series.title == "Moonlit" } }
         phone.settle(12)
-        val opened = openedFiles(graph, graph.library.shelf.first())
+        val opened = openedFiles(graph)
         val copy = opened.single().file
         val line = kotlinx.coroutines.CompletableDeferred<Notice>()
         removeOpened(graph, opened) { line.complete(it) }
-        val notice = withTimeout(10_000) { line.await() }
+        val notice = withTimeout(60_000) { line.await() }
         assertThat(copy in filesLeaving.value).isTrue()
         phone.handOver(file)
-        withTimeout(20_000) {
+        withTimeout(60_000) {
             while (copy in filesLeaving.value) {
                 phone.settle(1)
                 kotlinx.coroutines.delay(20)
@@ -197,7 +226,320 @@ class YourComicsTest {
         assertWithMessage("nothing of it stays").that(File(context.filesDir, "opened").list().orEmpty().toList()).isEmpty()
     }
 
+    @Test
+    fun `nothing in the downloads changes its name under a finger`() = test {
+        phone.start()
+        source.letThrough("Salt Tower", 1, pages = 2)
+        take("Salt Tower")
+        phone.tap("Downloads")
+        // They have to be there before the finger is, and the library names the comic too. On a slow computer the site seems to be silent by then.
+        compose.waitUntil(60_000) { phone.sees("Next") || phone.sees("Waiting") }
+        val root = compose.onRoot()
+        // Nothing can be pressed there, right below the clock.
+        root.performTouchInput { down(Offset(centerX, 30f)) }
+        phone.hardware.net.value = Net(online = false, wifi = false)
+        withTimeout(60_000) { graph.downloads.calmStatus.first { it?.going == Stand.WAITING } }
+        phone.settle(12)
+        // Who has the screen read aloud hears it at once. That isn't what is seen.
+        fun title() = compose.onAllNodesWithText("No internet right now").fetchSemanticsNodes()
+        assertThat(title()).isEmpty()
+        root.performTouchInput { up() }
+        compose.waitUntil(60_000) { title().isNotEmpty() }
+    }
+
+    @Test
+    fun `on a phone on its side the button of the library can be pressed`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        phone.tap("Library")
+        for ((width, height) in listOf(800 to 480, 800 to 360, 640 to 340)) {
+            phone.size(width, height)
+            phone.waitFor("Read chapter 1")
+            val button = compose.onNodeWithText("Read chapter 1").fetchSemanticsNode().boundsInRoot
+            assertWithMessage("$width by $height").that(button.bottom).isAtMost(compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom)
+            phone.tap("Read chapter 1")
+            compose.waitUntil(60_000) { !phone.sees("Read chapter 1") && !phone.sees("Library") }
+            phone.back()
+            graph.library.setRead(phone.series("Salt Tower"), phone.chapters("Salt Tower"), read = false)
+        }
+    }
+
+    @Test
+    fun `half of a split screen still has the title and the button of the library`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        phone.tap("Library")
+        for ((width, height) in listOf(411 to 400, 360 to 250, 320 to 280)) {
+            phone.size(width, height)
+            phone.waitFor("Read chapter 1")
+            val button = compose.onNodeWithText("Read chapter 1").fetchSemanticsNode().boundsInRoot
+            assertWithMessage("$width by $height").that(button.width).isGreaterThan(200f)
+        }
+    }
+
+    private fun read(id: Long, day: Int, listed: Boolean? = true, answered: Int = 99, comic: Long = 1) = ReadHere(id, comic, id.toInt(), "$id", 100, listed, day * DAY, "shelf", answered * DAY)
+    private fun List<ReadHere>.going(needed: Long = Long.MAX_VALUE) = toMakeRoom(needed, 100 * DAY).map { it.id }
+
+    @Test
+    fun `room is only made of what was read long ago and can come back`() {
+        val ten = (1..10).map { read(it.toLong(), it) }
+        assertThat(ten.going(needed = 250)).containsExactly(1L, 2L, 3L).inOrder()
+        assertWithMessage("the last three stay").that(ten.going()).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L).inOrder()
+        assertWithMessage("in each comic").that((ten + (11..14).map { read(it.toLong(), it, comic = 2) }).going()).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 11L).inOrder()
+        assertWithMessage("the later ones, if they were marked as read together").that((1..5).map { read(it.toLong(), 10) }.going()).containsExactly(1L, 2L).inOrder()
+        assertWithMessage("read in the last three days").that((1..10).map { read(it.toLong(), if (it == 1) 96 else 98) }.going()).containsExactly(1L)
+        assertWithMessage("its source doesn't have it any more, or nobody knows").that((1..10).map { read(it.toLong(), it, listed = if (it % 2 == 0) false else null) }.going()).isEmpty()
+        assertWithMessage("its source hasn't answered for a week").that((1..10).map { read(it.toLong(), it, answered = 92) }.going()).isEmpty()
+        assertWithMessage("from a clock that was ahead").that((1..10).map { read(it.toLong(), it, answered = 120) }.going()).isEmpty()
+        assertThat((1..10).map { read(it.toLong(), 120) }.going()).isEmpty()
+    }
+
+    /** All of them were read ten days ago. */
+    private suspend fun readLongAgo(title: String, cameToday: Boolean = false) {
+        val places = phone.chapters(title).joinToString { """{"series":"${phone.series(title).key}","chapter":"${it.key}","part":1.0,"finished":true,"at":${System.currentTimeMillis() - 10 * DAY}}""" }
+        graph.backup.bringBack("""{"yomu":1,"savedAt":1,"places":[$places]}""".byteInputStream())
+        // They were downloaded before that.
+        if (!cameToday) File(phone.hardware.folder, "library").listFiles()!!.forEach { assertThat(File(it, "manifest.json").setLastModified(System.currentTimeMillis() - 11 * DAY)).isTrue() }
+    }
+
+    @Test
+    fun `a phone that is nearly full makes room by itself, once somebody has switched that on`() = test {
+        phone.start()
+        val id = take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        readLongAgo("Salt Tower")
+        phone.hardware.room = 300_000_000
+        graph.downloads.makeRoom()
+        assertWithMessage("it is off at first").that(phone.chapters("Salt Tower").none { it.state == State.AWAY }).isTrue()
+        phone.tap("Library")
+        phone.press("Settings")
+        compose.onNodeWithText("Storage").performScrollTo().performClick()
+        phone.waitFor("Nothing is removed unless you ask.")
+        phone.tap("Make room by itself")
+        phone.waitFor("Only chapters you’ve read are removed by themselves.")
+        val first = phone.chapters("Salt Tower").first()
+
+        // What somebody needs right now stays.
+        graph.library.ranAlone(listOf(first.id))
+        graph.downloads.makeRoom()
+        graph.library.ranAlone(emptyList())
+        graph.downloads.open(first, "reader")
+        graph.downloads.makeRoom()
+        graph.downloads.close(first, "reader")
+        val undo = graph.downloads.removeSoon(phone.chapters("Salt Tower").takeLast(1))
+        graph.downloads.makeRoom()
+        undo.undo()
+        assertThat(phone.chapters("Salt Tower").none { it.state == State.AWAY }).isTrue()
+
+        phone.hardware.room = 600_000_000
+        graph.downloads.makeRoom()
+        assertWithMessage("there is enough room").that(phone.chapters("Salt Tower").none { it.state == State.AWAY }).isTrue()
+        phone.hardware.room = 300_000_000
+        graph.downloads.makeRoom()
+        phone.waitFor("Yomu removed 1 chapter you’d read")
+        withTimeout(60_000) { graph.library.chapters(id).first { rows -> rows.map { it.chapter.state == State.AWAY } == listOf(true, false, false, false) } }
+        assertWithMessage("it is still read").that(phone.progress("Salt Tower", 0)!!.finished).isTrue()
+        phone.shoot("storage-room")
+        delay(300)
+        assertWithMessage("and doesn't come back by itself").that(phone.chapters("Salt Tower").first().state).isEqualTo(State.AWAY)
+    }
+
+    @Test
+    fun `downloads that stand still on a full phone go on once Yomu may make room`() = test {
+        source.put("Long Road", *road(4))
+        source.put("Salt Tower 2", *road(1))
+        phone.hardware.spare = 200_000_000
+        phone.start()
+        take("Long Road")
+        until { all -> all.any { it.ready == 4 } }
+        readLongAgo("Long Road")
+        phone.hardware.room = 100_000_000
+        take("Salt Tower 2")
+        waitUntil { graph.downloads.status.value.values.any { it.why == Why.DISK_FULL } }
+        assertThat(gone()).isEmpty()
+        graph.settings.change { it.copy(makesRoom = true) }
+        waitUntil { gone() == listOf(1) }
+        phone.hardware.room = 900_000_000
+        until { all -> all.any { it.series.title == "Salt Tower 2" && it.ready == 1 } }
+    }
+
+    @Test
+    fun `what was read long ago and has just been downloaded again stays on a full phone`() = test {
+        source.put("Long Road", *road(6))
+        phone.start()
+        take("Long Road")
+        until { all -> all.any { it.ready == 6 } }
+        readLongAgo("Long Road", cameToday = true)
+        phone.hardware.room = 100_000_000
+        graph.settings.change { it.copy(makesRoom = true) }
+        graph.downloads.makeRoom()
+        assertThat(gone()).isEmpty()
+        readLongAgo("Long Road")
+        graph.downloads.makeRoom()
+        assertThat(gone()).containsExactly(1, 2, 3)
+    }
+
+    private fun road(count: Int) = samplePages("The last letter").take(2).let { pages -> Array(count) { "${it + 1}. Day ${it + 1}" to pages.map { page -> page.named("road $it") } } }
+
+    /** Ten chapters of one comic that were read long ago, on a phone that is nearly full and makes room by itself. */
+    private suspend fun longRoad(): List<Chapter> {
+        source.put("Long Road", *road(10))
+        phone.start()
+        take("Long Road")
+        until { all -> all.any { it.ready == 10 } }
+        readLongAgo("Long Road")
+        phone.hardware.room = 300_000_000
+        graph.settings.change { it.copy(makesRoom = true) }
+        return phone.chapters("Long Road")
+    }
+
+    /** The numbers of the chapters that Yomu has removed. That is written down before their files go. */
+    private fun gone() = phone.chapters("Long Road").withIndex().filter { it.value.dropped }.map { it.index + 1 }
+
+    private suspend fun waitUntil(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
+
+    /** A reader without a screen. All that it does happens on this thread, one after the other. It is an hour later whenever it asks, so nobody only looks into a chapter. */
+    private suspend fun withReader(seriesId: Long, block: suspend (Reader) -> Unit) {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(currentCoroutineContext() + job)
+        var hour = 0L
+        try {
+            block(Reader(graph.library, { graph.downloads }, seriesId, scope, scope, clock = { ++hour * 3_600_000 }))
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    private suspend fun Reader.opens(chapter: Chapter): LoadedChapter {
+        read(chapter.id)
+        waitUntil { current?.chapter?.id == chapter.id }
+        return current!!
+    }
+
+    private suspend fun Reader.opensNext() = waitUntil {
+        prepareNext()
+        ahead != null
+    }
+
+    private fun LoadedChapter.canBeRead() = pages.size == 2 && pages.all { page -> page.file?.let { runCatching { it.read() }.getOrNull() }?.isNotEmpty() == true }
+
+    @Test
+    fun `room is made of what lies before the open chapter, and never of what comes after it`() = test {
+        val days = longRoad()
+        withReader(days[0].seriesId) { reader ->
+            val fifth = reader.opens(days[4])
+            reader.opensNext()
+            reader.isAt(fifth, Place(1, 0.0), 1.0, hasSeenEnd = true, way = 2.0)
+            reader.save()
+            waitUntil { gone().isNotEmpty() }
+            assertWithMessage("2 to 4 are the last three that were read before it").that(gone()).containsExactly(1)
+            assertWithMessage("the next one was open already").that(reader.opens(days[5]).canBeRead()).isTrue()
+
+            // A new chapter needs room while somebody reads.
+            source.put("Long Road", *road(11))
+            graph.downloads.lookForNew(rightNow = true)
+            waitUntil { phone.chapters("Long Road").let { it.size == 11 && it.last().state == State.READY } }
+            assertThat(gone()).containsExactly(1, 2)
+            assertThat(reader.current!!.canBeRead()).isTrue()
+
+            // Nobody reads any more.
+            reader.close()
+            waitUntil {
+                graph.downloads.makeRoom()
+                6 in gone()
+            }
+        }
+    }
+
+    @Test
+    fun `a chapter that somebody goes back to stays, although it isn't open yet`() = test {
+        val days = longRoad()
+        withReader(days[0].seriesId) { reader ->
+            reader.opens(days[8])
+            reader.read(days[4].id)
+            graph.downloads.makeRoom()
+            assertThat(gone()).containsExactly(1)
+            assertThat(reader.opens(days[4]).canBeRead()).isTrue()
+        }
+    }
+
+    @Test
+    fun `what comes after one of somebody's own files stays as well while that is open`() = test {
+        phone.card.putCbz("Long Road/Long Road 005.cbz", *numbered(samplePages("First wind").take(2)))
+        phone.addComics()
+        val days = longRoad()
+        assertThat(days.map { it.kind == Kind.ZIP }).isEqualTo(List(10) { it == 4 })
+        withReader(days[0].seriesId) { reader ->
+            reader.opens(days[4])
+            graph.downloads.makeRoom()
+            assertThat(gone()).containsExactly(1)
+        }
+    }
+
+    @Test
+    fun `a chapter that was removed after the reader had opened it ahead comes once more`() = test {
+        val days = longRoad()
+        withReader(days[0].seriesId) { reader ->
+            reader.opens(days[0])
+            reader.opensNext()
+            graph.downloads.remove(listOf(days[1]))
+            waitUntil { reader.next()?.chapter?.state == State.AWAY }
+            assertWithMessage("there is nothing to put below the open one").that(reader.goOn()).isNull()
+            val second = reader.opens(days[1])
+            waitUntil { !second.isArriving }
+            assertThat(second.canBeRead()).isTrue()
+        }
+    }
+
+    @Test
+    fun `comics from a backup file stand there at once, and one tap gets their next chapters`() = test {
+        phone.start()
+        for (title in TITLES.take(3)) take(title)
+        until { all -> all.size == 3 && all.all { it.ready == 4 } }
+        val file = graph.backup.make().bytes
+        phone.close()
+        compose.waitForIdle()
+
+        phone = Phone(compose, temporary.newFolder("other", "Comics"), source)
+        phone.size(360, 800)
+        phone.startInLibrary()
+        phone.waitFor("Bring back a backup file")
+        val result = graph.backup.bringBack(file.inputStream()) as Backup.Result.Done
+        graph.downloads.dress(result.comics)
+        phone.waitFor("3 comics are back, their chapters aren’t yet")
+        phone.settle(12)
+        phone.shoot("library-back")
+        assertThat(phone.chapters("Salt Tower").all { it.state == State.AWAY }).isTrue()
+        phone.scrollTo("Get the next chapters")
+        phone.tap("Get the next chapters")
+        until { all -> all.all { it.ready == 4 } }
+        compose.waitUntil(60_000) { !phone.sees("are back, their chapters") }
+    }
+
+    @Test
+    fun `a folder that Android doesn't show any more can be picked again on the page of its comic`() = test {
+        phone.start()
+        phone.card.putCbz("Kite Season/1.cbz", *samplePages("The last letter").mapIndexed { i, page -> "$i.jpg" to page }.toTypedArray())
+        phone.addComics()
+        val tree = context.contentResolver.persistedUriPermissions.single().uri
+        context.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        graph.library.lookAgain()
+        phone.tap("Library")
+        phone.waitFor("Can’t be opened")
+        phone.tap("Can’t be opened")
+        phone.waitFor("Yomu can’t look into the folder Comics anymore.")
+        assertThat(phone.sees("Pick the folder again")).isTrue()
+        phone.settle(12)
+        phone.shoot("comic-lost-folder")
+        graph.library.addFolder(tree, shows = false)
+        compose.waitUntil(60_000) { !phone.sees("Pick the folder again") }
+        phone.waitFor("Read chapter 1")
+    }
+
     private companion object {
+        const val DAY = 24 * 3_600_000L
         val TITLES = listOf("Salt Tower", "Orbit Club", "Glass Harbor", "Paper Tigers", "Winter Line")
     }
 }

@@ -26,6 +26,7 @@ import io.github.abuctf.yomu.widget.goOnWith
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,9 +46,14 @@ fun ComponentActivity.hold(start: SplashScreen, graph: Graph) {
     }
 }
 
-/** What the Library shows first. */
+/** What the app shows first: the Library, or Discover for as long as nothing is in it. */
 private suspend fun Graph.loadTop() {
-    val series = goOnWith(library.shelf.first(), library.nexts.first())?.takeIf { it.mayCrop }?.series ?: return
+    val (shelf, nexts) = known.library.filterNotNull().first()
+    if (shelf.isEmpty()) {
+        known.free.filterNotNull().first()
+        return
+    }
+    val series = goOnWith(shelf, nexts)?.takeIf { it.mayCrop }?.series ?: return
     val covers = library.covers
     listOf(covers.place(series.id) to covers.places.value, covers.scene(series.id) to series.scene, covers.cover(series.id) to series.cover).firstOrNull { (file, _) -> file.exists() }?.let { (file, version) -> covers.load(file, version) }
 }
@@ -69,7 +75,5 @@ fun Opening() {
 private fun Context.start() = getSharedPreferences("start", Context.MODE_PRIVATE)
 private fun Context.isUpdated(): Boolean = start().getInt("version", 0) != BuildConfig.VERSION_CODE
 
-/** The library is open, so whatever this version had to change in it is done. */
-fun Context.hasOpened() {
-    if (isUpdated()) start().edit { putInt("version", BuildConfig.VERSION_CODE) }
-}
+/** The library is open, so whatever this version had to change in it is done. True if it is the first time for this version. */
+fun Context.hasOpened(): Boolean = isUpdated().also { if (it) start().edit { putInt("version", BuildConfig.VERSION_CODE) } }

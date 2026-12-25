@@ -33,6 +33,8 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
     // The downloader looks into it from its own thread.
     private val open = ConcurrentHashMap<String, ChapterSource>()
 
+    @Volatile private var sites: Set<String> = emptySet()
+
     val servers: Flow<List<Server>> = dao.serversFlow()
 
     private val _opened = MutableStateFlow<Set<String>?>(null)
@@ -46,10 +48,14 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
 
     operator fun get(id: String): ChapterSource? = open[id]
 
+    /** Its id is one of a server that somebody has added, and maybe removed again. */
+    fun isOwn(id: String): Boolean = id !in sites
+
     /** The user's own servers first. */
     fun all(): List<ChapterSource> = open.values.sortedWith(compareBy({ source -> everybodys.any { it.id == source.id } }, { it.name.lowercase() }))
 
     suspend fun load() = withContext(Dispatchers.IO) {
+        sites = everybodys.mapTo(HashSet()) { it.id }
         for (source in everybodys) open.putIfAbsent(source.id, source)
         for (server in dao.servers()) if (!open.containsKey(server.id)) secretOf(server)?.let { secret -> runCatching { open[server.id] = connect(server.id, server.kind, server.name, secret) } }
         tell()

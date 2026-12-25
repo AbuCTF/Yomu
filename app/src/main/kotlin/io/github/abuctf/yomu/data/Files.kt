@@ -83,6 +83,9 @@ class ComicFiles(private val context: Context) {
     /** The pages of a download, by the chapter's place. The downloader says where they are, because they can move. */
     var downloads: (place: String) -> List<DownloadedPage> = { emptyList() }
 
+    /** Bytes that are left on the phone. Only a test says something else than the disk. */
+    var free: () -> Long = { opened.usableSpace }
+
     /** Has to be over before [downloads] is asked, or it knows of nothing yet. Then every download would look as if it were gone. */
     var startDownloads: suspend () -> Unit = {}
 
@@ -389,12 +392,17 @@ class ComicFiles(private val context: Context) {
         }
     }
 
-    /** It ends as soon as nobody wants it any more. */
+    /** It ends as soon as nobody wants it any more, and before the phone is full. Not every app says how large the file is. */
     private suspend fun InputStream.copyTo(to: OutputStream, onBytes: (Long) -> Unit) {
         val block = ByteArray(65_536)
         var all = 0L
+        var looked = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
+            if (all - looked >= LOOKS) {
+                if (free() < SPARE) throw FullPhoneException()
+                looked = all
+            }
             val count = read(block)
             if (count < 0) return
             to.write(block, 0, count)
@@ -431,6 +439,10 @@ class ComicFiles(private val context: Context) {
         /** So many pages after it have come, and one that is still missing is late. They come two at a time, in their order. */
         const val PASSED = 4
         const val DEEPEST = 5
+
+        /** After so many bytes of a copy it looks how much is still free, and leaves so many for everything else on the phone. */
+        const val LOOKS = 4L shl 20
+        const val SPARE = 20_000_000L
         const val MOST_FILES = 500_000
 
         /** In bytes. The phone takes 255, and a Korean letter has three. */
@@ -440,6 +452,9 @@ class ComicFiles(private val context: Context) {
         val LARGEST_PAGE = (Runtime.getRuntime().maxMemory() / 5).coerceIn(16L shl 20, 64L shl 20)
     }
 }
+
+/** The phone has no room for a file that another app hands over. */
+class FullPhoneException : IOException("no room left")
 
 /** All of it, but not more than [most]. [expected] is how much it should be, so that the memory is set aside only once. */
 fun InputStream.whole(expected: Long, most: Long): ByteArray {

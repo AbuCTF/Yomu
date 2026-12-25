@@ -1,11 +1,19 @@
 package io.github.abuctf.yomu.reader
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
 import yomu.comic.ImageSize
 
-/** What is on the screen together: one page, or two of a book that lies open. With [hasRoom] the half beside the page is kept free for the next one, which is on its way. */
+/** On a narrow screen two pages would only be two small ones. */
+@Composable
+internal fun fitsTwoPages(): Boolean = LocalWindowInfo.current.containerDpSize.let { it.width >= 600.dp || it.width > it.height }
+
+/** What is on the screen together: one page, or two of a book that lies open. With [hasRoom] the half beside the page is kept free for the next one, which is on its way. Several that are missing in a row share one card. */
 data class Spread(val pages: List<Page>, val hasRoom: Boolean = false) {
     val first: Int get() = pages.first().index
     val last: Int get() = pages.last().index
+    private val isGap: Boolean get() = pages.size > 1 && pages.all { it.isMissing }
 
     /** Of all of it, with every page as high as the highest. Null if there is nothing to draw. */
     val size: ImageSize?
@@ -16,7 +24,7 @@ data class Spread(val pages: List<Page>, val hasRoom: Boolean = false) {
         }
 
     /** What lies side by side here. A page that is late has its place beside the other one already, so that nothing moves when it comes. */
-    val pieces: List<Spread> get() = if (pages.size == 1 || size != null) listOf(this) else pages.map { Spread(listOf(it)) }
+    val pieces: List<Spread> get() = if (pages.size == 1 || isGap || size != null) listOf(this) else pages.map { Spread(listOf(it)) }
 
     /** In how many equal parts these share the screen. */
     val parts: Int get() = if (hasRoom) 2 else pieces.size
@@ -39,6 +47,12 @@ data class Spread(val pages: List<Page>, val hasRoom: Boolean = false) {
 fun spreadsOf(pages: List<Page>, two: Boolean, count: Int = pages.size): List<Spread> = buildList {
     var i = 0
     while (i < pages.size) {
+        val gap = pages[i].gap()
+        if (gap.size > 1) {
+            add(Spread(gap))
+            i += gap.size
+            continue
+        }
         val fits = two && i > 0 && pages[i].fitsBeside
         val pair = fits && pages.getOrNull(i + 1)?.fitsBeside == true
         add(if (pair) Spread(listOf(pages[i], pages[i + 1])) else Spread(listOf(pages[i]), hasRoom = fits && i + 1 == pages.size && i + 1 < count))

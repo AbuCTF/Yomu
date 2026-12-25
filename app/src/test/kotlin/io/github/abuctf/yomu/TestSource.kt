@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
@@ -90,6 +91,24 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         only = series.getValue(title)[chapter - 1].let { item -> (1..pages).mapTo(HashSet()) { "${item.id}/$it" } }
     }
 
+    /** So many pages of one chapter come, whichever are asked for first. The connection for any other one stays open, and nothing comes. */
+    private class Held(val chapter: String, private val pages: Int) {
+        private val through = HashSet<String>()
+
+        @Synchronized fun lets(path: String): Boolean = path in through || through.size < pages && through.add(path)
+    }
+
+    @Volatile private var held: Held? = null
+
+    /** Holds a chapter up after [pages] of it, for as long as a test needs that. How fast this computer is doesn't matter then. */
+    fun hold(title: String, chapter: Int, pages: Int) {
+        held = Held(series.getValue(title)[chapter - 1].id, pages)
+    }
+
+    fun letGo() {
+        held = null
+    }
+
     /** Bytes in a second, for each connection. 0 is as fast as it goes. */
     @Volatile var speed = 0L
 
@@ -98,6 +117,9 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
 
     /** What the source says instead of an answer. */
     @Volatile var trouble: Exception? = null
+
+    /** Until this is done, the source hasn't answered yet. */
+    @Volatile var answer: CompletableDeferred<Unit>? = null
 
     /** Every page that was asked for, in that order. */
     val asked = CopyOnWriteArrayList<String>()
@@ -113,6 +135,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
                 val bytes = swapped[path] ?: (if (chapter == "cover") java.io.File("src/test/covers/$page.jpg").takeIf { it.exists() }?.readBytes() ?: series[page]?.first()?.pages?.first() else null)
                     ?: series.values.flatten().firstOrNull { it.id == chapter }?.pages?.getOrNull(page.toInt() - 1) ?: return MockResponse(404)
                 if (chapter != "cover") asked += path
+                while (held?.let { it.chapter == chapter && !it.lets(path) } == true) Thread.sleep(10)
                 refused[path]?.let { return MockResponse(it) }
                 if (asked.size > most || only?.contains(path) == false && chapter != "cover") return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
                 return MockResponse.Builder().addHeader("Content-Type", "image/jpeg").body(Buffer().write(bytes))
@@ -130,6 +153,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     private fun card(title: String) = SeriesCard(SeriesKey(id, title), title, otherTitles[title].orEmpty(), PageRef(server.url("/covers/cover/$title").toString()), series[title]?.size)
 
     override suspend fun series(key: SeriesKey): Series {
+        answer?.await()
         trouble?.let { throw it }
         if (key.series !in series.keys) throw SourceException(Problem.GONE, "No longer on the server")
         return Series(card(key.series), Rights(Permission.OPEN_LICENSE, licenseUrl = licenseUrl, credit = "${key.series} by ${authors[key.series]?.joinToString(" and ") ?: "Hana Seo"}, CC BY 4.0"), authors[key.series] ?: listOf("Hana Seo"), finished = key.series in finished)
@@ -158,7 +182,10 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         return item.pages.indices.map { PageRef(server.url("/pages/${item.id}/${it + 1}").toString()) }
     }
 
-    override fun close() = server.close()
+    override fun close() {
+        letGo()
+        server.close()
+    }
 }
 
 /** The same picture as a file of its own. A server that sends one file for many pages looks to the downloader as if it had only an error picture left. */
@@ -183,6 +210,12 @@ class TestHardware(val folder: File, var http: OkHttpClient = OkHttpClient()) {
     /** How long until a page that its source has lost is asked for once more, and then given up. Only counts before the first download. */
     var second = 3_600_000L
 
+    /** How long a chapter rests after a page that its source held back again and again. Only counts before the first download. */
+    var pause = 300L
+
+    /** So much stays free, and the downloads wait below that. Only counts before the first download. */
+    var spare = 0L
+
     /** What is free on the phone. Not what is free on the computer, or no two pictures would be the same. */
     @Volatile var room = 38_000_000_000L
     val hardware by lazy { Hardware(
@@ -194,7 +227,7 @@ class TestHardware(val folder: File, var http: OkHttpClient = OkHttpClient()) {
         object : Disk by FileDisk(folder.toPath()) {
             override fun free() = room
         }, folder, 1, HttpFetcher(http),
-        Rules(firstWait = 50, longestWait = 200, pauseFirst = 300, pauseLongest = 1000, busyFirst = 100, beat = 200, look = 300, spareDisk = 0, asideFirst = second),
+        Rules(firstWait = 50, longestWait = 200, pauseFirst = pause, pauseLongest = maxOf(1000, pause), busyFirst = 100, beat = 200, look = 300, spareDisk = spare, asideFirst = second),
     ) }
 }
 

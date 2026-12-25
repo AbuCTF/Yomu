@@ -50,6 +50,7 @@ shelf.refresh()                                           // when the screen ope
 - Say that `MangaBakaLookup` sends the typed words to an outside service, show its `credit`, and offer a switch. Off means passing null. It leaves out pornographic titles unless `adult` is set.
 - Show `Rights.credit` with every open comic. The license asks for it.
 - Copy a file picked with Android's file picker to a real file before `openComic`.
+- Expect a `SourceException` from `openComic`. It is an `OtherFile` if the file is whole and no comic that can be opened, such as a RAR file or one with a password. Then it makes no sense to download it again.
 - Give `unpack` a folder without pages in it. It refuses one that has some, so a failed second try cannot spoil a finished chapter.
 - Run `openComic` and everything on its result off the main thread.
 

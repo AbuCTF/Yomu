@@ -545,7 +545,8 @@ def xkcd(web, how, seen):
         address = f"https://xkcd.com/{n}/info.0.json"
         if address not in seen:
             seen[address] = web.json(address)["img"]
-        if not re.search(r"\.(png|jpg|jpeg|gif)$", seen[address]):
+        # Some of them say nothing there, and some the picture of the strip before.
+        if not re.search(r"\.(png|jpg|jpeg|gif)$", seen[address]) or seen[address] == seen.get(f"https://xkcd.com/{n - 1}/info.0.json"):
             raise Trouble(f"{address}: something to play with, not a picture")
         return seen[address]
     for start in range(1, last + 1, 100):
@@ -838,6 +839,18 @@ def take_along(web, pick, out):
     return {where: taken}
 
 
+def weigh(web, chapters, weighed):
+    """Some servers draw a page when it is asked for and don't say how big it is. A few of them, fetched whole, tell what the others are like."""
+    silent = [address for c in chapters for address, line in c["pages"] if line.startswith("- ")]
+    if len(weighed) >= min(len(silent), 12):
+        return
+    for address in silent[len(silent) // 24 :: max(1, len(silent) // 12)]:
+        try:
+            weighed[address] = len(web.get(address).content)
+        except (Trouble, requests.RequestException):
+            continue
+
+
 def make(web, pick, out, again, report, before=None):
     """One series: its file, its cover, and its entry for the list. `before` is the entry of the last run."""
     id = pick["id"]
@@ -846,14 +859,14 @@ def make(web, pick, out, again, report, before=None):
         return without_notes(pick) | cover(web, pick, pick.get("cover") or {}, out, before)
     file, memory, looks = out / "series" / f"{id}.json", out / "seen" / f"{id}.json", out / "seen" / f"{id}.looks.json"
     old, seen, looked = (json.loads(f.read_text("utf-8")) if f.exists() and not again else {} for f in (file, memory, looks))
-    known, parts, there = looked.get("known", {}), looked.get("parts", {}), len(json.loads(file.read_text("utf-8"))["chapters"]) if file.exists() else 0
+    known, parts, weighed, there = looked.get("known", {}), looked.get("parts", {}), looked.get("weighed", {}), len(json.loads(file.read_text("utf-8"))["chapters"]) if file.exists() else 0
 
     def remember(parts):
         """Everything that was looked at, also in chapters that are left out. A site with thousands of pages takes hours."""
         if not isinstance(web, Blind):
             memory.parent.mkdir(parents=True, exist_ok=True)
             memory.write_text(json.dumps(seen, indent=0, sort_keys=True), "utf-8")
-            looks.write_text(json.dumps({"parts": parts, "known": known}, ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
+            looks.write_text(json.dumps({"parts": parts, "known": known} | ({"weighed": weighed} if weighed else {}), ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
 
     now = dict(parts)
     try:
@@ -866,6 +879,7 @@ def make(web, pick, out, again, report, before=None):
         # Where the parts start is only believed when all of it is.
         remember(parts)
         raise
+    weigh(web, chapters, weighed)
     remember(now)
 
     base = common([a for c in chapters for a, _ in c["pages"]] + [c["file"].split(" ")[0] for c in chapters if "file" in c])
@@ -899,7 +913,11 @@ def make(web, pick, out, again, report, before=None):
     file.write_text(json.dumps({"rev": rev} | body, ensure_ascii=False, separators=(",", ":")), "utf-8")
 
     entry = without_notes(pick)
-    sizes = [int(size) if "file" in c and (size := c["file"].split(" ")[1]).isdigit() else 0 if "file" in c else sum(int(s) for _, r in c["pages"] if (s := r.split(" ")[0]).isdigit()) for c in chapters]
+    usual = sum(weighed.values()) // len(weighed) if weighed else 0
+    def bytes_of(line, unknown=0):
+        said = line.split(" ")[0]
+        return int(said) if said.isdigit() else unknown if said else 0
+    sizes = [bytes_of(c["file"].partition(" ")[2]) if "file" in c else sum(bytes_of(line, usual) for _, line in c["pages"]) for c in chapters]
     entry |= {"chapters": len(chapters), "rev": rev} | ({"bytes": sum(sizes)} if all(sizes) else {})
     dates = [c["date"] for c in chapters if re.fullmatch(r"\d{4}-\d\d-\d\d", c.get("date") or "")]
     if dates:

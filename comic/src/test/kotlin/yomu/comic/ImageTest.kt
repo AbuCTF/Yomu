@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 import java.util.Random
+import javax.imageio.ImageIO
 
 class ImageTest {
     private val pages = mapOf(
@@ -65,6 +66,37 @@ class ImageTest {
         val bytes = pages.getValue(ImageType.JPEG) + ByteArray(50)
         assertThat(checkPage(bytes)).isInstanceOf(PageCheck.Whole::class.java)
     }
+
+    @Test
+    fun `padding between the parts of a JPEG is no damage, because decoders skip it`() {
+        val jpeg = pages.getValue(ImageType.JPEG)
+        // Where each part begins, up to the picture data. Not the first, because the mark in front of it is how a JPEG is known.
+        val parts = generateSequence(2) { at -> (at + 2 + jpeg.at(at + 2) * 256 + jpeg.at(at + 3)).takeIf { jpeg.at(at + 1) != 0xDA } }.drop(1).toList()
+        assertThat(parts.size).isGreaterThan(4)
+        for (at in parts) for (zeros in listOf(1, 2, 7)) {
+            val padded = jpeg.copyOf(at) + ByteArray(zeros) + jpeg.copyOfRange(at, jpeg.size)
+            assertWithMessage("$zeros zeros at $at").that(checkPage(padded)).isEqualTo(PageCheck.Whole(ImageType.JPEG, ImageSize(120, 700)))
+            assertWithMessage("$zeros zeros at $at").that(imageSize(padded)).isEqualTo(ImageSize(120, 700))
+            // A decoder is the witness. Java's is the same libjpeg as Android's.
+            val shown = ImageIO.read(padded.inputStream())
+            assertThat(shown.width to shown.height).isEqualTo(120 to 700)
+        }
+    }
+
+    @Test
+    fun `a JPEG that is nothing but zeros from some place on is still damaged`() {
+        val jpeg = pages.getValue(ImageType.JPEG)
+        for (from in listOf(4, 20, 160, 400, jpeg.size / 2)) {
+            val lost = jpeg.copyOf(from).copyOf(jpeg.size)
+            assertWithMessage("zeros from $from on").that(checkPage(lost)).isNotInstanceOf(PageCheck.Whole::class.java)
+        }
+        // And anything else than zeros between two parts is no padding.
+        assertThat(checkPage(jpeg.copyOf(2) + byteArrayOf(7) + jpeg.copyOfRange(2, jpeg.size))).isInstanceOf(PageCheck.NotAPicture::class.java)
+        val second = 4 + jpeg.at(4) * 256 + jpeg.at(5)
+        assertThat(checkPage(jpeg.copyOf(second) + byteArrayOf(7) + jpeg.copyOfRange(second, jpeg.size))).isInstanceOf(PageCheck.Damaged::class.java)
+    }
+
+    private fun ByteArray.at(i: Int) = this[i].toInt() and 255
 
     @Test
     fun `random damage never crashes the check`() {

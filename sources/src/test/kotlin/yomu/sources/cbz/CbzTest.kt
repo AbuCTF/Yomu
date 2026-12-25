@@ -10,11 +10,14 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
+import yomu.source.OtherFile
 import yomu.source.Problem
 import yomu.source.SourceException
 import yomu.sources.cbz.Samples.jpeg
@@ -299,6 +302,18 @@ class CbzTest {
         assertContains(refused(file), "other comic files")
         file.zip("1.jpg" to ByteArray(4))
         assertContains(refused(file), "None of the pictures")
+    }
+
+    @Test fun `a whole file that is something else is told apart from a damaged one, which may be better the next time`() {
+        fun opened(make: () -> Unit): SourceException { make(); return assertFailsWith<SourceException> { openComic(file) } }
+        val locked = { file.zip("1.jpg" to jpeg()).patch { zip -> zip.putShort(zip.tableEntries()[0] + 8, 9) } }
+        val packed = { file.zip("1.jpg" to jpeg()).patch { zip -> zip.putShort(zip.tableEntries()[0] + 10, 93) } }
+        for (start in listOf("Rar!\u001A", "7z\u00BC\u00AF", "%PDF-1.7")) assertIs<OtherFile>(opened { file.writeBytes(start.toByteArray(Charsets.ISO_8859_1) + ByteArray(40)) }, start)
+        for (make in listOf(locked, packed, { file.zip("read me.txt" to ByteArray(4)) }, { file.zip("Vol 1.cbz" to ByteArray(4)) })) assertIs<OtherFile>(opened { make() })
+
+        val cut = { file.zip("1.jpg" to jpeg()); file.writeBytes(file.readBytes().let { it.copyOf(it.size / 2) }) }
+        val unread = { file.zip("1" to jpeg()).patch { zip -> zip.putInt(zip.localEntries()[0], 0) } }
+        for (make in listOf(cut, unread, { file.zip() }, { file.zip("1.jpg" to ByteArray(4)) }, { file.writeBytes(ByteArray(0)) })) assertFalse(opened { make() } is OtherFile)
     }
 
     @Test fun `a missing file is gone, not broken`() {

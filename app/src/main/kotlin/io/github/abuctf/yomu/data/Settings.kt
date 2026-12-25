@@ -11,10 +11,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 enum class Sort { LAST_READ, TITLE, MOST_READY, ADDED }
 
 enum class Backdrop { BLACK, DARK_GREY }
+
+/** The backup file that Yomu writes again by itself, at [to]. Null if it doesn't. [byItself] is the last time, and [what] was in it then. Since [failedSince] it couldn't be written, 0 if it could. At [soughtAt] somebody has looked for a file to bring back, the last time. */
+data class Kept(val to: String? = null, val byItself: Boolean = false, val failedSince: Long = 0, val what: Int = 0, val soughtAt: Long = 0)
 
 @Serializable
 data class Prefs(
@@ -53,6 +57,10 @@ data class Prefs(
     val askedForNotes: Boolean = false,
     /** When the last backup file was written, 0 for never. */
     val savedAt: Long = 0,
+    /** Chapters that were read long ago go by themselves when the phone is nearly full. */
+    val makesRoom: Boolean = false,
+    /** Only means something on this phone, so it is never in the file. */
+    @Transient val kept: Kept = Kept(),
 ) {
     /** They can come from a file that somebody has changed. */
     fun sane() = copy(light = light.coerceIn(0f, 1f), warmth = warmth.coerceIn(0f, 1f), rollSpeed = rollSpeed.coerceIn(0, 4), stayAhead = stayAhead.coerceIn(1, 1000))
@@ -89,6 +97,12 @@ class Settings(context: Context) {
             putString("titles", new.titles.joinToString("\n"))
             putBoolean("askedForNotes", new.askedForNotes)
             putLong("savedAt", new.savedAt)
+            putBoolean("makesRoom", new.makesRoom)
+            putString("savedTo", new.kept.to)
+            putBoolean("savedByItself", new.kept.byItself)
+            putLong("notSavedSince", new.kept.failedSince)
+            putInt("savedWhat", new.kept.what)
+            putLong("soughtAt", new.kept.soughtAt)
         }
     }
 
@@ -96,6 +110,19 @@ class Settings(context: Context) {
     var shade: Shade?
         get() = SHADE.map { store.getInt(it, 0) }.takeIf { all -> all.all { it != 0 } }?.let { (page, lamp, onLamp, onWhite) -> Shade(Color(page), Color(lamp), Color(onLamp), Color(onWhite)) }
         set(new) = store.edit { new?.run { SHADE.zip(listOf(page, lamp, onLamp, onWhite)) { name, color -> putInt(name, color.toArgb()) } } }
+
+    /** Somebody has opened a chapter before, on this phone. */
+    var hasRead: Boolean
+        get() = store.getBoolean("hasRead", false)
+        set(new) = store.edit { putBoolean("hasRead", new) }
+
+    /** The chapter that was open when Yomu left the screen, and when that was. Null if it was something else. */
+    var leftOpen: Pair<Long, Long>?
+        get() = store.getLong("openChapter", 0).takeIf { it != 0L }?.let { it to store.getLong("openAt", 0) }
+        set(new) = store.edit {
+            putLong("openChapter", new?.first ?: 0)
+            putLong("openAt", new?.second ?: 0)
+        }
 
     private fun load(): Prefs {
         val base = Prefs()
@@ -124,6 +151,8 @@ class Settings(context: Context) {
             titles = store.getString("titles", null).orEmpty().split('\n').filter { it.isNotEmpty() },
             askedForNotes = store.getBoolean("askedForNotes", false),
             savedAt = store.getLong("savedAt", 0),
+            makesRoom = store.getBoolean("makesRoom", base.makesRoom),
+            kept = Kept(store.getString("savedTo", null), store.getBoolean("savedByItself", false), store.getLong("notSavedSince", 0), store.getInt("savedWhat", 0), store.getLong("soughtAt", 0)),
         ).sane()
     }
 

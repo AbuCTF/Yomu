@@ -11,6 +11,7 @@ import java.util.zip.CRC32
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 import java.util.zip.ZipException
+import yomu.source.OtherFile
 import yomu.source.Problem
 import yomu.source.SourceException
 
@@ -34,7 +35,9 @@ class Cbz private constructor(private val raw: RandomAccessFile, items: List<Zip
             .distinctBy { (item, path) -> Triple(path, item.crc, item.size) }
         pages = paths.map { (item, path) -> page(path, item.key, item.size.takeIf { it >= 0 }, head(item)) }.checked().ifEmpty {
             val packed = paths.any { (_, path) -> path.last().substringAfterLast('.').lowercase() in COMIC_ENDINGS }
-            throw broken(if (packed) "This file holds other comic files. Unpack it, then open those" else "There are no pictures in this file")
+            // An empty file, or one with a spot that can't be read, may be better the next time it is fetched.
+            if (paths.isEmpty() || paths.any { (item, _) -> head(item) == null }) throw broken("There are no pictures in this file")
+            throw OtherFile(if (packed) "This file holds other comic files. Unpack it, then open those" else "There are no pictures in this file")
         }
         // Tools that add a new label often leave the old one in front of it.
         info = paths.asReversed().filter { (_, path) -> path.last().equals("ComicInfo.xml", ignoreCase = true) }

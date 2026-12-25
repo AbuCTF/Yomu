@@ -181,6 +181,25 @@ class FeelTest {
         assertThat(state.chapterInView()).isSameInstanceAs(second)
     }
 
+    @Test
+    fun `a phone that turns at the end of a chapter still shows what comes after it`() = with(Strip()) {
+        state.goTo(first, 1.0)
+        stroke(400f)
+        wait(100)
+        assertThat(state.offset).isEqualTo(state.lowest)
+        state.resize(IntSize(300, 600), 300, 0)
+        assertThat(state.offset).isEqualTo(state.lowest)
+        state.resize(IntSize(100, 1000), 100, 0)
+        assertThat(state.offset).isEqualTo(state.lowest)
+        // Half of it is on the screen, and stays there.
+        stroke(-150f)
+        wait(100)
+        val hidden = state.lowest - state.offset
+        assertThat(hidden).isWithin(0.5).of(150.0)
+        state.resize(IntSize(300, 600), 300, 0)
+        assertThat(state.lowest - state.offset).isWithin(1.0).of(hidden)
+    }
+
     // On a phone
 
     private fun startAt(title: String, chapter: Int, page: Int, part: Double) {

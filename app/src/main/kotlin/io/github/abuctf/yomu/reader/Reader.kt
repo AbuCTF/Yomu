@@ -77,8 +77,12 @@ class Reader(
     private var opening: Job? = null
 
     /** The chapter that someone asked for and that isn't there yet. */
-    private var askedFor: Long? = null
+    @Volatile private var askedFor: Long? = null
     private var last: Saved? = null
+
+    /** The downloader has heard of this reader, see [hold]. */
+    @Volatile private var isKnown = false
+    @Volatile private var isClosed = false
 
     /** The series whose chapters are in [rows]. */
     private var home = 0L
@@ -146,14 +150,17 @@ class Reader(
         opening?.cancel()
         askedFor = chapterId
         opening = scope.launch {
+            library.chapterNow(chapterId)?.let { hold(it) }
+            // It could still go until now. So only this says if it is here.
             val chapter = library.chapterNow(chapterId)
             if (chapter == null) {
                 isLost = current == null
                 return@launch
             }
             save()
-            val prepared = ahead?.takeIf { it.chapter.id == chapterId }
-            val loaded = prepared ?: load(chapter) { trouble = chapter to it } ?: return@launch
+            // Somebody may have removed it after it was opened ahead. Then it has to come once more.
+            val prepared = ahead?.takeIf { it.chapter.id == chapterId && chapter.state != State.AWAY }
+            val loaded = prepared ?: load(chapter) { trouble = chapter to it }?.also(::soften) ?: return@launch
             try {
                 // By its own row, because it may have been moved since someone tapped it.
                 val now = library.chapterNow(chapterId) ?: chapter
@@ -179,13 +186,24 @@ class Reader(
                 current = loaded
                 order = Order(order.count + 1, loaded, place)
                 old.forEach(::close)
-                begins(loaded, series, isOpen = chapter.state == State.AWAY || prepared != null)
+                begins(loaded, series, isOpen = chapter.state == State.AWAY)
             } finally {
                 // Another chapter was asked for before this one was there.
                 if (loaded !in open && loaded !== ahead) close(loaded)
             }
         }
     }
+
+    /** Before a chapter is opened: Yomu takes nothing away by itself that this reader [needs], or that comes after it. See [Downloads.keepFor]. */
+    private suspend fun hold(chapter: Chapter) = withContext(Dispatchers.IO) {
+        // Who only has files needs no downloader. But a comic can have some of both.
+        if (isKnown || chapter.kind != Kind.DOWNLOAD && library.origin(chapter.seriesId).first() == null) return@withContext
+        downloads().keepFor(this@Reader, ::needs)
+        isKnown = true
+        if (isClosed) downloads().keepNoMoreFor(this@Reader)
+    }
+
+    private fun needs(): List<Long> = (open + listOfNotNull(ahead)).map { it.chapter.id } + listOfNotNull(askedFor)
 
     /** This chapter is on the screen now. The page has to come at once, and everything else waits until somebody reads it. */
     private suspend fun begins(loaded: LoadedChapter, series: Series, isOpen: Boolean) {
@@ -299,13 +317,21 @@ class Reader(
         opening = scope.launch {
             val loaded = load(next) { notAhead = next.id } ?: return@launch
             // Somebody may have gone on to another one while this one was opened.
-            if (open.lastOrNull() === after) ahead = loaded else close(loaded)
+            if (open.lastOrNull() === after) ahead = loaded.also(::soften) else close(loaded)
         }
     }
 
-    /** Puts the chapter that is [ahead] below the open one. */
+    /** Looks for its small copy. For a chapter that has only just come, that is made a moment later. */
+    private fun soften(chapter: LoadedChapter) = scope.launch {
+        library.copies.made.takeWhile { !chapter.closed && chapter.soft == null }.collect {
+            val state = library.chapterNow(chapter.chapter.id)?.state
+            if (state == State.READY || state == State.FLAWED) chapter.soft = withContext(Dispatchers.IO) { library.copies.read(chapter.chapter.id, SOFT) }
+        }
+    }
+
+    /** Puts the chapter that is [ahead] below the open one. Null if there is none, or if somebody has removed it since. Then [read] gets it once more. */
     fun goOn(): LoadedChapter? {
-        val next = ahead ?: return null
+        val next = ahead?.takeIf { one -> rows.none { it.chapter.id == one.chapter.id && it.chapter.state == State.AWAY } } ?: return null
         ahead = null
         open = open + next
         return next
@@ -329,6 +355,7 @@ class Reader(
      * start of the chapter to here.
      */
     fun isAt(chapter: LoadedChapter, place: Place, part: Double, hasSeenEnd: Boolean, way: Double) {
+        library.copies.moves()
         // A last word from the one before.
         if (chapter !in open) return
         if (current !== chapter) {
@@ -403,7 +430,10 @@ class Reader(
             if (goesOn) goOnWith(series)
             library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, finished)
             // One of somebody's own files counts as well, if the other chapters of its comic come from a source.
-            if (finished && (now.chapter.download != null || library.origin(series.id).first() != null)) downloads().readOn(series.id)
+            if (finished && (now.chapter.download != null || library.origin(series.id).first() != null)) downloads().run {
+                readOn(series.id)
+                makeRoom()
+            }
             if (withScene) withContext(Dispatchers.IO + NonCancellable) {
                 now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
             }
@@ -447,11 +477,10 @@ class Reader(
         order = Order(order.count + 1, current ?: return, Place.Start)
     }
 
-    /** From strip to pages and back, at the same place. */
-    fun stayHere() {
-        val now = last ?: return
-        val chapter = current ?: return
-        order = Order(order.count + 1, chapter, now.place)
+    /** From strip to pages and back, at the same place. A book says itself at which [page], because the place of two side by side is the first of them, and what comes after the last one has none. */
+    fun stayHere(page: Int? = null) {
+        val place = if (page == null) (last ?: return).place else Place(page, 0.0)
+        order = Order(order.count + 1, current ?: return, place)
     }
 
     private fun keepSetting(block: suspend () -> Unit) {
@@ -465,6 +494,8 @@ class Reader(
             // The picture of the place is still being read from it.
             kotlinx.coroutines.delay(1500)
             old.forEach(::close)
+            isClosed = true
+            if (isKnown) downloads().keepNoMoreFor(this@Reader)
         }
     }
 
@@ -477,5 +508,8 @@ class Reader(
 
         /** So many screens or pages after a jump, somebody has begun to read there. */
         const val READ_AFTER = 3
+
+        /** As much memory as a small copy may take. That is a strip of 200 screens. */
+        const val SOFT = 4L shl 20
     }
 }

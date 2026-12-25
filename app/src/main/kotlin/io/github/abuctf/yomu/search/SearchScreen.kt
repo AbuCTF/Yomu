@@ -1,8 +1,14 @@
 package io.github.abuctf.yomu.search
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -35,9 +43,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,23 +56,28 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.picture
@@ -79,6 +94,7 @@ import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Pictured
 import io.github.abuctf.yomu.look.Poster
 import io.github.abuctf.yomu.look.RoundButton
@@ -86,10 +102,10 @@ import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.SideCard
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.now
-import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -109,18 +125,22 @@ import yomu.sources.shelf.ShelfItem
 /** What the list shows for [words]. So many better ones are [waiting] until nobody's finger is on it any more. */
 private class Page(val words: String, val rows: List<Hit>, val waiting: Int, val isGuess: Boolean)
 
-/** One search over everything: the library, the servers, the free comics, and the names of what is published elsewhere. */
+/**
+ * One search over everything: the library, the servers, the free comics, and the names of what is published elsewhere. With
+ * [besideDiscover] that is the screen it came from or goes back to. There the field already stands at the same place.
+ */
 @Composable
 fun SearchScreen(
     graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onComics: () -> Unit, onKnown: (String) -> Unit, onStorage: () -> Unit, onBack: () -> Unit,
-    onNotice: (Notice) -> Unit,
+    onNotice: (Notice) -> Unit, besideDiscover: Boolean = false,
 ) {
     val finder = graph.finder
-    val words by finder.words.collectAsStateWithLifecycle()
+    // What is typed stands here at once, and the search has it from here. If the field had to wait for that, a slow phone would lose letters.
+    var text by remember { mutableStateOf(fieldOf(finder.words.value)) }
     val state by finder.state.collectAsStateWithLifecycle()
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
-    val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
+    val shelf by graph.known.comics.collectAsStateWithLifecycle()
+    val origins by graph.known.origins.collectAsStateWithLifecycle()
     val servers = remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(null).value
     val open by graph.downloads.sources.opened.collectAsStateWithLifecycle()
     val connection by graph.downloads.connection.collectAsStateWithLifecycle()
@@ -129,12 +149,13 @@ fun SearchScreen(
     val list = rememberLazyGridState()
     val free = freeComics(graph)
     val known = if (free == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
-    val typed = words.trim()
-    val home = remember(shelf, origins, free, known) { lazy { AtHome(shelf, origins, free.orEmpty(), known) } }
+    val typed = text.text.trim()
+    // Null for as long as nobody knows what is on this phone. That isn't the same as nothing.
+    val home = remember(shelf, origins, free, known) { shelf?.let { rows -> origins?.let { from -> free?.let { lazy { AtHome(rows, from, it, known) } } } } }
     var isFrozen by remember(typed) { mutableStateOf(false) }
     val page by produceState<Page?>(null, typed, home, state, isFrozen) {
         val before = value?.takeIf { it.words == typed }
-        value = if (typed.isEmpty()) null else withContext(Dispatchers.Default) {
+        value = if (typed.isEmpty()) null else if (home == null) return@produceState else withContext(Dispatchers.Default) {
             val answers = home.value.answers(typed, state)
             val (rows, waiting) = settle(before?.rows.orEmpty(), answers.hits, isFrozen) { it.id }
             Page(typed, rows, waiting, answers.isGuess)
@@ -159,6 +180,8 @@ fun SearchScreen(
         if (finder.words.value.isEmpty()) field.requestFocus()
         graph.downloads.start()
     }
+    // Who scrolls wants to see more, and the keyboard hides half of it.
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) focus.clearFocus() } }
     fun leave() {
         finder.type("")
         onBack()
@@ -169,26 +192,48 @@ fun SearchScreen(
         onSource(source)
     }
 
+    // Between Discover and here, only what is around the field changes. With any other screen, this one comes and goes as a whole.
+    val pane = LocalNavAnimatedContentScope.current.transition
+    var wasHere by rememberSaveable { mutableStateOf(false) }
+    val isThere = remember { besideDiscover && !wasHere }
+    LaunchedEffect(Unit) { wasHere = true }
+    val around by pane.animateFloat({ if (targetState == EnterExitState.Visible) tween(130, delayMillis = 70) else tween(70) }, "around the field") {
+        if (it == EnterExitState.PreEnter && isThere || it == EnterExitState.PostExit && besideDiscover) 0f else 1f
+    }
+    val stays by pane.animateFloat({ tween(60, delayMillis = 140) }, "the field") { if (it == EnterExitState.PostExit && besideDiscover) 0f else 1f }
+    // What is written in it is gone before. Or two words would stand on each other, while the field on Discover comes up below this one.
+    val written by pane.animateFloat({ tween(70) }, "what is in the field") { if (it == EnterExitState.PostExit && besideDiscover) 0f else 1f }
+
     val safe = safeArea()
     val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+    Column(Modifier.fillMaxSize().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         // The best answer is at the top, wherever somebody was before.
-        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), Alignment.Center) {
-            SearchField(words, { finder.type(it); list.requestScrollToItem(0) }, ::leave, Modifier.widthIn(max = 400.dp).focusRequester(field)) {
+        Box(Modifier.graphicsLayer { alpha = stays }.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), Alignment.Center) {
+            SearchField(text, {
+                val isOther = it.text != text.text
+                text = it
+                if (isOther) {
+                    finder.type(it.text)
+                    list.requestScrollToItem(0)
+                }
+            }, ::leave, Modifier.focusRequester(field), wasPill = isThere, written = { written }) {
                 focus.clearFocus()
                 finder.go()
             }
         }
         Box(
-            Modifier.fillMaxSize().pointerInput(typed) {
+            Modifier.graphicsLayer { alpha = around }.fillMaxSize().pointerInput(typed) {
                 awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) isFrozen = true }
             },
             Alignment.TopCenter,
         ) {
             val now = page
+            // Rows of a few words, as wide as a tablet, would have their signs far away from them.
+            val aside = if (now == null) sides(most = 600.dp, least = edge()) else edge()
             // For the moment that the first answer takes. A list without anything would forget how far it was scrolled.
             if (typed.isEmpty() || now != null) LazyVerticalGrid(
-                GridCells.Fixed(if (isWide()) 2 else 1), Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = edge(), end = edge(), bottom = EDGE + safe.calculateBottomPadding()),
+                GridCells.Fixed(if (isWide()) 2 else 1), Modifier.fillMaxSize().edges(list, top = true), list,
+                PaddingValues(start = aside, end = aside, bottom = EDGE + safe.calculateBottomPadding()),
                 horizontalArrangement = Arrangement.spacedBy(gap()), verticalArrangement = Arrangement.spacedBy(gap()),
             ) {
                 if (now != null) results(
@@ -202,15 +247,13 @@ fun SearchScreen(
                         line("recent") { Section("Recent", top = 12.dp, bottom = 0.dp, side = 0.dp) }
                         items(opened, key = { "t ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { title -> OpenedRow(graph, title) { onKnown(title.id) } }
                         items(prefs.searches, key = { "s $it" }, span = { GridItemSpan(maxLineSpan) }) { old ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(Shapes.card).clickable(role = Role.Button) {
-                                    focus.clearFocus()
-                                    finder.go(old)
-                                    list.requestScrollToItem(0)
-                                }.heightIn(min = 48.dp),
-                                Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.clock, color = light.soft)
+                            RecentRow(onClick = {
+                                focus.clearFocus()
+                                text = fieldOf(old)
+                                finder.go(old)
+                                list.requestScrollToItem(0)
+                            }) {
+                                Box(Modifier.width(40.dp), Alignment.Center) { Icon(Icons.clock, color = light.soft) }
                                 Text(old, modifier = Modifier.weight(1f), lines = 1)
                                 IconButton(Icons.close, "Forget $old", color = light.soft) { finder.forget(old) }
                             }
@@ -220,7 +263,7 @@ fun SearchScreen(
                     val isNew = prefs.searches.isEmpty()
                     if (isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 8.dp)) }
                     if (servers.isNotEmpty()) line("look") { Section("Your servers", top = 24.dp, bottom = 0.dp, side = 0.dp) }
-                    items(servers, key = { "v ${it.id}" }) { server ->
+                    items(servers, key = { "v ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { server ->
                         // Right after the start nobody has looked yet, and then nothing is wrong with it.
                         val isOpen = open?.contains(server.id) != false
                         Box(Modifier.clip(Shapes.card).background(light.card)) { IconRow(Icons.server, server.name, if (isOpen) "${server.kind.label}, ${server.host}" else "Sign in again", ground = light.button, needsYou = !isOpen) { if (isOpen) look(server.id) else onServer(server.id) } }
@@ -231,7 +274,7 @@ fun SearchScreen(
             }
             val waiting = now?.takeIf { it.words == typed }?.waiting ?: 0
             // In the room of the line, between the field and the first card, so that nothing moves for it.
-            if (waiting > 0) Button("$waiting closer ${if (waiting == 1) "match" else "matches"}", Modifier.offset(y = (-4).dp), Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 20.dp) {
+            if (waiting > 0) Button("$waiting closer ${if (waiting == 1) "match" else "matches"}", Modifier.offset(y = (-4).dp), Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 18.dp) {
                 isFrozen = false
                 list.requestScrollToItem(0)
             }
@@ -257,25 +300,41 @@ private fun Asks(graph: Graph, on: Boolean, modifier: Modifier) {
     }
 }
 
+/** With the cursor at its end. */
+private fun fieldOf(words: String) = TextFieldValue(words, TextRange(words.length))
+
+/** Its sign and its words stand where they do in the one on Discover. If it [wasPill], that one has just become this one. [written] is how much can be seen of what that one doesn't have. */
 @Composable
-private fun SearchField(words: String, onWords: (String) -> Unit, onBack: () -> Unit, modifier: Modifier, onGo: () -> Unit) {
-    Row(Modifier.widthIn(max = 400.dp).clip(Shapes.round).background(light.button).heightIn(min = 52.dp).padding(horizontal = 2.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-        IconButton(Icons.back, "Back", onClick = onBack)
+private fun SearchField(words: TextFieldValue, onWords: (TextFieldValue) -> Unit, onBack: () -> Unit, modifier: Modifier, wasPill: Boolean, written: () -> Float, onGo: () -> Unit) {
+    val turned = remember { Animatable(if (wasPill) 0f else 1f) }
+    LaunchedEffect(turned) { turned.animateTo(1f, tween(120)) }
+    Row(Modifier.widthIn(max = 400.dp).clip(Shapes.round).background(light.button).heightIn(min = 52.dp).padding(start = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(contentAlignment = Alignment.Center) {
+            IconButton(Icons.back, "Back", Modifier.graphicsLayer { alpha = turned.value * written() }, onClick = onBack)
+            if (wasPill) Icon(Icons.search, modifier = Modifier.graphicsLayer { alpha = 1 - turned.value })
+        }
         BasicTextField(
-            words, onWords, modifier.weight(1f).semantics { contentDescription = "Search for a title" }, textStyle = Type.body.now().copy(color = light.text), singleLine = true, cursorBrush = SolidColor(light.lamp),
+            words, { onWords(it.copy(it.text.take(Finder.MOST))) }, modifier.weight(1f).graphicsLayer { alpha = if (words.text.isEmpty()) 1f else written() }.semantics { contentDescription = "Search for a title" }, textStyle = Type.body.now().copy(color = light.text), singleLine = true, cursorBrush = SolidColor(light.lamp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { onGo() },
         ) { field ->
             // All of it can be hit, not only the letters.
             Box(Modifier.heightIn(min = 52.dp), Alignment.CenterStart) {
-                if (words.isEmpty()) Text("Search for a title", color = light.soft, modifier = Modifier.clearAndSetSemantics {}, lines = 1)
+                // Beside the cursor, and not below it.
+                if (words.text.isEmpty()) Text("Search for a title", color = light.soft, modifier = Modifier.padding(start = 2.dp).clearAndSetSemantics {}, lines = 1)
                 field()
             }
         }
-        if (words.isNotEmpty()) IconButton(Icons.close, "Clear") { onWords("") }
+        if (words.text.isNotEmpty()) IconButton(Icons.close, "Clear", Modifier.graphicsLayer { alpha = written() }) { onWords(TextFieldValue()) }
     }
 }
 
-/** Lets a row begin and end at the sides of the screen, in a list that stays [edge] away from them. */
+/** What somebody was at before. Its words begin at the edge, and the sign in the button at its end reaches the other one. */
+@Composable
+private fun RecentRow(onClick: () -> Unit, high: Dp = 48.dp, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.toTheSides(12.dp).clip(Shapes.card).clickable(role = Role.Button, onClick = onClick).heightIn(min = high).padding(start = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically, content,
+)
+
+/** Lets a row begin and end this much further out than its list does. */
 private fun Modifier.toTheSides(edge: Dp): Modifier = layout { measurable, constraints ->
     val wide = constraints.maxWidth + (edge * 2).roundToPx()
     val row = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
@@ -342,7 +401,7 @@ private fun LazyGridScope.results(
                     Section("Free to read in Yomu", side = 0.dp)
                     val onPhone = comicsOnPhone(graph)
                     LazyRow(Modifier.toTheSides(edge()), contentPadding = PaddingValues(horizontal = edge()), horizontalArrangement = Arrangement.spacedBy(gap())) {
-                        items(some, key = { "${it.key.source} ${it.key.series}" }) { item -> ComicCard(graph, item, onPhone[item.key], Modifier.size(144.dp, 212.dp), onOpen = onComic) }
+                        items(some, key = { "${it.key.source} ${it.key.series}" }) { item -> ComicCard(graph, item, onPhone[item.key], Modifier.size(144.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f), 212.dp), onOpen = onComic) }
                     }
                 }
             }
@@ -355,17 +414,27 @@ private fun LazyGridScope.results(
 /** Always there, so that nothing below it moves: who is asked right now, or how good the answers are. */
 @Composable
 private fun AskedLine(page: Page, asked: List<String>, isOffline: Boolean) {
-    var isSaid by remember { mutableStateOf(false) }
+    var wait by remember { mutableStateOf(Wait.QUIET) }
+    var saidAt by remember { mutableLongStateOf(0) }
+    var names by remember { mutableStateOf(asked) }
+    LaunchedEffect(asked) { if (asked.isNotEmpty()) names = asked }
     LaunchedEffect(page.words, asked.isEmpty()) {
+        // Once it is there, it stays long enough to be read.
+        if (wait != Wait.QUIET) delay(500 - (SystemClock.elapsedRealtime() - saidAt))
+        wait = Wait.QUIET
+        if (asked.isEmpty()) return@LaunchedEffect
         // Most of them answer before anybody could read this.
-        isSaid = false
-        if (asked.isNotEmpty()) delay(400)
-        isSaid = asked.isNotEmpty()
+        delay(Wait.ASKING.from)
+        wait = Wait.ASKING
+        saidAt = SystemClock.elapsedRealtime()
+        delay(Wait.SLOW.from - Wait.ASKING.from)
+        wait = Wait.SLOW
     }
     val text = when {
         page.waiting > 0 -> ""
-        isOffline -> "No internet. This is from your phone and Yomu’s own list."
-        isSaid && asked.isNotEmpty() -> "Asking ${asked.inWords()}"
+        isOffline -> "No internet. From your phone and Yomu’s own list."
+        wait == Wait.ASKING -> "Asking ${names.inWords()}"
+        wait == Wait.SLOW -> "${names.inWords()} ${if (names.size == 1) "is" else "are"} slow to answer."
         page.isGuess -> "Close to “${page.words}”"
         else -> ""
     }
@@ -387,8 +456,9 @@ private fun FreeCard(graph: Graph, hit: Hit.Free, onOpen: () -> Unit, onGet: () 
     )
 }
 
+/** A cover has its title at the top. So what doesn't fit goes at the lower edge and at the end, where it melts anyway. */
 @Composable
-private fun shelfArtAside(graph: Graph, item: ShelfItem): Pictured? = graph.shelfPictures.pictured(if (item.hasScene) item.scene else item.cover, whole = !item.mayCrop)
+private fun shelfArtAside(graph: Graph, item: ShelfItem): Pictured? = graph.shelfPictures.pictured(if (item.hasScene) item.scene else item.cover?.copy(focusX = 0f, focusY = 0f), whole = !item.mayCrop)
 
 /** One that only a server has. Nobody knows who made it, so it says whose server that is. */
 @Composable
@@ -400,7 +470,7 @@ private fun ServerCard(graph: Graph, places: List<Place>, onChoose: (List<Series
     val choose = { onChoose(places.map { it.card }) }
     SideCard(
         card.title, listOfNotNull("On ${places.map { it.sourceName }.distinct().inWords()}", card.chapterCount?.let { chapterWords(it, card.finished) }), colors ?: ComicLight.of(card.title),
-        if (sight.isMissing) null else Pictured(sight.picture), corner = { Get(card.title, choose) }, spoken = "not on this phone", onClick = choose,
+        if (sight.isMissing) null else Pictured(sight.picture, LookAt(x = 0f)), corner = { Get(card.title, choose) }, spoken = "not on this phone", onClick = choose,
     )
 }
 
@@ -409,7 +479,7 @@ private fun OwnCard(graph: Graph, hit: Hit.Own, onClick: () -> Unit) {
     val row = hit.row
     val covers = graph.library.covers
     val cover = covers.picture(covers.cover(row.series.id), row.series.cover)
-    val art = if (hit.comic != null) shelfArtAside(graph, hit.comic) else cover?.let { Pictured(it, whole = !row.mayCrop) }
+    val art = if (hit.comic != null) shelfArtAside(graph, hit.comic) else cover?.let { Pictured(it, LookAt(x = 0f), whole = !row.mayCrop) }
     val lines = listOfNotNull("In your library", chapterWords(row.total, hit.finished), if (row.ready > 0) "${row.ready} ready to read" else null)
     SideCard(row.series.title, lines, if (hit.comic != null) colorsOf(graph, hit.comic) else row.series.light, art, onClick = onClick)
 }
@@ -444,7 +514,7 @@ private fun OpenedRow(graph: Graph, title: KnownTitle, onClick: () -> Unit) {
     val context = LocalContext.current
     val place = title.placesFor(LocalConfiguration.current.locales[0].language).firstOrNull()
     val (ground) = ComicLight.tileOf(title.title)
-    Row(Modifier.fillMaxWidth().clip(Shapes.card).clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    RecentRow(onClick, high = 56.dp) {
         Box(Modifier.size(40.dp).clip(Shapes.cover).background(Color(ground)))
         Column(Modifier.weight(1f)) {
             Text(title.title, Type.name, lines = 1)

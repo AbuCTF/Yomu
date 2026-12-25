@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -43,8 +46,8 @@ import androidx.compose.ui.unit.sp
 /** Around every card about a comic, and drawn over its picture. Two pages can have nearly the same color. */
 fun Modifier.edge(shape: Shape = Shapes.card) = border(1.dp, Color.White.copy(alpha = 0.28f), shape)
 
-/** The picture of a comic, or null while it comes. [focus] is what stays in sight when it is cut. One that may not be changed is shown [whole]. */
-class Pictured(val picture: ImageBitmap?, val focus: LookAt = LookAt(), val whole: Boolean = false)
+/** The picture of a comic, or null while it comes. [focus] is what stays in sight when it is cut. One that may not be changed is shown [whole]. [arriving] is how it comes in. */
+class Pictured(val picture: ImageBitmap?, val focus: LookAt = LookAt(), val whole: Boolean = false, val arriving: Modifier = Modifier)
 
 /** [x] and [y] go from 0 to 1, from the left and from the top. */
 fun focus(x: Float, y: Float): LookAt = LookAt(x, y)
@@ -62,18 +65,22 @@ fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modif
     val density = LocalDensity.current
     val below = with(density) { words.toDp() } + 24.dp
     val fade = remember(density) { { words * 1.35f + with(density) { 64.dp.toPx() } } }
-    Box(modifier.clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick)) {
+    Box(modifier.clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick).grows(name)) {
         val picture = art?.picture
         // It stands on the name like a book on a shelf.
-        if (picture != null && art.whole) Image(picture, null, Modifier.matchParentSize().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = below + 4.dp), alignment = Alignment.BottomCenter)
-        else if (picture != null) Image(
-            picture, null, Modifier.matchParentSize().melts(0f, 0.dp) { fade() * 0.14f to fade() }.shorter { if (picture.isWide) fade() * 0.14f else 0f },
-            alignment = remember(art.focus, picture, fade) { art.focus.over { space -> (if (picture.isWide) space + fade() * 0.14f else space).let { high -> minOf(0.4f * high, high - 1.01f * fade()) } } }, contentScale = ContentScale.Crop,
-        )
+        if (picture != null && art.whole) Image(picture, null, Modifier.matchParentSize().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = below + 4.dp).growsAlong().then(art.arriving).whole(picture, Alignment.BottomCenter), alignment = Alignment.BottomCenter)
+        else if (picture != null) {
+            val part = remember(art.focus, picture, fade) { art.focus.over { space -> (if (picture.isWide) space + fade() * 0.14f else space).let { high -> minOf(0.4f * high, high - 1.01f * fade()) } } }
+            Image(
+                picture, null, Modifier.matchParentSize().growsAlong().then(art.arriving).melts(0f, 0.dp) { fade() * 0.14f to fade() }.shorter { if (picture.isWide) fade() * 0.14f else 0f }.whole(picture, part, ContentScale.Crop),
+                alignment = part, contentScale = ContentScale.Crop,
+            )
+        }
         if (art == null) LoneName(name, Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = below))
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 12.dp).onSizeChanged { words = it.height }) {
             if (art != null) Heading(name, size, lines = 3, isHeading = false)
-            Text(line, Type.small, light.soft, lines = 2)
+            // The card doesn't grow with the text, and "157 chapters" has to fit.
+            Text(line, Type.small.upTo(1.5f), light.soft, lines = 2)
             Spoken(spoken)
         }
     }
@@ -82,17 +89,17 @@ fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modif
 /** For what was found: the picture stands beside the words and melts toward them. [lines] say who made it and how much there is, and [corner] is for a button. */
 @Composable
 fun SideCard(name: String, lines: List<String>, comic: ComicLight, art: Pictured?, modifier: Modifier = Modifier, corner: (@Composable () -> Unit)? = null, spoken: String? = null, onClick: () -> Unit) = Lit(comic) {
-    Box(modifier.fillMaxWidth().heightIn(min = 168.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick)) {
+    Box(modifier.fillMaxWidth().heightIn(min = 168.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick).grows(name)) {
         val picture = art?.picture
         if (picture != null) Box(Modifier.matchParentSize()) {
-            if (art.whole) Image(picture, null, Modifier.width(124.dp).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp))
-            else Image(picture, null, Modifier.width(124.dp).fillMaxHeight().meltsToEnd(), alignment = art.focus, contentScale = ContentScale.Crop)
+            if (art.whole) Image(picture, null, Modifier.width(124.dp).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp).growsAlong().then(art.arriving).whole(picture, Alignment.CenterStart), alignment = Alignment.CenterStart)
+            else Image(picture, null, Modifier.width(124.dp).fillMaxHeight().growsAlong().then(art.arriving).meltsToEnd().whole(picture, art.focus, ContentScale.Crop), alignment = art.focus, contentScale = ContentScale.Crop)
         }
         Column(Modifier.padding(start = if (art == null) 14.dp else 134.dp, end = 14.dp, top = if (art == null) 12.dp else 28.dp, bottom = 12.dp)) {
             if (art == null) LoneName(name, Modifier.fillMaxWidth().height(88.dp))
             else Heading(name, cardName(30), modifier = Modifier.padding(bottom = 6.dp), lines = 3, isHeading = false)
             // Not below the button.
-            for (line in lines) Text(line, Type.small, light.soft, Modifier.padding(end = if (corner != null) 56.dp else 0.dp), lines = 2)
+            for (line in lines) Text(line, Type.small, light.soft, Modifier.padding(end = if (corner != null) 56.dp else 0.dp), lines = 4)
             Spoken(spoken)
         }
         if (corner != null) Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) { corner() }
@@ -114,9 +121,13 @@ private fun Spoken(words: String?) {
 fun Poster(name: String, line: String?, modifier: Modifier = Modifier, side: Dp = 14.dp, onClick: () -> Unit) {
     val (ground, front) = ComicLight.tileOf(name)
     var words by remember { mutableIntStateOf(0) }
-    Box(modifier.clip(Shapes.card).background(Color(ground)).edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick)) {
+    Box(modifier.clip(Shapes.card).background(Color(ground)).edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick).grows(name, ground = Color(ground))) {
         FittedText(name, Modifier.fillMaxSize().padding(start = side, end = side, top = 10.dp, bottom = if (line == null) 10.dp else with(LocalDensity.current) { words.toDp() }), NAMES, color = Color(front))
-        if (line != null) Text(line, Type.chip, Color(front), Modifier.align(Alignment.BottomStart).onSizeChanged { words = it.height }.padding(start = side, end = side, top = 5.dp, bottom = 11.dp).clearAndSetSemantics {}, lines = 1)
+        // Half of a site's name says nothing. So on a narrow tile it gets smaller until all of it is there.
+        if (line != null) BasicText(
+            line, Modifier.align(Alignment.BottomStart).onSizeChanged { words = it.height }.padding(start = side, end = side, top = 5.dp, bottom = 11.dp).clearAndSetSemantics {}, Type.chip.now().copy(color = Color(front)),
+            overflow = TextOverflow.Ellipsis, maxLines = 1, autoSize = with(LocalDensity.current) { TextAutoSize.StepBased(minOf(9.dp.toSp().value, Type.chip.fontSize.value).sp, Type.chip.fontSize, 0.5.sp) },
+        )
         Spoken(listOfNotNull(line?.let { "on $it" }, "Yomu can’t download it").joinToString(". "))
     }
 }

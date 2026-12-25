@@ -105,6 +105,7 @@ class KomgaSource(
     /** Null when the number of books changed on the way. */
     private suspend fun books(body: String): List<BookDto>? {
         val books = mutableListOf<BookDto>()
+        val ids = HashSet<String>()
         var page = 0
         var total: Int? = null
         while (true) {
@@ -118,6 +119,8 @@ class KomgaSource(
             total = part.totalElements
             books += part.content
             if (part.last || part.content.isEmpty()) return books
+            // Only here, because a healthy last page can hold nothing but a book that was there already. And never what has come so far, or the rest would look removed.
+            if (part.content.count { ids.add(it.id) } == 0 || books.size > MOST_BOOKS) throw SourceException(Problem.BROKEN, "This list is far too long to be a series")
             page++
         }
     }
@@ -211,6 +214,7 @@ class KomgaSource(
 
     private companion object {
         const val PAGE_SIZE = 100
+        const val MOST_BOOKS = 50_000
         const val QUERY_SIGNS = "\\+-!():^[]\"{}~*?|&/"
         const val NO_DOWNLOADS = "This Komga account may not download. Ask whoever runs the server to allow it"
     }

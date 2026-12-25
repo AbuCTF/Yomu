@@ -2,14 +2,18 @@ package io.github.abuctf.yomu.library
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,34 +49,41 @@ import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
-import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.picture
 import io.github.abuctf.yomu.downloads.Going
+import io.github.abuctf.yomu.downloads.Help
 import io.github.abuctf.yomu.downloads.HowPage
 import io.github.abuctf.yomu.downloads.HowState
 import io.github.abuctf.yomu.downloads.Plan
+import io.github.abuctf.yomu.downloads.Reach
 import io.github.abuctf.yomu.downloads.Removal
 import io.github.abuctf.yomu.downloads.RemovePage
 import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.asksWhich
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.removeWithUndo
 import io.github.abuctf.yomu.downloads.sourceWords
+import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.look.Button
-import io.github.abuctf.yomu.look.ButtonKind
+import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LitBy
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.even
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.search.begin
 import io.github.abuctf.yomu.search.changeWords
 import io.github.abuctf.yomu.search.freeComics
@@ -84,29 +95,78 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import yomu.engine.Status
 import yomu.engine.Why
+import yomu.source.ChapterKey
 import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
 
+/** The chapters of a comic, and what the downloader calls them, by their id. Reading hundreds of these names takes a while, so it is done once and not for each page that arrives. */
+internal class Loaded(val rows: List<ChapterRow>) {
+    val keys: Map<Long, ChapterKey> = HashMap<Long, ChapterKey>().apply { for (row in rows) row.chapter.download?.let { put(row.chapter.id, it) } }
+}
+
 /** Where a comic comes from, once that is known. */
 private class From(val origin: Origin?)
+
+/** What the library knows of a comic before anybody opens it. With that its page is complete in its first frame, and only the list of its chapters follows. */
+internal class Seed(val row: SeriesRow, val next: ChapterRow?, val origin: Origin?) {
+    val isStarted get() = row.read > 0 || next?.isStarted == true
+
+    /** The same as [factWords] as far as that goes, and always as many sentences, so that nothing below them moves. */
+    fun facts(from: String?): String {
+        val count = listOfNotNull(countWords(row.total, "chapter"), "finished".takeIf { origin?.finished == true }, from?.let { "from $it" }).joinToString(", ")
+        val ready = row.ready + row.flawed + row.unchecked
+        return when {
+            origin == null -> "$count."
+            ready < 2 -> if (origin.finished == true || from != null) "$count." else "$count. New ones now and then."
+            ready == row.total -> "$count. All are ready to read."
+            else -> "$count. $ready are ready to read."
+        }
+    }
+
+    companion object {
+        fun of(graph: Graph, id: Long): Seed? {
+            val (rows, nexts) = graph.known.library.value ?: return null
+            val origins = graph.known.origins.value ?: return null
+            return rows.firstOrNull { it.series.id == id }?.let { row -> Seed(row, nexts[id], origins.firstOrNull { it.seriesId == id }) }
+        }
+    }
+}
+
+/** The chapters before the first one that somebody has read, if none of them was ever opened and they are more than a slip. They were read somewhere else, most likely. */
+internal fun List<ChapterRow>.readElsewhere(): List<ChapterRow>? = indexOfFirst { it.isRead }.takeIf { it >= 3 }?.let(::take)?.takeIf { some -> some.none { it.isStarted } }
+
+/** "Chapters 1 to 186 aren’t marked as read", or only how many if they aren't counted through. */
+internal fun elsewhereWords(some: List<ChapterRow>, all: List<ChapterRow>): String =
+    "${rangeWords(some.map { it.chapter }, all)?.let { "Chapters $it" } ?: "${some.size} earlier chapters"} aren’t marked as read"
 
 /** A comic that is in the library. */
 @Composable
 fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -> Unit, onServer: (String?) -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit, sheet: OpenSheet, place: PagePlace = rememberPagePlace(id), onDownloads: () -> Unit = {}) {
     val library = graph.library
-    val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(null)
+    val seed = remember(id) { Seed.of(graph, id) }
+    val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(seed?.row?.series)
     // Its files can be moved into another series while it is open here, or while a chapter of it is being read.
     LaunchedEffect(id) {
         library.series(id).first { it == null }
         onGone()
     }
-    val loaded by produceState<List<ChapterRow>?>(null, id) { library.chapters(id).collect { value = it } }
+    // Who comes back from a chapter finds the list where it was. So it begins with what it was then, until the library has said what is so now.
+    var isNew by remember(id) { mutableStateOf(false) }
+    val loaded by produceState(sheet.loaded, id) {
+        library.chapters(id).map(::Loaded).flowOn(Dispatchers.Default).collect {
+            value = it
+            sheet.loaded = it
+            isNew = true
+        }
+    }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val from by produceState<From?>(null, id) { library.origin(id).collect { value = From(it) } }
+    val from by produceState(seed?.let { From(it.origin) }, id) { library.origin(id).collect { value = From(it) } }
     val origin = from?.origin
     var ask by sheet::ask
     var isStarting by remember { mutableStateOf(false) }
@@ -117,20 +177,27 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     // Only the comics that Yomu knows from the start have a few words about them, and a picture that somebody has chosen.
     val known = freeComics(graph)?.firstOrNull { it.key.source == from?.origin?.source && it.key.series == from?.origin?.series }
     LitBy(known?.let { shelfLight(graph, it) } ?: now?.light)
-    if (now == null || loaded == null || from == null) return Box(Modifier.fillMaxSize().page())
+    val wasAtTop = remember(place) { place.isAtTop }
+    if (now == null || from == null || loaded == null && (seed == null || !wasAtTop)) return Box(Modifier.fillMaxSize().page())
+    val early = seed?.takeIf { loaded == null }
     // Nothing of the downloader is made for a series that only has files.
-    val status = if (origin != null) graph.downloads.status.collectAsStateWithLifecycle().value else emptyMap()
+    val status = if (origin != null) graph.downloads.calmStatus.collectAsStateWithLifecycle().value?.all ?: remember { graph.downloads.status.value } else emptyMap()
     val leaving = if (origin != null) graph.downloads.leaving.collectAsStateWithLifecycle().value else emptySet()
-    val rows = remember(loaded, leaving) { loaded.orEmpty().map { if (it.chapter.id in leaving) it.copy(chapter = it.chapter.copy(state = State.AWAY)) else it } }
-    fun statusOf(row: ChapterRow): Status? = row.chapter.download?.let(status::get)?.takeIf { row.chapter.state == State.AWAY && it.state == yomu.engine.State.WANTED }
+    val rows = remember(loaded, leaving) { loaded?.rows.orEmpty().map { if (it.chapter.id in leaving) it.copy(chapter = it.chapter.copy(state = State.AWAY)) else it } }
+    fun statusIn(all: Map<ChapterKey, Status>, row: ChapterRow): Status? = if (row.chapter.state != State.AWAY) null else loaded?.keys?.get(row.chapter.id)?.let(all::get)?.takeIf { it.state == yomu.engine.State.WANTED }
+    fun statusOf(row: ChapterRow): Status? = statusIn(status, row)
     val isLocal = origin?.let { graph.downloads.sources[it.source]?.limits?.local } == true
+    // Who only has files needs no downloader.
+    val reach = if (origin != null) graph.downloads.reach.collectAsStateWithLifecycle().value else Reach.NONE
     val isOffline = if (origin != null) remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false).value else false
     /** Loose ones. They say nothing about what should happen with the others. */
     fun getSome(some: List<ChapterRow>) = begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice) { graph.downloads.begin(id, it.picked, null) }
     val start = { wish: Wish -> begin(graph, wish, isLocal, onNotice) { graph.downloads.begin(id, it.picked, it.choice, it.onMobile) } }
-    val next = rows.next()
+    val next = if (early != null) early.next else rows.next()
     // What is above the next one when the page is opened is folded away. It stays that way, so nothing moves while somebody reads on.
-    val at = rememberSaveable(id) { rows.indexOf(next).coerceAtLeast(0) }
+    val folded = rememberSaveable(id) { intArrayOf(-1) }
+    if (folded[0] < 0 && isNew) folded[0] = rows.indexOf(next).coerceAtLeast(0)
+    val at = if (folded[0] < 0) rows.indexOf(next).coerceAtLeast(0) else folded[0]
     val scope = rememberCoroutineScope()
     val usual = remember(rows) { Usual.of(rows) }
     val some = remember(rows, picked, status) { picked?.let { Handful(rows, it, usual) { row -> statusOf(row) != null } } }
@@ -152,14 +219,15 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val art = when {
         origin?.mayCrop == false && now.cover > 0 -> Art(Art.Kind.WHOLE, covers.picture(covers.cover(id), now.cover))
         chosenArt?.kind == Art.Kind.SCENE && chosenArt.picture != null -> chosenArt
-        now.scene > 0 -> Art(Art.Kind.SCENE, covers.picture(covers.scene(id), now.scene))
-        now.cover > 0 && chosenArt?.kind != Art.Kind.SCENE -> Art(Art.Kind.COVER, covers.picture(covers.cover(id), now.cover))
+        // The page had its cover before the first chapter came, and it keeps that. A picture out of the pages would take its place while somebody looks.
+        now.scene > 0 && (chosenArt?.kind != Art.Kind.COVER || now.cover <= 0 && chosenArt.picture == null) -> Art(Art.Kind.SCENE, covers.picture(covers.scene(id), now.scene))
+        now.cover > 0 && chosenArt?.kind != Art.Kind.SCENE -> Art(Art.Kind.COVER, covers.picture(covers.cover(id), now.cover) ?: chosenArt?.picture)
         else -> chosenArt ?: Art(Art.Kind.NONE)
     }
     val license = origin?.licenseUrl ?: known?.series?.rights?.licenseUrl
     val about = About(
         now.title, origin?.authors.orEmpty(),
-        remember(rows, origin) { factWords(rows, origin?.finished, origin?.sourceName?.takeIf { license == null }) },
+        remember(rows, early, origin, license) { origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) } },
         license, known?.let { it.series.description ?: it.line }, known?.mature == true,
     )
     val open = { row: ChapterRow -> onRead(row.chapter.id) }
@@ -172,7 +240,9 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         if (!isStarting) scope.launch {
             isStarting = true
             try {
-                val plan = Plan.of(origin ?: return@launch, rows, prefs.stayAhead, isLocal, ::statusOf)
+                // What is on its way right now, and not what is shown of it.
+                val truth = graph.downloads.status.value
+                val plan = Plan.of(origin ?: return@launch, rows, prefs.stayAhead, isLocal) { statusIn(truth, it) }
                 val free = withContext(Dispatchers.IO) { graph.downloads.free() } - graph.downloads.promised.first()
                 when {
                     plan.chapters.all { it.here } -> onNotice(Notice("Every chapter is on this phone or on its way"))
@@ -191,7 +261,59 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             }
         }
     }
-    val getMore = if (origin != null && rows.any { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state == State.AWAY }) ::getMore else null
+    // Somebody was faster than the list of the chapters. It isn't lost, it only takes a moment longer.
+    var wantsMore by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(wantsMore, early == null) {
+        if (!wantsMore || early != null) return@LaunchedEffect
+        wantsMore = false
+        getMore()
+    }
+    val getMore = if (origin != null && (if (early != null) early.row.away > 0 else rows.any { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state == State.AWAY })) ({ if (early == null) getMore() else wantsMore = true }) else null
+
+    /** Who marks chapters as read is further on, and the next ones come. */
+    suspend fun setRead(some: List<Chapter>, read: Boolean) {
+        library.setRead(now, some, read)
+        if (read && origin != null) graph.downloads.readOn(id)
+    }
+    /** What is still on its way only leaves the line. */
+    suspend fun drop(coming: List<Chapter>, here: List<Chapter> = emptyList()) {
+        if (coming.isNotEmpty()) graph.downloads.remove(coming)
+        removeWithUndo(graph, here, onNotice, stopped = coming)
+    }
+    fun help(row: ChapterRow, why: Why) {
+        if (why == Why.SIGN_IN || why == Why.SOURCE_MISSING) onServer(origin?.source) else graph.scope.launch { graph.downloads.retry(listOfNotNull(row.chapter.download)) }
+    }
+    /** The buttons of a row, and what is behind holding it, for whoever has the page read aloud. */
+    fun acts(row: ChapterRow): List<Pair<String, () -> Unit>> = buildList {
+        val status = statusOf(row)
+        val why = status?.why?.takeIf { it.needsYou && it != Why.NOT_ALLOWED && !status.active }
+        if (why != null) add((if (why == Why.SIGN_IN) Help.SIGN_IN else if (why == Why.SOURCE_MISSING) Help.CONNECT else Help.RETRY).words to { help(row, why) })
+        if (status != null) add("Don’t download it" to { graph.scope.launch { drop(listOf(row.chapter)) }; Unit })
+        else if (row.chapter.kind == Kind.DOWNLOAD && row.chapter.state == State.AWAY) add("Download this chapter" to { getSome(listOf(row)); Unit })
+        add((if (row.isRead) "Mark as not read" else "Mark as read") to { graph.scope.launch { setRead(listOf(row.chapter), !row.isRead) }; Unit })
+        add("Choose this chapter" to { hold(row) })
+        add("More about this chapter" to { chosen = row.chapter.id })
+    }
+    // It is there when the page opens or not at all, and stays until somebody has answered or opens one of them after all.
+    val elsewhere = remember(id, isNew) { rows.readElsewhere().orEmpty().mapTo(HashSet()) { it.chapter.id } }
+    var hasAnswered by remember(id) { mutableStateOf(false) }
+    val earlier = if (elsewhere.isEmpty() || hasAnswered || now.earlierAsked) null else rows.filter { it.chapter.id in elsewhere }.takeIf { some -> some.isNotEmpty() && some.none { it.isRead || it.isStarted } }
+    fun answer(some: List<ChapterRow>?) {
+        hasAnswered = true
+        graph.scope.launch {
+            library.earlierAsked(id)
+            // Nothing is downloaded for that, and nothing goes.
+            if (some == null) return@launch
+            library.setRead(now, some.map { it.chapter }, true)
+            onNotice(Notice("${countWords(some.size, "chapter")} marked as read", "Undo") { graph.scope.launch { library.setBack(now, some) } })
+        }
+    }
+
+    // Android has taken the folder away. If the next chapter is in it, there is nothing to read before it was picked again.
+    val gone = rows.count { it.chapter.kind != Kind.DOWNLOAD && it.chapter.state == State.GONE }
+    val isLooking = library.looking.collectAsStateWithLifecycle().value != null
+    val lost = produceState<Root?>(null, id, gone, isLooking) { value = if (gone == 0) null else library.lostFolder(id) }.value
+    val isLost = lost != null && next?.chapter?.state == State.GONE
 
     ComicPage(
         art, about, rows, place, read = at, prefs.newestFirst, onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
@@ -209,26 +331,21 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 },
                 onRemove = {
                     picked = null
-                    graph.scope.launch {
-                        // What is still on its way only leaves the line.
-                        val coming = some.coming.map { it.chapter }
-                        if (coming.isNotEmpty()) graph.downloads.remove(coming)
-                        removeWithUndo(graph, some.here.map { it.chapter }, onNotice, stopped = coming)
-                    }
+                    graph.scope.launch { drop(some.coming.map { it.chapter }, some.here.map { it.chapter }) }
                 },
                 onRead = { yes ->
                     picked = null
-                    graph.scope.launch {
-                        library.setRead(now, some.rows.filter { it.isRead != yes }.map { it.chapter }, yes)
-                        if (yes && origin != null) graph.downloads.readOn(id)
-                    }
+                    graph.scope.launch { setRead(some.rows.filter { it.isRead != yes }.map { it.chapter }, yes) }
                 },
                 onMore = { chosen = some.rows.single().chapter.id },
             )
         },
-        foot = { Foot(origin?.credit ?: known?.series?.rights?.credit, known?.series?.webUrl, known) },
+        foot = if (early != null) null else { { Foot(origin?.credit ?: known?.series?.rights?.credit, known?.series?.webUrl, known) } },
+        note = if (lost != null && !isLost) { { LostFolder(graph, lost, onNotice) } } else earlier?.let { some -> { Elsewhere(elsewhereWords(some, rows), onMark = { answer(some) }, onClose = { answer(null) }) } },
+        isStarted = early?.isStarted ?: (at > 0 || rows.any { it.isRead || it.isStarted }),
         buttons = {
-            if (next != null) ComicButtons(
+            if (isLost) PickAgain(graph, lost, onNotice)
+            else if (next != null) ComicButtons(
                 nextStep(next.chapter, next.isStarted, statusOf(next), isOffline && !isLocal), onDownload = getMore,
                 onDo = { does ->
                     when (does) {
@@ -237,32 +354,26 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                         Does.WAIT -> onDownloads()
                     }
                 },
-            ) else if (rows.isNotEmpty()) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ) else if (rows.isNotEmpty() || early != null || origin != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val isEmpty = rows.isEmpty() && early == null
                 // It opens at its top, and nothing is marked as unread.
-                if (origin == null || origin.finished == true) Button("Read it again", Modifier.fillMaxWidth(), Icons.play) { open(rows.first()) }
+                if (origin == null || origin.finished == true && !isEmpty) Button("Read it again", Modifier.fillMaxWidth(), Icons.play) { if (early != null) scope.launch { library.chaptersNow(id).firstOrNull()?.let { onRead(it.id) } } else rows.firstOrNull()?.let(open) }
                 else {
-                    Button("Look for new chapters", Modifier.fillMaxWidth(), Icons.again, onClick = ::look)
-                    val words = looking?.words(origin.sourceName) ?: "You’re up to date. ${lookedWords(origin.lookedAt)}."
+                    Button(if (isEmpty) "Look for its chapters" else "Look for new chapters", Modifier.fillMaxWidth(), Icons.again, onClick = ::look)
+                    val words = looking?.words(origin.sourceName) ?: if (isEmpty) "Its chapters aren’t here yet." else "You’re up to date. ${lookedWords(origin.lookedAt)}."
                     Text(words, Type.small, light.soft, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
                 }
             }
         },
     ) { row, modifier ->
         ChapterCard(
-            row, cards, modifier, statusOf(row), isNextUp = row.chapter.id == nextUp, origin?.sourceName.orEmpty(), usual, picked?.contains(row.chapter.id),
-            onGet = { getSome(listOf(row)) },
-            onHelp = { why -> if (why == Why.SIGN_IN || why == Why.SOURCE_MISSING) onServer(origin?.source) else graph.scope.launch { graph.downloads.retry(listOfNotNull(row.chapter.download)) } },
-            onHold = { hold(row) },
+            row, cards, modifier, statusOf(row), isNextUp = row.chapter.id == nextUp, origin?.sourceName.orEmpty(), usual, picked?.contains(row.chapter.id), waitsFor = statusOf(row)?.let { graph.trouble(it, origin?.sourceName.orEmpty(), reach = reach) }?.line,
+            onGet = { getSome(listOf(row)) }, onHelp = { help(row, it) }, onHold = { hold(row) }, does = "Read", acts = { acts(row) },
         ) {
             picked?.let { picked = it.turned(row) } ?: open(row)
         }
     }
 
-    /** Who marks chapters as read is further on, and the next ones come. */
-    suspend fun setRead(some: List<Chapter>, read: Boolean) {
-        library.setRead(now, some, read)
-        if (read && origin != null) graph.downloads.readOn(id)
-    }
     fun choose(keep: Keep, ahead: Int?, newToo: Boolean) {
         val before = origin ?: return
         graph.scope.launch {
@@ -379,6 +490,21 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     }
 }
 
+/** For somebody who began in the middle: one tap for all that they have read somewhere else. */
+@Composable
+private fun Elsewhere(words: String, onMark: () -> Unit, onClose: () -> Unit) {
+    val isLarge = textRoom != TextRoom.USUAL
+    val mark = @Composable { Box(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onMark).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) { Text("Mark them", Type.chip, lines = 1) } }
+    Column(Modifier.fillMaxWidth().border(light.outline, light.line, RoundedCornerShape(18.dp)).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(words, Type.small, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+            if (!isLarge) mark()
+            IconButton(Icons.close, "Leave them as they are", onClick = onClose)
+        }
+        if (isLarge) Box(Modifier.offset(x = (-12).dp)) { mark() }
+    }
+}
+
 /** What the sheet of this page shows. */
 private data class Shown(val ask: More, val chapter: Long? = null, val which: Boolean = false)
 
@@ -387,7 +513,7 @@ private data class Shown(val ask: More, val chapter: Long? = null, val which: Bo
 internal fun Foot(credit: String?, site: String?, known: ShelfItem?) {
     val browser = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-        for (words in listOfNotNull(credit, known?.changeWords())) Text(words.withLicenseInOnePiece(), Type.small.even, light.soft, Modifier.clearAndSetSemantics { text = AnnotatedString(words) }, align = TextAlign.Center)
+        for (words in listOfNotNull(credit, known?.changeWords())) Text(known?.series?.authors.orEmpty().fold(words.withLicenseInOnePiece()) { all, name -> all.replace(name, name.asOneName()) }, Type.small.even, light.soft, Modifier.clearAndSetSemantics { text = AnnotatedString(words) }, align = TextAlign.Center)
         if (site != null) Box(Modifier.clip(Shapes.round).clickable(role = Role.Button) { browser.show(site) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.Center) { Text("Its own site", Type.chip) }
     }
 }
@@ -447,6 +573,9 @@ internal enum class More { NOTHING, MORE, KEEP, READING, UP_TO, DOWNLOAD, REMOVE
 class OpenSheet {
     internal var ask by mutableStateOf(More.NOTHING)
     internal var how by mutableStateOf(HowState())
+
+    /** The chapters as they were the last time that somebody was here. */
+    internal var loaded: Loaded? = null
 
     /** What was chosen in [how] is on its way, so the next time begins anew. Not before that, because the sheet still shows it while it leaves. */
     internal var isTaken = false

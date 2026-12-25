@@ -4,23 +4,30 @@ import androidx.annotation.DrawableRes
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.R
 import io.github.abuctf.yomu.background.Press
+import io.github.abuctf.yomu.background.arrives
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
+import io.github.abuctf.yomu.downloads.Calm
 import io.github.abuctf.yomu.downloads.Queue
+import io.github.abuctf.yomu.downloads.Reach
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.place
 import io.github.abuctf.yomu.downloads.readWords
+import io.github.abuctf.yomu.downloads.routeTo
+import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.look.ComicLight
 import java.io.File
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import yomu.comic.Shape
 import yomu.engine.Status
 import yomu.engine.Why
@@ -98,23 +105,25 @@ internal suspend fun Graph.goOnFace(): Face {
 
 /** "42% read" in a long strip, and "5 of 12 pages read" in one that is read page by page. */
 private fun ChapterRow.placeWords(series: Series): String? =
-    if (!isStarted) null else if ((series.chosenShape ?: series.shape) == Shape.STRIP) "${Math.round((part ?: 0.0) * 100).coerceAtLeast(1)}% read" else readWords()
+    if (!isStarted) null else if ((part ?: 0.0) < 0.999 && (series.chosenShape ?: series.shape) == Shape.STRIP) "${Math.round((part ?: 0.0) * 100).coerceIn(1, 99)}% read" else readWords()?.replaceFirstChar { it.lowercase() }
 
 /**
  * How the downloads stand. Nobody may look again for hours, and a phone can freeze the app right after this, so it only says
  * what stays true: [lastPageAt] is a time of day, and there is never a time left.
  */
-internal class Standing(val all: Collection<Status>, val isPaused: Boolean, val isRunning: Boolean, val lastPageAt: Long, private val line: Why?) {
-    val queue = Queue(all)
+internal class Standing(val calm: Calm, val isPaused: Boolean, val isRunning: Boolean, val lastPageAt: Long, private val line: Why?) {
+    val left = Queue(calm.all.values).coming.size
 
     /** What keeps this one from going on. While nobody downloads, only the phone itself can tell. */
-    fun why(now: Status): Why? = if (now.active) null else now.why ?: line.takeIf { !isRunning && !(it == Why.NEEDS_WIFI && now.onMobile) }
+    fun why(now: Status): Why? = now.why.takeIf { !now.active } ?: line.takeIf { !isRunning && !(it == Why.NEEDS_WIFI && now.onMobile) }
 }
 
 internal suspend fun Graph.standing(): Standing {
     downloads.start()
     val line = if (!downloads.isOnline.first()) Why.NO_CONNECTION else if (downloads.waitsForWifi.first()) Why.NEEDS_WIFI else null
-    return Standing(downloads.status.value.values, downloads.engine.paused.value, background.isRunning.value, downloads.engine.pace.value.lastProgress, line)
+    // It hears of the last chapter a moment after the downloader, and this may be the last time that anybody looks.
+    val calm = withTimeoutOrNull(1000) { downloads.calmStatus.first { it != null && it.all.mapValues { (_, one) -> one.state } == downloads.status.value.mapValues { (_, one) -> one.state } } } ?: downloads.calmStatus.filterNotNull().first()
+    return Standing(calm, downloads.engine.paused.value, background.isRunning.value, downloads.engine.pace.value.lastProgress, line)
 }
 
 /** The chapter that arrives, page by page. */
@@ -122,7 +131,7 @@ internal suspend fun Graph.arrivingFace(): Face {
     val shelf = library.shelf.first()
     if (hasDownloads.first()) {
         val standing = standing()
-        (standing.queue.now ?: standing.queue.stuck.firstOrNull()?.first)?.let { return arrivingFace(it, standing, shelf) }
+        standing.calm.run { arrives ?: now }?.let { return arrivingFace(it, standing, shelf) }
     }
     val last = shelf.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }
     val count = shelf.sumOf { it.total - it.away }
@@ -137,15 +146,18 @@ private suspend fun Graph.arrivingFace(now: Status, standing: Standing, shelf: L
     val origin = downloads.origins.first().firstOrNull { it.source == label.source && it.series == label.series }
     val row = shelf.firstOrNull { it.series.id == origin?.seriesId }
     val why = standing.why(now)
+    val reach = downloads.reach.value
+    val reason = why?.let { trouble(it, routeTo(label.source, origin?.sourceName ?: "The source", reach), now.until).line }
+    val isForAll = why == Why.NO_CONNECTION && reach == Reach.NONE || why == Why.NEEDS_WIFI || why == Why.DISK_FULL
     val name = label.chapterTitle.ifEmpty { label.seriesTitle }
-    val left = countWords(1 + standing.queue.next.sumOf { it.chapters.size }, "chapter")
+    val left = countWords(standing.left.coerceAtLeast(1), "chapter")
     val hour = standing.lastPageAt.takeIf { it > 0 }?.let { " at ${clockWords(it)}" }.orEmpty()
     val isStopped = !standing.isPaused && why == null && !standing.isRunning
     val line = when {
         standing.isPaused -> "Paused, $left"
         // The whole line waits for these. The others are about one source, and need all the room.
-        why == Why.NO_CONNECTION || why == Why.NEEDS_WIFI || why == Why.DISK_FULL -> "${why.words("")}, $left"
-        why != null -> why.words(origin?.sourceName ?: "The source", now.until)
+        why != null && isForAll -> "$reason, $left"
+        reason != null -> reason
         isStopped -> "Stopped$hour"
         else -> listOfNotNull(now.words().takeIf { it != name }, now.pageWords()?.let { if (now.done > 0) it + hour else it } ?: "starting").joinToString(", ").replaceFirstChar { it.uppercase() }
     }

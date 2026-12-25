@@ -9,7 +9,7 @@ plugins {
 }
 
 // The only place with the version. The code is the same three numbers: 0.1.28 is 100028.
-val version = "0.1.27"
+val version = "0.1.28"
 val code = version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1 }
 
 android {
@@ -65,6 +65,12 @@ android {
         unitTests.all {
             it.maxHeapSize = "2g"
             it.maxParallelForks = 3
+            // GitHub shares them between several machines: -Ppart=2/6 takes every sixth class. The first part gets the shorter ones, because it does more than that.
+            providers.gradleProperty("part").orNull?.let { part ->
+                val (number, of) = part.split('/').map(String::toInt)
+                val classes = fileTree("src/test") { include("**/*Test.kt") }.files.sortedWith(compareBy({ file -> -file.length() }, { file -> file.name })).map { file -> file.nameWithoutExtension }
+                it.filter { classes.filterIndexed { i, _ -> i % of == of - number }.forEach { name -> includeTestsMatching("*.$name") } }
+            }
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("roborazzi.test.record", "true")
             it.testLogging {

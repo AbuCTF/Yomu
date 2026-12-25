@@ -11,8 +11,10 @@ import io.github.abuctf.yomu.data.Backup
 import io.github.abuctf.yomu.data.ComicFiles
 import io.github.abuctf.yomu.data.Covers
 import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Keeper
 import io.github.abuctf.yomu.data.Library
 import io.github.abuctf.yomu.data.Settings
+import io.github.abuctf.yomu.downloads.Dates
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.Hardware
 import io.github.abuctf.yomu.downloads.Line
@@ -29,11 +31,14 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import okhttp3.OkHttpClient
 import yomu.engine.Clock
@@ -67,8 +72,10 @@ class Graph(
     val settings = Settings(context)
     private val files = ComicFiles(context)
     val library = Library(context, db, files, Covers(context), this.scope)
-    val backup = Backup(db.library(), settings)
-    val http by lazy { OkHttpClient.Builder().addInterceptor(inside).build() }
+    val backup = Backup(db, settings) { source -> this.shelf.sources.any { it.id == source } }
+    val keeper = Keeper(context, db, settings, backup, { files.free() })
+    val dates = Dates()
+    val http by lazy { OkHttpClient.Builder().addInterceptor(inside).addInterceptor(dates).build() }
 
     /** The comics that Yomu knows from the start. The first look at it reads the list, so not on the main thread. */
     val shelf by lazy { shelf(http) }
@@ -87,14 +94,30 @@ class Graph(
 
     /** Somebody has the app open. Then nothing needs to be said outside of it. */
     val isSeen = MutableStateFlow(false)
-    val known = Known(library, db.downloads(), { this.shelf }, isSeen, this.scope)
-    val asks = Asks(db.downloads(), db.library(), settings, isSeen, this.scope)
+
+    /** Somebody has a chapter open. */
+    val isReading = MutableStateFlow(false)
+    val known = Known(library, db.downloads(), { this.shelf }, isSeen, isReading, this.scope)
+    val asks = Asks(db.downloads(), db.library(), settings, isSeen, isReading, this.scope)
     val background by lazy { Background(context, this) }
     val widgets by lazy { Widgets(context, this) }
 
     init {
         files.downloads = { downloads.pages(it) }
         files.startDownloads = { downloads.start() }
+        this.scope.launch {
+            isSeen.drop(1).collect { isHere ->
+                // The reader writes down its place in the same moment.
+                if (!isHere) delay(1000)
+                // Whoever is back within that second has not left.
+                if (!isHere && !isSeen.value) keeper.leave()
+            }
+        }
+        this.scope.launch {
+            // The first question opens the library. If that is damaged, its last copy is in its place before the answer comes.
+            db.library().hasSeries()
+            keeper.lookForDamage()
+        }
         library.listed = { origin -> this.shelf.items.value.firstOrNull { it.key.source == origin.source && it.key.series == origin.series } }
     }
 }
@@ -102,8 +125,9 @@ class Graph(
 private fun phone(context: Context, http: OkHttpClient): Hardware {
     // Left out of every backup, see data_extraction_rules.xml.
     val folder = File(context.filesDir, "chapters").apply { mkdirs() }
+    val line = Line(context)
     return Hardware(
-        net = Line(context).net,
+        net = line.net,
         clock = object : Clock {
             override fun running() = SystemClock.elapsedRealtime()
             override fun wall() = System.currentTimeMillis()
@@ -120,9 +144,16 @@ private fun phone(context: Context, http: OkHttpClient): Hardware {
         folder = folder,
         boot = android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0),
         fetcher = HttpFetcher(http),
+        reach = line.reach,
     )
 }
 
 open class YomuApp : Application() {
-    open val graph by lazy { Graph(this) }
+    private val made = lazy { Graph(this) }
+    open val graph by made
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && made.isInitialized()) graph.library.covers.letGo()
+    }
 }

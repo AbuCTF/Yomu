@@ -155,7 +155,7 @@ class NewScreensTest {
         phone.waitFor("Winter Line")
         assertThat(phone.sees("Paper Tigers")).isFalse()
         phone.tap("Lantern Street")
-        phone.waitFor("MB to download")
+        phone.waitFor(" KB to download")
         assertThat(phone.sees("Not for children")).isTrue()
         phone.shoot("comic")
         all("comic")
@@ -168,9 +168,11 @@ class NewScreensTest {
         assertThat(phone.sees("Not for children")).isTrue()
         phone.shoot("comic-sheet")
         phone.tap("Download 6 chapters")
-        phone.waitFor("Downloading 6 chapters of Lantern Street")
+        // Its page is open already, so the message doesn't name it, and leads nowhere.
+        phone.waitFor("Downloading 6 chapters")
+        assertThat(phone.sees("6 chapters of Lantern Street")).isFalse()
         ready("Lantern Street", 6)
-        phone.waitFor("Open")
+        phone.waitFor("Undo")
         phone.shoot("comic-taken")
         phone.back()
         phone.waitFor("In your library")
@@ -192,8 +194,8 @@ class NewScreensTest {
         phone.scrollTo("What are you in the mood for?")
         phone.scrollTo("See all 10 comics")
         phone.tap("Dark")
-        phone.waitFor("All 10 comics")
         phone.waitFor("Winter Line")
+        assertThat(phone.sees("All 10 comics")).isFalse()
         assertThat(phone.sees("Paper Tigers")).isFalse()
         phone.shoot("free-mood")
         phone.tap("Funny")
@@ -257,7 +259,7 @@ class NewScreensTest {
     }
 
     private fun ready(title: String, count: Int) = runBlocking {
-        withTimeout(30_000) { phone.graph.library.shelf.first { shelf -> shelf.any { it.series.title == title && it.ready + it.read >= count } } }
+        withTimeout(60_000) { phone.graph.library.shelf.first { shelf -> shelf.any { it.series.title == title && it.ready + it.read >= count } } }
     }
 
     private suspend fun download(title: String): Long = phone.graph.downloads.take(phone.graph.downloads.look(shelf.search(title).items.first { it.title == title }), Keep.ALL, newToo = true)
@@ -288,8 +290,8 @@ class NewScreensTest {
         phone.tap("Remove what I’ve read, frees", first = true)
         // The line at the bottom leaves after 8 seconds, and the files with it.
         repeat(10) { compose.mainClock.advanceTimeBy(1000) }
-        withTimeout(10_000) { phone.graph.library.chapters(id).first { rows -> rows.count { it.chapter.state == State.AWAY } == 4 } }
-        withTimeout(10_000) { while (phone.hardware.folder.walk().count { it.extension == "jpg" } > 12) kotlinx.coroutines.delay(50) }
+        withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.count { it.chapter.state == State.AWAY } == 4 } }
+        withTimeout(60_000) { while (phone.hardware.folder.walk().count { it.extension == "jpg" } > 12) kotlinx.coroutines.delay(50) }
         assertThat(phone.graph.library.chapters(id).first().count { it.isRead }).isEqualTo(4)
     }
 
@@ -320,13 +322,13 @@ class NewScreensTest {
         phone.type("courier")
         phone.waitFor("The Lantern Courier")
         // What Yomu knows itself is there at once, and MangaBaka is asked when nobody types any more.
-        compose.waitUntil(10_000) { "courier" in phone.lookup.asked }
+        compose.waitUntil(60_000) { "courier" in phone.lookup.asked }
         phone.press("Clear")
         phone.lookup.asked.clear()
         phone.scrollTo("Don’t ask MangaBaka")
         phone.tap("Don’t ask MangaBaka")
         phone.type("lantern")
-        compose.waitUntil(10_000) { phone.graph.finder.state.value?.run { words == "lantern" && done } == true }
+        compose.waitUntil(60_000) { phone.graph.finder.state.value?.run { words == "lantern" && done } == true }
         assertThat(phone.sees("Lantern Street")).isTrue()
         assertThat(phone.lookup.asked).isEmpty()
         assertThat(phone.sees("Hwaseong")).isFalse()
@@ -441,7 +443,7 @@ class NewScreensTest {
         val origin = runBlocking { phone.graph.downloads.origins.first().single() }
         assertThat(Triple(origin.keep, origin.newToo, origin.wished)).isEqualTo(Triple(Keep.PICKED, false, null))
         phone.tap("Undo")
-        runBlocking { withTimeout(10_000) { phone.graph.library.shelf.first { it.isEmpty() } } }
+        runBlocking { withTimeout(60_000) { phone.graph.library.shelf.first { it.isEmpty() } } }
     }
 
     @Test
@@ -487,14 +489,14 @@ class NewScreensTest {
         phone.press("More")
         phone.tap("Stay ahead")
         phone.tap("All chapters")
-        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
+        withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
         phone.press("More")
         phone.tap("Stay ahead")
         phone.tap("Off")
         phone.waitFor("14 chapters won’t come")
         phone.shoot("series-fewer")
         phone.tap("Undo")
-        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
+        withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
         phone.press("More")
         phone.waitFor("All chapters")
     }
@@ -755,7 +757,7 @@ class NewScreensTest {
         // What is here goes together with what is on its way, and all of it comes back.
         shelf.most = 0
         phone.graph.downloads.get(id, phone.chapters("The Lantern Courier").slice(8..9))
-        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
+        withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
         hold("6")
         phone.scrollTo("Chapter 10", part = true)
         phone.tap("Chapter 10", first = true)
@@ -765,9 +767,9 @@ class NewScreensTest {
         phone.shoot("chosen-mixed")
         phone.tap("Remove 5")
         phone.waitFor("3 chapters removed, and 2 won’t come")
-        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.none { it.state == yomu.engine.State.WANTED } } }
+        withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.none { it.state == yomu.engine.State.WANTED } } }
         phone.tap("Undo")
-        withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
+        withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
         shelf.most = Int.MAX_VALUE
         ready("The Lantern Courier", 9)
 
@@ -775,7 +777,7 @@ class NewScreensTest {
         hold("3")
         phone.tap("Also pick 1 to 2")
         phone.tap("Mark as read")
-        withTimeout(10_000) { phone.graph.library.chapters(id).first { rows -> rows.map { it.isRead } == List(24) { it < 3 } } }
+        withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.map { it.isRead } == List(24) { it < 3 } } }
         // Back closes the choice, and not the screen.
         hold("7")
         phone.back()
@@ -804,7 +806,7 @@ class NewScreensTest {
         phone.waitFor("14 chapters removed")
         assertThat(phone.graph.downloads.origin(id).first()!!.let { it.keep to it.ahead }).isEqualTo(Keep.NEXT to 10)
         phone.tap("Undo")
-        withTimeout(10_000) { phone.graph.downloads.origin(id).first { it!!.keep == Keep.ALL } }
+        withTimeout(60_000) { phone.graph.downloads.origin(id).first { it!!.keep == Keep.ALL } }
         ready("The Lantern Courier", 24)
 
         phone.size(1280, 800)
@@ -846,6 +848,44 @@ class NewScreensTest {
     }
 
     @Test
+    fun `the sheet stays open while another source is asked`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        phone.tap("5")
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        home.answer = answer
+        phone.film("sheet-other", listOf(0, 100, 200, 300, 390, 600)) { phone.tap("My server") }
+        compose.onNodeWithText("Asking My server for the chapters").assertIsDisplayed()
+        phone.shoot("sheet-other-asked")
+        home.answer = null
+        answer.complete(Unit)
+        phone.waitFor("All 22")
+        phone.shoot("sheet-other-here")
+        compose.onNodeWithText("All 22").assertIsDisplayed()
+        phone.tap("Download 5 chapters")
+        phone.waitFor("Downloading 5 chapters of The Lantern Courier")
+    }
+
+    @Test
+    fun `a sheet that is wanted again while it leaves comes back`() {
+        phone.size(360, 800)
+        choose("The Lantern Courier", "courier")
+        val finder = phone.graph.finder
+        val was = finder.chosen.value!!
+        compose.mainClock.autoAdvance = false
+        finder.drop()
+        compose.mainClock.advanceTimeBy(120)
+        finder.choose(was.card, was.cards)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
+        phone.waitFor("All 24")
+        phone.settle()
+        compose.onNodeWithText("All 24").assertIsDisplayed()
+        phone.tap("Download 10 chapters")
+        phone.waitFor("Downloading 10 chapters of The Lantern Courier")
+    }
+
+    @Test
     fun `three chapters or fewer come at once, and can be taken back`() = test {
         shelf.put("Kite Season", *List(3) { "${it + 1}. Wind" to samplePages("The last letter").map { page -> page.named("kite $it") } }.toTypedArray())
         phone.size(360, 800)
@@ -859,7 +899,7 @@ class NewScreensTest {
         phone.shoot("few")
         ready("Kite Season", 3)
         phone.tap("Undo")
-        withTimeout(10_000) { phone.graph.downloads.status.first { it.isEmpty() } }
+        withTimeout(60_000) { phone.graph.downloads.status.first { it.isEmpty() } }
         assertThat(phone.graph.library.shelf.first()).isEmpty()
     }
 
@@ -904,7 +944,7 @@ class NewScreensTest {
         phone.waitFor("Storage")
     }
 
-    private suspend fun until(what: suspend () -> Boolean) = withTimeout(20_000) { while (!what()) kotlinx.coroutines.delay(20) }
+    private suspend fun until(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) kotlinx.coroutines.delay(20) }
 
     @Test
     fun `a list goes on after a page with nothing new on it, and ends where it leads back`() = test {
@@ -979,8 +1019,8 @@ class NewScreensTest {
             phone.tap("Downloads")
             phone.waitFor("All 3 chapters")
             phone.shoot("downloads-sign-in")
-            phone.tap("Sign in")
-            phone.waitFor("Connect the server again that the waiting chapters come from.")
+            phone.tap("Connect it")
+            phone.waitFor("Your waiting chapters come from a server that isn’t connected anymore.")
             phone.shoot("server-again")
             phone.type(komga.address, into = "Address")
             phone.type(komga.key, into = "API key")

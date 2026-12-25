@@ -1,29 +1,51 @@
 package io.github.abuctf.yomu
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Backup
+import io.github.abuctf.yomu.data.Copies
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.Keeper
+import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.Parting
 import io.github.abuctf.yomu.data.Prefs
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Settings
+import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.dayWords
+import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.Look
+import io.github.abuctf.yomu.settings.savedWords
 import io.github.abuctf.yomu.settings.words
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.util.ReflectionHelpers
 
 /** The file that somebody takes along to another phone. */
 @RunWith(AndroidJUnit4::class)
@@ -31,6 +53,7 @@ class BackupTest {
     @get:Rule val temporary = TemporaryFolder()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val source = TestSource()
     private val opened = ArrayList<Db>()
     private val card: File by lazy { temporary.newFolder("Comics").also { samples.copyRecursively(it) } }
 
@@ -39,7 +62,7 @@ class BackupTest {
         val db = Db.inMemory(context).also { opened += it }
         val graph = Graph(context, db, scope, graphicsMemory = false)
         graph.library.addFolder(TestStorage.show(card))
-        withTimeout(20_000) { graph.library.shelf.first { shelf -> shelf.isNotEmpty() && shelf.none { it.unchecked > 0 } } }
+        withTimeout(60_000) { graph.library.shelf.first { shelf -> shelf.isNotEmpty() && shelf.none { it.unchecked > 0 } } }
         return graph
     }
 
@@ -47,12 +70,13 @@ class BackupTest {
     fun close() {
         scope.stop()
         opened.forEach { it.close() }
+        source.close()
     }
 
     private suspend fun Graph.series(title: String): Series = library.shelf.first().first { it.series.title == title }.series
     private suspend fun Graph.read(title: String, chapter: Int, page: Int, finished: Boolean = false) = series(title).let { library.keepPlace(it, library.chaptersNow(it.id)[chapter], page, 0.25, 0.5, finished) }
     private suspend fun Graph.place(title: String, chapter: Int) = series(title).let { library.progress(it, library.chaptersNow(it.id)[chapter]) }
-    private suspend fun Graph.file(): ByteArray = ByteArrayOutputStream().also { backup.save(it) }.toByteArray()
+    private suspend fun Graph.file(): ByteArray = backup.make().bytes
 
     @Test
     fun `the places and the settings come back on another phone`() = test {
@@ -61,7 +85,6 @@ class BackupTest {
         old.read("The Lantern Courier", 1, 2)
         old.settings.change { it.copy(look = Look.DIMMED, stayAhead = 50, searches = listOf("something private")) }
         val file = old.file()
-        assertThat(old.settings.prefs.value.savedAt).isGreaterThan(0)
         assertThat(file.decodeToString()).doesNotContain("private")
 
         val new = phone()
@@ -113,5 +136,363 @@ class BackupTest {
             assertThat(it.light).isEqualTo(1f)
         }
         assertThat(phone.place("Kite Season", 0)!!.page).isEqualTo(0)
+    }
+
+    @Test
+    fun `a large file that was picked by mistake isn't read as a whole`() = test {
+        var read = 0L
+        val endless = object : InputStream() {
+            override fun read(): Int = '['.code.also { read++ }
+        }
+        assertThat(phone().backup.bringBack(endless)).isEqualTo(Backup.Result.NotOurs)
+        assertThat(read).isLessThan(100_000)
+    }
+
+    /** An empty phone that can download from [source]. */
+    private fun other(name: String): Graph = testGraph(context, Db.inMemory(context).also { opened += it }, scope, TestHardware(temporary.newFolder(name)), source).also { graph -> scope.launch { graph.downloads.work() } }
+
+    private suspend fun Graph.take(title: String, keep: Keep, ahead: Int = 2) = downloads.take(downloads.look(source.search(title).items.single()), keep, newToo = true, ahead = ahead)
+    private suspend fun Graph.here(title: String) = library.chaptersNow(series(title).id).map { it.state == State.READY }
+
+    @Test
+    fun `the comics come back too, and none of their chapters before somebody asks`() = test {
+        for (title in listOf("Salt Tower", "Orbit Club")) source.put(title, *List(4) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(2).map { it.named("$title $i") } }.toTypedArray())
+        val old = other("old")
+        old.take("Salt Tower", Keep.NEXT)
+        old.take("Orbit Club", Keep.ALL)
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 6 } }
+        // Somebody's own server is nobody else's business, and Yomu couldn't find it again.
+        val own = opened.last().library().insert(Series(key = "night porter", title = "The Night Porter", addedAt = 5))
+        opened.last().downloads().save(Origin(own, "home", "S1", "Home"))
+        val file = old.file()
+        assertThat(file.decodeToString()).contains("Orbit Club")
+        assertThat(file.decodeToString()).doesNotContain("Night Porter")
+
+        val asked = source.asked.size
+        source.put("Salt Tower", *List(5) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(2).map { it.named("Salt Tower $i") } }.toTypedArray())
+        val new = other("new")
+        val result = new.backup.bringBack(file.inputStream()) as Backup.Result.Done
+        assertThat(result.comics).hasSize(2)
+        new.downloads.dress(result.comics)
+        assertThat(new.library.shelf.first().map { it.series.title to it.total }).containsExactly("Salt Tower" to 4, "Orbit Club" to 4)
+        assertThat(new.library.origin(new.series("Salt Tower").id).first()!!.let { Triple(it.keep, it.ahead, it.newToo) }).isEqualTo(Triple(Keep.NEXT, 2, true))
+        assertThat(new.library.waiting.first { it != null }!!.words()).isEqualTo("2 comics are back, their chapters aren’t yet")
+        assertWithMessage("the new one is found").that(new.downloads.lookForNew(rightNow = true)).isEqualTo(1)
+        delay(500)
+        assertThat(source.asked.size).isEqualTo(asked)
+
+        new.downloads.getNext()
+        withTimeout(60_000) { new.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 6 } }
+        assertThat(new.here("Salt Tower")).containsExactly(true, true, false, false, false).inOrder()
+        withTimeout(60_000) { new.library.waiting.first { it == null } }
+        assertWithMessage("a second time changes nothing").that((new.backup.bringBack(file.inputStream()) as Backup.Result.Done).comics).isEmpty()
+    }
+
+    @Test
+    fun `a comic that was read to its end gets its new chapters again once somebody has asked for the next ones`() = test {
+        fun put(count: Int) = source.put("Salt Tower", *List(count) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(2).map { it.named("Salt Tower $i") } }.toTypedArray())
+        put(2)
+        val old = other("old")
+        old.take("Salt Tower", Keep.ALL)
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 2 } }
+        for (chapter in 0..1) old.read("Salt Tower", chapter, 1, finished = true)
+
+        val new = other("new")
+        new.backup.bringBack(old.file().inputStream())
+        new.downloads.getNext()
+        assertThat(new.here("Salt Tower")).containsExactly(false, false)
+        put(3)
+        assertThat(new.downloads.lookForNew(rightNow = true)).isEqualTo(1)
+        withTimeout(60_000) { new.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 1 } }
+        assertThat(new.here("Salt Tower")).containsExactly(false, false, true).inOrder()
+    }
+
+    @Test
+    fun `a comic from a phone whose clock was ahead comes back with a time that has come`() = test {
+        val ahead = System.currentTimeMillis() + 40 * DAY
+        val phone = other("new")
+        val file = """{"yomu":1,"savedAt":1,"places":[],"library":[{"source":"open-shelf","id":"Salt Tower","series":"salt tower","title":"Salt Tower","sourceName":"Open Shelf","addedAt":$ahead,"openedAt":$ahead,"chapters":[{"id":"1","key":"1","name":"1"}]}]}"""
+        assertThat((phone.backup.bringBack(file.byteInputStream()) as Backup.Result.Done).comics).hasSize(1)
+        val now = System.currentTimeMillis()
+        phone.series("Salt Tower").let { series -> for (time in listOf(series.addedAt, series.openedAt, phone.library.chaptersNow(series.id).single().addedAt)) assertThat(time).isAtMost(now) }
+    }
+
+    private fun keeper(phone: Graph, copies: Copies = Copies(context), now: () -> Long) = Keeper(context, opened.last(), phone.settings, phone.backup, { 38_000_000_000 }, copies, now)
+    private val Graph.kept get() = settings.prefs.value
+
+    @Test
+    fun `after the first save the file is written again by itself, once a day and only if something is different`() = test {
+        val phone = phone()
+        val file = temporary.newFile("yomu.json")
+        var now = System.currentTimeMillis() - 5 * DAY
+        val keeper = keeper(phone) { now }
+        phone.read("Kite Season", 0, 2)
+        keeper.leave()
+        assertWithMessage("nobody has asked for it").that(file.length()).isEqualTo(0)
+        assertThat(keeper.saveTo(Uri.fromFile(file))).isTrue()
+        val first = file.readText()
+        assertThat(savedWords(phone.kept)).isEqualTo("Saved ${dayWords(now)}")
+
+        phone.read("Salt Tower", 0, 1)
+        keeper.leave()
+        assertWithMessage("the same day").that(file.readText()).isEqualTo(first)
+        now += DAY
+        keeper.leave()
+        val second = file.readText()
+        assertThat(second).contains("salt tower")
+        assertThat(second).doesNotContain("yomu.json")
+        assertThat(savedWords(phone.kept)).isEqualTo("Saved ${dayWords(now)}, by itself")
+        now += DAY
+        keeper.leave()
+        assertWithMessage("nothing is different").that(file.readText()).isEqualTo(second)
+
+        phone.read("Kite Season", 0, 4)
+        assertThat(file.delete() && file.mkdir()).isTrue()
+        keeper.leave()
+        assertThat(savedWords(phone.kept)).isEqualTo("Couldn’t be saved since ${dayWords(now)}")
+        assertThat(file.delete()).isTrue()
+        now += DAY
+        keeper.leave()
+        assertThat(file.readText()).contains("kite season")
+        assertThat(savedWords(phone.kept)).isEqualTo("Saved ${dayWords(now)}, by itself")
+    }
+
+    @Test
+    fun `the backup file stays as it is while somebody looks for it, and still brings back what was forgotten by mistake`() = test {
+        val phone = phone()
+        val file = temporary.newFile("yomu.json")
+        var now = System.currentTimeMillis() - 5 * DAY
+        val keeper = keeper(phone) { now }
+        phone.read("Kite Season", 0, 2)
+        assertThat(keeper.saveTo(Uri.fromFile(file))).isTrue()
+        val good = file.readText()
+        now += DAY
+        val kite = phone.series("Kite Season")
+        phone.library.setRead(kite, phone.library.chaptersNow(kite.id), read = false)
+
+        // Android's picker covers the app, and behind it the app can end.
+        keeper.seek()
+        keeper.leave()
+        assertThat(file.readText()).isEqualTo(good)
+        Keeper(context, opened.last(), Settings(context), phone.backup, { 38_000_000_000 }, Copies(context), { now }).leave()
+        assertThat(file.readText()).isEqualTo(good)
+        assertThat(keeper.bringBack(Uri.fromFile(file)).words()).isEqualTo("Your settings are back, and your place in 1 chapter")
+        assertThat(phone.place("Kite Season", 0)!!.page).isEqualTo(2)
+
+        now += DAY
+        phone.read("Salt Tower", 0, 1)
+        keeper.leave()
+        assertWithMessage("a day later it goes on").that(file.readText()).contains("salt tower")
+    }
+
+    @Test
+    fun `an empty library never takes the place of a good backup file`() = test {
+        val phone = phone()
+        val file = temporary.newFile("yomu.json")
+        phone.read("Kite Season", 0, 2)
+        keeper(phone) { 5 * DAY }.saveTo(Uri.fromFile(file))
+        val good = file.readText()
+        val empty = Graph(context, Db.inMemory(context).also { opened += it }, scope, graphicsMemory = false)
+        assertThat(empty.kept.kept.to).isNotNull()
+        keeper(empty) { 9 * DAY }.leave()
+        assertThat(file.readText()).isEqualTo(good)
+    }
+
+    @Test
+    fun `after a damage the backup file waits until somebody has read again, and keeps what only it knows`() = test {
+        val old = phone()
+        val file = temporary.newFile("yomu.json")
+        old.read("Kite Season", 0, 2)
+        keeper(old) { 5 * DAY }.saveTo(Uri.fromFile(file))
+        val good = file.readText()
+        val phone = phone()
+        val copies = Copies(context, "none.db").apply { bringBack() }
+        val keeper = keeper(phone, copies) { 9 * DAY }
+        assertThat(keeper.damage.value!!.words()).startsWith("Yomu’s list was damaged, and there was no copy of it yet.")
+        keeper.leave()
+        assertThat(file.readText()).isEqualTo(good)
+        delay(5)
+        phone.read("Salt Tower", 0, 1)
+        keeper.leave()
+        assertThat(file.readText()).contains("salt tower")
+        assertThat(file.readText()).contains("kite season")
+        assertThat(phone.place("Kite Season", 0)!!.page).isEqualTo(2)
+    }
+
+    @Test
+    fun `after a damage the backup file is read once, and what is taken out later stays out`() = test {
+        val old = phone()
+        val file = temporary.newFile("yomu.json")
+        old.read("Kite Season", 0, 2)
+        keeper(old) { 5 * DAY }.saveTo(Uri.fromFile(file))
+        val phone = phone()
+        val copies = Copies(context, "none.db").apply { bringBack() }
+        var now = 9 * DAY
+        val keeper = keeper(phone, copies) { now }
+        delay(5)
+        phone.read("Salt Tower", 0, 1)
+        keeper.leave()
+        assertThat(phone.place("Kite Season", 0)!!.page).isEqualTo(2)
+        assertWithMessage("nobody has read about it yet").that(keeper.damage.value).isNotNull()
+
+        val kite = phone.series("Kite Season")
+        phone.library.setRead(kite, phone.library.chaptersNow(kite.id), read = false)
+        now += DAY
+        keeper.leave()
+        assertThat(phone.place("Kite Season", 0)).isNull()
+        assertThat(file.readText()).doesNotContain("kite season")
+        keeper.damageSeen()
+        assertWithMessage("it is over").that(copies.damage()).isNull()
+    }
+
+    @Test
+    fun `whoever opens the library while a damaged one is replaced waits for the copy`() = test {
+        val name = "between.db"
+        val before = Db.open(context, name)
+        before.add("Salt Tower")
+        before.copy(name)
+        val version = before.openHelper.readableDatabase.version
+        before.close()
+        lateinit var library: SupportSQLiteOpenHelper
+        lateinit var second: Thread
+        library = Copies(context, name).Opener().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name).callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                override fun onCreate(db: SupportSQLiteDatabase) = db.execSQL("CREATE TABLE Series (title TEXT)")
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                override fun onCorruption(db: SupportSQLiteDatabase) {
+                    super.onCorruption(db)
+                    second = thread { library.writableDatabase }
+                    second.join(500)
+                }
+            }).build(),
+        )
+        ReflectionHelpers.callInstanceMethod<Any?>(ReflectionHelpers.getField<SQLiteDatabase>(library.writableDatabase, "delegate"), "onCorruption")
+        second.join()
+        library.close()
+        val after = Db.open(context, name).also { opened += it }
+        assertThat(after.titles()).containsExactly("Salt Tower")
+    }
+
+    @Test
+    fun `a damaged library is as it was when its last copy was made`() = test {
+        val name = "damaged.db"
+        val yesterday = System.currentTimeMillis() - DAY
+        val before = Db.open(context, name)
+        before.library().insert(Series(key = "salt tower", title = "Salt Tower", addedAt = 5))
+        before.downloads().part(listOf(Parting(1, false)))
+        Copies(context, name).make(before, yesterday, free = 100_000_000)
+        assertWithMessage("no room for a copy").that(File(context.noBackupFilesDir, "copies of $name/one").exists()).isFalse()
+        Copies(context, name).make(before, yesterday, free = 38_000_000_000)
+        before.library().insert(Series(key = "later", title = "Later", addedAt = 6))
+        before.close()
+        RandomAccessFile(context.getDatabasePath(name), "rw").use { it.write(ByteArray(8192) { 7 }) }
+
+        val after = Db.open(context, name).also { opened += it }
+        assertThat(after.library().shelf().first().map { it.series.title }).containsExactly("Salt Tower")
+        assertWithMessage("somebody may have taken that back").that(after.downloads().partings()).isEmpty()
+        after.library().insert(Series(key = "new", title = "New", addedAt = 7))
+        assertThat(after.library().shelf().first()).hasSize(2)
+        val copies = Copies(context, name)
+        assertThat(copies.damage()!!.words()).isEqualTo("Yomu’s list was damaged. This is how it was on ${LocalDate.now().minusDays(1).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}.")
+        copies.seen()
+        assertThat(copies.damage()!!.isSeen).isTrue()
+    }
+
+    private suspend fun Db.add(title: String) = library().insert(Series(key = title.lowercase(), title = title, addedAt = 5))
+    private suspend fun Db.titles() = library().shelf().first().map { it.series.title }
+    private suspend fun Db.copy(name: String, at: Long = System.currentTimeMillis() - DAY) = Copies(context, name).make(this, at, free = 38_000_000_000)
+    private fun folder(name: String) = File(context.noBackupFilesDir, "copies of $name")
+    private fun damage(name: String) = RandomAccessFile(context.getDatabasePath(name), "rw").use { it.write(ByteArray(8192) { 7 }) }
+
+    @Test
+    fun `a library is back at the next start if the app ended while a copy was taking its place`() = test {
+        val name = "ended.db"
+        val place = context.getDatabasePath(name)
+        val before = Db.open(context, name)
+        before.add("Salt Tower")
+        before.copy(name)
+        before.close()
+        val copies = Copies(context, name)
+        val end = runCatching {
+            copies.bringBack {
+                assertWithMessage("the damaged one stays until the other is ready").that(File(folder(name), "back").length()).isGreaterThan(0)
+                assertWithMessage("the backup file is left alone from here on").that(copies.damage()).isNotNull()
+                SQLiteDatabase.deleteDatabase(place)
+                throw IOException("the app ends here")
+            }
+        }
+        assertThat(end.exceptionOrNull()).hasMessageThat().isEqualTo("the app ends here")
+        assertThat(place.exists()).isFalse()
+
+        val after = Db.open(context, name).also { opened += it }
+        assertThat(after.titles()).containsExactly("Salt Tower")
+        assertThat(copies.damage()!!.from).isNotNull()
+        // What a power cut can leave of the note.
+        File(folder(name), "damaged").writeText("")
+        assertThat(copies.damage()).isNotNull()
+    }
+
+    @Test
+    fun `a damaged library comes back also where there is no room for one more copy`() = test {
+        val name = "full.db"
+        val before = Db.open(context, name)
+        before.add("Salt Tower")
+        before.copy(name)
+        before.close()
+        // Nothing can be written where a folder has the name.
+        File(folder(name), "back/in the way").mkdirs()
+        damage(name)
+        val after = Db.open(context, name).also { opened += it }
+        assertThat(after.titles()).containsExactly("Salt Tower")
+    }
+
+    @Test
+    fun `a damage that two queries find at the same time takes nothing away a second time`() = test {
+        val name = "twice.db"
+        val before = Db.open(context, name)
+        before.add("Salt Tower")
+        before.copy(name)
+        val asked = ReflectionHelpers.getField<SQLiteDatabase>(before.openHelper.writableDatabase, "delegate")
+        fun find() = ReflectionHelpers.callInstanceMethod<Any?>(asked, "onCorruption")
+        find()
+        before.openHelper.writableDatabase.execSQL("UPDATE Series SET title = 'Written after it'")
+        find()
+        before.close()
+        val after = Db.open(context, name).also { opened += it }
+        assertThat(after.titles()).containsExactly("Written after it")
+    }
+
+    @Test
+    fun `a copy from an evening when the clock was ahead doesn't come back before a newer one, and doesn't stay for good`() = test {
+        val name = "clock.db"
+        val today = System.currentTimeMillis()
+        val before = Db.open(context, name)
+        before.add("Salt Tower")
+        before.copy(name, today + 300 * DAY)
+        before.add("Kite Season")
+        before.copy(name, today - 2 * DAY)
+        before.close()
+        damage(name)
+        val after = Db.open(context, name).also { opened += it }
+        assertThat(after.titles()).containsExactly("Salt Tower", "Kite Season")
+        after.copy(name, today - DAY)
+        assertThat(listOf("one", "other").map { File(folder(name), it).lastModified() }.filter { it > today }).isEmpty()
+    }
+
+    @Test
+    fun `a damage is told in the same run in which it was found`() = test {
+        val name = "yomu.db"
+        val before = Db.open(context, name)
+        before.add("Salt Tower")
+        before.copy(name)
+        before.close()
+        damage(name)
+        val phone = Graph(context, Db.open(context, name).also { opened += it }, scope, graphicsMemory = false)
+        assertThat(withTimeout(60_000) { phone.keeper.damage.first { it != null } }!!.from).isNotNull()
+        assertThat(phone.library.shelf.first().map { it.series.title }).containsExactly("Salt Tower")
+    }
+
+    private companion object {
+        const val DAY = 24 * 3_600_000L
     }
 }

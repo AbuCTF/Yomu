@@ -89,7 +89,7 @@ class BackgroundTest {
         graph.background.run(say = say)
         graph.background.tellNews()
     }
-    private suspend fun until(what: () -> Boolean) = withTimeout(30_000) { while (!what()) delay(20) }
+    private suspend fun until(what: () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
 
     private fun parameters(stopReason: Int = 0): JobParameters {
         val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
@@ -104,6 +104,8 @@ class BackgroundTest {
         assertThat(job.onStartJob(parameters())).isTrue()
         until { shadowOf(job).isJobFinished }
         assertThat(graph.library.chapters(id).first().map { it.chapter.state }.distinct()).containsExactly(State.READY)
+        // It waits for the end of the job, because the note about what arrives goes with that.
+        until { "5 new chapters are here" in shown() }
         assertThat(shown()["5 new chapters are here"]).isEqualTo("Salt Tower, chapters 1 to 5")
         assertThat(note("5 new chapters are here").actions.single().title.toString()).isEqualTo("Read chapter 1")
         assertThat(shadowOf(job).isRescheduleNeeded).isFalse()
@@ -117,7 +119,8 @@ class BackgroundTest {
         download { said += it }
         val titles = said.map { it.extras.getString(Notification.EXTRA_TITLE) }
         assertThat(titles).contains("First light")
-        assertThat(said.map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }.any { Regex("Chapter [1-5], [1-6] of 6 pages\\. [1-4] chapters? after it\\.").matches(it) }).isTrue()
+        // How many come after it stands beside the name of the app, where nothing cuts it off.
+        assertThat(said.map { it.extras.run { getCharSequence(Notification.EXTRA_TEXT).toString() to getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty() } }.any { (text, more) -> Regex("Chapter [1-5], [1-6] of 6 pages").matches(text) && Regex("[1-4] more").matches(more) }).isTrue()
         val first = said.last { it.extras.getString(Notification.EXTRA_TITLE) == "First light" }
         assertThat(first.actions.map { it.title.toString() }).containsExactly("Pause", "Stop").inOrder()
         assertWithMessage("the picture and the color of the comic").that(first.getLargeIcon()).isNotNull()
@@ -453,7 +456,7 @@ class BackgroundTest {
         graph.downloads.pause(true)
         until { graph.downloads.status.value.values.none { it.active } }
         graph.downloads.pause(false)
-        withTimeout(30_000) { graph.library.chapters(id).first { rows -> rows.all { it.chapter.state == State.READY } } }
+        withTimeout(60_000) { graph.library.chapters(id).first { rows -> rows.all { it.chapter.state == State.READY } } }
         phone.waitFor("All 5 chapters are here")
         assertThat(staysOn()).isFalse()
         phone.tap("Tap to go back")

@@ -5,6 +5,7 @@ import java.io.IOException
 import java.net.ServerSocket
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPOutputStream
@@ -63,7 +64,7 @@ class ArchiveServerTest {
     fun part(from: Int, to: Int, tag: String?, size: Int = zip.size): MockResponse { val end = minOf(to, zip.size - 1); sent.addAndGet(end - from + 1L); return MockResponse.Builder().code(206).setHeader("Content-Range", "bytes $from-$end/$size").apply { if (tag != null) addHeaderLenient("ETag", tag) }.body(Buffer().write(zip, from, end - from + 1)).build() }
     fun all(tag: String?): MockResponse { sent.addAndGet(zip.size.toLong()); return MockResponse.Builder().apply { if (tag != null) addHeaderLenient("ETag", tag) }.body(Buffer().write(zip)).build() }
 
-    private fun run(seconds: Int = 40, limits: Limits = Limits(1000.0, 1), asideFirst: Long = 500): Status = runBlocking {
+    private fun run(seconds: Int = 40, limits: Limits = Limits(1000.0, 1), asideFirst: Long = 500, done: (Status) -> Boolean = { it.state == State.READY }): Status = runBlocking {
         val source = object : PageSource, ArchiveSource { override val id = "s"; override val limits = limits; override suspend fun pages(chapter: ChapterKey): List<PageRef> = error("no"); override suspend fun archive(chapter: ChapterKey) = ArchiveRef(server.url("/1.cbz").toString()) }
         val clock = object : Clock { override fun running() = System.nanoTime() / 1_000_000; override fun wall() = System.currentTimeMillis() }
         val disk = FileDisk(root)
@@ -71,11 +72,17 @@ class ArchiveServerTest {
         val e = Engine(disk, ledger, HttpFetcher(client, patience = Duration.ofSeconds(5)), { source }, MutableStateFlow(Net(true)), MutableStateFlow(Settings()), clock, 1, openArchive = { TestArchive(disk.read(it)!!) },
             rules = Rules(piece = 1000, firstWait = 1, longestWait = 5, busyFirst = 100, asideFirst = asideFirst, asideLongest = maxOf(asideFirst, 1000), pauseFirst = 50, pauseLongest = 100, look = 50, beat = 50), onError = { it.printStackTrace() })
         scope.launch { e.work() }; e.add(listOf(label)); val end = System.nanoTime() + seconds * 1_000_000_000L
-        while (System.nanoTime() < end && e.chapters.value[label.key]?.state != State.READY) delay(20)
+        while (System.nanoTime() < end && e.chapters.value[label.key]?.let(done) != true) delay(20)
         e.chapters.value.getValue(label.key)
     }
 
     @Test fun `a plain server`() { serve(); assertEquals(State.READY, run().state); assertTrue(sent.get() == zip.size.toLong()) }
+
+    @Test fun `a RAR file from a server that sends all of it at once is stopped where it begins`() {
+        // At this pace all of it would take an hour.
+        serve { _, _, _, _ -> MockResponse.Builder().body(Buffer().write("Rar!".toByteArray()).write(ByteArray(4_000_000))).throttleBody(1000, 1, TimeUnit.SECONDS).build() }
+        assertEquals(Why.NOT_A_CBZ, run { it.why != null }.why)
+    }
 
     @Test fun `a portal page in the middle does not throw away what has arrived`() {
         serve { n, from, _, _ -> if (n == 95) MockResponse.Builder().setHeader("Content-Type", "text/html").body("<html>Welcome to our Wi-Fi. Please sign in").build() else null }

@@ -5,7 +5,6 @@ import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Kind
-import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.library.sizeWords
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -25,17 +24,16 @@ class Opened(val file: File, val chapter: Chapter? = null, val isWhole: Boolean 
 private val _filesLeaving = MutableStateFlow(emptySet<File>())
 val filesLeaving: StateFlow<Set<File>> = _filesLeaving
 
-/** All of them. [Opened.isWhole] if its comic has nothing else. Most phones have none, and then the library isn't looked through. */
-suspend fun openedFiles(graph: Graph, shelf: List<SeriesRow>): List<Opened> = withContext(Dispatchers.IO) {
-    val files = graph.library.files.opened.listFiles { file -> file.extension == "cbz" && file !in filesLeaving.value }.orEmpty().associateByTo(HashMap()) { Uri.fromFile(it).toString() }
-    val found = ArrayList<Opened>()
-    for (row in shelf) {
-        if (files.isEmpty()) break
-        val chapters = graph.library.chaptersNow(row.series.id)
-        val isWhole = chapters.all { it.kind != Kind.DOWNLOAD && it.place.startsWith("file:") }
-        for (chapter in chapters) if (chapter.kind != Kind.DOWNLOAD) files.remove(chapter.place)?.let { found += Opened(it, chapter, isWhole) }
-    }
-    (found + files.values.map { Opened(it) }).sortedBy { it.name.lowercase() }
+/** All of them. [Opened.isWhole] if its comic has nothing else. Only comics that have one are looked into, so this is quick in a large library too. */
+suspend fun openedFiles(graph: Graph): List<Opened> = withContext(Dispatchers.IO) {
+    val files = graph.library.files.opened.listFiles { file -> file.extension == "cbz" && file !in filesLeaving.value }.orEmpty()
+    if (files.isEmpty()) return@withContext emptyList()
+    val known = graph.library.filesNow().filter { !it.hidden }.associateBy { it.place }
+    val whole = HashMap<Long, Boolean>()
+    files.map { file ->
+        val chapter = known[Uri.fromFile(file).toString()]?.let { graph.library.chapterNow(it.id) }
+        Opened(file, chapter, chapter != null && whole.getOrPut(chapter.seriesId) { graph.library.chaptersNow(chapter.seriesId).all { it.kind != Kind.DOWNLOAD && it.place.startsWith("file:") } })
+    }.sortedBy { it.name.lowercase() }
 }
 
 /** Somebody has opened it again, so it stays. [place] is where its chapter says it is. */

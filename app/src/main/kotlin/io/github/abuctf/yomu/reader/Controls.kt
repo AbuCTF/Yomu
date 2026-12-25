@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -161,7 +163,8 @@ internal fun ReaderTopBar(title: String, more: () -> String, night: Night, modif
 /** Read from right to left, all of it is the other way around. [mark] is the place from before a jump. */
 @Composable
 internal fun ReaderBottomBar(
-    below: () -> Below?, backwards: Boolean, mark: () -> Float?, night: Night, modifier: Modifier = Modifier, onSeek: (Float?) -> Unit, onDone: (Float) -> Unit, onPrevious: (() -> Unit)?, onNext: (() -> Unit)?,
+    below: () -> Below?, backwards: Boolean, mark: () -> Float?, night: Night, modifier: Modifier = Modifier, onSeek: (Float?) -> Unit, onStep: (Float) -> Unit, onDone: (Float) -> Unit,
+    onPrevious: (() -> Unit)?, onNext: (() -> Unit)?,
 ) {
     Bar(night, modifier.padding(bottom = lowerEdge())) {
         val back = @Composable { icon: ImageVector -> Beside(icon, "Previous chapter", onPrevious) }
@@ -169,7 +172,7 @@ internal fun ReaderBottomBar(
         if (backwards) on(Icons.previous) else back(Icons.previous)
         Slider(
             { below()?.where?.part ?: 0f }, "Place in the chapter", { below()?.words(it).orEmpty() }, Modifier.weight(1f), backwards, places = { below()?.places ?: 0 },
-            mark = mark, onMove = onSeek, onDone = onDone,
+            mark = mark, onMove = onSeek, onStep = onStep, onDone = onDone,
         )
         if (backwards) back(Icons.next) else on(Icons.next)
     }
@@ -247,48 +250,71 @@ fun Sheet(onClose: () -> Unit, scrim: Float = 0.5f, content: @Composable () -> U
 @Composable
 fun Modifier.meltsBelow(scroll: ScrollableState): Modifier = edges(scroll)
 
-/** [onRoll] begins to move a strip by itself, and [onJudge] says that somebody is trying out the brightness or the warmth right now. */
+/** [onRoll] begins to move a strip by itself. */
 @Composable
 internal fun ReadingChoices(
-    shape: Shape, rightToLeft: Boolean, prefs: Prefs, night: Night, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit, onPrefs: ((Prefs) -> Prefs) -> Unit, onRoll: (() -> Unit)?, onJudge: (Boolean) -> Unit,
+    shape: Shape, rightToLeft: Boolean, prefs: Prefs, stage: Stage, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit, onPrefs: ((Prefs) -> Prefs) -> Unit, onRoll: (() -> Unit)?,
 ) {
+    val night = stage.night
     val scroll = rememberScrollState()
-    Column(Modifier.edges(scroll).verticalScroll(scroll).padding(bottom = 20.dp)) {
-        Heading("Reading", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), align = TextAlign.Center)
-        Part("For this comic", 6.dp)
-        Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            Choice(listOf(Triple(Shape.STRIP, "Long strip", null), Triple(Shape.PAGES, "Page by page", null)), shape, even = true, onChoose = onShape)
-            if (shape == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), rightToLeft, even = true, onChoose = onDirection)
-        }
-        if (onRoll != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                Text("Auto-scroll", Type.name)
-                Text("A tap on the page stops it", Type.small, light.soft)
+    // They keep their room, or the row under the finger would move.
+    val leaves = Modifier.graphicsLayer { alpha = stage.others }
+    Column(Modifier.edges(bottom = { if (scroll.canScrollForward) stage.others else 0f }).verticalScroll(scroll).padding(bottom = 20.dp)) {
+        Column(leaves) {
+            Heading("Reading settings", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), align = TextAlign.Center)
+            Part("For this comic", 6.dp)
+            Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                Choice(listOf(Triple(Shape.STRIP, "Long strip", null), Triple(Shape.PAGES, "Page by page", null)), shape, even = true, onChoose = onShape)
+                if (shape == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), rightToLeft, even = true, onChoose = onDirection)
             }
-            Button("Start", icon = Icons.play, kind = ButtonKind.QUIET, height = 48.dp, style = Type.strong, onClick = onRoll)
+            if (onRoll != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                    Text("Auto-scroll", Type.name)
+                    Text("A tap on the page stops it", Type.small, light.soft)
+                }
+                Button("Start", icon = Icons.play, kind = ButtonKind.QUIET, height = 48.dp, style = Type.strong, onClick = onRoll)
+            }
+            if (shape == Shape.PAGES) SwitchRow("Two pages", prefs.twoPages, Modifier.padding(top = 4.dp), more = if (fitsTwoPages()) "Side by side, like an open book" else "Shows when the screen is wide enough") { on -> onPrefs { it.copy(twoPages = on) } }
+            Part("For every comic", if (shape == Shape.PAGES) 16.dp else 24.dp)
         }
-        if (shape == Shape.PAGES) SwitchRow("Two pages", prefs.twoPages, Modifier.padding(top = 4.dp), more = "Side by side, like an open book") { on -> onPrefs { it.copy(twoPages = on) } }
-        Part("For every comic", if (shape == Shape.PAGES) 16.dp else 24.dp)
-        JudgeRow("Brightness", night.light, stop = 1f, { if (it >= 1f) "As bright as the phone" else "Darker than the phone, ${Math.round(it * 100)}%" }, onJudge, { night.light = it }) { to -> onPrefs { it.copy(light = to) } }
-        JudgeRow("Warmth", night.warmth, stop = 0f, { if (it <= 0f) "Off" else "${Math.round(it * 100)}%" }, onJudge, { night.warmth = it }) { to -> onPrefs { it.copy(warmth = to) } }
-        SwitchRow(if (shape == Shape.STRIP) "Tap to move down" else "Tap the sides to turn the page", prefs.tapToMove, more = if (prefs.tapToMove) "A tap in the middle shows the controls" else "Off: a tap only shows the controls") { on -> onPrefs { it.copy(tapToMove = on) } }
-        // Pages have a place of their own between two chapters, and nothing goes past it by itself.
-        if (shape == Shape.STRIP) SwitchRow("Go to the next chapter by itself", prefs.flow) { on -> onPrefs { it.copy(flow = on) } }
-        SwitchRow("Keep the screen on", prefs.keepScreenOn, more = "For 5 minutes after your last touch") { on -> onPrefs { it.copy(keepScreenOn = on) } }
-        SwitchRow("Don’t rotate the screen", prefs.stayUpright) { on -> onPrefs { it.copy(stayUpright = on) } }
+        JudgeRow(stage, Judged.BRIGHTNESS, "Brightness", night.light, stop = 1f, "As bright as the phone", { night.light = it }) { to -> onPrefs { it.copy(light = to) } }
+        JudgeRow(stage, Judged.WARMTH, "Warmth", night.warmth, stop = 0f, "Warmth off", { night.warmth = it }) { to -> onPrefs { it.copy(warmth = to) } }
+        Column(leaves) {
+            SwitchRow(if (shape == Shape.STRIP) "Tap to move down" else "Tap the sides to turn the page", prefs.tapToMove, more = if (prefs.tapToMove) "A tap in the middle shows the controls" else "Off: a tap only shows the controls") { on -> onPrefs { it.copy(tapToMove = on) } }
+            // Pages have a place of their own between two chapters, and nothing goes past it by itself.
+            if (shape == Shape.STRIP) SwitchRow("Go to the next chapter by itself", prefs.flow) { on -> onPrefs { it.copy(flow = on) } }
+            SwitchRow("Keep the screen on", prefs.keepScreenOn, more = "For 5 minutes after your last touch") { on -> onPrefs { it.copy(keepScreenOn = on) } }
+            SwitchRow("Don’t rotate the screen", prefs.stayUpright) { on -> onPrefs { it.copy(stayUpright = on) } }
+        }
     }
 }
 
 @Composable
 private fun Part(name: String, above: Dp) = Heading(name, Type.chip, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = above, bottom = 8.dp))
 
-/** The page changes with the finger, and [onDone] keeps it. [stop] is the end at which nothing is changed. */
+/**
+ * The page changes with the finger, and [onDone] keeps it. [stop] is the end at which nothing is changed, and [end] says so. As long as a
+ * finger is on it, this is all that is left of the sheet, at the same spot, and the value stands in place of the [label].
+ */
 @Composable
-private fun JudgeRow(label: String, value: Float, stop: Float, words: (Float) -> String, onJudge: (Boolean) -> Unit, onMove: (Float) -> Unit, onDone: (Float) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Type.name, modifier = Modifier.widthIn(min = 128.dp).padding(end = 16.dp).clearAndSetSemantics {}, lines = 1)
-        Slider({ value }, label, words, Modifier.weight(1f), step = 0.01f, stop = stop, onMove = { to ->
-            onJudge(to != null)
+private fun JudgeRow(stage: Stage, what: Judged, label: String, value: Float, stop: Float, end: String, onMove: (Float) -> Unit, onDone: (Float) -> Unit) {
+    val light = light
+    val isChosen = stage.judged == what
+    Row(
+        Modifier.graphicsLayer { alpha = if (isChosen) 1f else stage.others }.fillMaxWidth().padding(horizontal = 6.dp).clip(Shapes.round)
+            // What makes the sheet darker at night leaves with it, and this row stays as dark as it was.
+            .night(stage.night, SOME) { if (isChosen) 1 - stage.others else 0f }
+            .drawBehind { if (isChosen) drawRect(light.page) }.heightIn(min = 60.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.widthIn(min = 136.dp).clearAndSetSemantics {}, Alignment.CenterStart) {
+            Text(label, Type.name, modifier = Modifier.graphicsLayer { alpha = if (isChosen) stage.others else 1f }.padding(end = 16.dp), lines = 1)
+            if (isChosen) Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - stage.others }.padding(start = 10.dp, end = 4.dp), Alignment.CenterStart) {
+                Text(if (value == stop) end else "$label ${percent(value)}", if (end.length > 16 && value == stop) Type.small else Type.name, modifier = Modifier.wrapContentHeight(unbounded = true), lines = 2)
+            }
+        }
+        Slider({ value }, label, { if (it == stop) end else percent(it) }, Modifier.weight(1f), step = 0.01f, stop = stop, onMove = { to ->
+            stage.judges(what.takeIf { to != null })
             if (to != null) onMove(to)
         }) { to ->
             onMove(to)

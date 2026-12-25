@@ -84,13 +84,13 @@ class Handful(all: List<ChapterRow>, picked: Set<Long>, usual: Usual = Usual.NON
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PickedBar(some: Handful, onFill: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), Arrangement.SpaceBetween, Arrangement.Center) {
+    FlowRow(modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), Arrangement.SpaceBetween, Arrangement.Center) {
         Row(Modifier.heightIn(min = 56.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             IconButton(Icons.close, "Stop choosing", onClick = onClose)
             val words = if (some.rows.isEmpty()) "Tap the chapters you want" else listOfNotNull("${some.rows.size} chosen", some.size).joinToString(", ")
             Text(words, Type.strong, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        if (some.gap.isNotEmpty()) Box(Modifier.heightIn(min = 56.dp).padding(start = 8.dp), Alignment.Center) { Button(some.gapWords, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp, onClick = onFill) }
+        if (some.gap.isNotEmpty()) Box(Modifier.heightIn(min = 56.dp).padding(start = 12.dp), Alignment.Center) { Button(some.gapWords, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp, onClick = onFill) }
     }
 }
 

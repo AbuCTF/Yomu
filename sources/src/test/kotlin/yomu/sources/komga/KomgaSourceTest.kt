@@ -10,6 +10,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import yomu.source.Layout
 import yomu.source.Permission
 import yomu.source.Problem
@@ -103,6 +104,32 @@ class KomgaSourceTest {
         server.on("POST /komga/api/v1/books/list") { FakeServer.answer("""{"content":[${book("B1", "1")}],"last":false,"totalElements":${total++}}""") }
         assertNotNull(assertProblem(Problem.BUSY) { source.chapters(series) }.retryAfterMs)
         assertEquals(6, server.requests.size)
+    }
+
+    @Test
+    fun `a list that never ends is no series, and is not read for ever`() = runBlocking {
+        // The same books, whatever part of the list is asked for.
+        server.on("POST /komga/api/v1/books/list") { FakeServer.answer("""{"content":[${book("B1", "1")},${book("B2", "2")}],"last":false,"totalElements":5}""") }
+        val thrown = withTimeout(20_000) { assertProblem(Problem.BROKEN) { source.chapters(series) } }
+        assertTrue("too long" in thrown.message!!)
+        assertEquals(2, server.requests.size)
+        // And new ones each time.
+        var asked = 0
+        server.on("POST /komga/api/v1/books/list") { FakeServer.answer("""{"content":[${(1..5000).joinToString { n -> """{"id":"B${asked * 5000 + n}"}""" }}],"last":false,"totalElements":5}""").also { asked++ } }
+        withTimeout(60_000) { assertProblem(Problem.BROKEN) { source.chapters(series) } }
+        assertEquals(11, asked)
+    }
+
+    @Test
+    fun `a last page with nothing but a book that was there already is an end like any other`() = runBlocking {
+        // Komga sorts by number, and books with the same number can change places between two parts of the list.
+        server.on("POST /komga/api/v1/books/list") { request ->
+            when (request.url.queryParameter("page")) {
+                "0" -> FakeServer.answer("""{"content":[${book("B1", "1")},${book("B2", "2")}],"last":false,"totalElements":3}""")
+                else -> FakeServer.answer("""{"content":[${book("B2", "2")}],"last":true,"totalElements":3}""")
+            }
+        }
+        assertEquals(listOf("B1", "B2"), source.chapters(series)?.chapters?.map { it.key.chapter })
     }
 
     @Test

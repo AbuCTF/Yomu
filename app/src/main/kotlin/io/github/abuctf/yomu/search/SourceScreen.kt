@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,8 +76,13 @@ import yomu.source.SourceException
 /** Everything one source has, in its own order. */
 @Composable
 fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
-    val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
-    val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
+    val shelf by graph.known.comics.collectAsStateWithLifecycle()
+    val origins by graph.known.origins.collectAsStateWithLifecycle()
+    // What of it is in the library, by the name that the source has for it. Null as long as nobody knows, or a row would say one thing and then another.
+    val mine = remember(shelf, origins, id) {
+        val rows = shelf?.associateBy { it.series.id }
+        origins?.let { all -> rows?.let { all.filter { it.source == id }.mapNotNull { from -> it[from.seriesId]?.let { row -> from.series to (row to from.finished) } }.toMap() } }
+    }
     val servers by remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(emptyList())
     val browse = remember(id) { graph.finder.browse(id) }
     val state by browse.state.collectAsStateWithLifecycle()
@@ -92,7 +101,8 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         TopBar(name, onBack) { if (server != null) IconButton(Icons.more, "More") { menu = true } }
-        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = EDGE + safe.calculateBottomPadding())) {
+        val aside = sides(most = 720.dp)
+        LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = aside, end = aside, bottom = EDGE + safe.calculateBottomPadding())) {
             val (why, since) = state.why to state.since
             if (why != null && since != null) item(key = "old") {
                 val signIn = why.needsSignIn
@@ -102,10 +112,9 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
                     Text(if (signIn) "Sign in" else "Try again", Type.chip)
                 }
             }
-            items(state.items, key = { it.key.series }) { card ->
-                val origin = origins.firstOrNull { it.source == id && it.series == card.key.series }
-                val mine = origin?.let { shelf.firstOrNull { row -> row.series.id == it.seriesId } }
-                if (mine != null) OwnRow(graph, mine, origin.finished) { onSeries(mine.series.id) } else OfferRow(graph, card) { graph.finder.choose(card, listOf(card)) }
+            if (mine != null) items(state.items, key = { it.key.series }) { card ->
+                val own = mine[card.key.series]
+                if (own != null) OwnRow(graph, own.first, own.second) { onSeries(own.first.series.id) } else OfferRow(graph, card) { graph.finder.choose(card, listOf(card)) }
             }
             if (why != null && since == null) item(key = "why") {
                 val isFirst = state.items.isEmpty()
@@ -117,7 +126,7 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
                     Button(if (why.needsSignIn) "Sign in" else "Try again", wide, kind = if (isFirst) ButtonKind.MAIN else ButtonKind.QUIET) { if (why.needsSignIn) onServer(id) else browse.more() }
                     if (isFirst && server != null && !why.needsSignIn) Button("Change the address", Modifier.padding(top = 8.dp).then(wide), kind = ButtonKind.QUIET) { onServer(id) }
                 }
-            } else if (state.loading && since == null) item(key = "asking") { Asking(name) }
+            } else if (state.loading && since == null) item(key = "asking") { Asking(name, isFirst = state.items.isEmpty(), onAgain = browse::again, onAddress = if (server == null) null else ({ onServer(id) })) }
             else if (state.items.isEmpty() && state.isWhole) item(key = "none") { Text("There is nothing on it yet", color = light.soft, modifier = Modifier.padding(16.dp)) }
         }
     }
@@ -146,16 +155,27 @@ private val Exception.needsSignIn get() = (this as? SourceException)?.problem ==
 
 private fun Exception.about(name: String) = if (needsSignIn) "$name wants you to sign in." else if (this is SourceException) "$name can’t show it." else "$name didn’t answer."
 
-/** Only when it takes long enough to wonder about it. */
+/** Only when it takes long enough to wonder about it. In the end somebody can do something about it as well. */
 @Composable
-private fun Asking(name: String) {
-    val since = remember { SystemClock.elapsedRealtime() }
-    val words = when (waitWords(since)) {
+private fun Asking(name: String, isFirst: Boolean, onAgain: () -> Unit, onAddress: (() -> Unit)?) {
+    var since by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val wait = waitWords(since)
+    val words = when (wait) {
         Wait.QUIET -> ""
         Wait.ASKING -> "Asking $name"
-        Wait.SLOW, Wait.LONG -> "$name is slow to answer."
+        Wait.SLOW, Wait.LONG -> if (isFirst) "$name is slow to answer. A server that sleeps can take half a minute." else "$name is slow to answer."
     }
-    Text(words, Type.small, light.soft, Modifier.padding(16.dp).heightIn(min = 20.dp))
+    Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        Text(words, Type.small, light.soft, Modifier.widthIn(max = 400.dp).heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
+        if (wait == Wait.LONG) {
+            val wide = Modifier.widthIn(max = 400.dp).fillMaxWidth()
+            Button("Try again", Modifier.padding(top = 12.dp).then(wide), kind = ButtonKind.QUIET) {
+                since = SystemClock.elapsedRealtime()
+                onAgain()
+            }
+            if (isFirst && onAddress != null) Button("Change the address", wide, kind = ButtonKind.QUIET, onClick = onAddress)
+        }
+    }
 }
 
 @Composable

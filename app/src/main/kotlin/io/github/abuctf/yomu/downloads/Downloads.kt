@@ -3,6 +3,7 @@ package io.github.abuctf.yomu.downloads
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import androidx.room.withTransaction
+import io.github.abuctf.yomu.Ask
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
@@ -14,19 +15,24 @@ import io.github.abuctf.yomu.data.Note
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Parting
 import io.github.abuctf.yomu.data.Prefs
+import io.github.abuctf.yomu.data.ReadHere
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.Waiting
 import io.github.abuctf.yomu.data.canDecode
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.place
 import io.github.abuctf.yomu.data.unread
 import io.github.abuctf.yomu.data.with
+import io.github.abuctf.yomu.key
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -68,6 +75,8 @@ import yomu.engine.Rest
 import yomu.engine.Rules
 import yomu.engine.State as Stage
 import yomu.engine.Status
+import yomu.engine.Why
+import yomu.engine.id
 import yomu.source.ArchiveRef
 import yomu.source.ChapterKey
 import yomu.source.ChapterList
@@ -104,7 +113,9 @@ class Begun(
 )
 
 /** The parts of a phone that a test brings its own ones for. */
-class Hardware(val net: StateFlow<Net>, val clock: Clock, val disk: Disk, val folder: File, val boot: Int, val fetcher: Fetcher, val rules: Rules = Rules())
+class Hardware(
+    val net: StateFlow<Net>, val clock: Clock, val disk: Disk, val folder: File, val boot: Int, val fetcher: Fetcher, val rules: Rules = Rules(), val reach: StateFlow<Reach> = MutableStateFlow(Reach.PROVEN),
+)
 
 /** Passes everything on, and says when something has [come]. The downloader itself only counts whole pages. */
 private class Listening(private val real: Fetcher, private val come: () -> Unit) : Fetcher {
@@ -255,9 +266,16 @@ class Downloads(
         }
         scope.launch { mobileOnce.collect { if (it) tappedAt.value = clock.running() } }
         scope.launch { promised.collect { promisedNow = it } }
+        scope.launch { hardware.reach.collect { isProven.value = false } }
+        scope.launch { seeProof() }
         scope.launch(Dispatchers.Default) { keepCalm() }
         scope.launch { hardware.net.map { it.online }.distinctUntilChanged().collect { for (origin in dao.origins()) quietly { savePictures(origin) } } }
         scope.launch { parting.collectLatest { note(it) } }
+        // The line stands still for want of room, and somebody has said what may go then. While something can still be taken back, [makeRoom] does nothing.
+        scope.launch {
+            combine(status.map { all -> all.values.any { it.why == Why.DISK_FULL } }, prefs.map { it.makesRoom }, parting.map { it.isEmpty() }) { full, on, quiet -> full && on && quiet }
+                .distinctUntilChanged().collect { if (it) quietly { makeRoom(comesAgain()) } }
+        }
         scope.launch { keepSpeed() }
     }
 
@@ -291,7 +309,13 @@ class Downloads(
             arrived = nowWhole.keys - whole
             left = (before - nowHere.keys).map { it.place }
         }
+        // Android takes the library to a new phone, and leaves the pages behind. Then nothing comes by itself, because all of it at once can be a lot.
+        val hasMoved = before == null && left.isNotEmpty() && nowHere.isEmpty() && left.all { place -> downloadAt(place)?.let { all[it] }?.state == Stage.MISSING }
         if (arrived.isNotEmpty() || left.isNotEmpty()) db.withTransaction {
+            if (hasMoved) {
+                dao.wait(dao.origins().mapTo(LinkedHashSet()) { it.seriesId }, Waiting.MOVED)
+                dao.erase(Ask.MOVED.key)
+            }
             for (key in arrived) dao.arrived(key.place, nowWhole.getValue(key).bytes)
             left.chunked(500).forEach { dao.left(it) }
         }
@@ -299,7 +323,7 @@ class Downloads(
         here = nowHere.keys
         whole = nowWhole.keys
         // The first time also for those that had arrived when the app ended, and that nobody has looked at since.
-        if (arrived.isNotEmpty() || before == null) library.check()
+        if (arrived.isNotEmpty() || before == null) library.check(tidy = before == null)
     }
 
     /** What the library doesn't know any more: a file took the place of the chapter, or its source doesn't have it. */
@@ -336,6 +360,33 @@ class Downloads(
 
     /** As the phone has it, whatever the settings allow. */
     val connection: StateFlow<Net> get() = hardware.net
+
+    /** A page from the internet has come over the network that there is now. */
+    private val isProven = MutableStateFlow(false)
+
+    /**
+     * How far the phone gets, for the words about it. Android needs a moment to find out about a new network, so until then it is only
+     * one that nothing has come through yet. And on a slow line it can be wrong, but not about one that has brought a page.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val reach: StateFlow<Reach> = combine(hardware.reach, hardware.net, isProven) { reach, net, proven -> if (!net.online && reach != Reach.SIGN_IN) Reach.NONE else if (proven && reach == Reach.SILENT) Reach.PROVEN else reach }.transformLatest {
+        if (it == Reach.SILENT) {
+            emit(Reach.NONE)
+            delay(FINDS_OUT)
+        }
+        emit(it)
+    }.stateIn(scope, SharingStarted.Eagerly, Reach.NONE)
+
+    private suspend fun seeProof() {
+        var before = emptyMap<ChapterKey, Status>()
+        status.collect { all ->
+            if (hardware.reach.value == Reach.SILENT && all.any { (key, now) -> now.done > (before[key]?.done ?: now.done) && sources[key.source]?.let { !it.limits.local && !it.isInside(key) } == true }) isProven.value = true
+            before = all
+        }
+    }
+
+    /** Bytes that somebody has to free so that [bytes] more fit, rounded up to 10 MB. One that comes as a file of [largest] bytes is here twice while it is unpacked. */
+    fun missing(bytes: Long, largest: Long, free: Long): Long = ((bytes + hardware.rules.spareDisk + largest - free).coerceAtLeast(0) + 9_999_999) / 10_000_000 * 10_000_000
 
     /** Bytes that are left on the phone. Not on the main thread. */
     fun free(): Long = hardware.disk.free()
@@ -442,6 +493,8 @@ class Downloads(
                 db.withTransaction {
                     dao.choose(id, choice.keep, choice.newToo)
                     dao.wish(id, choice.count)
+                    // Also when [get] had nothing to do, because all that was picked is here already.
+                    dao.waitNoMore(id)
                     if (choice.keep == Keep.NEXT) dao.ahead(id, ahead.coerceAtLeast(1))
                     // Or the ones that were removed once would never come by themselves again.
                     if (comesByItself) dropped.chunked(500).forEach { dao.drop(it, false) }
@@ -549,7 +602,8 @@ class Downloads(
     /** For everything that is in the library from before, and for what didn't come the last time. A cover that was made of somebody's own file stays. */
     private suspend fun savePictures(origin: Origin) {
         saveScene(origin)
-        val of = rows.series(origin.seriesId)?.coverOf ?: return
+        // One that came from a backup file has none yet.
+        val of = rows.series(origin.seriesId)?.coverOf ?: return saveCover(origin.seriesId, null)
         if (of != 0L && rows.chapters(origin.seriesId).any { it.id == of && it.kind == Kind.DOWNLOAD }) saveCover(origin.seriesId, null)
     }
 
@@ -578,6 +632,9 @@ class Downloads(
         ready()
         val series = rows.series(seriesId) ?: return
         val ids = chapters.map { it.id }
+        makeRoom(ids.toSet())
+        // Somebody has asked for this comic, and it goes on as they had chosen.
+        written { withContext(Dispatchers.IO) { dao.waitNoMore(seriesId) } }
         changing.withLock {
             stay(ids)
             written { ids.chunked(500).forEach { dao.drop(it, false) } }
@@ -689,6 +746,8 @@ class Downloads(
                 dao.choose(seriesId, keep, newToo)
                 if (ahead != null) dao.ahead(seriesId, ahead)
                 dao.hasChosen(seriesId, numberOf(if (keep == Keep.NEXT) before.copy(keep = keep, ahead = ahead ?: before.ahead) else before))
+                // Here and not only in [get], which has nothing to do for a comic that is read to its end.
+                dao.waitNoMore(seriesId)
             }
         }
         val after = dao.origin(seriesId) ?: before
@@ -725,6 +784,7 @@ class Downloads(
             db.withTransaction {
                 dao.choose(seriesId, origin.keep, yes)
                 dao.hasChosen(seriesId, numberOf(origin))
+                if (yes) dao.waitNoMore(seriesId)
             }
         }
     }
@@ -766,6 +826,8 @@ class Downloads(
         changing.withLock {
             stay(listOf(chapter.id))
             written { dao.drop(listOf(chapter.id), false) }
+            // Who reads a chapter of it has asked for this comic, as in [get].
+            if (chapter.state == State.AWAY) written { withContext(Dispatchers.IO) { dao.waitNoMore(chapter.seriesId) } }
             backInLine(listOf(chapter))
             engine.open(label, onMobile = false)
             show()
@@ -780,6 +842,21 @@ class Downloads(
         val key = chapter.download ?: return
         synchronized(holders) { holders[key]?.let { if (it.remove(loaded) && it.isEmpty()) holders -= key } }
         if (isFree(key)) scope.launch { quietly { if (isFree(key)) engine.close(key) } }
+    }
+
+    /** The readers that are open, and the chapters that each of them needs at this moment. */
+    private val readers = ConcurrentHashMap<Any, () -> Collection<Long>>()
+
+    /**
+     * From now on [makeRoom] leaves alone what this [reader] [needs], and all that comes after it in the same comic, until [keepNoMoreFor] is called.
+     * It asks every time, because a reader needs a chapter before it is open. Somebody's own files count as well: what comes after one can be a download.
+     */
+    fun keepFor(reader: Any, needs: () -> Collection<Long>) {
+        readers[reader] = needs
+    }
+
+    fun keepNoMoreFor(reader: Any) {
+        readers.remove(reader)
     }
 
     // New chapters
@@ -841,7 +918,7 @@ class Downloads(
         // One that was gone from the list for a while and is back isn't new to someone who has read it.
         val new = if (places.isEmpty()) emptyList() else rows.chapterRows(origin.seriesId).first().filter { it.chapter.place in places && !it.isRead }.map { it.chapter }
         val latest = dao.origin(origin.seriesId) ?: return 0
-        if (latest.newToo) when (latest.keep) {
+        if (latest.newToo && latest.seriesId !in dao.waiting()) when (latest.keep) {
             Keep.ALL, Keep.PICKED -> get(origin.seriesId, new)
             Keep.NEXT -> topUp(origin.seriesId)
         }
@@ -876,6 +953,76 @@ class Downloads(
         }
         go(downloads)
     }
+
+    // Comics that are back without their chapters
+
+    /** The next chapters of all that [Library.waiting] is about. Those whose server isn't connected stand in the line until it is, and the downloads say so. */
+    suspend fun getNext() {
+        ready()
+        for (id in dao.waiting()) {
+            // Somebody has taken it out of the library since.
+            if (rows.series(id)?.hidden != false) continue
+            val origin = dao.origin(id) ?: continue
+            get(id, next(id, if (origin.keep == Keep.NEXT) origin.ahead else prefs.value.stayAhead).filter { it.state == State.AWAY })
+            // Of a comic that is read to its end nothing comes now, but its new chapters do from here on.
+            written { withContext(Dispatchers.IO) { dao.waitNoMore(id) } }
+        }
+        library.tell(null)
+    }
+
+    /** What there is to see of a comic without a single chapter of it. */
+    suspend fun dress(ids: Set<Long>) {
+        ready()
+        for (id in ids) quietly {
+            val origin = dao.origin(id) ?: return@quietly
+            if (!origin.mayCrop && rows.series(id)?.scene != -1) library.keepWhole(id)
+            library.firstLight(id, library.listedCover(origin))
+            savePictures(origin)
+        }
+    }
+
+    // Making room by itself
+
+    /** What it has removed the last time, for the one who wonders where a chapter is. */
+    val madeRoom: Flow<MadeRoom?> = dao.noteFlow(MADE_ROOM).distinctUntilChanged().map(MadeRoom::of)
+
+    /**
+     * On a phone that is nearly full, chapters go that were read long ago. Only if somebody has switched that on, and [toMakeRoom] says which.
+     * Called when a chapter was finished, when the line has stopped because the phone is full, and before others are asked for. Those are [wanted], and stay. So does what somebody is reading, with all that follows it, see [keepFor].
+     */
+    suspend fun makeRoom(wanted: Set<Long> = emptySet()): Unit = withContext(Dispatchers.IO) {
+        if (!prefs.value.makesRoom) return@withContext
+        ready()
+        quietly {
+            changing.withLock {
+                val free = free()
+                // As long as somebody can take something back, nobody knows how much room there will be.
+                if (free >= NEARLY_FULL || parting.value.isNotEmpty()) return@withLock
+                val unsure = library.ranAlone()
+                val read = dao.readHere()
+                val open = synchronized(holders) { holders.keys.toSet() }
+                // Whoever reads a comic once more goes on to the next chapter, and that one was read long ago as well.
+                val from = dao.chapters(readers.values.flatMap { it() }.distinct()).groupBy { it.seriesId }.mapValues { (_, some) -> some.minOf { it.position } }
+                fun isAhead(row: ReadHere) = from[row.seriesId].let { it != null && row.position >= it }
+                val time = now()
+                // One that somebody has downloaded again was read long ago as well. This file is written when a chapter is whole.
+                fun hasJustCome(row: ReadHere) = downloadAt(row.place)?.let { time - File(hardware.folder, "library/${it.id}/manifest.json").lastModified() in 0 until RECENT } == true
+                // The bytes are counted, because a phone says a little later what is free.
+                val going = read.filter { it.id !in wanted && it.id !in unsure && downloadAt(it.place) !in open && !isAhead(it) && sources[it.source] != null && !hasJustCome(it) }.toMakeRoom(ROOM_AGAIN - free, time)
+                if (going.isEmpty()) return@withLock
+                removeNow(going.map { it.id }.chunked(500).flatMap { dao.chapters(it) })
+                val made = MadeRoom(now(), going.size, going.sumOf { it.bytes })
+                dao.write(listOf(Note(MADE_ROOM, (MadeRoom.of(dao.note(MADE_ROOM))?.and(made) ?: made).toString())))
+            }
+        }
+    }
+
+    /** All chapters of the comics that somebody gets once more after reading them. What has arrived of those was read long ago as well, and would be the first to go. */
+    private suspend fun comesAgain(): Set<Long> = status.value.filterValues { it.state == Stage.WANTED }.keys.map { it.source to it.series }.distinct().flatMap { (source, series) ->
+        val id = dao.origin(source, series)?.seriesId ?: return@flatMap emptyList()
+        val all = rows.chapterRows(id).first()
+        if (all.any { it.isRead && isComing(it.chapter) }) all.map { it.chapter.id } else emptyList()
+    }.toSet()
 
     private val _leaving = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -1073,9 +1220,13 @@ class Downloads(
         /** Longer than any bar with "Undo" stays, see [io.github.abuctf.yomu.Notice]. */
         const val UNDO_MS = 150_000L
         private const val SPEED = "speed"
+        private const val MADE_ROOM = "made room"
 
         /** The phone was asleep, and not only slow. */
         private const val SLEEP = 15_000L
+
+        /** After so long Android has looked at a new network. */
+        private const val FINDS_OUT = 10_000L
     }
 }
 

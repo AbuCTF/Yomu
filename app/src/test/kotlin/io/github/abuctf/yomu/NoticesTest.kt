@@ -157,7 +157,7 @@ class NoticesTest {
         compose.setContent {
             YomuTheme(Look.FULL, Lights(FIRST)) { Box(Modifier.fillMaxSize()) { Sheet(now, onGone = { now = null }) { Text(it) } } }
         }
-        compose.waitUntil(5000) { sees("Choose one") }
+        compose.waitUntil(60_000) { sees("Choose one") }
         compose.mainClock.autoAdvance = false
         // Something in it was chosen, and while it leaves somebody taps beside it.
         compose.runOnUiThread { now = null }

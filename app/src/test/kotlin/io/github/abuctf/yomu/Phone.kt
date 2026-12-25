@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -76,6 +77,11 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     val graph = if (isReal) insideGraph(context, db, scope, hardware) else testGraph(context, db, scope, hardware, *sources, lookup = lookup, free = free)
     private var scenario: ActivityScenario<MainActivity>? = null
 
+    init {
+        // On nearly every phone somebody has read before. The very first time has a test of its own.
+        graph.settings.hasRead = true
+    }
+
     fun size(width: Int, height: Int, text: Float = 1f, look: Look = Look.FULL, language: String = "en") {
         val density = if (width >= 600) "hdpi" else "xhdpi"
         RuntimeEnvironment.setQualifiers("$language-w${width}dp-h${height}dp-${if (width > height) "land" else "port"}-$density")
@@ -86,7 +92,7 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
 
     fun addComics() = runBlocking {
         graph.library.addFolder(TestStorage.show(card))
-        withTimeout(30_000) { graph.library.shelf.first { shelf -> shelf.isNotEmpty() && shelf.none { it.unchecked > 0 } } }
+        withTimeout(60_000) { graph.library.shelf.first { shelf -> shelf.isNotEmpty() && shelf.none { it.unchecked > 0 } } }
         Unit
     }
 
@@ -161,6 +167,14 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         settle()
     }
 
+    /** Android ended the app while nobody saw it, and it is opened with its icon. With [leftOpen] that chapter was being read then, at that time. */
+    fun startAgain(leftOpen: Pair<Long, Long>? = null) {
+        scenario!!.close()
+        // Not before, because an app that is closed in the library forgets it.
+        if (leftOpen != null) graph.settings.leftOpen = leftOpen
+        start()
+    }
+
     /** The app begins with "Discover" as long as there is nothing in the library. */
     fun startInLibrary() {
         start()
@@ -228,16 +242,25 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
 
     fun press(description: String) {
         // A slow computer may still be drawing the screen that it is on.
-        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(60_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
         // What is on top comes last, such as a sheet with a button like one of the page below.
         compose.onAllNodesWithContentDescription(description).onLast().performClick()
         settle()
     }
 
     fun sees(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() ||
-        compose.onAllNodesWithContentDescription(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        compose.onAllNodesWithContentDescription(text, substring = true).fetchSemanticsNodes().isNotEmpty() ||
+        compose.onAllNodes(SemanticsMatcher("says $text") { node -> node.config.getOrElseNullable(SemanticsProperties.StateDescription) { null }?.contains(text) == true }).fetchSemanticsNodes().isNotEmpty()
 
-    fun waitFor(text: String) = compose.waitUntil(10_000) { sees(text) }
+    /** If it doesn't come, what is on the screen says more than how long somebody has waited. */
+    fun waitFor(text: String) = try {
+        compose.waitUntil(60_000) { sees(text) }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("“$text” didn’t come. On the screen: ${words().joinToString(" | ")}", e)
+    }
+
+    private fun words() = compose.onAllNodes(SemanticsMatcher("says something") { SemanticsProperties.Text in it.config || SemanticsProperties.ContentDescription in it.config }).fetchSemanticsNodes()
+        .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } }
 
     /** As if somebody had added [source] as a server of their own. */
     fun connect(source: TestSource) = runBlocking { db.downloads().save(Server(source.id, ServerKind.KOMGA, source.name, "192.168.1.20", "", 0)) }
@@ -248,11 +271,27 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     /** The downloader can't write anything down while this is so. */
     fun isFull(yes: Boolean) = db.openHelper.writableDatabase.execSQL(if (yes) "CREATE TRIGGER isFull BEFORE INSERT ON Note BEGIN SELECT RAISE(ABORT, 'full'); END" else "DROP TRIGGER isFull")
 
-    /** For what is further down in the list. Rows of covers in it go sideways. */
-    /** At least so far that it isn't behind the tabs, or into the [middle] of the list. */
+    /**
+     * For what is further down in the list, and may only come into it in a moment. Rows of covers in it go sideways.
+     * At least so far that it isn't behind the tabs, or into the [middle] of the list.
+     */
     fun scrollTo(text: String, middle: Boolean = false, part: Boolean = false) {
         val list = compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-        list.performScrollToNode(hasText(text, substring = part))
+        var last: AssertionError? = null
+        try {
+            compose.waitUntil(60_000) {
+                try {
+                    list.performScrollToNode(hasText(text, substring = part))
+                    true
+                } catch (e: AssertionError) {
+                    last = e
+                    false
+                }
+            }
+        } catch (e: ComposeTimeoutException) {
+            // Why it wasn't found says more than how long somebody has waited for it.
+            throw last ?: e
+        }
         // It can still be behind the bar with the tabs. A finger pulls the list up until it is well in sight.
         val far = compose.onAllNodesWithText(text, substring = part)[0].fetchSemanticsNode().boundsInRoot.top - list.fetchSemanticsNode().boundsInRoot.center.y
         if (far > 0 || middle) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, far) }

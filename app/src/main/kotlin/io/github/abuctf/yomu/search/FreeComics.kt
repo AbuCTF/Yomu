@@ -80,10 +80,14 @@ import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.even
+import io.github.abuctf.yomu.look.grows
+import io.github.abuctf.yomu.look.growsAlong
+import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.whole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import yomu.source.Layout
@@ -127,7 +131,8 @@ internal fun colorsOf(graph: Graph, item: ShelfItem): ComicLight = shelfLight(gr
 @Composable
 internal fun SourcePictures.pictured(picture: Picture?, wide: Boolean = false, whole: Boolean = false): Pictured? {
     val sight = sight(picture?.page, wide)
-    return if (picture == null || sight.isMissing) null else Pictured(sight.picture, LookAt(picture.focusX, picture.focusY), whole)
+    val arriving = arriving(picture?.page, isHere = sight.picture != null)
+    return if (picture == null || sight.isMissing) null else Pictured(sight.picture, LookAt(picture.focusX, picture.focusY), whole, arriving)
 }
 
 /** For those who have it read aloud. [isReady] is null for a comic that isn't in the library. */
@@ -148,18 +153,18 @@ internal fun ComicCard(graph: Graph, item: ShelfItem, isReady: Boolean?, modifie
 internal fun ShelfCover(graph: Graph, item: ShelfItem, modifier: Modifier, touches: MutableInteractionSource = remember { MutableInteractionSource() }) = Lit(colorsOf(graph, item)) {
     val art = graph.shelfPictures.pictured(item.cover)
     val picture = art?.picture
-    Box(modifier.aspectRatio(2 / 3f)) {
+    Box(modifier.aspectRatio(2 / 3f).grows(item.title, if (item.mayCrop || picture == null) 12.dp else 0.dp, cover = true)) {
         if (picture == null) Box(Modifier.matchParentSize().clip(Shapes.cover).page().indication(touches, press(On.PICTURE, Shapes.cover)))
-        else if (item.mayCrop) Image(picture, null, Modifier.matchParentSize().clip(Shapes.cover).indication(touches, press(On.PICTURE, Shapes.cover)), alignment = art.focus, contentScale = ContentScale.Crop)
-        else (picture.width / picture.height.toFloat()).let { shape -> Image(picture, null, Modifier.align(Alignment.BottomStart).aspectRatio(shape, matchHeightConstraintsFirst = shape < 2 / 3f).indication(touches, press(On.WHOLE, RectangleShape))) }
+        else if (item.mayCrop) Image(picture, null, Modifier.matchParentSize().indication(touches, press(On.PICTURE, Shapes.cover)).growsAlong().then(art.arriving).clip(Shapes.cover).whole(picture, art.focus, ContentScale.Crop), alignment = art.focus, contentScale = ContentScale.Crop)
+        else (picture.width / picture.height.toFloat()).let { shape -> Image(picture, null, Modifier.align(Alignment.BottomStart).aspectRatio(shape, matchHeightConstraintsFirst = shape < 2 / 3f).indication(touches, press(On.WHOLE, RectangleShape)).growsAlong().then(art.arriving).whole(picture)) }
         // Its name is below it too.
         if (art == null) LoneName(item.title, Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp).clearAndSetSemantics {})
     }
 }
 
-/** A cover with its name below it. With [rows] there is always room for a name of two lines, so that nothing jumps when others come into sight. */
+/** A cover with its name below it, and a [line] about it. With [rows] there is always room for a name of two lines, so that nothing jumps when others come into sight. */
 @Composable
-internal fun NamedCover(graph: Graph, item: ShelfItem, isReady: Boolean?, modifier: Modifier, name: TextStyle = Type.name, rows: Boolean = false, onOpen: (SeriesKey) -> Unit) {
+internal fun NamedCover(graph: Graph, item: ShelfItem, isReady: Boolean?, modifier: Modifier, name: TextStyle = Type.name, rows: Boolean = false, line: String = if (isReady != null) "In your library" else item.amount(), onOpen: (SeriesKey) -> Unit) {
     val touches = remember { MutableInteractionSource() }
     Column(modifier.clickable(touches, null, role = Role.Button) { onOpen(item.key) }) {
         ShelfCover(graph, item, Modifier.fillMaxWidth(), touches)
@@ -169,12 +174,20 @@ internal fun NamedCover(graph: Graph, item: ShelfItem, isReady: Boolean?, modifi
                 Text("", Type.small)
             }
             Column {
-                Text(item.title, name, lines = 2)
-                Text(if (isReady != null) "In your library" else item.amount(), Type.small, light.soft, lines = if (rows) 1 else 2)
+                Text(item.title, name, lines = if (rows) 2 else 3)
+                Text(line, Type.small, light.soft, lines = if (rows) 1 else 2)
                 Spacer(Modifier.semantics { text = AnnotatedString(spoken(isReady)) })
             }
         }
     }
+}
+
+/** How much is left on both sides of a column in the middle that is at [most] so wide. Then the whole screen scrolls it, and not only the column. */
+@Composable
+internal fun sides(most: Dp, least: Dp = 0.dp): Dp {
+    val safe = safeArea()
+    val side = LocalLayoutDirection.current
+    return ((LocalWindowInfo.current.containerDpSize.width - safe.calculateStartPadding(side) - safe.calculateEndPadding(side) - most) / 2).coerceAtLeast(least)
 }
 
 /** From here on, a screen is as wide as a tablet. */
@@ -194,16 +207,19 @@ internal fun WallScreen(title: String, about: String, list: LazyListState, onBac
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        Row(Modifier.fillMaxWidth().padding(start = edge(), end = edge(), top = 8.dp, bottom = 8.dp), Arrangement.SpaceBetween) {
+        // A phone on its side has room for it there, and otherwise none for the first covers.
+        val isLying = isLying()
+        Row(Modifier.fillMaxWidth().padding(start = edge(), end = edge(), top = 8.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             RoundButton(Icons.back, "Back", onClick = onBack)
+            if (isLying) BigText(title, Modifier.weight(1f).padding(horizontal = 16.dp), listOf(40, 36, 30), line = 0.9f, lines = 1)
             RoundButton(Icons.search, "Search", onClick = onSearch)
         }
         LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = EDGE + 24.dp + safe.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(gap())) {
             item(key = "head") {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp - gap()), horizontalAlignment = Alignment.CenterHorizontally) {
-                    BigText(title, Modifier.padding(horizontal = 16.dp), listOf(60, 52) + HEADLINE.drop(1), line = 0.9f, lines = 1)
-                    Text(about, color = light.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 4.dp).widthIn(max = 300.dp), align = TextAlign.Center)
-                    Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = edge()).selectableGroup(), Arrangement.spacedBy(6.dp)) { chips() }
+                Column(Modifier.fillMaxWidth().padding(top = if (isLying) 0.dp else 4.dp, bottom = 16.dp - gap()), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (!isLying) BigText(title, Modifier.padding(horizontal = 16.dp), listOf(60, 52) + HEADLINE.drop(1), line = 0.9f, lines = 1)
+                    Text(about, color = light.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = if (isLying) 0.dp else 4.dp).widthIn(max = if (isWide()) 560.dp else 300.dp), align = TextAlign.Center)
+                    Row(Modifier.padding(top = if (isLying) 12.dp else 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = edge()).selectableGroup(), Arrangement.spacedBy(6.dp)) { chips() }
                 }
             }
             content()
@@ -229,7 +245,7 @@ fun ComicsScreen(graph: Graph, first: String?, onOpen: (SeriesKey) -> Unit, onSe
     // The mood that somebody came for may be beside the screen.
     val inSight = remember { BringIntoViewRequester() }
     LaunchedEffect(Unit) { if (first != null) inSight.bringIntoView() }
-    WallScreen("All ${items.size} comics", "Their makers let everybody download and share them.", list, onBack, onSearch, chips = {
+    WallScreen(chosen ?: "All ${items.size} comics", "Their makers let everybody download and share them.", list, onBack, onSearch, chips = {
         for (one in listOf(null) + moods + genres) Chip(one ?: "All", one == chosen, if (one == first) Modifier.bringIntoViewRequester(inSight) else Modifier) {
             chosen = one
             list.requestScrollToItem(0)
@@ -246,7 +262,7 @@ fun ComicsScreen(graph: Graph, first: String?, onOpen: (SeriesKey) -> Unit, onSe
 
 /** Said before somebody downloads it. */
 @Composable
-fun MatureNote(modifier: Modifier = Modifier, align: TextAlign = TextAlign.Unspecified) = Text("Not for children. It shows violence, war or other hard subjects.", if (align == TextAlign.Center) Type.small.even else Type.small, light.soft, modifier, align = align)
+fun MatureNote(modifier: Modifier = Modifier, align: TextAlign = TextAlign.Unspecified) = Text("Not for children.\nIt shows violence, war or other hard subjects.", if (align == TextAlign.Center) Type.small.even else Type.small, light.soft, modifier, align = align)
 
 /** The publisher's own app if it is on this phone, or else the page on top of Yomu, with its bar in the [color] of the title. The way back leads to where somebody was. */
 internal fun Context.openOfficial(page: String, color: Color) {

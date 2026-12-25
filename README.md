@@ -2,7 +2,7 @@ offline comic reader for android.
 
 webtoons, manga and any other comic. downloads chapters while there is a connection, opens and
 checks every page of them, and reads them where there is none.
-your own files, your own servers, and seventeen free comics from the start.
+your own files, your own servers, and twenty free comics from the start.
 no account, no ads, no tracking.
 
 ![demo](docs/demo.png)
@@ -51,8 +51,8 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 | **Lit by the comic** | Every screen takes its colors from the comic on it, and can be dimmed for the night |
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
 | **Search** | One search over all your sources, by any of a title's names |
-| **Storage** | Nothing is removed because it is old or read. Only you remove something, and there is Undo |
-| **Backup file** | Takes your places and settings to another phone |
+| **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
+| **Backup file** | Takes your places, settings and comics to another phone, and stays up to date by itself after the first save |
 
 ### Sources
 
@@ -60,7 +60,7 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 |--------|--------------|
 | **Your files** | CBZ, ZIP and folders of pictures. Not CBR or PDF. New chapters in a folder show up by themselves |
 | **Your server** | Komga, Kavita, or anything else that speaks OPDS |
-| **Free comics** | Seventeen series, about 5,600 pages. They download from their makers' own sites, without a sign-in |
+| **Free comics** | Twenty series, about 10,500 pages. They download from their makers' own sites, without a sign-in |
 | **Official links** | For more than a hundred well-known manhwa and manga, where they are officially published. Yomu can't download those |
 
 no sources for scan sites and no box to paste a link into, and there won't be.
@@ -77,7 +77,10 @@ no sources for scan sites and no box to paste a link into, and there won't be.
 | [3rd Voice](https://www.rice-boy.com/3rdvoice/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
 | [Rice Boy](https://www.rice-boy.com/rb/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
 | [Order of Tales](https://www.rice-boy.com/oot/) | Evan Dahm | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
+| [Wolf's Head](https://wolfs-head.vonallan.com/) | Von Allan | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) |
 | [Futuristic Tales of the Here and Now](https://craphound.com/futuristictales/) | Cory Doctorow, Paul Pope, Sam Kieth and Ben Templesmith | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |
+| [xkcd](https://xkcd.com/) | Randall Munroe | [CC BY-NC 2.5](https://creativecommons.org/licenses/by-nc/2.5/) |
+| [turnoff.us](https://turnoff.us/) | Daniel Stori | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | [Coded Resistance](https://www.eff.org/deeplinks/2023/02/coded-resistance-comic) | Alexis Hancock and Chelsea Saunders | [CC BY](https://creativecommons.org/licenses/by/4.0/) |
 | [Therefore Repent!](https://jimmunroe.net/) | Jim Munroe and Salgood Sam | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) |
 | [Theft! A History of Music](https://cspd.law.duke.edu/musiccomic) | James Boyle, Jennifer Jenkins and Keith Aoki | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) |

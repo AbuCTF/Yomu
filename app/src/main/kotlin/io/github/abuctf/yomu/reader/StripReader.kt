@@ -180,7 +180,7 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         onZoom = { stage.bars = false },
         onMoved = stage::readsOn,
         onPulledFar = { velocity -> goOnFrom(reader.open.lastOrNull(), velocity) },
-        onControls = stage::toggle,
+        voice = voiceOf(reader, stage),
     ) { part ->
         when (part) {
             is Part.OfPage -> PagePanel(around, stage, part.page, pictures)

@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
@@ -141,11 +142,24 @@ class Covers(context: Context) {
         for (file in files) if (file.name.substringBefore('.').toLongOrNull() !in ids) file.delete()
     }
 
-    fun inMemory(file: File, version: Any): ImageBitmap? = memory["$file $version"]
+    /** A small place can say how many pixels its [box] has. A picture that is there in its full size is as good. */
+    fun inMemory(file: File, version: Any, box: IntSize? = null): ImageBitmap? = box?.let { memory["$file $version $it"] } ?: memory["$file $version"]
 
-    suspend fun load(file: File, version: Any): ImageBitmap? = memory["$file $version"] ?: withContext(Dispatchers.IO) {
-        BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { memory.put("$file $version", it) }
+    /** With a [box] it is read only as large as it has to be to fill that, in width and height. A few rows with pictures in full size would push out all others. */
+    suspend fun load(file: File, version: Any, box: IntSize? = null): ImageBitmap? = inMemory(file, version, box) ?: withContext(Dispatchers.IO) {
+        val options = BitmapFactory.Options()
+        if (box != null) {
+            options.inJustDecodeBounds = true
+            BitmapFactory.decodeFile(file.path, options)
+            options.inJustDecodeBounds = false
+            options.inSampleSize = 1
+            while (options.outWidth / (options.inSampleSize * 2) >= box.width && options.outHeight / (options.inSampleSize * 2) >= box.height) options.inSampleSize *= 2
+        }
+        BitmapFactory.decodeFile(file.path, options)?.asImageBitmap()?.also { memory.put(if (box == null) "$file $version" else "$file $version $box", it) }
     }
+
+    /** Nobody sees them now, and other apps need the room. What is on the screen when somebody comes back is still there. */
+    fun letGo() = memory.evictAll()
 
     /** Half as wide and half as high, for where there are dozens of them. */
     suspend fun loadSmall(shot: Shot): ImageBitmap? = "small ${shot.chapter} ${shot.version}".let { name ->
@@ -188,7 +202,7 @@ private fun smallCopy(page: ByteArray): SmallCopy? = decoded(page) { region ->
 private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 
 /** What [how] makes of this page, or null if Android can't show it. */
-private fun decoded(page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Bitmap? = try {
+internal fun decoded(page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Bitmap? = try {
     @Suppress("DEPRECATION")
     val region = requireNotNull(if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(page, 0, page.size) else BitmapRegionDecoder.newInstance(page, 0, page.size, false))
     if (region.width.toLong() * region.height > MOST_PIXELS) null else how(region).also { region.recycle() }

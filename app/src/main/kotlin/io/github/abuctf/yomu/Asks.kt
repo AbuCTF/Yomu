@@ -28,17 +28,17 @@ enum class Ask {
     MOVED,
 }
 
+/** Under this it is written down that it was asked. */
+internal val Ask.key get() = "asked $name"
+
 /**
  * Lets one question through in a visit, and each of them once in all. A visit ends when Yomu was out of sight for half an hour.
  * Who has no turn asks again in the next visit, if it is still due then.
  */
 class Asks(
-    private val dao: DownloadDao, private val rows: LibraryDao, private val settings: Settings, isSeen: StateFlow<Boolean>, private val scope: CoroutineScope,
+    private val dao: DownloadDao, private val rows: LibraryDao, private val settings: Settings, isSeen: StateFlow<Boolean>, private val isReading: StateFlow<Boolean>, private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis, private val running: () -> Long = SystemClock::elapsedRealtime,
 ) {
-    /** Somebody has a chapter open. */
-    @Volatile var isReading = false
-
     private val turn = Mutex()
     private val due = HashSet<Ask>()
 
@@ -75,7 +75,7 @@ class Asks(
     private suspend fun isItsTurn(what: Ask): Boolean {
         if (hasAsked == null) hasAsked = dao.note(VISIT)?.toLongOrNull()?.let { now() - it in 0 until VISIT_ENDS } == true
         // The three steps belong to the download that somebody has just started.
-        return hasAsked == false && due.none { it < what } && (what == Ask.STEPS || !isReading && rows.hasRead())
+        return hasAsked == false && due.none { it < what } && (what == Ask.STEPS || !isReading.value && rows.hasRead())
     }
 
     private suspend fun asked(what: Ask) {
@@ -93,8 +93,6 @@ class Asks(
             // The phone is full. Then it is only known until Yomu is closed.
         }
     }
-
-    private val Ask.key get() = "asked $name"
 
     private companion object {
         const val VISIT = "asked"

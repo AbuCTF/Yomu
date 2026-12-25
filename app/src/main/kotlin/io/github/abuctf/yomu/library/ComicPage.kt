@@ -51,6 +51,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -82,8 +84,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -93,8 +98,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.label
-import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.nearestOf
+import io.github.abuctf.yomu.downloads.plainDigits
 import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
@@ -104,17 +109,20 @@ import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.band
 import io.github.abuctf.yomu.look.comesIn
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.hasTwoSides
+import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.textRoom
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -162,8 +170,13 @@ class PagePlace(val list: LazyGridState, unfolded: Boolean) {
         if (over > 0) list.animateScrollBy(over.toFloat())
     }
 
+    /** Nobody has moved it yet, so it can be there before its chapters are. */
+    internal val isAtTop get() = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+
     /** To the chapters, if they are out of sight. */
     suspend fun showChapters() {
+        // What stands at the top may just be changing, and then it is higher or lower than before.
+        repeat(2) { withFrameNanos {} }
         if (list.firstVisibleItemIndex < lead) list.animateScrollToItem(lead, -above)
     }
 
@@ -186,14 +199,15 @@ fun rememberPagePlace(key: Any): PagePlace {
 /**
  * The page of a comic, whether it is in the library or not: its head, the bar that stays, and its chapters.
  *
- * The first [read] of the [rows] are folded away, because they were read. While somebody chooses, [chooser] takes the place of
- * what stands at the top, with [below] at the lower edge of the screen. [foot] comes after the last chapter. [near] is the chapter to go on with.
+ * The first [read] of the [rows] are folded away, because they were read. While somebody chooses, [chooser] lies over
+ * what stands at the top, with [below] at the lower edge of the screen. [note] stands before the first chapter, and [foot] after the last one.
+ * [near] is the chapter to go on with. If something of it was read, it [isStarted], and that can be known before the rows are.
  */
 @Composable
 fun ComicPage(
     art: Art, about: About, rows: List<ChapterRow>, place: PagePlace, read: Int, newestFirst: Boolean, onSort: (() -> Unit)?, near: ChapterRow?, onBack: () -> Unit, onMore: (() -> Unit)?,
     chooser: (@Composable () -> Unit)? = null, below: (@Composable (bottom: Dp) -> Unit)? = null, foot: (@Composable () -> Unit)? = null, empty: (@Composable () -> Unit)? = null,
-    buttons: @Composable () -> Unit, card: @Composable (ChapterRow, Modifier) -> Unit,
+    note: (@Composable () -> Unit)? = null, isStarted: Boolean = read > 0 || rows.any { it.isRead || it.isStarted }, buttons: @Composable () -> Unit, card: @Composable (ChapterRow, Modifier) -> Unit,
 ) {
     val safe = safeArea()
     val side = LocalLayoutDirection.current
@@ -210,8 +224,8 @@ fun ComicPage(
     val folded = if (canFold && !place.isUnfolded) read else 0
     val shown = remember(rows, newestFirst, folded) { if (newestFirst) rows.asReversed() else rows.drop(folded) }
     val hasBar = read > 0 && rows.isNotEmpty() || rows.size > MANY
-    // One further than the head and the bar.
-    val lead = if (twoSides) 0 else if (hasBar) 2 else 1
+    // One further than the head, the bar and the note.
+    val lead = (if (twoSides) 0 else if (hasBar) 2 else 1) + if (note != null) 1 else 0
     place.lead = lead
     val was = rememberSaveable { intArrayOf(lead) }
     // The list itself would stay with the chapter that was the first one in sight. Who turns a tablet at the top wants to be at the top.
@@ -223,8 +237,12 @@ fun ComicPage(
     place.shown = shown
     val band = top + BAND
     val asked = rememberSaveable(saver = GoTo.Saver) { GoTo() }
-    val pinned = with(density) { if (twoSides) 0 else (if (chooser != null) top + BAR_HEIGHT else if (hasBar) band + BAR_HEIGHT else band).roundToPx() }
+    // Its words can need a second line.
+    var chooserHigh by remember { mutableIntStateOf(0) }
+    val pinned = with(density) { if (twoSides) 0 else if (chooser != null) maxOf(chooserHigh, (top + BAR_HEIGHT).roundToPx()) else (if (hasBar) band + BAR_HEIGHT else band).roundToPx() }
     place.above = pinned + with(density) { (if (asked.said != null && !twoSides) 32.dp else 14.dp).roundToPx() }
+    // Only one of the two asks for something.
+    LaunchedEffect(chooser != null) { if (chooser != null) asked.close() }
     // Whoever goes on by hand is where they want to be.
     LaunchedEffect(list, asked) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) asked.close() } }
     LaunchedEffect(asked.typed, asked.isOpen) {
@@ -233,7 +251,7 @@ fun ComicPage(
         val numbers = rows.map { it.chapter.number }
         val at = nearestOf(numbers, asked.typed, near?.let(rows::indexOf)?.coerceAtLeast(0) ?: 0) ?: return@LaunchedEffect
         val isIt = numbers.all { it == null } || numbers[at] == numberLabel(asked.typed.replace(',', '.').trim('.'))
-        asked.said = if (isIt) null else "There’s no chapter ${asked.typed}. This is ${numbers[at]}."
+        asked.said = if (isIt) null else "There’s no chapter ${asked.typed}. ${if (at == numbers.indexOfLast { it != null }) "The last one is" else "This is"} ${numbers[at]}."
         withFrameNanos {}
         place.goTo(rows[at])
         place.mark(rows[at])
@@ -259,19 +277,18 @@ fun ComicPage(
     }
     val bar = @Composable {
         if (asked.isOpen) GoToField(asked) else Bar(
-            barWords, if (canFold) place.isUnfolded else null, newestFirst, onFold = { place.fold(!twoSides && isPast()) }, sort,
+            barWords, if (canFold) place.isUnfolded else null, if (canFold) "Chapters. $read ${barWords.substringAfterLast(' ')} ones are ${if (place.isUnfolded) "shown" else "hidden"}" else null, newestFirst, onFold = { place.fold(!twoSides && isPast()) }, sort,
             onGoTo = {
                 asked.open()
                 scope.launch { place.showChapters() }
                 Unit
-            }.takeIf { rows.size > MANY },
+            }.takeIf { rows.size > MANY && chooser == null },
         )
     }
-    val isStarted = read > 0 || rows.any { it.isStarted }
     // Where the large name begins and ends in the head.
     var name by remember { mutableStateOf(IntRange.EMPTY) }
     val signs = @Composable { onPicture: Boolean, part: () -> Float ->
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = top + 8.dp), Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().readFirst(-2f).padding(start = 16.dp, end = 16.dp, top = top + 8.dp), Arrangement.SpaceBetween) {
             RoundButton(Icons.back, "Back", onPicture = onPicture, onPage = part, onClick = onBack)
             if (onMore != null) RoundButton(Icons.more, "More", onPicture = onPicture, onPage = part, onClick = onMore)
         }
@@ -287,14 +304,15 @@ fun ComicPage(
             if (!twoSides) item(key = "head", span = { GridItemSpan(maxLineSpan) }, contentType = "head") { head(null) }
             // Only the room for it. The bar itself stands above the list, so that it can stay.
             if (!twoSides && hasBar) item(key = "bar", span = { GridItemSpan(maxLineSpan) }, contentType = "bar") { Spacer(Modifier.closer(BAR_ABOVE, 8.dp).height(BAR_HEIGHT)) }
+            if (note != null) item(key = "note", span = { GridItemSpan(maxLineSpan) }, contentType = "note") { Box(if (twoSides) Modifier else Modifier.padding(horizontal = 16.dp)) { note() } }
             items(shown, key = { "$newestFirst ${it.chapter.key}" }, contentType = { "chapter" }) { row ->
                 val glides = !list.isScrollInProgress && !order.isRunning
                 card(
                     row,
                     Modifier.animateItem(if (glides) tween(150) else null, if (glides) spring(0.9f, 700f, IntOffset.VisibilityThreshold) else null, if (glides) tween(90) else null)
                         .graphicsLayer { alpha = order.value }
-                        .then(if (place.marked == row.chapter.key) Modifier.whiteEdge(shape) { place.mark.value } else Modifier)
-                        .then(if (twoSides) Modifier else Modifier.padding(horizontal = 16.dp)),
+                        .then(if (twoSides) Modifier else Modifier.padding(horizontal = 16.dp))
+                        .then(if (place.marked == row.chapter.key) Modifier.whiteEdge(shape) { place.mark.value } else Modifier),
                 )
             }
             if (empty != null) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { empty() }
@@ -302,37 +320,42 @@ fun ComicPage(
         }
     }
     val handle = remember(place) { Handle() }
-    if (twoSides) Row(Modifier.fillMaxSize().page().padding(start = start, end = end)) {
+    val room = Modifier.fillMaxSize().page().semantics { paneTitle = about.title }.padding(start = start, end = end)
+    if (twoSides) Row(room) {
         val high = LocalWindowInfo.current.containerDpSize.height
         Box(Modifier.width(if (isWide) 480.dp else 360.dp).fillMaxHeight()) {
             Box(Modifier.verticalScroll(rememberScrollState()).padding(bottom = bottom + 16.dp)) { head(high - bottom) }
             signs(true) { 0f }
         }
-        Column(Modifier.weight(1f).padding(start = 8.dp, end = 24.dp)) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Column(Modifier.padding(top = top + 8.dp, bottom = 8.dp).heightIn(min = BAR_HEIGHT), Arrangement.Center) { if (chooser != null) chooser() else bar() }
             Box(Modifier.weight(1f).takesHandle(handle, place, side == LayoutDirection.Rtl)) {
-                chapters(Modifier.fillMaxSize().edges(list, top = true), PaddingValues(bottom = if (below == null) listEnd() else EDGE))
+                chapters(Modifier.fillMaxSize().edges(list, top = true), PaddingValues(start = 16.dp, end = 16.dp, bottom = if (below == null) listEnd() else EDGE))
                 HandleSign(handle, place, shown, 0.dp, 16.dp + bottom)
             }
             below?.invoke(bottom)
         }
-    } else Column(Modifier.fillMaxSize().page().padding(start = start, end = end)) {
-        Box(Modifier.weight(1f).takesHandle(handle, place, side == LayoutDirection.Rtl), Alignment.TopCenter) {
+    } else Column(room) {
+        Box(Modifier.weight(1f).semantics { isTraversalGroup = true }.takesHandle(handle, place, side == LayoutDirection.Rtl), Alignment.TopCenter) {
             chapters(Modifier.fillMaxSize().widthIn(max = 840.dp).edges(bottom = { if (below != null && list.canScrollForward) 1f else 0f }), PaddingValues(bottom = if (below == null) listEnd() else EDGE))
             HandleSign(handle, place, shown, band + BAR_HEIGHT, 16.dp + bottom)
-            if (chooser != null) Box(Modifier.fillMaxWidth().band().padding(top = top).heightIn(min = BAR_HEIGHT), Alignment.CenterStart) { chooser() }
-            else {
+            if (chooser != null) {
+                // The bar goes on standing where it is in the list, so nothing moves and nothing is missing when the choosing begins.
+                if (hasBar) Box(Modifier.widthIn(max = 840.dp).fillMaxWidth().readFirst(-1f).offset { IntOffset(0, barAt()?.let { it - BAR_ABOVE.roundToPx() } ?: FAR) }) { bar() }
+                Box(Modifier.fillMaxWidth().readFirst(-2f).band().onSizeChanged { chooserHigh = it.height }.padding(top = top).heightIn(min = BAR_HEIGHT), Alignment.CenterStart) { chooser() }
+            } else {
                 val scrolled = { if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat() }
                 val comes = { with(density) { if (list.firstVisibleItemIndex > 0) 1f else comesIn(band.toPx(), name.first - scrolled(), scrolled()) } }
                 // With the bar in its place the page melts below that one instead.
                 Box(Modifier.fillMaxWidth().height(band).band(comes))
                 if (hasBar) Column(
-                    Modifier.widthIn(max = 840.dp).fillMaxWidth()
+                    Modifier.widthIn(max = 840.dp).fillMaxWidth().readFirst(-1f)
                         .offset { IntOffset(0, barAt()?.let { maxOf(it - BAR_ABOVE.roundToPx(), band.roundToPx()) } ?: (FAR)) }
                         .band { if (isPast()) 1f else 0f },
                 ) { bar() }
                 signs(true, comes)
-                SmallName(about.title, top, { name.last > 0 && scrolled() >= name.last - with(density) { band.toPx() } }) { scope.launch { list.animateScrollToItem(0) } }
+                // On a phone on its side the large name stands between the two buttons itself.
+                SmallName(about.title, top, { name.last > 0 && scrolled() >= maxOf(name.last - with(density) { band.toPx() }, name.last * 0.7f) }) { scope.launch { list.animateScrollToItem(0) } }
             }
         }
         below?.invoke(bottom)
@@ -348,6 +371,12 @@ private val BAR_ABOVE = 4.dp
 /** Below every screen, for what isn't in sight yet. */
 private const val FAR = 100_000
 
+/** Read aloud before the list that it lies over, and not after the last one of hundreds of chapters. The lowest [place] comes first. */
+private fun Modifier.readFirst(place: Float) = semantics {
+    isTraversalGroup = true
+    traversalIndex = place
+}
+
 /** Goes a little into the space [above] and [below] it. */
 private fun Modifier.closer(above: Dp, below: Dp) = layout { inner, limits ->
     val placed = inner.measure(limits)
@@ -357,9 +386,7 @@ private fun Modifier.closer(above: Dp, below: Dp) = layout { inner, limits ->
 private fun Modifier.whiteEdge(shape: Shape, part: () -> Float) = drawWithContent {
     drawContent()
     val wide = 2.dp.toPx()
-    // The row has room at its sides, and the edge goes around the card.
-    val side = if (size.width > 0) 16.dp.toPx() else 0f
-    translate(side + wide / 2, wide / 2) { drawOutline(shape.createOutline(Size(size.width - 2 * side - wide, size.height - wide), layoutDirection, this), Color.White, part(), Stroke(wide)) }
+    translate(wide / 2, wide / 2) { drawOutline(shape.createOutline(Size(size.width - wide, size.height - wide), layoutDirection, this), Color.White, part(), Stroke(wide)) }
 }
 
 /** The name once more, between the two buttons, when the large one is gone. A tap leads back to that. */
@@ -374,20 +401,22 @@ private fun SmallName(title: String, top: Dp, isGone: () -> Boolean, onTop: () -
     ) { Text(title, Type.name, lines = 1, align = TextAlign.Center) }
 }
 
-/** [isUnfolded] is null if there is nothing to unfold. */
+/** [isUnfolded] is null if there is nothing to unfold. Read aloud it is [spoken], which also says what is so now. */
 @Composable
-private fun Bar(words: String, isUnfolded: Boolean?, newestFirst: Boolean, onFold: () -> Unit, onSort: (() -> Unit)?, onGoTo: (() -> Unit)?) {
+private fun Bar(words: String, isUnfolded: Boolean?, spoken: String?, newestFirst: Boolean, onFold: () -> Unit, onSort: (() -> Unit)?, onGoTo: (() -> Unit)?) {
+    // "12 read" and the arrow say it too.
+    val isTight = textRoom == TextRoom.HUGE || textRoom == TextRoom.LARGE && LocalWindowInfo.current.containerDpSize.width < 360.dp
     Row(Modifier.fillMaxWidth().heightIn(min = BAR_HEIGHT).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (isUnfolded == null) Heading(words, modifier = Modifier.weight(1f).padding(start = 8.dp), lines = 1)
         else Box(Modifier.weight(1f)) {
             val turn = animateFloatAsState(if (isUnfolded) 180f else 0f, tween(200), label = "fold")
-            Row(Modifier.clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), role = Role.Button, onClick = onFold).heightIn(min = 48.dp).padding(horizontal = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                Text(words, Type.chip, modifier = Modifier.weight(1f, fill = false), lines = 2)
+            Row(Modifier.clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), role = Role.Button, onClickLabel = if (isUnfolded) "Hide them" else "Show them", onClick = onFold).semantics { if (spoken != null) contentDescription = spoken }.heightIn(min = 48.dp).padding(horizontal = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Text(if (isTight) words.substringAfter(' ') else words, Type.chip, modifier = Modifier.weight(1f, fill = false), lines = 2)
                 Icon(Icons.down, size = 20.dp, modifier = Modifier.graphicsLayer { rotationZ = turn.value })
             }
         }
         if (onGoTo != null) Box(Modifier.clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), role = Role.Button, onClickLabel = "Go to a chapter by its number", onClick = onGoTo).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) { Text("Go to", Type.chip, lines = 1) }
-        if (onSort != null) IconButton(Icons.sort, if (newestFirst) "Show the first chapter first" else "Show the newest chapter first", onClick = onSort)
+        if (onSort != null) IconButton(Icons.sort, if (newestFirst) "Show the first chapter first" else "Show the newest chapter first", sign = Modifier.ink(end = 7.5.dp), onClick = onSort)
     }
 }
 
@@ -430,7 +459,7 @@ private fun GoToField(asked: GoTo) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(Shapes.round).background(light.button).heightIn(min = 48.dp).padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Go to chapter", modifier = Modifier.clearAndSetSemantics {}, lines = 1)
         BasicTextField(
-            asked.typed, { asked.typed = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
+            asked.typed, { asked.typed = it.plainDigits().filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
             Modifier.weight(1f).padding(start = 10.dp).focusRequester(focus).semantics { contentDescription = "Go to chapter" },
             textStyle = Type.section.now().copy(color = light.lamp), singleLine = true, cursorBrush = SolidColor(light.lamp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go), keyboardActions = KeyboardActions { asked.close() },

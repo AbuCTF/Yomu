@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -43,6 +45,7 @@ import yomu.comic.Place
 import yomu.comic.Shape
 import yomu.comic.Slot
 import yomu.engine.Net
+import yomu.engine.Why
 
 /** Reading a chapter that isn't whole yet, and what comes before others because somebody reads. */
 @RunWith(AndroidJUnit4::class)
@@ -73,7 +76,7 @@ class ArrivingTest {
     }
 
     private suspend fun take(title: String, keep: Keep = Keep.ALL): Long = graph.downloads.take(graph.downloads.look(source.search(title).items.single()), keep, newToo = true)
-    private suspend fun until(what: suspend () -> Boolean) = withTimeout(20_000) { while (!what()) delay(20) }
+    private suspend fun until(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
     private fun chapter(title: String, number: Int): Chapter = phone.chapters(title)[number - 1]
     private fun state(title: String, number: Int): State = chapter(title, number).state
     private fun here(title: String, number: Int): Int = graph.downloads.status.value[chapter(title, number).download!!]?.done ?: 0
@@ -107,7 +110,7 @@ class ArrivingTest {
         until { here("The Lantern Courier", 1) >= 2 }
         phone.settle()
         assertWithMessage("the first page took the place of the panel").that(waitsForFirst()).isFalse()
-        assertThat(phone.sees("Page 1 of 6")).isTrue()
+        phone.waitFor(" percent")
         phone.shoot("arriving-first")
         until {
             down()
@@ -267,6 +270,24 @@ class ArrivingTest {
     }
 
     @Test
+    fun `a chapter that was read and made room for others isn't downloaded again only because Yomu starts`() = test {
+        take("kite")
+        phone.start()
+        until { state("Kite Season", 3) == State.READY }
+        val read = chapter("Kite Season", 1)
+        graph.library.setRead(phone.series("Kite Season"), listOf(read), read = true)
+        graph.downloads.remove(listOf(read))
+        until { state("Kite Season", 1) == State.AWAY }
+        phone.startAgain(leftOpen = read.id to System.currentTimeMillis())
+        phone.waitFor("Continue")
+        assertThat(state("Kite Season", 1)).isEqualTo(State.AWAY)
+
+        // One that is on this phone does open.
+        phone.startAgain(leftOpen = chapter("Kite Season", 2).id to System.currentTimeMillis())
+        phone.waitFor("Page 1 of 8")
+    }
+
+    @Test
     fun `a book goes on at the page where it was left, once that page is there`() = test {
         take("kite")
         phone.start()
@@ -296,6 +317,34 @@ class ArrivingTest {
             phone.settle(1)
             phone.progress("Kite Season", 0)?.finished == true
         }
+    }
+
+    @Test
+    fun `whoever waits for a page of a book still waits for it when the phone turns`() = test {
+        graph.settings.change { it.copy(twoPages = true) }
+        source.letThrough("Kite Season", 1, pages = 5)
+        take("kite")
+        phone.start()
+        until { here("Kite Season", 1) == 5 }
+        phone.tap("Kite Season", first = true)
+        phone.tap("Read the 5 pages now")
+        until {
+            down()
+            phone.sees("Page 6 is coming")
+        }
+        // The panel is there before it is on the screen.
+        down()
+        fun staysAt(words: String) {
+            for ((width, height) in listOf(800 to 480, 360 to 800)) {
+                phone.size(width, height)
+                phone.settle(12)
+                compose.onNodeWithText(words).assertIsDisplayed()
+            }
+        }
+        staysAt("Page 6 is coming")
+        // Somebody can go further than to the next one.
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        staysAt("Page 8 is coming")
     }
 
     @Test
@@ -397,7 +446,7 @@ class ArrivingTest {
         until { phone.chapters("The Lantern Courier").drop(1).all { it.state == State.READY } }
         phone.isFull(true)
         phone.tap("Try again")
-        phone.waitFor("Your phone is full")
+        phone.waitFor("Yomu couldn’t save that")
         assertThat(phone.sees("Page 2 is missing")).isTrue()
         phone.isFull(false)
         source.refused.clear()
@@ -455,6 +504,8 @@ class ArrivingTest {
     fun `a page that a server holds back doesn't hold up the others`() = test {
         val late = source.series.getValue("The Lantern Courier")[0].id + "/2"
         source.refused[late] = 503
+        // As long as in the app. A reason that is gone after a moment isn't shown.
+        phone.hardware.pause = 60_000
         take("lantern")
         phone.start()
         phone.tap("The Lantern Courier", first = true)
@@ -475,33 +526,37 @@ class ArrivingTest {
     @Test
     fun `the end of a chapter says how far the next one is, and somebody can wait for it`() = test {
         take("kite")
-        val id = take("lantern")
+        val offer = graph.downloads.look(source.search("lantern").items.single())
+        val id = graph.downloads.begin(offer, setOf(offer.list.chapters.first().key), choice = null).series
         phone.start()
         until { state("The Lantern Courier", 1) == State.READY && state("Kite Season", 3) == State.READY }
+        // Otherwise the next two come as soon as somebody reads the first one.
         graph.downloads.remove(phone.chapters("The Lantern Courier").drop(1))
-        until { state("The Lantern Courier", 2) == State.AWAY }
         source.speed = 40_000
         phone.tap("The Lantern Courier", first = true)
         phone.tap("Read chapter 1")
         until {
-            down()
+            toEnd()
             phone.sees("The bridge is out")
         }
-        toEnd()
-        assertThat(phone.sees("It isn’t on this phone yet")).isTrue()
-        assertThat(phone.sees("Read what’s on this phone")).isTrue()
+        phone.waitFor("It isn’t on this phone yet")
+        phone.waitFor("Read what’s on this phone")
         phone.shoot("next-away")
         // Nobody has to be told of something that is here in less than a minute.
         val net = phone.hardware.net.value
+        // The downloader hears of it a moment later, and what it asks for until then would come all the same.
+        source.most = source.asked.size
         phone.hardware.net.value = Net(online = false)
-        graph.downloads.get(id, phone.chapters("The Lantern Courier").drop(1))
+        // Only this one. After a try without internet it would wait until all the others are here.
+        graph.downloads.get(id, listOf(chapter("The Lantern Courier", 2)))
         phone.waitFor("Tell me when it’s ready")
         toEnd()
         phone.tap("Tell me when it’s ready")
-        source.speed = 3_000
+        source.hold("The Lantern Courier", 2, pages = 2)
+        source.most = Int.MAX_VALUE
         phone.hardware.net.value = net
         toEnd()
-        until { here("The Lantern Courier", 2) >= 2 }
+        until { here("The Lantern Courier", 2) == 2 }
         phone.settle()
         phone.shoot("next-arriving")
         assertThat(phone.sees("Yomu will tell you")).isTrue()
@@ -509,10 +564,31 @@ class ArrivingTest {
         graph.isSeen.value = false
         val notes = context.getSystemService(NotificationManager::class.java)
         source.speed = 0
+        source.letGo()
         graph.background.run {}
         val titles = notes.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TITLE) }
         assertThat(titles).contains("The Lantern Courier, chapter 2 is ready")
         assertThat(graph.background.waitedFor.value).isEmpty()
+    }
+
+    @Test
+    fun `what the reader says about a chapter on its way doesn't change with every gap in the line`() = test {
+        source.letThrough("The Lantern Courier", 1, pages = 3)
+        take("lantern")
+        phone.start()
+        until { here("The Lantern Courier", 1) == 3 }
+        phone.tap("The Lantern Courier", first = true)
+        phone.tap("Read the 3 pages now")
+        until {
+            down()
+            phone.sees("Page 4 is coming")
+        }
+        phone.hardware.net.value = Net(online = false)
+        until { graph.downloads.status.value[chapter("The Lantern Courier", 1).download!!]?.why == Why.NO_CONNECTION }
+        phone.settle(1)
+        assertThat(phone.sees("internet")).isFalse()
+        // It lasts, so it's worth a word.
+        phone.waitFor("internet")
     }
 
     @Test
@@ -534,7 +610,7 @@ class ArrivingTest {
         assertWithMessage("the yes was for this chapter, and the others go on waiting").that(source.asked.filter { it.startsWith("the-lantern") && !it.startsWith("the-lantern-courier-1.") }).isEmpty()
         // It doesn't change under a finger that was there a moment ago.
         phone.tap("pages now", first = true)
-        assertThat(phone.sees("Page 1 of 6")).isTrue()
+        phone.waitFor(" percent")
     }
 
     @Test

@@ -1,14 +1,23 @@
 package io.github.abuctf.yomu.search
 
+import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import io.github.abuctf.yomu.data.CoverLights
 import io.github.abuctf.yomu.data.fileName
 import io.github.abuctf.yomu.data.lightOf
@@ -16,11 +25,14 @@ import io.github.abuctf.yomu.look.ComicLight
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -33,7 +45,8 @@ import yomu.source.PageRef
 class SourcePictures(
     private val folder: File, private val found: CoverLights? = null, private val keepsAll: Boolean = false, private val online: () -> Flow<Boolean> = { flowOf(true) }, private val load: suspend (PageRef) -> ByteArray?,
 ) {
-    private val memory = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+    /** A phone with little memory keeps fewer of them. On others there is room for everything on Discover, so that nothing is read again on the way back up. */
+    private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 6).coerceIn(16L shl 20, 48L shl 20).toInt()) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
 
@@ -44,11 +57,20 @@ class SourcePictures(
 
     private val lights = ConcurrentHashMap<String, ComicLight>()
 
+    /** Whoever needs a picture that somebody else has asked for waits for that one. So none comes twice. */
+    private val turns = ConcurrentHashMap<String, Mutex>()
+    private suspend fun <T> inTurn(ref: PageRef, what: suspend () -> T): T = turns.getOrPut(pictureName(ref)) { Mutex() }.withLock { what() }
+
+    /** As wide as the widest card that isn't as wide as the screen. */
+    private val small = (180 * Resources.getSystem().displayMetrics.density).roundToInt().coerceIn(240, 540)
+
     /** [wide] is for one as wide as the screen. A cover in a row needs a tenth of that. */
     fun inMemory(ref: PageRef, wide: Boolean = false): ImageBitmap? = (if (wide) large else memory)[pictureName(ref)]
 
     suspend fun get(ref: PageRef, wide: Boolean = false): ImageBitmap? = inMemory(ref, wide) ?: withContext(Dispatchers.IO) {
-        bytes(ref) { bytes -> decode(bytes, if (wide) WIDE else WIDTH)?.also { if (!wide) learn(ref, bytes) } }?.also { (if (wide) large else memory).put(pictureName(ref), it) }
+        inTurn(ref) {
+            inMemory(ref, wide) ?: bytes(ref) { bytes -> decode(bytes, wide)?.also { if (!wide) learn(ref, bytes) } }?.also { (if (wide) large else memory).put(pictureName(ref), it) }
+        }
     }
 
     private suspend fun learn(ref: PageRef, bytes: ByteArray) {
@@ -76,7 +98,7 @@ class SourcePictures(
 
     /** The two colors of it, or null if it didn't come. */
     suspend fun light(ref: PageRef): ComicLight? = lights[pictureName(ref)] ?: withContext(Dispatchers.IO) {
-        (found?.of(ref) ?: bytes(ref) { lightOf(it) }?.also { found?.keep(ref, it) })?.also { lights[pictureName(ref)] = it }
+        inTurn(ref) { lights[pictureName(ref)] ?: (found?.of(ref) ?: bytes(ref) { lightOf(it) }?.also { found?.keep(ref, it) })?.also { lights[pictureName(ref)] = it } }
     }
 
     fun knownLight(ref: PageRef): ComicLight? = lights[pictureName(ref)]
@@ -103,21 +125,39 @@ class SourcePictures(
         }
     }
 
-    private fun decode(bytes: ByteArray, width: Int): ImageBitmap? = try {
+    /**
+     * What is larger than it is shown only costs memory. A server can also have a whole strip as the cover, many times as high as it
+     * is wide, and Android ends an app that draws a picture of more than 100 MB.
+     */
+    private fun decode(bytes: ByteArray, wide: Boolean): ImageBitmap? = try {
+        val width = if (wide) WIDE else small
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth <= 0) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (options.outWidth / (options.inSampleSize * 2) >= width) options.inSampleSize *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+        while (options.outWidth / (options.inSampleSize * 2) >= width || options.outHeight / options.inSampleSize > minOf(8 * width, HIGHEST)) options.inSampleSize *= 2
+        // Halves are quick. For the many small ones, what is left of the way goes by density, which is the only other scale that Android knows here.
+        val half = options.outWidth / options.inSampleSize
+        if (!wide && half > width) {
+            options.inDensity = half
+            options.inTargetDensity = width
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.run {
+            density = Bitmap.DENSITY_NONE
+            // Or the first frame with it would have to wait for that.
+            prepareToDraw()
+            asImageBitmap()
+        }
     } catch (_: OutOfMemoryError) {
         null
     }
 
     private companion object {
-        const val WIDTH = 320
         const val WIDE = 1080
+
+        /** No phone has to draw anything higher in one piece. */
+        const val HIGHEST = 8192
         const val MOST = 400
         const val FIRST_PAUSE = 5_000L
         const val LONGEST_PAUSE = 5 * 60_000L
@@ -143,6 +183,15 @@ fun SourcePictures.sight(ref: PageRef?, wide: Boolean = false): Sight = key(ref)
         if (ref != null && value.picture == null) value = Sight(await(ref, wide) { value = Sight(null, isMissing = true) })
     }
     sight
+}
+
+/** A picture that comes while somebody looks at its place fades in. One that [isHere] from the start is there at once. */
+@Composable
+internal fun arriving(ref: PageRef?, isHere: Boolean): Modifier {
+    val part = remember(ref) { Animatable(if (isHere) 1f else 0f) }
+    LaunchedEffect(part, isHere) { if (isHere) part.animateTo(1f, tween(150)) }
+    val isDone by remember(part) { derivedStateOf { part.value == 1f } }
+    return if (isDone) Modifier else Modifier.graphicsLayer { alpha = part.value }
 }
 
 @Composable

@@ -10,6 +10,7 @@ import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.reader.LoadedChapter
 import io.github.abuctf.yomu.reader.Page
 import io.github.abuctf.yomu.reader.spreadsOf
+import io.github.abuctf.yomu.reader.words
 import org.junit.Test
 import yomu.comic.ImageSize
 import yomu.comic.Slot
@@ -42,6 +43,18 @@ class SpreadsTest {
     fun `a wide page and one that can't be shown have the screen for themselves`() {
         val some = pages(page(800, 1200), page(800, 1200), page(1600, 1200), page(800, 1200), page(800, 1200), PageNote(null, PageTrouble.MISSING), page(800, 1200))
         assertThat(places(some)).containsExactly(listOf(0), listOf(1), listOf(2), listOf(3, 4), listOf(5), listOf(6)).inOrder()
+    }
+
+    @Test
+    fun `several missing pages in a row share one place`() {
+        val gone = PageNote(null, PageTrouble.MISSING)
+        val some = pages(page(800, 1200), gone, gone, gone, page(800, 1200), page(800, 1200), gone)
+        for (two in listOf(true, false)) assertThat(places(some, two).filter { it.any { i -> some[i].isMissing } }).containsExactly(listOf(1, 2, 3), listOf(6)).inOrder()
+        assertThat(spreadsOf(some, two = true)[1].words()).isEqualTo("Pages 2 to 4 of 7")
+        assertThat(spreadsOf(some, two = true)[1].pieces).hasSize(1)
+        // Damaged is something else, and each of those says so itself.
+        val damaged = pages(page(800, 1200), PageNote(null, PageTrouble.DAMAGED), PageNote(null, PageTrouble.DAMAGED))
+        assertThat(places(damaged)).containsExactly(listOf(0), listOf(1), listOf(2)).inOrder()
     }
 
     @Test

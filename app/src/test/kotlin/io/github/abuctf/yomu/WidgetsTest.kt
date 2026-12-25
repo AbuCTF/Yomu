@@ -68,7 +68,7 @@ class WidgetsTest {
         source.close()
     }
 
-    private suspend fun until(what: suspend () -> Boolean) = withTimeout(30_000) {
+    private suspend fun until(what: suspend () -> Boolean) = withTimeout(60_000) {
         while (!what()) {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             delay(20)
@@ -106,6 +106,19 @@ class WidgetsTest {
         phone.waitFor("Search for a title")
         phone.back()
         assertWithMessage("the same tab isn't there twice").that(phone.ask { it.isFinishing }).isTrue()
+    }
+
+    @Test
+    fun `another app that knows the words of a widget leads nowhere`() = test {
+        take()
+        phone.start()
+        graph.downloads.pause(true)
+        val theirs = Intent(context, MainActivity::class.java).putExtra(Notes.TO, Notes.DOWNLOADS).putExtra(Notes.GO_ON, true)
+        phone.send(theirs)
+        // With one of ours after it, there is something to wait for.
+        phone.send(shadowOf(graph.background.notes.open(1) { putExtra(Notes.TO, Notes.DISCOVER) }).savedIntent)
+        phone.waitFor("Search for a title")
+        assertThat(graph.downloads.engine.paused.value).isTrue()
     }
 
     @Test

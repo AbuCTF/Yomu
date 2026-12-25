@@ -121,7 +121,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         TopBar("Settings", onBack)
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxWidth().edges(scroll, top = true).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 640.dp).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Column(Modifier.widthIn(max = 672.dp).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 Lights(graph, prefs.look) { look -> change { it.copy(look = look) } }
 
                 Section("Downloads") {
@@ -142,7 +142,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 Section("Your comics") {
                     LinkRow("Files and folders", value = roots?.let { if (it.isEmpty()) "Add" else countWords(it.size, "folder") }) { ask = Ask.FILES }
                     LinkRow("Your own server", value = servers?.let { if (it.isEmpty()) "Connect" else it.singleOrNull()?.name ?: countWords(it.size, "server") }) { if (servers.isNullOrEmpty()) onServer(null) else ask = Ask.SERVERS }
-                    LinkRow("Backup file", value = savedWords(prefs.savedAt)) { ask = Ask.BACKUP }
+                    LinkRow("Backup file", value = savedWords(prefs)) { ask = Ask.BACKUP }
                     LinkRow("Credits and licenses", onClick = onCredits)
                 }
                 Text("Yomu ${BuildConfig.VERSION_NAME}. No account, no ads, no tracking.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 24.dp), align = TextAlign.Center)
@@ -168,7 +168,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         Ask.KEEP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                 Heading("Stay ahead", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("The number that a new comic starts with when you download it. Yomu remembers what you choose for each one", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
+                Text("The number that a new comic starts with when you download it. Yomu remembers what you choose for each one.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
                 Counts(Downloads.COUNTS, prefs.stayAhead, start = 16.dp) { count ->
                     change { it.copy(stayAhead = count) }
                     ask = Ask.NOTHING
@@ -210,12 +210,13 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 Heading("Backup file", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("It remembers how far you are in every chapter, and these settings. It has no comics in it and no sign-ins.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                Text("It remembers how far you are in every chapter, which comics from Discover are in your library, and these settings. It has no pages in it, no servers and no sign-ins.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                if (prefs.kept.to != null) SwitchRow("Keep it up to date", true, more = "Yomu writes it again when you leave, once a day at most") { graph.keeper.stopSaving() }
                 LinkRow("Save a backup file") {
                     ask = Ask.NOTHING
                     backup.save()
                 }
-                LinkRow("Bring one back", more = "Where this phone knows a later place, that one stays") {
+                LinkRow("Bring one back", more = "What you’ve read on this phone since then stays") {
                     ask = Ask.NOTHING
                     backup.bringBack()
                 }

@@ -16,3 +16,6 @@ data class ArchiveRef(
 ) {
     override fun toString(): String = "ArchiveRef($mediaType, bytes=$bytes, pages=$pageCount)"
 }
+
+/** The file is whole, and still nothing that can be opened, such as a RAR file with another name or one with a password. Getting it again changes nothing. */
+class OtherFile(message: String) : SourceException(Problem.BROKEN, message)

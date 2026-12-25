@@ -80,6 +80,7 @@ import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.rememberTouch
@@ -103,7 +104,7 @@ fun KeepGoingScreen(graph: Graph, onNight: () -> Unit, onBack: () -> Unit) {
     var free by remember { mutableStateOf(context.isFree()) }
     var isOffline by remember { mutableStateOf(false) }
     var showsHow by remember { mutableStateOf(false) }
-    val isBusy by remember(graph) { graph.downloads.status.map { all -> all.values.any { it.canGoOn } }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
+    val isBusy by remember(graph) { graph.downloads.calmStatus.map { calm -> calm?.all?.values?.any { it.canGoOn } == true }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     val touch = rememberTouch()
     LaunchedEffect(outcome) { if (outcome?.end == Trial.End.KEPT) touch.done() else if (outcome?.end == Trial.End.STOPPED) touch.failed() }
     LifecycleResumeEffect(Unit) {
@@ -135,7 +136,7 @@ fun KeepGoingScreen(graph: Graph, onNight: () -> Unit, onBack: () -> Unit) {
     when (val end = outcome?.end) {
         Trial.End.KEPT -> Page(onBack, isMiddle = true, buttons = { Button("Done", Modifier.wide(), onClick = onBack) }) {
             Seconds(outcome?.seconds ?: 0, 136, 112, "and it kept going")
-            Says("Yomu worked while you were away. You can leave it while it downloads.", Modifier.padding(start = 40.dp, end = 40.dp, top = 16.dp))
+            Says("Yomu worked while you were away. You can leave it while it downloads.", Modifier.padding(start = 40.dp, end = 40.dp, top = 12.dp))
         }
         Trial.End.STOPPED -> Page(onBack, buttons = {
             Button("Test it again", Modifier.wide(), onClick = ::test)
@@ -143,7 +144,8 @@ fun KeepGoingScreen(graph: Graph, onNight: () -> Unit, onBack: () -> Unit) {
             Button("Carry on while I watch", Modifier.wide(), kind = ButtonKind.QUIET, onClick = onNight)
         }) {
             val some = if (stepMaker == null) (if (free) 0 else 1) else if (free) 2 else 3
-            Seconds(outcome?.seconds ?: 0, 96, 80, "then your phone stopped it")
+            // As large as when it went well, unless all the steps have to fit below it.
+            if (some < 3) Seconds(outcome?.seconds ?: 0, 136, 112, "then your phone stopped it") else Seconds(outcome?.seconds ?: 0, 96, 80, "then your phone stopped it")
             val hasWidget = graph.widgets.canAdd
             val words = if (some == 0) "The widget helps.".takeIf { hasWidget } else "Look at ${if (some == 1) "this" else if (some == 2) "these two" else "these"} once more${if (hasWidget) ", or try the widget" else ""}."
             if (words != null) Says(words, Modifier.padding(top = 12.dp))
@@ -190,7 +192,8 @@ private fun Page(onClose: () -> Unit, isMiddle: Boolean = false, buttons: @Compo
     val side = LocalLayoutDirection.current
     BoxWithConstraints(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
         val high = maxHeight
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().edges(scroll).verticalScroll(scroll)) {
             Column(Modifier.fillMaxWidth().heightIn(min = high).padding(top = safe.calculateTopPadding() + 8.dp, bottom = safe.calculateBottomPadding() + 16.dp), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     RoundButton(Icons.close, "Close", Modifier.align(Alignment.Start).padding(start = EDGE), onClick = onClose)
@@ -206,9 +209,12 @@ private fun Page(onClose: () -> Unit, isMiddle: Boolean = false, buttons: @Compo
 
 /** What came of the test, as one sentence that begins with the number. */
 @Composable
-private fun Seconds(count: Int, size: Int, line: Int, what: String) = Column(Modifier.semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Seconds(count: Int, size: Int, line: Int, what: String) = Column(
+    // A number has nothing below its line. Without this it would stand apart from its words.
+    Modifier.semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy((size * -0.09f).dp), Alignment.CenterHorizontally,
+) {
     Text("$count", Type.big.copy(fontSize = size.sp, lineHeight = (line / size.toFloat()).em).upTo(1.08f), light.lamp, lines = 1)
-    BigText("${if (count == 1) "second" else "seconds"}, $what", Modifier.padding(top = 6.dp), listOf(34, 30), line = 1f, isHeading = false)
+    BigText("${if (count == 1) "second" else "seconds"}, $what", sizes = listOf(34, 30), line = 1f, isHeading = false)
 }
 
 @Composable
@@ -225,8 +231,8 @@ private fun Step(number: Int, title: String, more: String, done: Boolean, label:
     ) {
         Text("$number", Type.big.copy(fontSize = 46.sp, lineHeight = 1.em).upTo(1.08f), if (done) light.soft else light.lamp, Modifier.width(54.dp).padding(start = 18.dp), lines = 1)
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, Type.strong)
-            Text(more, Type.small, light.soft)
+            Text(title, Type.name)
+            Text(more, Type.small, light.soft, Modifier.padding(top = 2.dp))
             if (large && !done) Box(Modifier.padding(top = 8.dp)) { button() }
         }
         if (done) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.check, "Done", light.lamp) } else if (!large) button()

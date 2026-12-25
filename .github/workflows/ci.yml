@@ -18,11 +18,16 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6] # the tests of the app take the longest, so six machines share them
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the commit check reads all of them
-      - run: python3 scripts/check_commits.py
+      - if: matrix.part == 1
+        run: python3 scripts/check_commits.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -39,9 +44,9 @@ jobs:
             gradle-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}-
             gradle-
       - id: gradle
-        run: ./gradlew test testDebugUnitTest assembleDebug lintDebug --console=plain
-      # Also after a run that failed. Otherwise the next one fetches everything again, and Maven Central says no to that after a while.
-      - if: ${{ !cancelled() && steps.libraries.outputs.cache-hit != 'true' }}
+        run: ./gradlew ${{ matrix.part == 1 && 'test testDebugUnitTest assembleDebug lintDebug' || ':app:testDebugUnitTest' }} -Ppart=${{ matrix.part }}/6 --console=plain
+      # Only the first part has fetched all there is. Also after a run that failed. Otherwise the next one fetches everything again, and Maven Central says no to that after a while.
+      - if: ${{ !cancelled() && matrix.part == 1 && steps.libraries.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -52,10 +57,11 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: screens # every screen as a picture, to look at
+          name: screens-${{ matrix.part }} # every screen as a picture, to look at
           path: app/build/shots
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
+      - if: matrix.part == 1
+        uses: actions/upload-artifact@v7
         with:
           name: yomu-debug
           path: app/build/outputs/apk/debug/*.apk

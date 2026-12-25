@@ -3,9 +3,12 @@ package io.github.abuctf.yomu.reader
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,8 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -40,12 +49,12 @@ internal val SLIDER_EDGE = 11.dp
  *
  * [mark] is a place that is kept, and the knob catches near it. At [stop] the hand feels that this is as far as it goes. [step] is how
  * fine it is, and [places] how many there are between its ends for a screen reader. [backwards] is for books that are read from right to
- * left: the start is on the right.
+ * left: the start is on the right. A screen reader and the arrow keys move it step by step, and [onStep] takes those.
  */
 @Composable
 internal fun Slider(
     value: () -> Float, description: String, words: (Float) -> String, modifier: Modifier = Modifier, backwards: Boolean = false, step: Float = 0f, places: () -> Int = { 0 },
-    mark: () -> Float? = { null }, stop: Float? = null, onMove: (Float?) -> Unit = {}, onDone: (Float) -> Unit,
+    mark: () -> Float? = { null }, stop: Float? = null, onMove: (Float?) -> Unit = {}, onStep: ((Float) -> Unit)? = null, onDone: (Float) -> Unit,
 ) {
     val now by rememberUpdatedState(value)
     val say by rememberUpdatedState(words)
@@ -53,6 +62,9 @@ internal fun Slider(
     val kept by rememberUpdatedState(mark)
     val move by rememberUpdatedState(onMove)
     val done by rememberUpdatedState(onDone)
+    val stepTo by rememberUpdatedState(onStep ?: onDone)
+    val touches = remember { MutableInteractionSource() }
+    val isChosen by touches.collectIsFocusedAsState()
     var held by remember { mutableStateOf<Float?>(null) }
     val knob by animateDpAsState(if (held != null) 14.dp else SLIDER_EDGE, tween(100), label = "knob")
     val hand = LocalHapticFeedback.current
@@ -60,12 +72,21 @@ internal fun Slider(
     Canvas(
         modifier
             .height(48.dp)
+            .onKeyEvent { press ->
+                val way = if (press.key == Key.DirectionRight) 1 else if (press.key == Key.DirectionLeft) -1 else return@onKeyEvent false
+                val ahead = if (backwards) -way else way
+                // Where there are no places, in steps of five in a hundred.
+                val to = between().let { if (it > 0) now() + ahead / (it + 1f) else Math.round(now() * 100 + ahead * 5) / 100f }
+                if (press.type == KeyEventType.KeyDown) stepTo(to.coerceIn(0f, 1f))
+                true
+            }
+            .focusable(interactionSource = touches)
             .clearAndSetSemantics {
                 contentDescription = description
                 stateDescription = say(now())
                 progressBarRangeInfo = ProgressBarRangeInfo(now().coerceIn(0f, 1f), 0f..1f, between())
                 setProgress { to ->
-                    done(to.coerceIn(0f, 1f))
+                    stepTo(to.coerceIn(0f, 1f))
                     true
                 }
             }
@@ -112,5 +133,6 @@ internal fun Slider(
             drawRoundRect(light.text, Offset(place(it) - wide / 2, (size.height - high) / 2), Size(wide, high), CornerRadius(wide / 2))
         }
         drawCircle(light.lamp, knob.toPx(), Offset(at, size.height / 2))
+        if (isChosen) drawCircle(light.text, knob.toPx() + 4.dp.toPx(), Offset(at, size.height / 2), style = Stroke(2.dp.toPx()))
     }
 }

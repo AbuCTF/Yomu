@@ -132,6 +132,15 @@ fun TextStyle.lineHeight(): Dp = with(LocalDensity.current) { fontSize.toDp() * 
 /** For a number that changes while somebody looks at it: all digits are as wide as each other, so nothing around them shakes. */
 fun TextStyle.counting(): TextStyle = copy(fontFeatureSettings = "tnum")
 
+/** With large text, or on a phone on its side, only the button stays at the lower end of a sheet, and what it costs scrolls with the rest. On a low phone that begins earlier. */
+@Composable
+@ReadOnlyComposable
+internal fun costStays(): Boolean = LocalWindowInfo.current.containerDpSize.height >= when (textRoom) {
+    TextRoom.USUAL -> 480.dp
+    TextRoom.LARGE -> 700.dp
+    TextRoom.HUGE -> Dp.Infinity
+}
+
 /** How much room text needs on this phone. From 130% on pictures get smaller, and from 180% on they give way. */
 enum class TextRoom { USUAL, LARGE, HUGE }
 val textRoom: TextRoom @Composable @ReadOnlyComposable get() = LocalDensity.current.fontScale.let { if (it >= 1.8f) TextRoom.HUGE else if (it >= 1.3f) TextRoom.LARGE else TextRoom.USUAL }
@@ -162,19 +171,19 @@ private fun String.language(): LocaleList? = when {
     else -> null
 }
 
-private val UNITS = Regex("(?<=\\d) (?=(KB|MB|GB|h|min|%|s|chapters?|pages?|files?|comics?|titles?|unread|new|seconds?|minutes?|hours?|days?)\\b)|(?<=\\d h) (?=\\d)|(?<=\\b[Cc]hapter|\\b[Pp]age|\\b[Vv]olume) (?=\\d)|(?<=\\d) (?=of \\d)|(?<=\\d of) (?=\\d)")
+private val UNITS = Regex("(?<=\\d) (?=(KB|MB|GB|h|min|%|s|chapters?|pages?|files?|comics?|titles?|unread|new|seconds?|minutes?|hours?|days?)\\b)|(?<=\\d h) (?=\\d)|(?<=\\bso) (?=\\d+ stays?\\b)|(?<=\\d) (?=stays?\\b)|(?<=\\d stays?) (?=ready)|(?<=\\b[Cc]hapter|\\b[Pp]age|\\b[Vv]olume) (?=\\d)|(?<=\\d) (?=(of|to) \\d)|(?<=\\d (of|to)) (?=\\d)|(?<=\\d pages?) (?=(read|here)\\b)|(?<=\\bnext) (?=\\d)|(?<=\\b(this|the)) (?=phone\\b)")
 
-/** What belongs together stays on one line: "38 GB", "1 h 36 min", "chapter 13", "1 of 3". And a short last word isn't left alone. */
+/** What belongs together stays on one line: "38 GB", "1 h 36 min", "chapter 13", "1 of 3", "13 to 20", "so 35 stay ready". And a short last word isn't left alone. */
 internal fun String.together(): String {
     val joined = replace(UNITS, "\u00A0").inParts()
     val last = joined.lastIndexOf(' ')
-    return if (last > 24 && joined.length - last <= 10) joined.replaceRange(last, last + 1, "\u00A0") else joined
+    return if (last > 24 && joined.length - last <= 11) joined.replaceRange(last, last + 1, "\u00A0") else joined
 }
 
 /** A word as long as "MiniFantasyTheater" goes on in a new line where one of its parts begins, and not in the middle of one. */
 internal fun String.inParts(): String = if (length < 10) this else replace(LONG_WORD) { word -> word.value.replace(PART, "$MAY_BREAK") }
 
-private val LONG_WORD = Regex("\\S{10,}")
+private val LONG_WORD = Regex("[\\p{L}\\p{N}]{10,}")
 private val PART = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
 
 /** Lines about as long as each other, for a few words that stand in the middle. */
@@ -246,8 +255,11 @@ fun FittedText(text: String, modifier: Modifier, sizes: List<Int>, color: Color 
     }
 }
 
-/** Whether each line ends where a word does, or where one may go on in a new line. */
-private fun TextLayoutResult.keepsWords() = (1 until lineCount).all { !layoutInput.text[getLineStart(it) - 1].isLetterOrDigit() }
+/** Whether each line ends where a word does, or where one may go on in a new line. The "'" of "Wolf's" is no such place. */
+private fun TextLayoutResult.keepsWords() = (1 until lineCount).all { layoutInput.text[getLineStart(it) - 1].let { end -> end.isWhitespace() || end == MAY_BREAK || end in "-–—/、・。" } }
+
+/** "Page 2" and "is missing", and not "Page 2 is" and "missing". */
+private val LAST_TWO = Regex("(?<=\\b(is|are)) (?=\\p{L}+$)")
 
 internal fun Density.fit(measurer: TextMeasurer, big: TextStyle, text: String, sizes: List<Int>, oneLine: Int?, line: Float, align: TextAlign, width: Int, height: Int = Int.MAX_VALUE, lines: Int? = null): TextLayoutResult {
     val isLatin = text.isLatin()
@@ -255,14 +267,16 @@ internal fun Density.fit(measurer: TextMeasurer, big: TextStyle, text: String, s
     // A long word on a small card, such as "Adventurous", is better a bit smaller than in two pieces.
     val steps = drawn + listOf(24, 21, 18, 16, 14).filter { it < drawn.last() }
     val base = if (isLatin) big else big.copy(fontFamily = FontFamily.Default, fontWeight = FontWeight(700), localeList = text.language())
-    val words = if (isLatin) spaced(text, 0.06f) else AnnotatedString(text)
+    val words = if (isLatin) spaced(text.replace(LAST_TWO, "\u00A0"), 0.06f) else AnnotatedString(text)
     // What is this large already hardly grows with the text of the phone.
     fun size(step: Float) = (step * minOf(fontScale, 1.08f)).dp.toSp()
+    // As a part of the size: larger text grows less the larger it is already, so two sizes in sp don't keep their distance.
+    fun height(line: Float) = if (isLatin) line else 1.25f
     fun laid(step: Int, lines: Int, line: Float) = measurer.measure(
-        words, base.copy(fontSize = size(step.toFloat()), lineHeight = size(step * if (isLatin) line else 1.25f), textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else LineBreak.Simple),
+        words, base.copy(fontSize = size(step.toFloat()), lineHeight = height(line).em, textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else LineBreak.Simple),
         TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = width),
     )
-    fun most(i: Int) = if (height < Int.MAX_VALUE) (height / size(steps[i] * line).toPx()).toInt().coerceAtLeast(1) else lines ?: if (i >= drawn.size - 2) 4 else 2
+    fun most(i: Int) = if (height < Int.MAX_VALUE) (height / (size(steps[i].toFloat()).toPx() * height(line))).toInt().coerceAtLeast(1) else lines ?: if (i >= drawn.size - 2) 4 else 2
     if (oneLine != null && isLatin) laid(oneLine, 2, line).let { if (it.lineCount == 1) return it }
     val at = steps.indices.firstOrNull { i -> laid(steps[i], most(i), line).let { !it.hasVisualOverflow && it.keepsWords() } } ?: drawn.lastIndex
     val tight = laid(steps[at], most(at), line)
@@ -281,8 +295,8 @@ private fun TextLayoutResult.touches(height: Float): Boolean {
         for (i in getLineStart(line + 1) until getLineEnd(line + 1, visibleEnd = true)) {
             val (stands, box) = words[i].stands() to getBoundingBox(i)
             // The box of a letter is a little wider than what is drawn of it.
-            val margin = 0.06f * layoutInput.style.fontSize.value * layoutInput.density.run { density * fontScale }
-            if (above.any { (hangs, it) -> hangs + stands + 0.01f > height && minOf(it.right, box.right) - maxOf(it.left, box.left) > margin }) return true
+            val margin = 0.06f * layoutInput.density.run { layoutInput.style.fontSize.toPx() }
+            if (above.any { (hangs, it) -> hangs + stands + 0.018f > height && minOf(it.right, box.right) - maxOf(it.left, box.left) > margin }) return true
         }
     }
     return false

@@ -16,6 +16,7 @@ import io.github.abuctf.yomu.data.OpenChapter
 import io.github.abuctf.yomu.data.PageFile
 import io.github.abuctf.yomu.data.PageNote
 import io.github.abuctf.yomu.data.PageTrouble
+import io.github.abuctf.yomu.data.SoftCopy
 import io.github.abuctf.yomu.data.asPageTrouble
 import io.github.abuctf.yomu.data.noteOf
 import java.io.IOException
@@ -53,6 +54,9 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
     /** How many pages there are in all, as far as anybody knows. */
     val count: Int get() = maxOf(total, pages.size)
 
+    /** What is to be seen of a page until it is read, if there is any. */
+    var soft by mutableStateOf<SoftCopy?>(null)
+
     /** How much of the chapter is what can be read of it so far. */
     val here: Double get() = if (isArriving) pages.size.toDouble() / maxOf(total, pages.size + 1) else 1.0
 
@@ -80,7 +84,19 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
 /** One page. [isLate] if others have come before it, and it is still on its way. What is known about it can change while it is read: a page may turn out to be damaged. */
 class Page(val chapter: LoadedChapter, val index: Int, val number: Int, val file: PageFile?, note: PageNote, val isLate: Boolean = false) {
     var note by mutableStateOf(note)
+
+    /** Neither here nor on its way. */
+    val isMissing: Boolean get() = !isLate && note.size == null && note.trouble == PageTrouble.MISSING
+
+    /** The one before it is missing too, and the card in its place stands for both. */
+    val isInGap: Boolean get() = isMissing && chapter.pages.getOrNull(index - 1)?.isMissing == true
+
+    /** All pages in a row that are missing, from this one on. */
+    fun gap(): List<Page> = chapter.pages.drop(index).takeWhile { it.isMissing }
 }
+
+/** "Pages 5 and 6", "Pages 5 to 12" */
+internal fun pagesWords(first: Int, last: Int): String = if (last == first + 1) "Pages $first and $last" else "Pages $first to $last"
 
 /** A piece of a page, read at full size or at a half, a quarter and so on. */
 data class Tile(val page: Page, val index: Int, val shrink: Int)
@@ -101,6 +117,10 @@ class Pictures(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     workers: Int = 2,
 ) {
+    /** What the small copies of the open chapters take, in bytes. The pieces have to do with the rest. */
+    @Volatile var aside = 0L
+    private val room: Long get() = maxOf(budget - aside, budget / 2)
+
     private val lock = Any()
     private val kept = LinkedHashMap<Tile, Bitmap>(64, 0.75f, true)
     private var used = 0L
@@ -124,7 +144,7 @@ class Pictures(
             // What doesn't fit into the memory would only push out something more urgent.
             wanted = tiles.takeWhile { tile ->
                 bytes += bytesOf(tile)
-                bytes <= budget
+                bytes <= room
             }.ifEmpty { tiles.take(1) }
             wantedSet = wanted.toHashSet()
         }
@@ -183,7 +203,7 @@ class Pictures(
         kept.put(tile, picture)?.let { used -= it.weight() }
         used += picture.weight()
         val oldest = kept.entries.iterator()
-        while (used > budget && oldest.hasNext()) {
+        while (used > room && oldest.hasNext()) {
             val (old, bitmap) = oldest.next()
             if (old == tile || old in wantedSet) continue
             oldest.remove()
@@ -201,11 +221,25 @@ class Pictures(
 
     // Reading
 
-    private class Reading(val bytes: ByteArray, val size: ImageSize, val region: BitmapRegionDecoder?)
+    /** A [region] has a copy of the file for itself. Only without one the [bytes] are needed again. Either way it takes [weight]. */
+    private class Reading(val bytes: ByteArray?, val weight: Int, val size: ImageSize, val region: BitmapRegionDecoder?)
 
     /** Pages that are being read piece by piece. A few, because each keeps its whole file in memory. */
     private val readings = object : LinkedHashMap<Page, Lazy<Reading?>>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Page, Lazy<Reading?>>) = size > 6
+    }
+
+    /** How much the files of these pages take, in bytes. */
+    internal fun usedByFiles(): Long = synchronized(lock) { readings.values.sumOf { it.weight() } }
+    private fun Lazy<Reading?>.weight(): Long = if (isInitialized()) value?.weight?.toLong() ?: 0 else 0
+
+    /** Large scans can have more than ten megabytes each. The ones that were read first go, but none that is read right now. */
+    private fun makeRoomForFiles() = synchronized(lock) {
+        val oldest = readings.entries.iterator()
+        while (usedByFiles() > MOST_FILES && oldest.hasNext()) {
+            val page = oldest.next().key
+            if (busy.none { it.page === page }) oldest.remove()
+        }
     }
 
     private fun read(tile: Tile): Bitmap? {
@@ -227,27 +261,31 @@ class Pictures(
     private fun readOnce(tile: Tile): Bitmap? {
         val page = tile.page
         val reading = synchronized(lock) { readings.getOrPut(page) { lazy { open(page) } } }.value ?: return null
+        makeRoomForFiles()
         // The page turned out to have another size than it said at first. It is asked for again with the right one.
         if (tile.index >= Tiles.count(reading.size.height)) return null
-        val picture = reading.region?.let { piece(it, reading.size, tile) } ?: pieceOfWhole(reading, tile)
+        val picture = reading.region?.let { piece(it, reading.size, tile) } ?: pieceOfWhole(reading.bytes ?: fileOf(page) ?: return null, reading.size, tile)
         if (picture == null) page.isBroken(PageTrouble.DAMAGED)
         return picture
     }
 
-    private fun open(page: Page): Reading? {
-        val file = page.file ?: return null
-        val bytes = try {
-            file.read()
+    /** Null if it can't be read, and then the page says so. */
+    private fun fileOf(page: Page): ByteArray? {
+        val trouble = try {
+            return page.file?.read()
         } catch (e: ZipException) {
-            page.isBroken(e.asPageTrouble())
-            return null
+            e.asPageTrouble()
         } catch (_: IOException) {
-            page.isBroken(PageTrouble.DAMAGED)
-            return null
+            PageTrouble.DAMAGED
         } catch (_: RuntimeException) {
-            page.isBroken(PageTrouble.DAMAGED)
-            return null
+            PageTrouble.DAMAGED
         }
+        page.isBroken(trouble)
+        return null
+    }
+
+    private fun open(page: Page): Reading? {
+        val bytes = fileOf(page) ?: return null
         val note = noteOf(bytes, ::canShow)
         synchronized(lock) {
             // If another piece of the page just had no room, the page keeps its card with "Try again".
@@ -259,8 +297,8 @@ class Pictures(
             if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(bytes, 0, bytes.size) else BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
         } catch (_: IOException) {
             null
-        }
-        return Reading(bytes, size, region?.takeIf { it.width == size.width && it.height == size.height })
+        }?.takeIf { it.width == size.width && it.height == size.height }
+        return Reading(bytes.takeIf { region == null }, bytes.size, size, region)
     }
 
     private fun Page.isBroken(trouble: PageTrouble) = synchronized(lock) {
@@ -285,13 +323,13 @@ class Pictures(
     }
 
     /** For kinds of pictures that Android only reads in one go, such as GIF. */
-    private fun pieceOfWhole(reading: Reading, tile: Tile): Bitmap? {
+    private fun pieceOfWhole(bytes: ByteArray, size: ImageSize, tile: Tile): Bitmap? {
         var shrink = tile.shrink
-        while (reading.size.width.toLong() * reading.size.height / shrink / shrink > MOST_PIXELS) shrink *= 2
+        while (size.width.toLong() * size.height / shrink / shrink > MOST_PIXELS) shrink *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = shrink }
-        val whole = BitmapFactory.decodeByteArray(reading.bytes, 0, reading.bytes.size, options) ?: return null
-        val rows = Tiles.rows(tile.index, reading.size.height)
-        val scale = whole.height.toDouble() / reading.size.height
+        val whole = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val rows = Tiles.rows(tile.index, size.height)
+        val scale = whole.height.toDouble() / size.height
         val top = (rows.first * scale).toInt().coerceIn(0, whole.height - 1)
         val bottom = Math.round((rows.last + 1) * scale).toInt().coerceIn(top + 1, whole.height)
         return Bitmap.createBitmap(whole, 0, top, whole.width, bottom - top)
@@ -302,6 +340,9 @@ class Pictures(
         private val PLAIN = listOf(Bitmap.Config.ARGB_8888)
         private val OTHER_SHRINKS = listOf(1, 2, 4, 8, 16, 32)
         private const val MOST_PIXELS = 24_000_000L
+
+        /** So much the files of open pages may take together. */
+        internal const val MOST_FILES = 32L shl 20
 
         /** No graphics chip that Yomu runs on takes a wider picture for certain. */
         private const val WIDEST = 4096

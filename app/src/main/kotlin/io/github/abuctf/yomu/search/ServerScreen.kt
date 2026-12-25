@@ -27,10 +27,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,6 +57,7 @@ import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
+import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.waitWords
@@ -81,17 +86,20 @@ import yomu.sources.net.isHomeHost
 import yomu.sources.net.serverAddress
 import yomu.sources.newServerId
 
-/** Adds a server, or signs in to one again. What is typed here isn't kept when Android closes the app, because it would write the password down. */
+/**
+ * Adds a server, or signs in to one again. Many go to the browser for the key meanwhile, and Android can close the app then. What was
+ * typed is still there after that, but never what opens the server, because Android would write it down.
+ */
 @Composable
 fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val sources = graph.downloads.sources
     var before by remember { mutableStateOf<Server?>(null) }
-    var kind by remember { mutableStateOf(ServerKind.KOMGA) }
-    var address by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var way by remember { mutableStateOf(SignIn.API_KEY) }
+    var kind by rememberSaveable { mutableStateOf(ServerKind.KOMGA) }
+    var address by rememberSaveable(saver = Saver({ it.value.takeIf { typed -> mayKeep(kind, typed) }.orEmpty() }, ::mutableStateOf)) { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var way by rememberSaveable { mutableStateOf(SignIn.API_KEY) }
     var key by remember { mutableStateOf("") }
-    var user by remember { mutableStateOf("") }
+    var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var trouble by remember { mutableStateOf<Trouble?>(null) }
     // When the search for it began, and whether something is there.
@@ -112,6 +120,14 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
         way = server.kind.signIns.first()
         address = sources.addressOf(server).orEmpty()
     }
+
+    // At home that is usual, and said at the end. Anywhere else it is said at the address, but not while the address is still being typed.
+    val url = remember(address) { if (address.isBlank()) null else try { serverAddress(address) } catch (_: SourceException) { null } }
+    val isOpen = url?.scheme == "http"
+    val isAway = isOpen && !isHomeHost(url.host)
+    var isTyping by remember { mutableStateOf(false) }
+    var isWarned by remember { mutableStateOf(false) }
+    LaunchedEffect(isAway, isTyping) { if (!isAway) isWarned = false else if (!isTyping) isWarned = true }
 
     val context = LocalContext.current
     var tellAgain by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -163,7 +179,8 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
         }
     }
 
-    Column(Modifier.fillMaxSize().page().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().page().windowInsetsPadding(WindowInsets.safeDrawing).edges(scroll).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
         TopBar(if (before == null) "Your server" else "Sign in again", onBack)
         Column(Modifier.widthIn(max = 600.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
             if (before == null) Choice(ServerKind.entries.map { Triple(it, if (it == ServerKind.OPDS) "OPDS" else it.label, null) }, kind) {
@@ -171,20 +188,24 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
                 way = it.signIns.first()
                 trouble = null
             }
-            if (before == null && id != null) Text("Connect the server again that the waiting chapters come from.")
+            if (before == null && id != null) Text("Your waiting chapters come from a server that isn’t connected anymore. Connect it again.")
             Text(kind.about, Type.small, light.soft)
-            Asked(address, { address = it }, "Address", fields.getValue(Part.ADDRESS), trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
+            Asked(address, { address = it }, "Address", fields.getValue(Part.ADDRESS), Modifier.onFocusChanged { isTyping = it.isFocused }, trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
                 if (chosen == Way.HTTP) {
                     address = "http://" + address.trim().substringAfter("://")
                     connect()
                 } else context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
             }, hint = kind.example, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Uri, ImeAction.Next))
+            if (isWarned) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$OPEN the sign-in.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Button("Use https://", kind = ButtonKind.QUIET, height = 48.dp) { address = "https://" + address.trim().substringAfter("://") }
+            }
             if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way) { way = it }
             if (way == SignIn.API_KEY) {
-                Asked(key, { key = it }, "API key", fields.getValue(Part.KEY), trouble?.takeIf { it.at == Part.KEY }, secret = true, keys = SECRET, onDone = ::connect)
+                Asked(key, { key = it }, "API key", fields.getValue(Part.KEY), trouble = trouble?.takeIf { it.at == Part.KEY }, secret = true, keys = SECRET, onDone = ::connect)
             } else {
-                Asked(user, { user = it }, if (kind == ServerKind.OPDS) "Name, if it asks for one" else "Name or email", fields.getValue(Part.USER), trouble?.takeIf { it.at == Part.USER }, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Email, ImeAction.Next))
-                Asked(password, { password = it }, "Password", fields.getValue(Part.PASSWORD), trouble?.takeIf { it.at == Part.PASSWORD }, secret = true, keys = SECRET, onDone = ::connect)
+                Asked(user, { user = it }, if (kind == ServerKind.OPDS) "Name, if it asks for one" else "Name or email", fields.getValue(Part.USER), trouble = trouble?.takeIf { it.at == Part.USER }, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Email, ImeAction.Next))
+                Asked(password, { password = it }, "Password", fields.getValue(Part.PASSWORD), trouble = trouble?.takeIf { it.at == Part.PASSWORD }, secret = true, keys = SECRET, onDone = ::connect)
             }
             Field(name, { name = it }, "What to call it", hint = usualName(address, names), keys = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), onDone = ::connect)
             val since = asking
@@ -193,22 +214,32 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onBack: ()
                 val words = if (isFound) "Signing in" else if (waitWords(since) >= Wait.SLOW) "Still looking. A server that sleeps can take half a minute." else "Looking for ${hostOf(address) ?: address.trim()}"
                 Text(words, Type.small, light.soft, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            Text("The address and the sign-in are kept encrypted on this phone, and only this server gets them.", Type.small, light.soft)
+            Text("The address and the sign-in are kept encrypted on this phone" + if (!isOpen) ", and only this server gets them." else if (isWarned) "." else ". $OPEN them.", Type.small, light.soft)
         }
     }
 }
 
 /** A field, and below it what is wrong with what stands in it, and what helps. */
 @Composable
-private fun Asked(value: String, onValue: (String) -> Unit, label: String, focus: FocusRequester, trouble: Trouble?, onWay: (Way) -> Unit = {}, hint: String = "", secret: Boolean = false, keys: KeyboardOptions, onDone: () -> Unit = {}) {
+private fun Asked(value: String, onValue: (String) -> Unit, label: String, focus: FocusRequester, modifier: Modifier = Modifier, trouble: Trouble?, onWay: (Way) -> Unit = {}, hint: String = "", secret: Boolean = false, keys: KeyboardOptions, onDone: () -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Field(value, onValue, label, Modifier.focusRequester(focus).semantics { if (trouble != null) error(trouble.text) }, hint, secret, keys, onDone)
+        Field(value, onValue, label, modifier.focusRequester(focus).semantics { if (trouble != null) error(trouble.text) }, hint, secret, keys, onDone)
         if (trouble != null) {
-            Text(trouble.text, modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            Text(trouble.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (trouble.way != null) Button(trouble.way.label, kind = ButtonKind.QUIET, height = 48.dp) { onWay(trouble.way) }
         }
     }
 }
+
+/** Said when the address begins with http://. */
+private const val OPEN = "This connection isn’t encrypted, so others in the same network can read"
+
+/**
+ * The address of an OPDS catalog can have somebody's key in it, and every other one a name and a password before an @. It can also stand
+ * in the field while another kind is still chosen, so a path that looks like one, or like a key, isn't kept either.
+ */
+internal fun mayKeep(kind: ServerKind, address: String) = kind != ServerKind.OPDS && '@' !in address && '?' !in address &&
+    address.trim().substringAfter("://").split('/').drop(1).none { it.equals("opds", ignoreCase = true) || it.length >= 20 || it.length >= 8 && it.any(Char::isDigit) }
 
 /** What somebody types to connect a server. */
 internal enum class Part { ADDRESS, KEY, USER, PASSWORD }

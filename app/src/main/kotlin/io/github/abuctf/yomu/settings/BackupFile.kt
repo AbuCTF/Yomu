@@ -5,27 +5,20 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backup
+import io.github.abuctf.yomu.data.Prefs
 import io.github.abuctf.yomu.downloads.countWords
-import java.io.IOException
-import java.time.Instant
+import io.github.abuctf.yomu.downloads.dayWords
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class BackupActions(val save: () -> Unit, val bringBack: () -> Unit)
 
 /** Android's own pickers, so that the file goes wherever somebody wants it: another folder, a card, or a cloud of their own. */
 @Composable
 fun rememberBackup(graph: Graph, onNotice: (Notice) -> Unit): BackupActions {
-    val resolver = LocalContext.current.contentResolver
     fun run(what: () -> Unit) = try {
         what()
     } catch (_: ActivityNotFoundException) {
@@ -33,35 +26,28 @@ fun rememberBackup(graph: Graph, onNotice: (Notice) -> Unit): BackupActions {
     }
     val saving = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { place ->
         if (place != null) graph.scope.launch {
-            val done = withContext(Dispatchers.IO) {
-                try {
-                    // "wt", or a shorter file would keep the end of the longer one it replaces.
-                    resolver.openOutputStream(place, "wt")?.use { graph.backup.save(it) } != null
-                } catch (_: IOException) {
-                    false
-                } catch (_: SecurityException) {
-                    false
-                }
-            }
-            onNotice(Notice(if (done) "Backup file saved" else "The backup file couldn’t be written. Try another folder."))
+            val done = graph.keeper.saveTo(place)
+            onNotice(Notice(if (!done) "The backup file couldn’t be written. Try another folder." else if (graph.settings.prefs.value.kept.to == null) "Backup file saved" else "Backup file saved. Yomu keeps it up to date from now on."))
         }
     }
     val bringing = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { place ->
         if (place != null) graph.scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    resolver.openInputStream(place)?.use { graph.backup.bringBack(it) }
-                } catch (_: IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
-            }
+            val result = graph.keeper.bringBack(place)
             onNotice(Notice(result.words()))
+            // Their pictures come from their sources.
+            if (result is Backup.Result.Done) graph.downloads.dress(result.comics)
         }
     }
-    // Not only JSON: many file managers don't know what that is and would show the file greyed out.
-    return BackupActions(save = { run { saving.launch("yomu-${LocalDate.now()}.json") } }, bringBack = { run { bringing.launch(arrayOf("*/*")) } })
+    return BackupActions(
+        save = { run { saving.launch("yomu-${LocalDate.now()}.json") } },
+        bringBack = {
+            run {
+                graph.keeper.seek()
+                // Not only JSON: many file managers don't know what that is and would show the file greyed out.
+                bringing.launch(arrayOf("*/*"))
+            }
+        },
+    )
 }
 
 internal fun Backup.Result?.words(): String = when (this) {
@@ -71,9 +57,9 @@ internal fun Backup.Result?.words(): String = when (this) {
     is Backup.Result.Done -> if (newer == 0) "Your settings are back. This phone knew every place already" else "Your settings are back, and your place in ${countWords(newer, "chapter")}"
 }
 
-/** "Saved today", "Saved 3 Dec 2026" */
-internal fun savedWords(at: Long): String = when {
-    at == 0L -> "Never saved"
-    DateUtils.isToday(at) -> "Saved today"
-    else -> "Saved ${DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))}"
+/** "Saved today, by itself", "Saved 3 December", "Couldn’t be saved since 3 December" */
+internal fun savedWords(prefs: Prefs): String = when {
+    prefs.savedAt == 0L -> "Never saved"
+    prefs.kept.failedSince > 0 -> "Couldn’t be saved since ${if (DateUtils.isToday(prefs.kept.failedSince)) "today" else dayWords(prefs.kept.failedSince)}"
+    else -> (if (DateUtils.isToday(prefs.savedAt)) "Saved today" else "Saved ${dayWords(prefs.savedAt)}") + if (prefs.kept.byItself) ", by itself" else ""
 }

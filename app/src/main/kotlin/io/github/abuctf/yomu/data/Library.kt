@@ -5,11 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.room.withTransaction
 import io.github.abuctf.yomu.downloads.merge
 import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.reader.canShow
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -21,10 +23,13 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -73,6 +78,9 @@ class Library(
     private val dao = db.library()
     private val adding = Mutex()
 
+    /** What the reader shows of a page until it is there. */
+    val copies = SoftCopies(File(context.filesDir, "copies")) { files.free() }
+
     /** Hears of a download that had all its pages, and then one of them couldn't be opened after all. */
     var onBadDownload: (Chapter) -> Unit = {}
 
@@ -107,20 +115,27 @@ class Library(
 
     fun series(id: Long): Flow<Series?> = dao.seriesFlow(id)
     fun chapters(seriesId: Long): Flow<List<ChapterRow>> = dao.chapterRows(seriesId)
+
+    /** The first one that can be read without internet and wasn't read yet. */
+    fun firstReady(seriesId: Long): Flow<Chapter?> = dao.firstReady(seriesId).distinctUntilChanged()
     suspend fun seriesNow(id: Long): Series? = dao.series(id)
     suspend fun chaptersNow(seriesId: Long): List<Chapter> = dao.chapters(seriesId)
     suspend fun chapterNow(id: Long): Chapter? = dao.chapter(id)
 
+    /** Everything that Yomu didn't download itself. */
+    suspend fun filesNow(): List<KnownFile> = dao.allFiles()
+
     // Adding
 
-    suspend fun addFolder(tree: Uri): Added = lookThrough {
+    /** With [shows] the library shows itself with the folder in it, while that is looked through. */
+    suspend fun addFolder(tree: Uri, shows: Boolean = true): Added = lookThrough {
         try {
             context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
             return@lookThrough Added.NoAccess
         }
         foundNothingIn.value = null
-        pickedState.value = files.folderName(tree)
+        if (shows) pickedState.value = files.folderName(tree)
         val walked = try {
             files.walk(tree) { lookingState.value = it }
         } catch (_: IOException) {
@@ -132,7 +147,7 @@ class Library(
         }
         val found = findSeries(walked.folder)
         if (found.isEmpty() && walked.whole) {
-            foundNothingIn.value = walked.folder.name
+            if (shows) foundNothingIn.value = walked.folder.name
             return@lookThrough Added.Nothing(walked.folder.countOther())
         }
         dao.save(Root(tree.toString(), walked.folder.name, now()))
@@ -186,8 +201,26 @@ class Library(
         chapter.id
     }
 
-    /** Looks for all files again. New chapters come in by themselves, and files that are gone are marked. */
-    suspend fun lookAgain() = withContext(Dispatchers.IO) {
+    /** One walk through the folders at a time. A large shelf can take minutes. */
+    private val walking = Mutex()
+    @Volatile private var walkedAt: Long? = null
+
+    /** Somebody has come back to the app. There may be new chapters in the folders, but not a minute after the last look, and not while there is one. */
+    suspend fun lookNow() {
+        if (walking.isLocked || walkedAt?.let { SystemClock.elapsedRealtime() - it < 60_000 } == true) return
+        lookAgain()
+    }
+
+    /** Looks for all files again. New chapters come in by themselves, and files that are gone are marked. Whoever asks for it while there is a look gets one of their own after it. */
+    suspend fun lookAgain() {
+        walking.withLock {
+            walk()
+            walkedAt = SystemClock.elapsedRealtime()
+        }
+        check()
+    }
+
+    private suspend fun walk() = withContext(Dispatchers.IO) {
         val allowed = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri.toString() }
         val roots = dao.roots()
         val known = dao.allFiles()
@@ -232,7 +265,6 @@ class Library(
             }
             if (found.isNotEmpty()) save(found, unhide = false, gone.mapNotNullTo(HashSet()) { file -> file.id.takeIf { file.state != State.GONE } })
         }
-        check()
     }
 
     private suspend fun <T> lookThrough(block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -283,8 +315,11 @@ class Library(
         )
         var new = 0
         val placed = HashSet<String>()
+        // Most of the time nothing has happened since the last look, and then nobody has to write down anything.
+        val (same, others) = everything.partition { (item, its) -> !unhide && isSame(item, its, round) }
+        for ((_, its) in same) its.forEach { placed += it.document }
         // Names that are new go first. A series can follow its files to one of them, before other files take its old name.
-        val (named, unnamed) = everything.partition { dao.seriesByKey(seriesKey(it.first.title)) != null }
+        val (named, unnamed) = others.partition { dao.seriesByKey(seriesKey(it.first.title)) != null }
         for ((item, its) in unnamed + named) {
             val saved = db.withTransaction { saveSeries(item, its.filter { placed.add(it.document) }, round) } ?: continue
             new += saved.new
@@ -298,6 +333,19 @@ class Library(
         val (firstItem, firstFiles) = everything.first()
         val first = dao.seriesByKey(seriesKey(firstItem.title))?.id ?: firstFiles.firstNotNullOfOrNull { round.claims[it.document] }?.let { dao.chapter(it.id) }?.seriesId ?: 0L
         return Added.Done(found.map { it.title }, new, first)
+    }
+
+    /** Every file of it is where it was, as it was, and its cover is here. */
+    private suspend fun isSame(item: FoundSeries<Doc>, files: List<FoundFile>, round: Round): Boolean {
+        val key = seriesKey(item.title)
+        val known = files.map { file ->
+            val row = round.claims[file.document] ?: return false
+            val isIt = row.seriesKey == key && row.state != State.GONE && row.fileName == file.chapter.fileName && (file.bytes < 0 || file.bytes == row.bytes) && row.place == (round.ownAddress[file.document] ?: file.chapter.ref.uri)
+            if (isIt) row else return false
+        }
+        if (item.cover == null) return true
+        val id = known.firstOrNull()?.seriesId ?: return false
+        return dao.series(id)?.coverOf == 0L && covers.cover(id).exists()
     }
 
     /**
@@ -468,6 +516,14 @@ class Library(
         if (moved.isNotEmpty()) dao.update(moved)
     }
 
+    /** The folder of this comic, if Yomu may not look into it anymore. Somebody took that back in Android, or it stayed behind on the old phone. */
+    suspend fun lostFolder(seriesId: Long): Root? = withContext(Dispatchers.IO) {
+        val gone = dao.chapters(seriesId).filter { it.kind != Kind.DOWNLOAD && it.state == State.GONE }
+        if (gone.isEmpty()) return@withContext null
+        val allowed = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri.toString() }
+        dao.roots().firstOrNull { root -> root.uri !in allowed && gone.any { it.place.startsWith(root.uri + "/document/") } }
+    }
+
     suspend fun remove(seriesId: Long) = dao.hide(seriesId, true)
     suspend fun putBack(seriesId: Long) {
         dao.hide(seriesId, false)
@@ -492,9 +548,13 @@ class Library(
         }, "check")
     }.asCoroutineDispatcher()
 
-    /** Looks at every page of every chapter that wasn't looked at yet, quietly, two chapters at a time. */
-    fun check() {
+    /**
+     * Looks at every page of every chapter that wasn't looked at yet, quietly, two chapters at a time. After that it is [tidy]: the whole
+     * library is gone through for pictures that nobody needs any more and for colors that have changed. One more chapter is no reason for it.
+     */
+    fun check(tidy: Boolean = true) {
         askedAgain = true
+        if (tidy) needsTidying = true
         rounds.update { it + 1 }
         scope.launch {
             // Whoever is at it already looks at [askedAgain] once more when it is done.
@@ -519,12 +579,14 @@ class Library(
                 checking.unlock()
             }
             // Asked in the moment before the lock was open again.
-            if (askedAgain) check()
+            if (askedAgain) check(tidy = false)
             drawMissing()
+            copyMissing()
         }.invokeOnCompletion { rounds.update { it - 1 } }
     }
 
     @Volatile private var askedAgain = false
+    @Volatile private var needsTidying = false
 
     /** Held by whoever makes or removes a picture. So the one of a source and one out of a file never end up in each other's place. */
     private val learning = Mutex()
@@ -543,14 +605,17 @@ class Library(
         // The app ended three times while it looked at this one. Most likely Android's own decoder did it, so go without.
         val careful = chapter.tries >= 3
         dao.trying(chapter.id)
+        copies.forget(chapter.id)
         val state = try {
             openWhole(chapter).use { opened ->
                 notes = opened.check(::canShow) { bytes, size -> careful || canDecode(bytes, size) }
                 // The cover needs the decoder too. With the result written down first, that can't end the app again and again.
                 if (careful) dao.checked(chapter.id, chapter.place, chapter.bytes, state(), notes.size, PageNotes.write(notes))
                 learn(chapter, notes, opened)
-                if (careful) dao.pictureChanged(chapter.id, false)
-                else {
+                if (careful) {
+                    dao.pictureChanged(chapter.id, false)
+                    copies.leaveOut(chapter.id)
+                } else {
                     // From here on it can be read. Its pictures are an extra, and whatever happens to them says nothing about it.
                     dao.checked(chapter.id, chapter.place, chapter.bytes, state(), notes.size, PageNotes.write(notes))
                     draw(chapter, notes, opened)
@@ -637,16 +702,11 @@ class Library(
      * Pictures and colors for whatever was here before Yomu made any. Only of files that are on this phone: the others would
      * have to come over the internet for it, and nobody has asked for that.
      */
-    private suspend fun drawMissing() = withContext(quiet) {
+    private suspend fun drawMissing(): Unit = withContext(quiet) {
         if (!drawing.tryLock()) return@withContext
         try {
-            covers.keepOnly(dao::allChapterIds)
-            // Until version 0.1.22 there were cut ones of these.
-            for (id in db.downloads().keptWhole()) covers.forgetCuts(id)
-            // The list can be newer than the series, and have other colors for it than the last time.
-            for (origin in db.downloads().origins()) learning.withLock { dao.series(origin.seriesId)?.let { series -> chosenLight(series)?.takeIf { it.tones() != series.tones }?.let { keepLight(series.id, it) } } }
+            if (needsTidying) tidy()
             for (id in dao.withoutTones(ComicLight.RULE)) learning.withLock { learnLight(id) }
-            dao.forgetCoverLights(most = 2000)
             for (id in dao.withoutPicture()) {
                 val chapter = dao.chapter(id)?.takeIf { it.picture == 0 && it.state != State.NEW && id !in notNow && files.isNear(it) } ?: continue
                 try {
@@ -657,6 +717,47 @@ class Library(
             }
         } finally {
             drawing.unlock()
+        }
+        // Asked by somebody who has found the lock taken.
+        if (needsTidying) drawMissing()
+    }
+
+    private suspend fun tidy() {
+        needsTidying = false
+        covers.keepOnly(dao::allChapterIds)
+        // Until version 0.1.22 there were cut ones of these.
+        for (id in db.downloads().keptWhole()) covers.forgetCuts(id)
+        // The list can be newer than the series, and have other colors for it than the last time.
+        for (origin in db.downloads().origins()) learning.withLock { dao.series(origin.seriesId)?.let { series -> chosenLight(series)?.takeIf { it.tones() != series.tones }?.let { keepLight(series.id, it) } } }
+        dao.forgetCoverLights(most = 2000)
+    }
+
+    private val copying = Mutex()
+
+    /** Small copies for the reader, one chapter after the other. Those that have come since the last one was made get their turn as well. */
+    private suspend fun copyMissing() = withContext(quiet) {
+        copying.withLock {
+            copies.keepOnly(dao.onThisPhone())
+            // Those that have a copy, can't get one or failed. The list is read anew each time, but nobody asks about these again.
+            val over = HashSet<Long>()
+            while (copies.hasRoom()) {
+                val chapter = dao.readable().firstNotNullOfOrNull { id ->
+                    if (id in over || id in notNow) return@firstNotNullOfOrNull null
+                    val row = if (copies.isDone(id)) null else dao.chapter(id)?.takeIf { files.isNear(it) }
+                    if (row == null) over += id
+                    // One that is being looked at again has its turn later.
+                    row?.takeIf { it.state == State.READY || it.state == State.FLAWED }
+                } ?: break
+                try {
+                    files.open(chapter).use { opened -> copies.make(chapter.id, opened.slots.map { slot -> (slot as? Slot.File)?.file?.let { it::read } }) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    over += chapter.id
+                } catch (_: OutOfMemoryError) {
+                    over += chapter.id
+                }
+            }
         }
     }
 
@@ -734,6 +835,13 @@ class Library(
     /** See [ComicFiles.arriving]. */
     fun arriving(chapter: Chapter): Arriving = files.arriving(chapter.place)
 
+    /** Without the ones that somebody has taken out again since. Kept from one screen to the next. */
+    val waiting: StateFlow<Waiting?> = db.downloads().waitingFlow()
+        .map { now -> now?.ids?.filterTo(LinkedHashSet()) { dao.series(it)?.hidden == false }?.takeIf { it.isNotEmpty() }?.let { Waiting(it, now.why) } }.stateIn(scope, SharingStarted.WhileSubscribed(), null)
+
+    /** What the library says about them, or null if nobody needs to hear of it again. They still get nothing before somebody asks. */
+    suspend fun tell(why: String?) = withContext(Dispatchers.IO) { db.downloads().change(mapOf("waiting why" to why)) }
+
     /** The first chapter that is looked at says how to read the series. */
     private suspend fun learn(chapter: Chapter, notes: List<PageNote>, opened: OpenChapter) = learning.withLock {
         shapeSeen(chapter.seriesId, notes, opened.info)
@@ -769,6 +877,9 @@ class Library(
 
     suspend fun progress(series: Series, chapter: Chapter): Progress? = dao.progress(series.key, chapter.key)
 
+    /** Somebody has read a page of anything. */
+    suspend fun hasRead(): Boolean = dao.hasRead()
+
     /** A chapter that was finished stays finished, also when someone looks into it again. */
     suspend fun keepPlace(series: Series, chapter: Chapter, page: Int, inPage: Double, part: Double, finished: Boolean) {
         // Its file may have been moved to another series in the meantime.
@@ -776,6 +887,11 @@ class Library(
         val before = dao.progress(key.first, key.second)
         dao.save(Progress(key.first, key.second, page, inPage, part, finished || before?.finished == true, now()))
     }
+
+    /** Chapters that a strip went through by itself, as long as "Back to" can say that nobody has read them. Kept, because nothing may take them away until then. */
+    suspend fun ranAlone(chapters: List<Long>) = withContext(Dispatchers.IO) { if (chapters != ranAlone()) db.downloads().write(listOf(Note(RAN_ALONE, chapters.joinToString(",")))) }
+
+    suspend fun ranAlone(): List<Long> = db.downloads().note(RAN_ALONE).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
     suspend fun setRead(series: Series, chapters: List<Chapter>, read: Boolean) {
         if (read) dao.save(chapters.map { Progress(series.key, it.key, 0, 0.0, 1.0, finished = true, at = now()) })
@@ -792,6 +908,7 @@ class Library(
     private companion object {
         /** Android keeps this many files open for one app, and drops the oldest without a word. */
         val MOST_KEPT = if (Build.VERSION.SDK_INT >= 30) 500 else 120
+        const val RAN_ALONE = "ran alone"
     }
 }
 

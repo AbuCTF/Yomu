@@ -1,25 +1,41 @@
 package io.github.abuctf.yomu
 
 import android.graphics.Color
+import android.graphics.Insets
 import android.view.KeyEvent
+import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import java.time.Duration
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.shadows.ShadowSystemClock
 import yomu.comic.Shape
 
 /** The real app, read with a finger. */
@@ -114,7 +130,19 @@ class ReaderTest {
         assertThat(phone.progress(courier, 1)).isNull()
         drag(700f)
         tapMiddle()
-        assertThat(phone.sees("Chapter 2, ")).isTrue()
+        assertThat(phone.sees(", chapter 2")).isTrue()
+    }
+
+    @Test
+    fun `a phone that turns at the end of a chapter still offers the next one`() {
+        startAt(courier, 0, 5, 0.97)
+        toEnd()
+        compose.onNodeWithText("Read chapter 2").assertIsDisplayed()
+        for ((width, height) in listOf(800 to 360, 360 to 800)) {
+            phone.size(width, height)
+            phone.settle()
+            compose.onNodeWithText("Read chapter 2").assertIsDisplayed()
+        }
     }
 
     @Test
@@ -126,7 +154,7 @@ class ReaderTest {
         assertThat(phone.progress(courier, 0)!!.finished).isTrue()
         assertThat(phone.progress(courier, 1)!!.finished).isFalse()
         tapMiddle()
-        assertThat(phone.sees("Chapter 2, ")).isTrue()
+        assertThat(phone.sees(", chapter 2")).isTrue()
     }
 
     @Test
@@ -155,10 +183,10 @@ class ReaderTest {
         phone.size(800, 480)
         phone.waitFor("Page 4 of")
         tapMiddle()
-        assertThat(phone.sees("Chapter 2, page 4 of")).isTrue()
+        assertThat(phone.sees("Page 4 of")).isTrue()
         turnTwoPages()
         phone.waitFor("Pages 4 and 5 of")
-        assertThat(phone.sees("Chapter 2, pages 4 and 5 of")).isTrue()
+        assertThat(phone.sees("Pages 4 and 5 of")).isTrue()
         phone.shoot("two-pages-controls")
         tapMiddleAgain()
         phone.shoot("two-pages")
@@ -174,6 +202,210 @@ class ReaderTest {
         phone.leave()
         assertThat(phone.progress(kites, 1)!!.page).isEqualTo(5)
         assertThat(phone.sees("Page 6 of")).isTrue()
+    }
+
+    @Test
+    fun `a phone that turns after the last page of a book still offers the next chapter, also with two pages side by side`() {
+        phone.graph.settings.change { it.copy(twoPages = true) }
+        startAt(kites, 0, 7, 0.9)
+        phone.waitFor("Page 8 of 8")
+        compose.onNode(hasStateDescription("Page 8 of 8")).assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.9f) }
+        phone.settle()
+        compose.onNodeWithText("Read chapter 2").assertIsDisplayed()
+        for ((width, height) in listOf(800 to 480, 360 to 800)) {
+            phone.size(width, height)
+            phone.settle(12)
+            compose.onNode(hasStateDescription("Page 8 of 8")).assertIsNotDisplayed()
+        }
+        compose.onNodeWithText("Read chapter 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a phone that is turned and turned back shows the same page again, although it was the second of two in between`() {
+        phone.graph.settings.change { it.copy(twoPages = true) }
+        startAt(kites, 1, 4, 0.6)
+        phone.waitFor("Page 5 of 7")
+        phone.size(800, 480)
+        phone.waitFor("Pages 4 and 5 of 7")
+        phone.settle(12)
+        phone.size(360, 800)
+        phone.settle(12)
+        compose.onNode(hasStateDescription("Page 5 of 7")).assertIsDisplayed()
+        phone.leave()
+        assertThat(phone.progress(kites, 1)!!.page).isEqualTo(4)
+    }
+
+    @Test
+    fun `a screen reader leads through two pages side by side in both directions`() {
+        phone.graph.settings.change { it.copy(twoPages = true) }
+        startAt(kites, 1, 3, 0.4)
+        // Two would only be small ones here.
+        phone.waitFor("Page 4 of")
+        phone.size(800, 480)
+        phone.waitFor("Pages 4 and 5 of")
+        tapMiddle()
+        val last = phone.chapters(kites)[1].pages - 1f
+        fun stepTo(page: Int) {
+            compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it((page - 1) / last) }
+            phone.settle()
+        }
+        stepTo(4)
+        phone.waitFor("Pages 2 and 3 of")
+        stepTo(4)
+        phone.waitFor("Pages 4 and 5 of")
+        stepTo(6)
+        phone.waitFor("Pages 6 and 7 of")
+    }
+
+    @Test
+    fun `the brightness and the place can be changed with keys alone`() {
+        startAt(courier, 1, 2, 0.4)
+        tapMiddle()
+        val before = part(courier, 1)
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.RequestFocus)
+        phone.key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertThat(part(courier, 1)).isWithin(0.01).of(before + 0.05)
+        phone.press("Reading settings")
+        val slider = compose.onAllNodes(hasContentDescription("Brightness")).onLast()
+        slider.performSemanticsAction(SemanticsActions.RequestFocus)
+        // The sheet has a window of its own.
+        slider.performKeyInput { pressKey(Key.DirectionLeft) }
+        phone.settle()
+        assertThat(phone.graph.settings.prefs.value.light).isWithin(0.001f).of(0.95f)
+        slider.performKeyInput { pressKey(Key.DirectionRight) }
+        phone.settle()
+        assertThat(phone.graph.settings.prefs.value.light).isEqualTo(1f)
+        // Down goes on to the next one, and changes nothing.
+        slider.performKeyInput { pressKey(Key.DirectionDown) }
+        slider.performKeyInput { pressKey(Key.DirectionLeft) }
+        phone.settle()
+        assertThat(phone.graph.settings.prefs.value.light).isEqualTo(1f)
+    }
+
+    private fun part(title: String, chapter: Int): Double {
+        phone.leave()
+        return phone.progress(title, chapter)!!.part
+    }
+
+    @Test
+    fun `whoever tries out the brightness sees the page, and nothing in front of it`() {
+        startAt(courier, 1, 2, 0.4)
+        val page = phone.screen()
+        fun isPage() = phone.screen().let { now -> (0 until now.height / 3 step 7).all { y -> (0 until now.width step 11).all { x -> now.getPixel(x, y) == page.getPixel(x, y) } } }
+        tapMiddle()
+        phone.press("Reading settings")
+        assertThat(isPage()).isFalse()
+        val slider = compose.onAllNodes(hasContentDescription("Brightness")).onLast()
+        // Where it is already, so that the page stays as bright as it was.
+        slider.performTouchInput { down(Offset(width - 1f, centerY)) }
+        phone.settle()
+        assertThat(isPage()).isTrue()
+        slider.performTouchInput { up() }
+        phone.settle(12)
+        assertThat(isPage()).isFalse()
+        assertThat(phone.sees("For every comic")).isTrue()
+    }
+
+    @Test
+    fun `the very first time the controls are there already, and leave as soon as somebody reads`() {
+        phone.addComics()
+        phone.graph.settings.hasRead = false
+        phone.start()
+        phone.tap(courier)
+        phone.tap("Read chapter 1")
+        phone.waitFor("Reading settings")
+        drag(300f)
+        phone.settle(12)
+        assertThat(phone.sees("Reading settings")).isFalse()
+        phone.back()
+        phone.tap("chapter 1", first = true)
+        phone.settle(12)
+        assertThat(phone.sees("Reading settings")).isFalse()
+    }
+
+    @Test
+    fun `whoever has read before an update isn't shown the controls`() {
+        phone.graph.settings.hasRead = false
+        startAt(courier, 1, 2, 0.4)
+        phone.settle(12)
+        assertThat(phone.sees("Reading settings")).isFalse()
+        assertThat(phone.graph.settings.hasRead).isTrue()
+    }
+
+    @Test
+    fun `whoever only answered a message is back in the chapter, and after hours in the library`() {
+        startAt(courier, 1, 2, 0.4)
+        drag(400f)
+        phone.leave()
+        val place = phone.progress(courier, 1)!!
+        phone.startAgain()
+        tapMiddle()
+        assertThat(phone.sees(", chapter 2")).isTrue()
+        assertThat(part(courier, 1)).isWithin(0.004).of(place.part)
+
+        // Two steps lead out of it, as always.
+        phone.startAgain()
+        phone.back()
+        phone.waitFor("More")
+        phone.back()
+        phone.waitFor("Continue")
+        phone.startAgain()
+        phone.waitFor("Continue")
+
+        phone.startAgain(leftOpen = phone.chapters(courier)[1].id to System.currentTimeMillis() - 3 * 60 * 60_000)
+        phone.waitFor("Continue")
+        phone.startAgain(leftOpen = 4711L to System.currentTimeMillis())
+        phone.waitFor("Continue")
+    }
+
+    @Test
+    fun `the bars of the phone bring the controls of a strip, and one swipe from the side leaves it`() {
+        startAt(courier, 1, 2, 0.4)
+        fun behavior() = phone.ask { WindowCompat.getInsetsController(it.window, it.window.decorView).systemBarsBehavior }
+        fun statusBar(isThere: Boolean) {
+            val bar = WindowInsets.Type.statusBars()
+            phone.ask { it.window.decorView.dispatchApplyWindowInsets(WindowInsets.Builder().setInsets(bar, Insets.of(0, if (isThere) 48 else 0, 0, 0)).setVisible(bar, isThere).build()) }
+            phone.settle()
+        }
+        assertThat(behavior()).isEqualTo(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        statusBar(false)
+        assertThat(phone.sees("Reading settings")).isFalse()
+        statusBar(true)
+        phone.waitFor("Reading settings")
+        // Page by page the first swipe from the side turns the page, and must not close the book.
+        phone.press("Reading settings")
+        phone.tap("Page by page")
+        assertThat(behavior()).isEqualTo(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE)
+    }
+
+    @Test
+    fun `several missing pages share one card, and reading goes on after them`() {
+        val pages = samplePages("The last letter")
+        phone.card.putCbz("Moss/Moss 1.cbz", *((1..35) - (2..4)).map { "$it.jpg" to pages[it % pages.size] }.toTypedArray())
+        startAt("Moss", 0, 1, 0.3)
+        phone.waitFor("Pages 2 to 4 are missing")
+        assertThat(phone.sees("Page 3 is missing")).isFalse()
+        repeat(3) { drag(1000f) }
+        phone.leave()
+        assertThat(phone.sees("are missing")).isFalse()
+        assertThat(phone.progress("Moss", 0)!!.page).isAtLeast(4)
+    }
+
+    @Test
+    fun `whoever listens hears the chapter and the place, and has everything without looking for it`() {
+        startAt(courier, 1, 2, 0.4)
+        val strip = compose.onNode(hasContentDescription("The bridge is out, chapter 2"))
+        val percent = Math.round(part(courier, 1) * 100)
+        compose.waitUntil(60_000) { strip.fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.StateDescription) { null } == "$percent percent" }
+        fun actions() = strip.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertThat(actions().map { it.label }).containsExactly("Next chapter", "Previous chapter", "Chapters", "Reading settings").inOrder()
+        phone.ask { actions().last().action() }
+        phone.waitFor("For every comic")
+        phone.closeSheet()
+        phone.ask { actions().first().action() }
+        phone.waitFor(", chapter 3")
     }
 
     private fun turnTwoPages() {
@@ -319,7 +551,7 @@ class ReaderTest {
         phone.restart()
         phone.leave()
         tapMiddle()
-        assertThat(phone.sees("Chapter 2, ")).isTrue()
+        assertThat(phone.sees(", chapter 2")).isTrue()
         assertThat(phone.progress(courier, 1)!!.part).isWithin(0.004).of(place.part)
     }
 
@@ -369,7 +601,7 @@ class ReaderTest {
         phone.key(KeyEvent.KEYCODE_ENTER)
         assertThat(phone.sees("Chapters")).isTrue()
         tapMiddleAway()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Page 3 of 5")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNode(hasStateDescription("Page 3 of 5")).performSemanticsAction(SemanticsActions.OnClick)
         phone.settle()
         assertThat(phone.sees("Chapters")).isTrue()
     }
@@ -414,8 +646,8 @@ class ReaderTest {
 
     /** The controls without a finger, as a screen reader opens them. */
     private fun controlsWithoutTouch() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("shows the controls") {
-        it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "Show or hide the controls"
-    })[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "show the controls"
+    })[0].performSemanticsAction(SemanticsActions.OnClick)
 
     @Test
     fun `a chapter with nothing to see doesn't count as read`() {
@@ -518,7 +750,7 @@ class ReaderTest {
             assertThat(it.inPage).isWithin(0.004).of(place.inPage)
         }
         tapMiddle()
-        assertThat(phone.sees("Chapter 2, ")).isTrue()
+        assertThat(phone.sees(", chapter 2")).isTrue()
         phone.press("Chapters")
         assertThat(phone.sees("3 chapters")).isTrue()
     }

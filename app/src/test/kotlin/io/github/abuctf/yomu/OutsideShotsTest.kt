@@ -10,6 +10,8 @@ import android.view.View.MeasureSpec
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -20,6 +22,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.abuctf.yomu.background.Trial
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.Stand
 import io.github.abuctf.yomu.widget.Art
 import io.github.abuctf.yomu.widget.Face
 import io.github.abuctf.yomu.widget.Goes
@@ -137,7 +140,7 @@ class OutsideShotsTest {
         until { graph.downloads.status.value.values.any { it.done == 5 } }
         source.speed = 50
         source.most = Int.MAX_VALUE
-        fun five() = said.lastOrNull { "Chapter 21, 5 of 8 pages. 9" in it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }
+        fun five() = said.lastOrNull { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() == "Chapter 21, 5 of 8 pages" }
         until { five() != null }
         val now = five()!!
         source.speed = 0
@@ -193,7 +196,7 @@ class OutsideShotsTest {
         shootWidgets("widgets-small", widget(goOn, 150, 150), widget(arriving, 150, 170), widget(goOn, 336, 100), widget(arriving, 336, 100), widget(goOn, 110, 80), widget(arriving, 110, 80))
         shootWidgets("widgets-wide", widget(goOn, 560, 300), widget(arriving, 560, 420), widget(goOn, 360, 420))
         shootWidgets(
-            "widgets-odd", widget(goOn.copy(name = "The Extraordinarily Long Afternoon of Professor Wintergreen"), 336, 220), widget(arriving.copy(name = "The Extraordinarily Long Afternoon of Professor Wintergreen", line = "Open Shelf asked for a break, again at 9:41 PM"), 336, 182),
+            "widgets-odd", widget(goOn.copy(name = "The Extraordinarily Long Afternoon of Professor Wintergreen"), 336, 220), widget(arriving.copy(name = "The Extraordinarily Long Afternoon of Professor Wintergreen", line = "Open Shelf needs a break, next try at 9:41 PM"), 336, 182),
             widget(goOn.copy(name = "겨울의 노래"), 336, 220), widget(goOn.copy(name = "Vattu", line = "Chapter 3, on this phone", art = Art.Name("Vattu")), 336, 220), widget(goOn.copy(art = Art.Name("Order of Tales")), 336, 220),
             widget(arriving.copy(line = "Chapter 21, 31 of 48 MB at 21:40", art = Art.Filling((goOn.art as? Art.Melting)?.shot, "Pepper&Carrot", 31 / 48f, false)), 336, 182), widget(arriving.copy(art = Art.Filling(null, "Order of Tales", 0.3f, true)), 336, 182),
             widget(Face("Pepper&Carrot", "You’ve read all 39 chapters", goOn.light, goOn.art, Goes.Comic(1)), 336, 220),
@@ -236,6 +239,8 @@ class OutsideShotsTest {
         phone.size(360, 800)
         source.speed = 50
         source.most = Int.MAX_VALUE
+        // On a slow computer the site has said nothing for too long by now.
+        graph.downloads.retry(graph.downloads.status.value.keys)
         phone.tap("Carry on while I watch")
         phone.waitFor("Plug your phone in. The screen stays on.")
         phone.shoot("night")
@@ -244,9 +249,80 @@ class OutsideShotsTest {
         graph.downloads.pause(true)
         until { graph.downloads.status.value.values.none { it.active } }
         graph.downloads.pause(false)
+        // It says so when that has lasted for a while.
+        until { graph.downloads.calmStatus.value?.going == Stand.WAITING }
         phone.waitFor("No internet right now")
         phone.shoot("night-waiting")
     }
+
+    private val moments = listOf(0, 32, 64, 96, 128, 176, 240, 320, 480)
+
+    /** A finger that comes from the left edge and has moved so far, from 0 to 1. */
+    private fun finger(far: Float) = phone.ask { app ->
+        val now = androidx.activity.BackEventCompat(20f + 300 * far, 800f, far, androidx.activity.BackEventCompat.EDGE_LEFT)
+        if (far == 0f) app.onBackPressedDispatcher.dispatchOnBackStarted(now) else app.onBackPressedDispatcher.dispatchOnBackProgressed(now)
+    }
+
+    private fun swipe(name: String) {
+        finger(0f)
+        for (part in listOf(10, 25, 50, 75, 90)) {
+            finger(part / 100f)
+            phone.shoot("$name-swipe-$part")
+        }
+    }
+
+    @Test
+    fun `a comic comes out of its card and goes back into it`() = test {
+        take("Pepper&Carrot", 1)
+        take("The Ninth Sword", 1)
+        until { graph.library.shelf.first().size == 2 }
+        phone.start()
+        phone.tap("Library")
+        phone.waitFor("The Ninth Sword")
+        fun cover(title: String) = compose.onAllNodesWithContentDescription(title, substring = true).onLast().performClick()
+        phone.shoot("grows-library")
+        phone.film("grows-cover", moments) { cover("The Ninth Sword") }
+        phone.film("grows-cover-back", moments) { phone.back() }
+        phone.film("grows-scene", moments) { cover("Pepper&Carrot") }
+        phone.film("grows-scene-back", moments) { phone.back() }
+        phone.tap("Discover")
+        phone.scrollTo("Rice Boy")
+        phone.film("grows-name", moments) { phone.tap("Rice Boy", first = true) }
+        phone.film("grows-name-back", moments) { phone.back() }
+        phone.scrollTo("Bonkers World")
+        phone.film("grows-whole", moments) { phone.tap("Bonkers World", first = true) }
+        phone.film("grows-whole-back", moments) { phone.back() }
+        phone.scrollTo("MiniFantasyTheater")
+        phone.film("grows-card", moments) { phone.tap("MiniFantasyTheater", first = true) }
+        swipe("grows-card")
+        phone.film("grows-card-kept", listOf(0, 50, 100, 200)) { phone.ask { it.onBackPressedDispatcher.dispatchOnBackCancelled() } }
+        phone.film("grows-card-back", moments) { phone.back() }
+        phone.scrollTo("Solo Leveling")
+        phone.film("grows-tile", moments) { phone.tap("Solo Leveling", first = true) }
+        phone.film("grows-tile-back", moments) { phone.back() }
+        phone.tap("Discover")
+        phone.film("grows-first", moments) { compose.onNode(hasClickLabel("Open")).performClick() }
+        swipe("grows-first")
+        phone.film("grows-first-back", moments) { phone.back() }
+        phone.tap("Search for a title")
+        phone.type("pepper")
+        phone.waitFor("Pepper&Carrot")
+        phone.film("grows-result", moments) { phone.tap("Pepper&Carrot", first = true) }
+        phone.back()
+        phone.back()
+        phone.tap("Library")
+        phone.size(800, 1280)
+        phone.film("grows-wide", moments) { cover("Pepper&Carrot") }
+        phone.film("grows-wide-back", moments) { phone.back() }
+        phone.size(800, 360)
+        phone.film("grows-lying", moments) { cover("Pepper&Carrot") }
+        phone.back()
+        phone.size(360, 800)
+        phone.press("Settings")
+        swipe("shrinks")
+    }
+
+    private fun hasClickLabel(label: String) = androidx.compose.ui.test.SemanticsMatcher("opens") { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == label }
 
     /** As the start of the app and a home screen show them: a circle, a square with round corners, and small. */
     @Test
