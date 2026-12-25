@@ -111,21 +111,24 @@
    "bytes": 190910800,
    "cover": {
     "file": "covers/peppercarrot-68d84e47.webp",
-    "hue": 20.0,
-    "strength": 0.061,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
    },
    "scene": {
-    "file": "covers/peppercarrot-scene-5ec2b257.webp",
-    "hue": 173.3,
-    "strength": 0.055,
-    "x": 0.95,
-    "y": 0.5,
-    "width": 1600,
-    "height": 663
+    "file": "covers/peppercarrot-scene-6048fc22.webp",
+    "x": 0.55,
+    "y": 0.3,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 243,
+    "pageStrength": 0.121,
+    "lamp": 81,
+    "lampStrength": 0.151
    }
   },
   {
@@ -159,21 +162,24 @@
    "bytes": 104778249,
    "cover": {
     "file": "covers/minifantasytheater-49a73d23.webp",
-    "hue": 67.0,
-    "strength": 0.055,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
    },
    "scene": {
-    "file": "covers/minifantasytheater-scene-7ad40bac.webp",
-    "hue": 24.2,
-    "strength": 0.11,
-    "x": 0.5,
-    "y": 0.82,
-    "width": 1280,
+    "file": "covers/minifantasytheater-scene-d4684f58.webp",
+    "x": 0.65,
+    "y": 0.4,
+    "width": 853,
     "height": 1280
+   },
+   "light": {
+    "rule": 1,
+    "page": 38,
+    "pageStrength": 0.06,
+    "lamp": 94,
+    "lampStrength": 0.125
    }
   },
   {
@@ -211,12 +217,24 @@
    "changed": "2025-10-09",
    "cover": {
     "file": "covers/gaia-c3474507.webp",
-    "hue": 128.2,
-    "strength": 0.11,
     "x": 0.5,
     "y": 0.5,
     "width": 467,
     "height": 720
+   },
+   "scene": {
+    "file": "covers/gaia-scene-2807bca2.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 770,
+    "height": 1187
+   },
+   "light": {
+    "rule": 1,
+    "page": 235,
+    "pageStrength": 0.087,
+    "lamp": 128,
+    "lampStrength": 0.146
    }
   },
   {
@@ -250,17 +268,29 @@
     "Far away"
    ],
    "chapters": 7,
-   "rev": "e5ee89c5db6f",
+   "rev": "233241b04c26",
    "bytes": 129759376,
    "changed": "2026-08-21",
    "cover": {
-    "file": "covers/scarlet-5ea9815b.webp",
-    "hue": 264.4,
-    "strength": 0.047,
+    "file": "covers/scarlet-61d63052.webp",
     "x": 0.5,
     "y": 0.5,
     "width": 480,
-    "height": 653
+    "height": 644
+   },
+   "scene": {
+    "file": "covers/scarlet-scene-a452253c.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 1000,
+    "height": 1342
+   },
+   "light": {
+    "rule": 1,
+    "page": 261,
+    "pageStrength": 0.091,
+    "lamp": 127,
+    "lampStrength": 0.125
    }
   },
   {
@@ -293,16 +323,28 @@
    ],
    "mature": true,
    "chapters": 30,
-   "rev": "41d8512dc45b",
+   "rev": "8663299c0a04",
    "bytes": 933074744,
    "cover": {
     "file": "covers/vattu-8a7d1b36.webp",
-    "hue": 84.2,
-    "strength": 0.07,
     "x": 0.5,
     "y": 0.5,
     "width": 142,
     "height": 213
+   },
+   "scene": {
+    "file": "covers/vattu-scene-3ddf64f0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 736,
+    "height": 1092
+   },
+   "light": {
+    "rule": 1,
+    "page": 24,
+    "pageStrength": 0.072,
+    "lamp": 106,
+    "lampStrength": 0.125
    }
   },
   {
@@ -337,12 +379,24 @@
    "bytes": 760210688,
    "cover": {
     "file": "covers/3rd-voice-46ab60f7.webp",
-    "hue": 271.6,
-    "strength": 0.11,
     "x": 0.5,
     "y": 0.5,
     "width": 142,
     "height": 213
+   },
+   "scene": {
+    "file": "covers/3rd-voice-scene-bb5ec406.webp",
+    "x": 0.65,
+    "y": 0.4,
+    "width": 632,
+    "height": 645
+   },
+   "light": {
+    "rule": 1,
+    "page": 276,
+    "pageStrength": 0.072,
+    "lamp": 49,
+    "lampStrength": 0.125
    }
   },
   {
@@ -378,12 +432,24 @@
    "bytes": 213874649,
    "cover": {
     "file": "covers/rice-boy-9c00d511.webp",
-    "hue": 335.7,
-    "strength": 0.107,
     "x": 0.5,
     "y": 0.5,
     "width": 142,
     "height": 213
+   },
+   "scene": {
+    "file": "covers/rice-boy-scene-c873303e.webp",
+    "x": 0.35,
+    "y": 0.4,
+    "width": 712,
+    "height": 853
+   },
+   "light": {
+    "rule": 1,
+    "page": 47,
+    "pageStrength": 0.125,
+    "lamp": 47,
+    "lampStrength": 0.04
    }
   },
   {
@@ -419,12 +485,24 @@
    "bytes": 368098593,
    "cover": {
     "file": "covers/order-of-tales-a0037dea.webp",
-    "hue": 139.1,
-    "strength": 0.078,
     "x": 0.5,
     "y": 0.5,
     "width": 142,
     "height": 213
+   },
+   "scene": {
+    "file": "covers/order-of-tales-scene-28625906.webp",
+    "x": 0.55,
+    "y": 0.55,
+    "width": 744,
+    "height": 1107
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 0,
+    "lampStrength": 0
    }
   },
   {
@@ -450,17 +528,30 @@
    "credit": "Wolf's Head by Von Allan, vonallan.com, CC BY-NC-ND 4.0",
    "statedAt": "https://www.vonallan.com/p/pirate-von.html",
    "web": "https://wolfs-head.vonallan.com/",
-   "chapters": 18,
-   "rev": "56b955b1de4f",
-   "changed": "2026-03-20",
+   "mature": true,
+   "chapters": 20,
+   "rev": "9caa0b287cdc",
+   "changed": "2026-09-21",
    "cover": {
-    "file": "covers/wolfs-head-1a7042a0.webp",
-    "hue": 10.5,
-    "strength": 0.11,
+    "file": "covers/wolfs-head-81eecdca.webp",
     "x": 0.5,
     "y": 0.5,
     "width": 471,
     "height": 720
+   },
+   "scene": {
+    "file": "covers/wolfs-head-scene-c652a59b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 1060,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 19,
+    "pageStrength": 0.125,
+    "lamp": 19,
+    "lampStrength": 0.04
    }
   },
   {
@@ -501,12 +592,17 @@
    "bytes": 30981367,
    "cover": {
     "file": "covers/futuristic-tales-f114a98c.webp",
-    "hue": 96.0,
-    "strength": 0.075,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
+   },
+   "light": {
+    "rule": 1,
+    "page": 98,
+    "pageStrength": 0.108,
+    "lamp": 68,
+    "lampStrength": 0.125
    }
   },
   {
@@ -541,12 +637,17 @@
    "bytes": 172166065,
    "cover": {
     "file": "covers/xkcd-b155fd0a.webp",
-    "hue": 28.6,
-    "strength": 0.11,
     "x": 0.5,
     "y": 0.5,
     "width": 149,
     "height": 223
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 61,
+    "lampStrength": 0.155
    }
   },
   {
@@ -580,12 +681,17 @@
    "bytes": 200893129,
    "cover": {
     "file": "covers/turnoff-us-f71ab68c.webp",
-    "hue": 65.8,
-    "strength": 0.088,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
+   },
+   "light": {
+    "rule": 1,
+    "page": 66,
+    "pageStrength": 0.125,
+    "lamp": 66,
+    "lampStrength": 0.04
    }
   },
   {
@@ -618,22 +724,25 @@
    "rev": "1cd2d34bda2e",
    "bytes": 14069672,
    "cover": {
-    "file": "covers/coded-resistance-e289f85b.webp",
-    "hue": 7.0,
-    "strength": 0.067,
+    "file": "covers/coded-resistance-f3789782.webp",
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
    },
    "scene": {
-    "file": "covers/coded-resistance-scene-8c0d2466.webp",
-    "hue": 7.0,
-    "strength": 0.067,
+    "file": "covers/coded-resistance-scene-976d3b2f.webp",
     "x": 0.5,
-    "y": 0.62,
-    "width": 1600,
-    "height": 1600
+    "y": 0.3,
+    "width": 1080,
+    "height": 1102
+   },
+   "light": {
+    "rule": 1,
+    "page": 7,
+    "pageStrength": 0.094,
+    "lamp": 7,
+    "lampStrength": 0.04
    }
   },
   {
@@ -669,12 +778,17 @@
    "bytes": 40408002,
    "cover": {
     "file": "covers/therefore-repent-a4d9972c.webp",
-    "hue": 22.6,
-    "strength": 0.065,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 59,
+    "lampStrength": 0.125
    }
   },
   {
@@ -711,12 +825,17 @@
    "bytes": 65581982,
    "cover": {
     "file": "covers/theft-18b67b7a.webp",
-    "hue": 111.5,
-    "strength": 0.104,
     "x": 0.5,
     "y": 0.5,
     "width": 432,
     "height": 648
+   },
+   "light": {
+    "rule": 1,
+    "page": 230,
+    "pageStrength": 0.121,
+    "lamp": 110,
+    "lampStrength": 0.15
    }
   },
   {
@@ -751,12 +870,17 @@
    "bytes": 7312381,
    "cover": {
     "file": "covers/fleeing-into-the-unknown-ccbb29eb.webp",
-    "hue": 0,
-    "strength": 0,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 339
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 0,
+    "lampStrength": 0
    }
   },
   {
@@ -792,12 +916,17 @@
    "bytes": 11503559,
    "cover": {
     "file": "covers/perilous-journey-191c3c41.webp",
-    "hue": 109.9,
-    "strength": 0.048,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 340
+   },
+   "light": {
+    "rule": 1,
+    "page": 96,
+    "pageStrength": 0.045,
+    "lamp": 96,
+    "lampStrength": 0.04
    }
   },
   {
@@ -830,13 +959,18 @@
    "bytes": 75351958,
    "changed": "2020-04-13",
    "cover": {
-    "file": "covers/bonkers-world-3aec47fc.webp",
-    "hue": 19.1,
-    "strength": 0.068,
+    "file": "covers/bonkers-world-4da46970.webp",
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 676
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 57,
+    "lampStrength": 0.125
    }
   },
   {
@@ -868,15 +1002,28 @@
     "Funny"
    ],
    "chapters": 1,
-   "rev": "f651a0123068",
+   "rev": "0b2bea48d64a",
+   "bytes": 9554441,
    "cover": {
     "file": "covers/bound-by-law-6fae7965.webp",
-    "hue": 79.0,
-    "strength": 0.11,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 720
+   },
+   "scene": {
+    "file": "covers/bound-by-law-scene-eff37505.webp",
+    "x": 0.45,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1101
+   },
+   "light": {
+    "rule": 1,
+    "page": 77,
+    "pageStrength": 0.125,
+    "lamp": 232,
+    "lampStrength": 0.151
    }
   },
   {
@@ -911,12 +1058,17 @@
    "bytes": 5681499,
    "cover": {
     "file": "covers/federated-learning-022350d1.webp",
-    "hue": 72.6,
-    "strength": 0.09,
     "x": 0.5,
     "y": 0.5,
     "width": 480,
     "height": 480
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 76,
+    "lampStrength": 0.125
    }
   }
  ],
@@ -3880,5 +4032,5 @@
    ]
   }
  ],
- "made": "2026-12-25T04:01:21Z"
+ "made": "2026-12-25T06:33:21Z"
 }
