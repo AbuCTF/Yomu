@@ -123,7 +123,7 @@ class Queue(all: Collection<Status>) {
 }
 
 @Composable
-fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onNight: () -> Unit, onNotice: (Notice) -> Unit) {
+fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onDiscover: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onNight: () -> Unit, onNotice: (Notice) -> Unit) {
     val has by graph.hasDownloads.collectAsStateWithLifecycle(null)
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
     val safe = safeArea()
@@ -134,7 +134,7 @@ fun DownloadsScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long)
             TopBar("Downloads", null)
             if (has == false) Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("Nothing is downloading. Find something, and it comes in the background, one chapter after the other.", color = ink.second, modifier = Modifier.padding(bottom = 24.dp))
-                Button("Search for a title", Modifier.fillMaxWidth(), Icons.search, height = 56.dp, onClick = onSearch)
+                Button("Find something to read", Modifier.fillMaxWidth(), height = 56.dp, onClick = onDiscover)
             }
         }
         return

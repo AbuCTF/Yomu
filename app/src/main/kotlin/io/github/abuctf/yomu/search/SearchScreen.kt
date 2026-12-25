@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
@@ -83,8 +86,9 @@ import yomu.sources.search.OwnTitles
 import yomu.sources.search.SearchState
 import yomu.sources.shelf.ShelfItem
 
+/** One search over everything: the library, the servers, the free comics, and the names of what is published elsewhere. */
 @Composable
-fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onComics: () -> Unit, onKnown: (String?) -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val finder = graph.finder
     val words by finder.words.collectAsStateWithLifecycle()
     val state by finder.state.collectAsStateWithLifecycle()
@@ -93,30 +97,35 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
     val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
     val servers = remember { graph.downloads.sources.servers }.collectAsStateWithLifecycle(null).value
     val opened by graph.downloads.sources.opened.collectAsStateWithLifecycle()
-    val add = rememberAdd(graph, onSeries, onNotice)
-    var adding by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
     val list = rememberLazyListState()
     val free = freeComics(graph)
-    val known = if (free == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
-    var mood by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(graph) {
+        // Whoever comes back from one of the results wants to see the others, and not the keyboard.
+        if (finder.words.value.isEmpty()) field.requestFocus()
         graph.downloads.start()
-        graph.scope.launch { graph.shelf.refresh() }
     }
+    fun leave() {
+        finder.type("")
+        onBack()
+    }
+    BackHandler { leave() }
     fun look(source: String) {
         finder.forgetShelf()
         onSource(source)
     }
 
-    val onPhone = remember(origins) { origins.mapTo(HashSet()) { SeriesKey(it.source, it.series) } }
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
         // The best answer is at the top, wherever somebody was before.
-        SearchField(words, { finder.type(it); list.requestScrollToItem(0) }, Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
-            focus.clearFocus()
-            finder.go()
+        Row(Modifier.widthIn(max = 720.dp).padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            IconButton(Icons.back, "Back", onClick = ::leave)
+            SearchField(words, { finder.type(it); list.requestScrollToItem(0) }, Modifier.weight(1f).focusRequester(field)) {
+                focus.clearFocus()
+                finder.go()
+            }
         }
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
             if (words.isNotBlank()) {
@@ -140,34 +149,25 @@ fun SearchScreen(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> 
                     }
                 }
                 // Said before the first search. Later it is at the end.
-                if (prefs.lookup && prefs.searches.isEmpty()) item(key = "first") {
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                        Text("What you type also goes to ${finder.lookupName}, for other names and official links", Type.small, ink.second, Modifier.weight(1f))
-                        Button("Don’t ask", kind = ButtonKind.QUIET, height = 40.dp) { graph.settings.change { it.copy(lookup = false) } }
-                    }
-                }
-                if (servers.isNotEmpty()) item(key = "look") { Section("Your servers", first = prefs.searches.isEmpty()) }
+                val isNew = prefs.searches.isEmpty()
+                if (isNew) item(key = "asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 4.dp)) }
+                if (servers.isNotEmpty()) item(key = "look") { Section("Your servers") }
                 items(servers, key = { "v ${it.id}" }) { server ->
                     // Right after the start nobody has looked yet, and then nothing is wrong with it.
                     val open = opened?.contains(server.id) != false
                     IconRow(Icons.server, server.name, if (open) "${server.kind.label}, ${server.host}" else "Sign in again", needsYou = !open) { if (open) look(server.id) else onServer(server.id) }
                 }
-                discover(graph, free, known, mood, onPhone, isFirst = prefs.searches.isEmpty() && servers.isEmpty(), onMood = { mood = it }, onOpen = onComic, onAll = onComics, onKnown = onKnown)
-                item(key = "have") { Section("Add your own comics") }
-                item(key = "files") { IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images") { adding = true } }
-                item(key = "server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") { onServer(null) } }
-                item(key = "asks") { Asks(graph, prefs.lookup) }
+                if (!isNew) item(key = "asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 24.dp)) }
             }
         }
     }
-    if (adding) AddSheet(add) { adding = false }
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
 }
 
 /** Who gets to see what is typed here. Said before the first search, and where the search is. */
 @Composable
-private fun Asks(graph: Graph, on: Boolean) {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp), Arrangement.spacedBy(8.dp)) {
+private fun Asks(graph: Graph, on: Boolean, modifier: Modifier) {
+    Column(modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
         val name = graph.finder.lookupName
         Text(
             if (on) "Yomu looks on your servers and in comics that are free to copy. What you type also goes to $name, which knows the other names of a title and where it is published." else "Yomu looks on your servers, in comics that are free to copy and in its own list of well-known titles. $name isn’t asked.",

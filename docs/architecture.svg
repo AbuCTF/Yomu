@@ -7,7 +7,7 @@
 <path d="M40 130V110q0-4 4-4H226.3q3 0 5 4l9 20H1356q4 0 4 4V266q0 4-4 4H44q-4 0-4-4Z" fill="#16213e" stroke="#4fc3f7"/>
 <path d="M40 130H242.3" stroke="#4fc3f7"/><text x="48" y="123" class="b">app · Kotlin, Compose</text>
 <rect x="60" y="146" width="300" height="104" rx="5" fill="#16213e" stroke="#4fc3f7"/>
-<text x="76" y="173" class="b">Search</text>
+<text x="76" y="173" class="b">Discover</text>
 <text x="76" y="192">17 free comics · in the app from the start</text>
 <text x="76" y="211">one search over every source</text>
 <text x="76" y="230">official links for well-known titles</text>

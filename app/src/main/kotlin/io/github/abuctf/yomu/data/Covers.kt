@@ -17,91 +17,117 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import io.github.abuctf.yomu.look.ComicLight
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import yomu.comic.MOST_PIXELS
+import yomu.comic.Stretch
+import yomu.comic.stretchOf
 
-/** Small pictures that Yomu makes for itself: a cover for each series, and the place where you stopped reading. */
+/**
+ * Pictures that Yomu makes for itself: for each series a cover, a large one, and the place where you stopped reading, and a
+ * small one for each chapter.
+ */
 class Covers(context: Context) {
     private val folder = File(context.filesDir, "covers")
     private val memory = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
 
+    private val chapters = File(folder, "chapters")
     private val saves = MutableStateFlow(0)
 
     /** Goes up when the picture of a place was saved. That is a moment after the place itself. */
-    val scenes: StateFlow<Int> = saves
+    val places: StateFlow<Int> = saves
 
     fun cover(seriesId: Long) = File(folder, "$seriesId.webp")
-    fun scene(seriesId: Long) = File(folder, "$seriesId-scene.webp")
+    fun scene(seriesId: Long) = File(folder, "$seriesId-large.webp")
+    fun place(seriesId: Long) = File(folder, "$seriesId-scene.webp")
+    fun chapter(chapterId: Long) = File(chapters, "$chapterId.webp")
 
     /** Two wide to three high, from the top of the page: that is where a title page has its picture. If the page is to stay [whole], it is all there, with nothing around it. */
-    fun saveCover(seriesId: Long, page: ByteArray, whole: Boolean = false): Boolean = if (whole) saveWhole(cover(seriesId), page, 480, 720) else save(cover(seriesId), page, 2 / 3f, width = 480) { 0 }
+    fun saveCover(seriesId: Long, page: ByteArray, whole: Boolean = false): Boolean =
+        tryTo(cover(seriesId), page, if (whole) ::whole else cut(2 / 3f, width = 480) { 0 })
 
     /** The part of the page that was on the screen. */
-    fun saveScene(seriesId: Long, page: ByteArray, inPage: Double): Boolean =
-        save(scene(seriesId), page, 328 / 151f, width = 720) { rows -> (inPage * rows).toInt() }.also { saves.value++ }
+    fun savePlace(seriesId: Long, page: ByteArray, inPage: Double): Boolean =
+        tryTo(place(seriesId), page, cut(1080 / 1200f, width = 1080) { rows -> (inPage * rows).toInt() }).also { saves.value++ }
 
-    private fun save(file: File, page: ByteArray, shape: Float, width: Int, middle: (Int) -> Int): Boolean = small(file, page) { region ->
-        val rows = minOf(region.height, (region.width / shape).toInt())
-        // A page wider than the shape loses its sides, a taller one its bottom.
-        val columns = minOf(region.width, (rows * shape).toInt())
-        val top = (middle(region.height) - rows / 2).coerceIn(0, region.height - rows)
-        val left = (region.width - columns) / 2
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = 1
-            while (columns / (inSampleSize * 2) >= width) inSampleSize *= 2
-        }
-        val cut = region.decodeRegion(Rect(left, top, left + columns, top + rows), options)
-        if (cut.width > width) cut.scale(width, (width / shape).toInt()) else cut
+    /** The first pages of a chapter. Each is looked at once, however many pictures come of them. */
+    class Pages(internal val read: List<() -> ByteArray>) {
+        internal val copies = read.map { page -> lazy(LazyThreadSafetyMode.NONE) { smallCopy(page()) } }
     }
 
-    private fun saveWhole(file: File, page: ByteArray, width: Int, height: Int): Boolean = small(file, page) { region ->
-        val fit = minOf(width / region.width.toFloat(), height / region.height.toFloat())
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = 1
-            while (fit * inSampleSize * 2 <= 1) inSampleSize *= 2
+    /**
+     * Large art to stand behind the name of a series, from the first of these pages that has some, as tall as a cover if
+     * there is that much. A page that is wide and low has none, whatever is on it.
+     *
+     * Throws if the phone had no room or no memory for it. That says nothing about the pages.
+     */
+    fun saveScene(seriesId: Long, pages: Pages, most: Int): Boolean {
+        for (shape in floatArrayOf(1080 / 1620f, 1080 / 1100f)) for ((i, copy) in pages.copies.take(most).withIndex()) {
+            val art = copy.value?.takeIf { it.isHighEnough(shape) }?.art(shape) ?: continue
+            return make(scene(seriesId), pages.read[i](), cut(shape, width = 1080) { rows -> (art.middle * rows).toInt() })
         }
-        val all = region.decodeRegion(Rect(0, 0, region.width, region.height), options)
-        val (wide, high) = region.width * fit to region.height * fit
-        createBitmap(width, height).applyCanvas {
-            val (left, top) = (width - wide) / 2 to (height - high) / 2
-            drawBitmap(all, null, RectF(left, top, left + wide, top + high), Paint(Paint.FILTER_BITMAP_FLAG))
-        }
+        return false
     }
 
-    private fun small(file: File, page: ByteArray, make: (BitmapRegionDecoder) -> Bitmap): Boolean = try {
-        val region = decoder(page)
-        if (region.width.toLong() * region.height > MOST_PIXELS) return false
-        val small = make(region)
-        region.recycle()
-        folder.mkdirs()
-        val part = File(folder, "${file.name}.part")
-        @Suppress("DEPRECATION")
-        val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
-        part.outputStream().use { small.compress(format, 82, it) }
-        // Android replaces the old one in one step. Where that isn't possible, the old one goes first.
-        part.renameTo(file) || (file.delete() && part.renameTo(file))
+    /** The best art of the first three pages. False if they have only words or empty space. Throws like [saveScene]. */
+    fun saveChapter(chapterId: Long, pages: Pages): Boolean {
+        val best = pages.copies.take(3).mapIndexedNotNull { i, copy -> copy.value?.art(CHAPTER)?.let { pages.read[i] to it } }.maxByOrNull { it.second.room }
+        val done = best != null && make(chapter(chapterId), best.first(), cut(CHAPTER, width = 396) { rows -> (best.second.middle * rows).toInt() })
+        if (!done) chapter(chapterId).delete()
+        return done
+    }
+
+    /** The two colors of a cover, or null if there is none. */
+    fun light(seriesId: Long): ComicLight? = lightOf(cover(seriesId))
+
+    private fun tryTo(file: File, page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Boolean = try {
+        make(file, page, how)
     } catch (_: OutOfMemoryError) {
         false
-    } catch (_: Exception) {
+    } catch (_: IOException) {
         // No cover is a small loss. The series shows its name instead.
         false
     }
 
-    private fun decoder(page: ByteArray): BitmapRegionDecoder {
+    /** False if Android can't show this page. */
+    private fun make(file: File, page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Boolean {
+        val small = decoded(page, how) ?: return false
+        val folder = file.parentFile!!.apply { mkdirs() }
+        val part = File(folder, "${file.name}.part")
         @Suppress("DEPRECATION")
-        val made = if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(page, 0, page.size) else BitmapRegionDecoder.newInstance(page, 0, page.size, false)
-        return requireNotNull(made)
+        val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+        // On a full phone nothing is thrown, it only says so.
+        val written = part.outputStream().use { small.compress(format, 82, it) }
+        if (!written) part.delete()
+        // Android replaces the old one in one step. Where that isn't possible, the old one goes first.
+        if (!written || !(part.renameTo(file) || (file.delete() && part.renameTo(file)))) throw IOException("no room for ${file.name}")
+        return true
     }
 
     fun forget(seriesId: Long) {
         cover(seriesId).delete()
+        forgetCuts(seriesId)
+    }
+
+    /** Whatever shows only a part of a page. */
+    fun forgetCuts(seriesId: Long) {
         scene(seriesId).delete()
+        if (place(seriesId).delete()) saves.value++
+    }
+
+    /** Deletes the pictures of chapters that aren't in the library any more. */
+    suspend fun keepOnly(chapterIds: suspend () -> Collection<Long>) {
+        // In this order, because a chapter that comes meanwhile gets its picture after it is written down.
+        val files = chapters.listFiles().orEmpty().ifEmpty { return }
+        val ids = chapterIds().toHashSet()
+        for (file in files) if (file.name.substringBefore('.').toLongOrNull() !in ids) file.delete()
     }
 
     fun inMemory(file: File, version: Any): ImageBitmap? = memory["$file $version"]
@@ -109,6 +135,84 @@ class Covers(context: Context) {
     suspend fun load(file: File, version: Any): ImageBitmap? = memory["$file $version"] ?: withContext(Dispatchers.IO) {
         BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { memory.put("$file $version", it) }
     }
+}
+
+/** Three wide to two high, for a line in a list. */
+private const val CHAPTER = 396 / 264f
+
+internal class SmallCopy(val pixels: IntArray, val width: Int) {
+    fun art(shape: Float): Stretch? = stretchOf(pixels, width, shape)
+
+    /** One row less can come of making it small. */
+    fun isHighEnough(shape: Float) = pixels.size / width + 1 >= width / shape
+}
+
+private fun smallCopy(page: ByteArray): SmallCopy? = decoded(page) { region ->
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = 1
+        // A page can also be narrow and very long.
+        while (region.width / (inSampleSize * 2) >= 100 || region.width.toLong() * region.height / inSampleSize / inSampleSize > 4_000_000) inSampleSize *= 2
+    }
+    region.decodeRegion(Rect(0, 0, region.width, region.height), options)
+}?.let { copy -> SmallCopy(copy.pixels(), copy.width) }
+
+private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+
+/** What [how] makes of this page, or null if Android can't show it. */
+private fun decoded(page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Bitmap? = try {
+    @Suppress("DEPRECATION")
+    val region = requireNotNull(if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(page, 0, page.size) else BitmapRegionDecoder.newInstance(page, 0, page.size, false))
+    if (region.width.toLong() * region.height > MOST_PIXELS) null else how(region).also { region.recycle() }
+} catch (_: Exception) {
+    null
+}
+
+/** As much of the page as has this shape, around its [middle], and not wider than [width]. */
+private fun cut(shape: Float, width: Int, middle: (rows: Int) -> Int) = { region: BitmapRegionDecoder ->
+    val rows = minOf(region.height, (region.width / shape).toInt())
+    // A page wider than the shape loses its sides, a taller one its bottom.
+    val columns = minOf(region.width, (rows * shape).toInt())
+    val top = (middle(region.height) - rows / 2).coerceIn(0, region.height - rows)
+    val left = (region.width - columns) / 2
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = 1
+        while (columns / (inSampleSize * 2) >= width) inSampleSize *= 2
+    }
+    val cut = region.decodeRegion(Rect(left, top, left + columns, top + rows), options)
+    if (cut.width > width) cut.scale(width, (width / shape).toInt()) else cut
+}
+
+private fun whole(region: BitmapRegionDecoder): Bitmap {
+    val (width, height) = 480 to 720
+    val fit = minOf(width / region.width.toFloat(), height / region.height.toFloat())
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = 1
+        while (fit * inSampleSize * 2 <= 1) inSampleSize *= 2
+    }
+    val all = region.decodeRegion(Rect(0, 0, region.width, region.height), options)
+    val (wide, high) = region.width * fit to region.height * fit
+    return createBitmap(width, height).applyCanvas {
+        val (left, top) = (width - wide) / 2 to (height - high) / 2
+        drawBitmap(all, null, RectF(left, top, left + wide, top + high), Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+}
+
+/** The two colors of a picture on this phone, or null if it can't be shown. What is empty around a whole cover doesn't count. */
+fun lightOf(picture: File): ComicLight? {
+    // Read as a whole, so that it isn't open any more when a better one takes its place.
+    val bytes = runCatching { picture.readBytes() }.getOrNull() ?: return null
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    if (options.outWidth <= 0) return null
+    options.inJustDecodeBounds = false
+    options.inSampleSize = 1
+    while (minOf(options.outWidth, options.outHeight) / (options.inSampleSize * 2) >= 32) options.inSampleSize *= 2
+    val small = try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.scale(32, 32)
+    } catch (_: OutOfMemoryError) {
+        null
+    } ?: return null
+    return ComicLight.of(small.pixels().filter { it ushr 24 > 200 }.ifEmpty { return null }.toIntArray())
 }
 
 /** The picture, or null while it loads or if there is none. */

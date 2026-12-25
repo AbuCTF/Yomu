@@ -110,6 +110,12 @@ class ComicFiles(private val context: Context) {
         throw OpenException(OpenTrouble.GONE, e.message.orEmpty(), e)
     }
 
+    /** On this phone or a card in it, so that reading it costs neither data nor time. */
+    fun isNear(chapter: Chapter): Boolean = chapter.kind == Kind.DOWNLOAD || Uri.parse(chapter.place).let { it.scheme == "file" || it.authority in near }
+
+    /** Other apps that lend files may have to fetch them first. */
+    internal var near = setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents", "com.android.providers.media.documents")
+
     private fun openZip(uri: Uri, expected: Long): OpenChapter {
         val bytes = bytesOf(uri)
         // Some storage apps end the stream without a word when the connection is lost. The file itself is fine then. One that

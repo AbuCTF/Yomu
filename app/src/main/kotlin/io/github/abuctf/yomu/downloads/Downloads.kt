@@ -264,8 +264,8 @@ class Downloads(
         val home = before?.seriesId ?: findHome(offer.series.card.title, offer.sourceName).second
         val there = home?.let { rows.series(it) }
         val saved = written { db.withTransaction { save(offer) } }
-        // Somebody's own files keep the cover that was made of them.
-        if (before != null || there?.coverOf == null) scope.launch { quietly { saveCover(saved.series, offer.series.card.cover) } }
+        // Somebody's own files keep the cover that was made of them, unless nothing may be cut out of this comic.
+        if (before != null || there?.coverOf == null || dao.origin(saved.series)?.mayCrop == false) scope.launch { quietly { saveCover(saved.series, offer.series.card.cover) } }
         settle(saved)
         val begun = begin(saved.series, picked, choice, onMobile, isNew = there?.hidden != false, before)
         Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null)
@@ -315,6 +315,7 @@ class Downloads(
         changing.withLock {
             val before = begun.before
             engine.delete((if (before == null) rows.chapters(begun.series) else begun.chapters).mapNotNull { it.download })
+            val wasWhole = before == null && dao.origin(begun.series)?.mayCrop == false
             written {
                 db.withTransaction {
                     if (before == null) {
@@ -332,6 +333,7 @@ class Downloads(
                     begun.dropped.chunked(500).forEach { dao.drop(it, true) }
                 }
             }
+            if (wasWhole) library.mayCut(begun.series)
         }
         // One that is only hidden would stay hidden when files of this title turn up later.
         if (begun.isUnheardOf && rows.deleteIfEmpty(begun.series) > 0) library.covers.forget(begun.series)
@@ -368,6 +370,7 @@ class Downloads(
                 follows?.keep ?: Keep.PICKED, before?.ahead ?: AHEAD, follows?.newToo == true, follows?.wished, offer.list.marker, now(),
             ),
         )
+        if (before?.mayCrop != false && dao.origin(id)?.mayCrop == false) library.keepWhole(id)
         series.layout?.let { rows.guessShape(id, if (it == Layout.VERTICAL) Shape.STRIP else Shape.PAGES, it == Layout.RIGHT_TO_LEFT) }
         return save(id, offer.list)
     }
@@ -400,8 +403,7 @@ class Downloads(
         if (cover == null || rows.series(seriesId)?.coverOf == 0L) return
         val bytes = picture(cover) ?: return
         // It may be out of the library again by now.
-        val origin = dao.origin(seriesId) ?: return
-        if (library.covers.saveCover(seriesId, bytes, whole = !origin.mayCrop)) rows.coverChanged(seriesId, 0)
+        if (dao.origin(seriesId) != null) library.saveCover(seriesId, bytes, of = 0)
     }
 
     /** A small picture from a source, or null if it doesn't come. */

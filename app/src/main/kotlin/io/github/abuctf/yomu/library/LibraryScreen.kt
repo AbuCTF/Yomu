@@ -99,16 +99,16 @@ private enum class Filter { ALL, READY, NEW, FINISHED }
 private enum class Ask { NOTHING, SORT, ADD }
 
 @Composable
-fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit, sheets: OpenSheets, onStorage: () -> Unit = {}, open: Long? = null, onBeside: (Long) -> Unit = {}) {
-    if (!hasTwoSides()) return Shelf(graph, false, onSeries, onRead, onSettings, onSearch, onServer, onNotice)
+fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit, sheets: OpenSheets, onStorage: () -> Unit = {}, open: Long? = null, onBeside: (Long) -> Unit = {}) {
+    if (!hasTwoSides()) return Shelf(graph, false, onSeries, onRead, onSettings, onDiscover, onSearch, onServer, onNotice)
     // On a tablet the series is next to the library: the one that was tapped, or the one that was read last.
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(null)
     var tapped by rememberSaveable(open) { mutableStateOf(open) }
     val all = shelf ?: return Box(Modifier.fillMaxSize().background(ink.ground))
     val now = all.firstOrNull { it.series.id == tapped } ?: all.maxByOrNull { maxOf(it.series.openedAt, it.series.addedAt) }
-    if (now == null) return Shelf(graph, false, onSeries, onRead, onSettings, onSearch, onServer, onNotice)
+    if (now == null) return Shelf(graph, false, onSeries, onRead, onSettings, onDiscover, onSearch, onServer, onNotice)
     Row {
-        Box(Modifier.width(408.dp)) { Shelf(graph, true, onSeries = { tapped = it; onBeside(it) }, onRead, onSettings, onSearch, onServer, onNotice) }
+        Box(Modifier.width(408.dp)) { Shelf(graph, true, onSeries = { tapped = it; onBeside(it) }, onRead, onSettings, onDiscover, onSearch, onServer, onNotice) }
         val safe = safeArea()
         val id = now.series.id
         LaunchedEffect(id) { sheets.only(id) }
@@ -120,7 +120,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
 
 /** The covers. [isBeside] a series there is less room, and no card to go on reading: that is what the series is for. */
 @Composable
-private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit) {
+private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val scope = rememberCoroutineScope()
     val loaded by produceState<List<SeriesRow>?>(null) { library.shelf.collect { value = it } }
@@ -134,7 +134,7 @@ private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onR
     val shelf = loaded ?: return Box(Modifier.fillMaxSize().background(ink.ground))
     val safe = safeArea()
     if (shelf.isEmpty()) {
-        EmptyLibrary(looking, safe, onSearch, onFree = { graph.finder.type(""); onSearch() }, onServer, onFiles = { ask = Ask.ADD }, onSettings)
+        EmptyLibrary(looking, safe, onDiscover, onServer, onFiles = { ask = Ask.ADD }, onSettings)
         if (ask == Ask.ADD) AddSheet(add) { ask = Ask.NOTHING }
         return
     }
@@ -153,6 +153,7 @@ private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onR
         item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(bottom = 8.dp)) {
                 TopBar("Library", null, Modifier.outdent(edge).padding(horizontal = edge - 16.dp)) {
+                    IconButton(Icons.search, "Search", onClick = onSearch)
                     IconButton(Icons.sort, "Sort", onClick = { ask = Ask.SORT })
                     IconButton(Icons.sliders, "Settings", onClick = onSettings)
                 }
@@ -243,9 +244,9 @@ private fun ContinueCard(graph: Graph, row: SeriesRow, isWide: Boolean, onSeries
     val chapters by remember(row.series.id) { graph.library.chapters(row.series.id) }.collectAsStateWithLifecycle(emptyList<ChapterRow>())
     val next = chapters.next()
     val covers = graph.library.covers
-    val saved by covers.scenes.collectAsStateWithLifecycle()
-    val scene = covers.picture(covers.scene(row.series.id), saved)
-    val cover = covers.picture(covers.cover(row.series.id), row.series.cover)
+    val saved by covers.places.collectAsStateWithLifecycle()
+    val scene = covers.picture(covers.place(row.series.id), saved)
+    val cover = if (row.mayCrop) covers.picture(covers.cover(row.series.id), row.series.cover) else null
     val bar = @Composable { modifier: Modifier -> ReadingBar(row.read, row.ready, row.total - row.read - row.ready, 6.dp, modifier) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).clickable(role = Role.Button) { onSeries(row.series.id) },
@@ -306,7 +307,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, modifier: Modifier, onClick
 }
 
 @Composable
-private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onSearch: () -> Unit, onFree: () -> Unit, onServer: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
+private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onDiscover: () -> Unit, onServer: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
     val side = LocalLayoutDirection.current
     Column(
         Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState())
@@ -331,16 +332,16 @@ private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onSearch: () -> Uni
                     }
                 }
             }
-            Heading("Find something to read", Type.screen, modifier = Modifier.padding(top = 32.dp), lines = 3)
+            Heading("Nothing here yet", Type.screen, modifier = Modifier.padding(top = 32.dp), lines = 3)
             Text(
-                if (looking == null) "It downloads while you do other things. When it says Ready, every page is on your phone and it opens without internet."
+                if (looking == null) "Whatever you read or download stays here."
                 else if (looking == 0) "Looking through the folder" else "Looking through the folder, $looking files so far",
                 color = ink.second, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
             )
-            Button("Search for a title", Modifier.fillMaxWidth(), Icons.search, height = 56.dp, onClick = onSearch)
+            Button("Find something to read", Modifier.fillMaxWidth(), height = 56.dp, onClick = onDiscover)
         }
+        Heading("Add your own comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp))
         Column(Modifier.widthIn(max = 560.dp)) {
-            IconRow(Icons.book, "Free comics", "Pick one to download, no sign-in needed", onClick = onFree)
             IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images", onClick = onFiles)
             IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address", onClick = onServer)
         }

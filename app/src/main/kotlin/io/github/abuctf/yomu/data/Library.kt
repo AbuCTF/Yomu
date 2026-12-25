@@ -5,11 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import androidx.annotation.VisibleForTesting
 import androidx.room.withTransaction
 import io.github.abuctf.yomu.downloads.merge
+import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.reader.canShow
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +23,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -72,6 +78,11 @@ class Library(
     private val lookingState = MutableStateFlow<Int?>(null)
 
     val shelf: Flow<List<SeriesRow>> = dao.shelf()
+
+    /** The chapter to go on with, for each series that has one. */
+    val nexts: Flow<Map<Long, ChapterRow>> = dao.nexts().map { all -> all.associateBy { it.chapter.seriesId } }
+    suspend fun isEmpty(): Boolean = !dao.hasSeries()
+
     val roots: Flow<List<Root>> = dao.rootsFlow()
     val unchecked: Flow<Int> = dao.uncheckedCount()
     val stored: Flow<List<Stored>> = db.downloads().stored()
@@ -253,8 +264,7 @@ class Library(
             // Not with the rest, because a storage app can take its time, and nobody could write down a place meanwhile.
             val cover = item.cover
             if (cover != null && (saved.home?.coverOf != 0L || !covers.cover(saved.seriesId).exists())) {
-                val done = runCatching { covers.saveCover(saved.seriesId, files.readPicture(cover)) }.getOrDefault(false)
-                if (done) dao.coverChanged(saved.seriesId, 0)
+                runCatching { files.readPicture(cover) }.getOrNull()?.let { saveCover(saved.seriesId, it, of = 0) }
             }
         }
         val (firstItem, firstFiles) = everything.first()
@@ -457,6 +467,7 @@ class Library(
     /** Looks at every page of every chapter that wasn't looked at yet, quietly, two chapters at a time. */
     fun check() {
         askedAgain = true
+        rounds.update { it + 1 }
         scope.launch {
             // Whoever is at it already looks at [askedAgain] once more when it is done.
             if (!checking.tryLock()) return@launch
@@ -481,11 +492,22 @@ class Library(
             }
             // Asked in the moment before the lock was open again.
             if (askedAgain) check()
-        }
+            drawMissing()
+        }.invokeOnCompletion { rounds.update { it - 1 } }
     }
 
     @Volatile private var askedAgain = false
+
+    /** Held by whoever makes or removes a picture. So the one of a source and one out of a file never end up in each other's place. */
     private val learning = Mutex()
+
+    private val rounds = MutableStateFlow(0)
+
+    /** Until no file is open anymore, neither for a check nor for a picture. */
+    @VisibleForTesting
+    suspend fun rest() {
+        rounds.first { it == 0 }
+    }
 
     private suspend fun checkNow(chapter: Chapter) {
         var notes = emptyList<PageNote>()
@@ -499,6 +521,12 @@ class Library(
                 // The cover needs the decoder too. With the result written down first, that can't end the app again and again.
                 if (careful) dao.checked(chapter.id, chapter.place, chapter.bytes, state(), notes.size, PageNotes.write(notes))
                 learn(chapter, notes, opened)
+                if (careful) dao.pictureChanged(chapter.id, false)
+                else {
+                    // From here on it can be read. Its pictures are an extra, and whatever happens to them says nothing about it.
+                    dao.checked(chapter.id, chapter.place, chapter.bytes, state(), notes.size, PageNotes.write(notes))
+                    draw(chapter, notes, opened)
+                }
             }
             state()
         } catch (e: CancellationException) {
@@ -518,6 +546,108 @@ class Library(
         if (state == State.GONE) dao.lost(chapter.id, chapter.place, chapter.bytes)
         else dao.checked(chapter.id, chapter.place, chapter.bytes, state, notes.size, PageNotes.write(notes))
         if (chapter.kind == Kind.DOWNLOAD && state != State.READY) onBadDownload(chapter)
+    }
+
+    /** Pictures of its art for the lists, and a large one of the series. */
+    private suspend fun draw(chapter: Chapter, notes: List<PageNote>, opened: OpenChapter) {
+        if (db.downloads().origin(chapter.seriesId)?.mayCrop == false) return dao.pictureChanged(chapter.id, false)
+        val pages = Covers.Pages(opened.slots.filterIndexed { i, _ -> notes.getOrNull(i)?.let { it.size != null && it.trouble == null } == true }.mapNotNull { (it as? Slot.File)?.file }.take(6).map { it::read })
+        // One that ends the whole app is tried three times.
+        dao.trying(chapter.id)
+        try {
+            drawScene(chapter, pages)
+            learning.withLock {
+                // It may just have been joined with a source that allows no changes.
+                val mayCrop = db.downloads().origin(chapter.seriesId)?.mayCrop != false
+                dao.pictureChanged(chapter.id, mayCrop && covers.saveChapter(chapter.id, pages))
+            }
+        } catch (_: IOException) {
+            notNow += chapter.id
+            dao.forgetTries(chapter.id)
+        } catch (_: OutOfMemoryError) {
+            notNow += chapter.id
+        }
+    }
+
+    private suspend fun drawScene(chapter: Chapter, pages: Covers.Pages) = learning.withLock {
+        val series = dao.series(chapter.seriesId) ?: return@withLock
+        if (db.downloads().origin(series.id)?.mayCrop == false) return@withLock
+        val isFirst = dao.firstChapter(series.id) == chapter.id
+        // Another chapter only stands in until the first one is here. It gives no more than the pages that are looked at anyway.
+        val isThere = series.scene > 0 && covers.scene(series.id).exists()
+        if (isThere && !isFirst) return@withLock
+        val found = covers.saveScene(series.id, pages, most = if (isFirst) 6 else 3)
+        if (found || !isThere) dao.sceneChanged(series.id, found)
+    }
+
+    private val drawing = Mutex()
+
+    /** Chapters that couldn't be read when their picture was due. Not again before the app is started anew. */
+    private val notNow: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Pictures and colors for whatever was here before Yomu made any. Only of files that are on this phone: the others would
+     * have to come over the internet for it, and nobody has asked for that.
+     */
+    private suspend fun drawMissing() = withContext(quiet) {
+        if (!drawing.tryLock()) return@withContext
+        try {
+            covers.keepOnly(dao::allChapterIds)
+            // Until version 0.1.22 there were cut ones of these.
+            for (id in db.downloads().keptWhole()) covers.forgetCuts(id)
+            for (id in dao.withoutTones(ComicLight.RULE)) learning.withLock { learnLight(id) }
+            for (id in dao.withoutPicture()) {
+                val chapter = dao.chapter(id)?.takeIf { it.picture == 0 && it.state != State.NEW && id !in notNow && files.isNear(it) } ?: continue
+                try {
+                    files.open(chapter).use { draw(chapter, PageNotes.read(chapter.notes).orEmpty(), it) }
+                } catch (_: IOException) {
+                    notNow += id
+                }
+            }
+        } finally {
+            drawing.unlock()
+        }
+    }
+
+    /** The license of a series that was only in files allows no changes. So whatever shows only a part of its pages goes. */
+    suspend fun keepWhole(seriesId: Long) = learning.withLock {
+        for (chapter in dao.chapters(seriesId)) covers.chapter(chapter.id).delete()
+        covers.forgetCuts(seriesId)
+        covers.cover(seriesId).delete()
+        db.withTransaction {
+            dao.allPictures(seriesId, -1)
+            dao.scene(seriesId, -1)
+            dao.forgetCover(seriesId)
+        }
+    }
+
+    /** The other way around: it is only files again. */
+    suspend fun mayCut(seriesId: Long) {
+        db.withTransaction {
+            dao.allPictures(seriesId, 0)
+            dao.scene(seriesId, 0)
+        }
+        check()
+    }
+
+    /** [of] is the chapter that the picture is from, or 0 if it was made to be a cover. */
+    suspend fun saveCover(seriesId: Long, picture: ByteArray, of: Long) = learning.withLock { put(seriesId, picture, of) }
+
+    private suspend fun put(seriesId: Long, picture: ByteArray, of: Long) {
+        if (!covers.saveCover(seriesId, picture, whole = db.downloads().origin(seriesId)?.mayCrop == false)) return
+        // First its light. Then nothing changes its color while somebody looks at it.
+        learnLight(seriesId)
+        dao.coverChanged(seriesId, of)
+    }
+
+    /** The part of a page where somebody stopped reading. */
+    suspend fun savePlace(seriesId: Long, page: PageFile, inPage: Double) = learning.withLock {
+        if (db.downloads().origin(seriesId)?.mayCrop != false) runCatching { covers.savePlace(seriesId, page.read(), inPage) }
+    }
+
+    private suspend fun learnLight(seriesId: Long) {
+        val light = dao.series(seriesId)?.let { ComicLight.picked(it.title) } ?: covers.light(seriesId) ?: return
+        dao.tones(seriesId, light.page, light.pageStrength, light.lamp, light.lampStrength, ComicLight.RULE)
     }
 
     /** A folder on a server can still be loading, and half of its pages would look like a whole chapter. */
@@ -543,8 +673,7 @@ class Library(
         val better = series.coverOf != 0L && series.coverOf != chapter.id && dao.firstChapter(series.id) == chapter.id
         if (series.cover == 0 || better || !covers.cover(series.id).exists()) {
             val page = opened.slots.filterIndexed { i, _ -> notes[i].size != null }.firstNotNullOfOrNull { (it as? Slot.File)?.file } ?: return@withLock
-            val saved = runCatching { covers.saveCover(series.id, page.read(), whole = db.downloads().origin(series.id)?.mayCrop == false) }.getOrDefault(false)
-            if (saved) dao.coverChanged(series.id, chapter.id)
+            runCatching { page.read() }.getOrNull()?.let { put(series.id, it, of = chapter.id) }
         }
     }
 

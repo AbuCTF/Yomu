@@ -94,7 +94,7 @@ class NewScreensTest {
     fun `search, download, and read what arrived`() {
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search for a title")
+        phone.search()
         phone.shoot("search")
         phone.type("lantern")
         phone.waitFor("Lantern Street")
@@ -110,6 +110,7 @@ class NewScreensTest {
         phone.tap("Download 24 chapters")
         phone.waitFor("Downloading 24 chapters of The Lantern Courier")
         phone.shoot("taken")
+        phone.back()
         phone.tap("Library")
         phone.waitFor("The Lantern Courier")
         ready("The Lantern Courier", 3)
@@ -119,8 +120,9 @@ class NewScreensTest {
         phone.tap("Read chapter 1")
         phone.back()
         phone.back()
-        phone.tap("Search")
-        assertThat(phone.sees("lantern")).isTrue()
+        // From the library too, and it still knows what was searched for.
+        phone.press("Search")
+        phone.tap("lantern")
         phone.waitFor("In your library")
         phone.shoot("results-mine")
     }
@@ -130,8 +132,10 @@ class NewScreensTest {
         shelf.put("Winter Line", "1. Snow" to samplePages("The last letter"))
         phone.size(360, 800)
         phone.start()
+        phone.tap("Library")
+        phone.waitFor("Nothing here yet")
         phone.shoot("library-empty")
-        phone.tap("Free comics")
+        phone.tap("Find something to read")
         phone.waitFor("Finished, start to end")
         // The covers are inside the app here.
         repeat(20) { if (phone.graph.shelf.items.value.take(6).any { phone.graph.pictures.inMemory(it.cover!!.page) == null }) Thread.sleep(100) }
@@ -171,6 +175,7 @@ class NewScreensTest {
         phone.waitFor("In your library")
         phone.back()
         // Found by its name, it leads to the same page.
+        phone.search()
         phone.type("winter")
         phone.waitFor("Winter Line")
         phone.shoot("free-found")
@@ -182,7 +187,6 @@ class NewScreensTest {
     fun `each mood begins at its first comic, and swiping the covers doesn't move the page below`() {
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search")
         phone.waitFor("Finished, start to end")
         phone.scrollTo("What are you in the mood for?")
         phone.tap("Far away")
@@ -206,7 +210,6 @@ class NewScreensTest {
         phone.lookup.titles.clear()
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search")
         phone.waitFor("Finished, start to end")
         phone.scrollTo("Popular, on their official sites")
         phone.scrollTo("See all 2 titles")
@@ -219,6 +222,7 @@ class NewScreensTest {
         phone.shoot("title")
         all("title")
         phone.back()
+        phone.scrollTo("See all 2 titles")
         phone.tap("See all 2 titles")
         phone.waitFor("Tower of God")
         phone.shoot("known")
@@ -227,6 +231,7 @@ class NewScreensTest {
         assertThat(phone.sees("Tower of God")).isFalse()
         assertThat(phone.sees("One Piece") && phone.sees("VIZ")).isTrue()
         phone.back()
+        phone.search()
         phone.type("tower of")
         phone.waitFor("WEBTOON")
         assertThat(phone.sees("Not available to download here")).isTrue()
@@ -244,7 +249,7 @@ class NewScreensTest {
     @Test
     fun `only the user removes something, and can take it back`() = test {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         val id = download("Lantern Street")
         ready("Lantern Street", 6)
         phone.graph.library.setRead(phone.series("Lantern Street"), phone.chapters("Lantern Street").take(4), true)
@@ -277,7 +282,7 @@ class NewScreensTest {
         home.trouble = java.io.IOException("off")
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search")
+        phone.search()
         phone.type("courier")
         phone.waitFor("My server")
         phone.waitFor("The Lantern Courier")
@@ -294,7 +299,7 @@ class NewScreensTest {
     fun `what is typed goes to nobody else once that is switched off`() {
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search")
+        phone.search()
         phone.type("courier")
         phone.waitFor("The Lantern Courier")
         assertThat(phone.lookup.asked).contains("courier")
@@ -339,7 +344,7 @@ class NewScreensTest {
         shelf.put("Lantern Street", *List(6) { "${it + 1}. Street ${it + 1}" to other.map { page -> page.named("$it") } }.toTypedArray())
         phone.size(360, 780)
         phone.start()
-        phone.tap("Search for a title")
+        phone.search()
         phone.type("lantern")
         phone.waitFor("Tappytoon")
         phone.waitFor("Lantern Street")
@@ -372,7 +377,7 @@ class NewScreensTest {
 
     private fun choose(title: String, words: String) {
         phone.start()
-        phone.tap("Search for a title")
+        phone.search()
         phone.type(words)
         phone.waitFor("Download $title")
         phone.press("Download $title")
@@ -573,7 +578,7 @@ class NewScreensTest {
         fun some(count: Int) = List(count) { "${it + 1}. Tea" to pages.map { page -> page.named("tea $it") } }.toTypedArray()
         shelf.put("Salt Tower", *some(12))
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         val offer = phone.graph.downloads.look(shelf.search("Salt Tower").items.first { it.title == "Salt Tower" })
         phone.graph.downloads.begin(offer, setOf(offer.list.chapters[0].key), null)
         ready("Salt Tower", 1)
@@ -604,7 +609,7 @@ class NewScreensTest {
     @Test
     fun `what was picked stays when a tablet is turned`() = test {
         phone.size(800, 1280)
-        phone.start()
+        phone.startInLibrary()
         phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" }), Keep.NEXT, newToo = false, ahead = 2)
         ready("The Lantern Courier", 2)
         phone.tap("The Lantern Courier", first = true)
@@ -624,7 +629,7 @@ class NewScreensTest {
     fun `what was chosen in another series next to the library stays when the tablet is turned back`() = test {
         for (title in listOf("Winter Line", "Kite Season")) shelf.put(title, *Array(3) { "${it + 1}. Snow" to samplePages("The last letter").map { page -> page.named("$title $it") } })
         phone.size(800, 1280)
-        phone.start()
+        phone.startInLibrary()
         for (title in listOf("Winter Line", "Kite Season")) download(title)
         for (title in listOf("Winter Line", "Kite Season")) ready(title, 3)
         phone.tap("Winter Line", first = true)
@@ -646,7 +651,7 @@ class NewScreensTest {
     @Test
     fun `what was picked next to the library stays when the tablet is turned`() = test {
         phone.size(1280, 800)
-        phone.start()
+        phone.startInLibrary()
         val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
         phone.graph.downloads.begin(offer, offer.list.chapters.take(2).mapTo(HashSet()) { it.key }, null)
         ready("The Lantern Courier", 2)
@@ -672,7 +677,7 @@ class NewScreensTest {
         phone.graph.library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier"), true)
         phone.graph.downloads.remove(phone.chapters("The Lantern Courier"))
         phone.graph.library.remove(id)
-        phone.tap("Search for a title")
+        phone.search()
         phone.type("courier")
         phone.waitFor("Download The Lantern Courier")
         phone.press("Download The Lantern Courier")
@@ -708,7 +713,7 @@ class NewScreensTest {
         phone.start()
         val id = download("Lantern Street")
         ready("Lantern Street", 6)
-        phone.tap("Search")
+        phone.search()
         phone.type("lantern street")
         phone.waitFor("Lantern Street")
         phone.graph.library.remove(id)
@@ -721,7 +726,7 @@ class NewScreensTest {
     @Test
     fun `a few chapters out of the list, for a download, as read, and to remove`() = test {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
         val id = phone.graph.downloads.begin(offer, offer.list.chapters.take(3).mapTo(HashSet()) { it.key }, null).series
         ready("The Lantern Courier", 3)
@@ -799,7 +804,7 @@ class NewScreensTest {
     @Test
     fun `making room says what goes, and can be taken back`() = test {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         val id = download("The Lantern Courier")
         ready("The Lantern Courier", 24)
         phone.graph.library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier").take(6), true)
@@ -861,7 +866,7 @@ class NewScreensTest {
         shelf.put("Kite Season", *List(3) { "${it + 1}. Wind" to samplePages("The last letter").map { page -> page.named("kite $it") } }.toTypedArray())
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search for a title")
+        phone.search()
         phone.type("kite")
         phone.waitFor("Download Kite Season")
         phone.press("Download Kite Season")
@@ -903,7 +908,7 @@ class NewScreensTest {
         phone.hardware.room = 100L shl 20
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search for a title")
+        phone.search()
         phone.type("courier")
         phone.waitFor("Download The Lantern Courier")
         phone.press("Download The Lantern Courier")
@@ -940,10 +945,10 @@ class NewScreensTest {
         TestKomga(samplePages("First wind")).use { komga ->
             phone.size(360, 800)
             phone.start()
-            phone.tap("Search")
+            phone.search()
             phone.type("porter")
             phone.waitFor("Nothing found for")
-            phone.press("Clear")
+            phone.back()
             phone.scrollTo("Connect your own server")
             phone.tap("Connect your own server")
             phone.type(komga.address, into = "Address")
@@ -960,6 +965,7 @@ class NewScreensTest {
             // The key was changed on the server, and the list that was kept belongs to the old one.
             komga.key = "second-key"
             phone.back()
+            phone.search()
             phone.type("porter")
             phone.waitFor("Sign in")
             phone.tap("Sign in")
@@ -1000,7 +1006,7 @@ class NewScreensTest {
     @Test
     fun `a long series begins near the chapter to read next, and the ones before are a tap away`() = test {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         download("The Lantern Courier")
         ready("The Lantern Courier", 24)
         val library = phone.graph.library
@@ -1025,7 +1031,7 @@ class NewScreensTest {
     @Test
     fun `on a tablet the library and a series are side by side`() = test {
         phone.size(1280, 800)
-        phone.start()
+        phone.startInLibrary()
         download("The Lantern Courier")
         ready("The Lantern Courier", 24)
         download("Lantern Street")
@@ -1053,7 +1059,7 @@ class NewScreensTest {
     @Test
     fun `new chapters are a filter of their own until the series was opened`() = test {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         download("Lantern Street")
         ready("Lantern Street", 6)
         phone.tap("New 0")
@@ -1074,7 +1080,7 @@ class NewScreensTest {
     @Test
     fun `every sheet can be scrolled on a small screen with large letters`() = test {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         download("Lantern Street")
         ready("Lantern Street", 6)
         phone.size(480, 320, text = 2f)
@@ -1106,7 +1112,7 @@ class NewScreensTest {
     @Test
     fun `a server of one's own`() {
         phone.size(360, 800)
-        phone.start()
+        phone.startInLibrary()
         phone.tap("Connect your own server")
         phone.shoot("server")
         phone.tap("Connect")
@@ -1119,7 +1125,7 @@ class NewScreensTest {
         phone.connect(home)
         phone.size(360, 800)
         phone.start()
-        phone.tap("Search")
+        phone.search()
         phone.tap("My server")
         phone.waitFor("The Lantern Courier")
         phone.shoot("source")

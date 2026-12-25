@@ -342,7 +342,7 @@ class ArrivingTest {
         val lost = source.series.getValue("The Lantern Courier")[0].id + "/2"
         source.refused[lost] = 404
         phone.hardware.second = 1_000
-        phone.start()
+        phone.startInLibrary()
         take("lantern")
         until { state("The Lantern Courier", 1) == State.FLAWED }
         phone.tap("The Lantern Courier", first = true)
@@ -372,7 +372,7 @@ class ArrivingTest {
         val lost = source.series.getValue("The Lantern Courier")[0].id + "/2"
         source.refused[lost] = 404
         phone.hardware.second = 1_000
-        phone.start()
+        phone.startInLibrary()
         take("lantern")
         until { state("The Lantern Courier", 1) == State.FLAWED }
         phone.tap("The Lantern Courier", first = true)
@@ -537,7 +537,7 @@ class ArrivingTest {
         assertThat(order.filter { "courier" !in it }.size).isAtMost(1)
         phone.back()
         until { state("Kite Season", 3) == State.READY }
-        assertThat(graph.library.unchecked.first()).isEqualTo(0)
+        until { graph.library.unchecked.first() == 0 }
     }
 
     private companion object {

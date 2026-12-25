@@ -18,6 +18,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import io.github.abuctf.yomu.look.ComicLight
 import kotlinx.coroutines.flow.Flow
 import yomu.comic.Shape
 import yomu.sources.ServerKind
@@ -41,7 +42,16 @@ data class Series(
     val openedAt: Long = 0,
     /** Taken out of the library. Its files and what was read of it stay, in case it comes back. */
     val hidden: Boolean = false,
-)
+    /** The same for its large picture, see [Chapter.picture]. */
+    @ColumnInfo(defaultValue = "0") val scene: Int = 0,
+    /** Two colors taken from the cover: what the page of the series is in, and the light on it. Null until the cover was looked at. */
+    @Embedded val tones: Tones? = null,
+) {
+    val light: ComicLight get() = tones?.run { ComicLight(pageHue, pageStrength, lightHue, lightStrength) } ?: ComicLight.of(title)
+}
+
+/** The four numbers of a [ComicLight]. [rule] says which version of Yomu's rule has made them, so that a better one can do it again. */
+data class Tones(val pageHue: Float, val pageStrength: Float, val lightHue: Float, val lightStrength: Float, val rule: Int)
 
 enum class Kind {
     ZIP, FOLDER,
@@ -97,6 +107,8 @@ data class Chapter(
     @ColumnInfo(defaultValue = "0") val tries: Int = 0,
     /** Taken off the phone by hand. So it isn't downloaded again until someone asks for it. */
     @ColumnInfo(defaultValue = "0") val dropped: Boolean = false,
+    /** Goes up when its small picture changes. 0 is that nobody has looked for one yet, and -1 that it has none, because no page is good for one or none may be cut. It stays when the chapter is removed. */
+    @ColumnInfo(defaultValue = "0") val picture: Int = 0,
 )
 
 /** Kept apart from the files, and never deleted with them. */
@@ -188,6 +200,8 @@ data class SeriesRow(
     @Embedded val series: Series, val total: Int, val read: Int, val ready: Int, val flawed: Int, val broken: Int, val unchecked: Int, val away: Int = 0,
     /** Came after the series was last opened, and not with it. */
     val fresh: Int = 0,
+    /** See [Origin.mayCrop]. */
+    val mayCrop: Boolean = true,
 )
 
 data class ChapterRow(
@@ -213,7 +227,8 @@ interface LibraryDao {
             IFNULL(SUM(c.state IN ('BROKEN', 'GONE') AND NOT IFNULL(p.finished, 0)), 0) AS broken,
             IFNULL(SUM(c.state = 'NEW'), 0) AS unchecked,
             IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away,
-            IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh
+            IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh,
+            NOT EXISTS (SELECT 1 FROM Origin o WHERE o.seriesId = s.id AND o.licenseUrl LIKE '%-nd/%') AS mayCrop
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -222,6 +237,39 @@ interface LibraryDao {
         """,
     )
     fun shelf(): Flow<List<SeriesRow>>
+
+    /**
+     * For each series the chapter to go on with, the same one that `List<ChapterRow>.next()` finds. One that is read to its end has none.
+     *
+     * With a single MIN or MAX in it, SQLite takes the other columns of a group from the row that has it.
+     */
+    @Query(
+        """
+        WITH
+            some AS (
+                SELECT c.id, c.seriesId, c.position, IFNULL(p.finished, 0) AS isRead, NOT IFNULL(p.finished, 0) AND IFNULL(p.part, 0) > 0 AS isStarted, IFNULL(p.at, 0) AS at
+                FROM Chapter c JOIN Series s ON s.id = c.seriesId
+                LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+                WHERE NOT s.hidden
+            ),
+            started AS (SELECT seriesId, id, MAX(at) AS at FROM some WHERE isStarted GROUP BY seriesId),
+            lastRead AS (SELECT seriesId, MAX(position) AS position, at FROM some WHERE isRead GROUP BY seriesId),
+            after AS (SELECT o.seriesId, o.id, MIN(o.position) FROM some o LEFT JOIN lastRead l ON l.seriesId = o.seriesId WHERE NOT o.isRead AND o.position > IFNULL(l.position, -1) GROUP BY o.seriesId),
+            unread AS (SELECT seriesId, id, MIN(position) FROM some WHERE NOT isRead GROUP BY seriesId)
+        SELECT c.*, p.page AS page, p.inPage AS inPage, p.part AS part, p.finished AS finished, p.at AS readAt
+        FROM unread u
+        LEFT JOIN started t ON t.seriesId = u.seriesId
+        LEFT JOIN lastRead l ON l.seriesId = u.seriesId
+        LEFT JOIN after a ON a.seriesId = u.seriesId
+        JOIN Chapter c ON c.id = CASE WHEN t.id IS NOT NULL AND (a.id IS NULL OR t.at >= IFNULL(l.at, 0)) THEN t.id ELSE IFNULL(a.id, u.id) END
+        JOIN Series s ON s.id = c.seriesId
+        LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        """,
+    )
+    fun nexts(): Flow<List<ChapterRow>>
+
+    @Query("SELECT EXISTS (SELECT 1 FROM Series WHERE NOT hidden)")
+    suspend fun hasSeries(): Boolean
 
     @Query("SELECT * FROM Series WHERE id = :id")
     fun seriesFlow(id: Long): Flow<Series?>
@@ -321,6 +369,10 @@ interface LibraryDao {
     @Query("UPDATE Series SET cover = cover + 1, coverOf = :of WHERE id = :id")
     suspend fun coverChanged(id: Long, of: Long)
 
+    /** There is none any more, and the next one that turns up is the right one. */
+    @Query("UPDATE Series SET cover = cover + 1, coverOf = NULL WHERE id = :id")
+    suspend fun forgetCover(id: Long)
+
     @Query("SELECT id FROM Chapter WHERE seriesId = :seriesId ORDER BY position LIMIT 1")
     suspend fun firstChapter(seriesId: Long): Long?
 
@@ -344,6 +396,42 @@ interface LibraryDao {
     /** The same for a file that went away while it was looked at. */
     @Query("UPDATE Chapter SET state = 'GONE', tries = 0 WHERE id = :id AND place = :place AND bytes = :bytes AND state = 'NEW'")
     suspend fun lost(id: Long, place: String, bytes: Long)
+
+    @Query("UPDATE Chapter SET picture = CASE WHEN :found THEN MAX(picture, 0) + 1 ELSE -1 END, tries = 0 WHERE id = :id")
+    suspend fun pictureChanged(id: Long, found: Boolean)
+
+    @Query("UPDATE Chapter SET tries = 0 WHERE id = :id AND state != 'NEW'")
+    suspend fun forgetTries(id: Long)
+
+    /** Those that nobody has looked for a picture in. The series that was opened last comes first, and in it the chapters in order. */
+    @Query(
+        """
+        SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId
+        WHERE c.picture = 0 AND c.tries < 3 AND c.state IN ('READY', 'FLAWED') AND NOT s.hidden
+        ORDER BY s.openedAt DESC, s.addedAt DESC, c.position
+        """,
+    )
+    suspend fun withoutPicture(): List<Long>
+
+    /** After this its pictures are -1 for what may not be cut, or 0 for Yomu to look again. */
+    @Query("UPDATE Chapter SET picture = :to WHERE seriesId = :seriesId")
+    suspend fun allPictures(seriesId: Long, to: Int)
+
+    @Query("UPDATE Series SET scene = :to WHERE id = :id")
+    suspend fun scene(id: Long, to: Int)
+
+    /** Series with a cover whose two colors are missing, or come from an older rule. */
+    @Query("SELECT id FROM Series WHERE cover > 0 AND (rule IS NULL OR rule != :rule) ORDER BY openedAt DESC")
+    suspend fun withoutTones(rule: Int): List<Long>
+
+    @Query("UPDATE Series SET pageHue = :page, pageStrength = :pageStrength, lightHue = :lamp, lightStrength = :lampStrength, rule = :rule WHERE id = :id")
+    suspend fun tones(id: Long, page: Float, pageStrength: Float, lamp: Float, lampStrength: Float, rule: Int)
+
+    @Query("SELECT id FROM Chapter")
+    suspend fun allChapterIds(): List<Long>
+
+    @Query("UPDATE Series SET scene = CASE WHEN :found THEN MAX(scene, 0) + 1 ELSE -1 END WHERE id = :id")
+    suspend fun sceneChanged(id: Long, found: Boolean)
 
     @Query("UPDATE Chapter SET tries = tries + 1 WHERE id = :id")
     suspend fun trying(id: Long)
@@ -379,6 +467,10 @@ interface DownloadDao {
 
     @Query("SELECT * FROM Origin WHERE seriesId = :seriesId")
     suspend fun origin(seriesId: Long): Origin?
+
+    /** Those whose license allows no changes, see [Origin.mayCrop]. */
+    @Query("SELECT seriesId FROM Origin WHERE licenseUrl LIKE '%-nd/%'")
+    suspend fun keptWhole(): List<Long>
 
     @Query("SELECT * FROM Origin WHERE source = :source AND series = :series")
     suspend fun origin(source: String, series: String): Origin?
@@ -474,14 +566,14 @@ interface DownloadDao {
     }
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 5)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 6)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished).addCallback(careful).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures).addCallback(careful).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -515,6 +607,15 @@ abstract class Db : RoomDatabase() {
 
         private val addAhead = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE Origin ADD COLUMN ahead INTEGER NOT NULL DEFAULT 20")
+        }
+
+        private val addPictures = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Series ADD COLUMN scene INTEGER NOT NULL DEFAULT 0")
+                for (name in listOf("pageHue", "pageStrength", "lightHue", "lightStrength")) db.execSQL("ALTER TABLE Series ADD COLUMN $name REAL")
+                db.execSQL("ALTER TABLE Series ADD COLUMN rule INTEGER")
+                db.execSQL("ALTER TABLE Chapter ADD COLUMN picture INTEGER NOT NULL DEFAULT 0")
+            }
         }
 
         private val addWished = object : Migration(4, 5) {

@@ -1,17 +1,22 @@
 package io.github.abuctf.yomu
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Added
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.PageTrouble
+import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
@@ -20,10 +25,12 @@ import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.library.troubles
 import io.github.abuctf.yomu.library.words
+import io.github.abuctf.yomu.look.ComicLight
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -33,6 +40,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import yomu.comic.Shape
+import yomu.comic.Slot
 
 @RunWith(AndroidJUnit4::class)
 class LibraryTest {
@@ -60,6 +68,8 @@ class LibraryTest {
 
     private suspend fun checked(): List<SeriesRow> = withTimeout(20_000) {
         library.unchecked.first { it == 0 }
+        // Windows moves and deletes no file that is open, and pictures are still being made out of it.
+        library.rest()
         library.shelf.first { shelf -> shelf.none { it.unchecked > 0 } }
     }
 
@@ -87,6 +97,138 @@ class LibraryTest {
         assertThat(rows[1].chapter.title).isEqualTo("The bridge is out")
         assertThat(rows.map { it.chapter.pages }).containsExactly(6, 6, 6)
         assertThat(rows.map { it.chapter.state }.distinct()).containsExactly(State.READY)
+    }
+
+    @Test
+    fun `the library finds the same chapter to go on with as the page of a series`() = test {
+        val dice = java.util.Random(7)
+        repeat(60) { i ->
+            val id = db.library().insert(Series(key = "series $i", title = "Series $i", addedAt = i.toLong(), hidden = i % 20 == 19))
+            val count = dice.nextInt(7)
+            db.library().insert(List(count) { Chapter(seriesId = id, key = "$it", position = it, number = "$it", fileName = "$it.cbz", kind = Kind.ZIP, place = "content://$i/$it", addedAt = 0) })
+            // Some are read, some are begun, and the times are in no order.
+            db.library().save(List(count) { it }.filter { dice.nextInt(3) > 0 }.map { Progress("series $i", "$it", part = dice.nextInt(3) / 2.0, finished = dice.nextBoolean(), at = 1L + dice.nextInt(5)) })
+        }
+        val nexts = library.nexts.first()
+        val shelf = library.shelf.first()
+        assertThat(shelf).hasSize(57)
+        for (row in shelf) assertWithMessage(row.series.title).that(nexts[row.series.id]).isEqualTo(library.chapters(row.series.id).first().next())
+        assertThat(nexts.keys - shelf.map { it.series.id }.toSet()).isEmpty()
+        assertThat(nexts.size).isIn(30..56)
+    }
+
+    private fun sizeOf(picture: File) = BitmapFactory.decodeFile(picture.path)?.let { it.width to it.height }
+
+    @Test
+    fun `every chapter gets a picture of its art, and the series a large one`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        // Nothing but one color.
+        card.putCbz("Salt Tower/2.cbz", "1.jpg" to blank(800, 1200))
+        library.addFolder(tree)
+        val row = checked().single()
+        withTimeout(20_000) { library.chapters(row.series.id).first { rows -> rows.all { it.chapter.picture != 0 } } }
+        val (first, second) = chapters("Salt Tower").map { it.chapter }
+        assertThat(first.picture to second.picture).isEqualTo(1 to -1)
+        assertThat(sizeOf(library.covers.chapter(first.id))).isEqualTo(396 to 264)
+        assertThat(library.covers.chapter(second.id).exists()).isFalse()
+        assertThat(db.library().series(row.series.id)!!.scene).isEqualTo(1)
+        val (wide, high) = sizeOf(library.covers.scene(row.series.id))!!
+        assertThat(high / wide.toFloat()).isWithin(0.02f).of(1.5f)
+    }
+
+    @Test
+    fun `chapters from before there were pictures get theirs, and the ones of lost chapters go`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val chapter = drawn("Salt Tower").single()
+        library.covers.chapter(chapter.id).delete()
+        db.library().allPictures(chapter.seriesId, 0)
+        val lost = library.covers.chapter(chapter.id + 90).apply { writeText("of a chapter that is gone") }
+        // Another app may have to get its files from the internet, and nobody has asked for that.
+        library.check()
+        withTimeout(20_000) { while (lost.exists()) delay(20) }
+        delay(300)
+        assertThat(chapters("Salt Tower").single().chapter.picture).isEqualTo(0)
+
+        library.files.near += tree.authority!!
+        library.check()
+        drawn("Salt Tower")
+        assertThat(sizeOf(library.covers.chapter(chapter.id))).isEqualTo(396 to 264)
+    }
+
+    /** The chapters once each of them was looked at for its picture. */
+    private suspend fun drawn(title: String): List<Chapter> {
+        val id = chapters(title).first().chapter.seriesId
+        return withTimeout(20_000) { library.chapters(id).first { rows -> rows.all { it.chapter.picture != 0 } } }.map { it.chapter }
+    }
+
+    @Test
+    fun `the large picture is not from a banner`() = test {
+        // Art from edge to edge, but wider than high, as webtoons often begin.
+        val banner = strip[0].let { page -> BitmapFactory.decodeByteArray(page, 0, page.size).let { Bitmap.createBitmap(it, 0, 0, it.width, it.width / 2) } }.jpeg()
+        card.putCbz("Salt Tower/1.cbz", *numbered(listOf(banner) + strip))
+        library.addFolder(tree)
+        checked()
+        val chapter = drawn("Salt Tower").single()
+        val (wide, high) = sizeOf(library.covers.scene(chapter.seriesId))!!
+        assertThat(high / wide.toFloat()).isWithin(0.02f).of(1.5f)
+    }
+
+    @Test
+    fun `a picture that didn't work out leaves the chapter readable`() = test {
+        // No picture can be written where a file has the name of the folder.
+        File(context.filesDir, "covers/chapters").apply { parentFile!!.mkdirs() }.writeText("in the way")
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val chapter = chapters("Salt Tower").single().chapter
+        withTimeout(20_000) { library.series(chapter.seriesId).first { it!!.scene > 0 } }
+        assertThat(chapter.state).isEqualTo(State.READY)
+        delay(300)
+        assertThat(chapters("Salt Tower").single().chapter.run { picture to tries }).isEqualTo(0 to 0)
+    }
+
+    @Test
+    fun `every cover has its two colors, and one without a cover those of its name`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        val series = checked().single().series
+        assertThat(series.tones!!.rule).isEqualTo(ComicLight.RULE)
+        assertThat(series.light).isEqualTo(library.covers.light(series.id))
+        assertThat(series.copy(tones = null).light).isEqualTo(ComicLight.ofName("Salt Tower"))
+        // From before there were any, or from another rule.
+        db.library().tones(series.id, 1f, 0f, 2f, 0f, rule = 0)
+        library.check()
+        withTimeout(20_000) { library.series(series.id).first { it!!.light == series.light } }
+    }
+
+    @Test
+    fun `nothing is cut out of a comic that may not be changed`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val chapter = chapters("Salt Tower").single().chapter
+        db.downloads().save(Origin(chapter.seriesId, "shelf", "salt", "Open Shelf", licenseUrl = "https://creativecommons.org/licenses/by-nd/4.0/"))
+        library.covers.savePlace(chapter.seriesId, strip[0], 0.5)
+        library.keepWhole(chapter.seriesId)
+        fun cuts() = library.covers.run { listOf(chapter(chapter.id), scene(chapter.seriesId), place(chapter.seriesId)) }.count { it.exists() }
+        assertThat(cuts()).isEqualTo(0)
+
+        // It is looked at again, and read.
+        library.lookAt(chapter.id)
+        checked()
+        library.files.open(chapter).use { library.savePlace(chapter.seriesId, (it.slots[0] as Slot.File).file, 0.5) }
+        withTimeout(20_000) { while (!library.covers.cover(chapter.seriesId).exists()) delay(20) }
+        assertThat(drawn("Salt Tower").single().picture to db.library().series(chapter.seriesId)!!.scene).isEqualTo(-1 to -1)
+        assertThat(cuts()).isEqualTo(0)
+
+        // Without that source it is somebody's own file again.
+        library.files.near += tree.authority!!
+        db.downloads().forget(chapter.seriesId)
+        library.mayCut(chapter.seriesId)
+        assertThat(drawn("Salt Tower").single().picture).isEqualTo(1)
+        assertThat(cuts()).isEqualTo(2)
     }
 
     @Test
@@ -319,7 +461,7 @@ class LibraryTest {
         // Android moves the database to the new phone, but not the permission and not the covers.
         context.contentResolver.releasePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val cover = library.covers.cover(library.shelf.first().single().series.id)
-        assertThat(cover.delete()).isTrue()
+        java.nio.file.Files.delete(cover.toPath())
         library.lookAgain()
         assertThat(chapters("Salt Tower").single().chapter.state).isEqualTo(State.GONE)
         library.addFolder(tree)

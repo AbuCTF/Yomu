@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -158,6 +159,12 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         settle()
     }
 
+    /** The app begins with "Discover" as long as there is nothing in the library. */
+    fun startInLibrary() {
+        start()
+        tap("Library")
+    }
+
     /** Pictures are read on other threads, and the place is written down a moment after the page rests. Waits for both. */
     fun settle(times: Int = 8) = repeat(times) {
         compose.waitForIdle()
@@ -193,6 +200,12 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         settle()
     }
 
+    /** To where a title can be typed. */
+    fun search() {
+        tap("Discover")
+        tap("Search for a title")
+    }
+
     fun type(text: String, into: String = "Search for a title") {
         compose.onNodeWithContentDescription(into).performTextReplacement(text)
         settle()
@@ -212,7 +225,8 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     fun press(description: String) {
         // A slow computer may still be drawing the screen that it is on.
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(description).performClick()
+        // What is on top comes last, such as a sheet with a button like one of the page below.
+        compose.onAllNodesWithContentDescription(description).onLast().performClick()
         settle()
     }
 

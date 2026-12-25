@@ -9,7 +9,8 @@
 1. `Library.addFolder` lists the folder that was picked. `findSeries` turns folder and file names into series, volumes and chapters. Numbers stay text, because 10.1 and 10.10 are two chapters. A folder called "Volume 2" belongs to the series above it.
 2. Every chapter is checked in the background, two at a time. `check` reads each page to its last byte: checksum, the end mark of the picture, a real decode at a small size. A hole in the page numbers counts as a missing page. A page that couldn't be read gets a second try before it is called damaged.
 3. The result is one of four: ready, some pages missing or damaged, can't be opened, or the file is gone. A card or server that stops answering in the middle counts as gone, not as damage, and is looked at again later. What is wrong with which page is stored, so the reader can show a note at that place at once and at the right height.
-4. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added.
+4. While a chapter is open for that, Yomu makes a small picture of its art, and for the first chapter also a large one that stands for the series. `stretchOf` looks for the longest piece of a page without empty space, and pages with only words give none. Nothing is cut out of a comic whose license doesn't allow changes. The pictures stay when the chapter is removed from the phone.
+5. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added.
 
 ## From a source to Ready
 

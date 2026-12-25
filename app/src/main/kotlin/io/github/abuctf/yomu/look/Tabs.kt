@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.dp
 
 enum class Tab(val label: String, val icon: ImageVector) {
     LIBRARY("Library", Icons.shelf),
-    SEARCH("Search", Icons.search),
+    DISCOVER("Discover", Icons.search),
     DOWNLOADS("Downloads", Icons.download),
 }
 

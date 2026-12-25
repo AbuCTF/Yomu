@@ -40,7 +40,8 @@ class UpdateTest {
             if (version >= 3) {
                 db.execSQL("INSERT INTO Series (id, `key`, title, shape, rightToLeft, cover, addedAt, openedAt, hidden) VALUES (8, 'moss kingdom', 'Moss Kingdom', 'STRIP', 0, 1, 5, 9, 1)")
                 for ((id, keep, newToo) in listOf(Triple(7, "NEXT", 0), Triple(8, "PICKED", 1))) {
-                    db.execSQL("INSERT INTO Origin (seriesId, source, series, sourceName, authors, keep, newToo, lookedAt${if (version >= 4) ", ahead" else ""}) VALUES ($id, 'shelf', 'series $id', 'Open Shelf', '', '$keep', $newToo, 5${if (version >= 4) ", 50" else ""})")
+                    val wished = if (id == 7) 50 else 10
+                    db.execSQL("INSERT INTO Origin (seriesId, source, series, sourceName, authors, keep, newToo, lookedAt${if (version >= 4) ", ahead" else ""}${if (version >= 5) ", wished" else ""}) VALUES ($id, 'shelf', 'series $id', 'Open Shelf', '', '$keep', ${if (version >= 5) 0 else newToo}, 5${if (version >= 4) ", 50" else ""}${if (version >= 5) ", $wished" else ""})")
                 }
             }
             db.version = version
@@ -62,6 +63,9 @@ class UpdateTest {
                 assertThat(chapters.map { it.chapter.state }).containsExactly(State.READY, State.READY)
                 assertThat(chapters.map { it.chapter.place }).containsExactly("content://card/1", "content://card/2").inOrder()
                 assertThat(chapters.map { it.part }).containsExactly(0.7, null).inOrder()
+                // Yomu looks for these after the update.
+                assertThat(chapters.map { it.chapter.picture }).containsExactly(0, 0)
+                assertThat(row.series.scene to row.series.tones).isEqualTo(0 to null)
                 val origin = db.downloads().origin(7)
                 if (version < 3) assertThat(origin).isNull() else {
                     assertThat(origin!!.keep).isEqualTo(Keep.NEXT)

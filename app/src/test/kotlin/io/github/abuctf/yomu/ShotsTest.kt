@@ -48,6 +48,7 @@ class ShotsTest {
     @Test
     fun `an empty library`() {
         phone.start()
+        phone.tap("Library")
         for ((name, width, height) in SIZES) {
             phone.size(width, height)
             phone.shoot("empty-$name")

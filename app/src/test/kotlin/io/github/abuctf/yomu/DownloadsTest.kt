@@ -557,7 +557,8 @@ class DownloadsTest {
         val file = card.putCbz("Salt Tower/Salt Tower 002.cbz", *numbered(strip))
         library.addFolder(TestStorage.show(card))
         until(id) { it[1].chapter.kind == Kind.ZIP && it[1].chapter.state == State.READY }
-        file.delete()
+        library.rest()
+        assertThat(file.delete()).isTrue()
         library.lookAgain()
         until(id) { it[1].chapter.state == State.GONE }
         // Its list is the same as the last time.

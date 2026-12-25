@@ -73,6 +73,7 @@ import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
 import io.github.abuctf.yomu.search.ComicScreen
 import io.github.abuctf.yomu.search.ComicsScreen
+import io.github.abuctf.yomu.search.DiscoverScreen
 import io.github.abuctf.yomu.search.KnownScreen
 import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
@@ -90,6 +91,7 @@ import kotlinx.serialization.Serializable
 import yomu.source.SeriesKey
 
 @Serializable data object ToLibrary : NavKey
+@Serializable data object ToDiscover : NavKey
 @Serializable data object ToSearch : NavKey
 @Serializable data object ToDownloads : NavKey
 @Serializable data object ToSettings : NavKey
@@ -153,15 +155,37 @@ class Notice(val text: String, val action: String? = null, val onGone: () -> Uni
 
 private val NavKey?.tab get() = when (this) {
     ToLibrary -> Tab.LIBRARY
-    ToSearch -> Tab.SEARCH
+    ToDiscover -> Tab.DISCOVER
     ToDownloads -> Tab.DOWNLOADS
     else -> null
 }
 
+private val Tab.key: NavKey get() = when (this) {
+    Tab.LIBRARY -> ToLibrary
+    Tab.DISCOVER -> ToDiscover
+    Tab.DOWNLOADS -> ToDownloads
+}
+
+/** Who has something to read wants to go on with it, and everybody else wants to find something. */
 @Composable
 fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentTo: Intent?, onArrived: () -> Unit) {
+    var isEmpty by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(graph) { if (isEmpty == null) isEmpty = graph.library.isEmpty() }
+    val first = when (isEmpty) {
+        null -> {
+            val look = graph.settings.prefs.collectAsStateWithLifecycle().value.look
+            return YomuTheme(look) { Box(Modifier.fillMaxSize().background(ink.ground)) }
+        }
+        true -> Tab.DISCOVER
+        false -> Tab.LIBRARY
+    }
+    Yomu(graph, keys, first, handedOver, onOpened, sentTo, onArrived)
+}
+
+@Composable
+private fun Yomu(graph: Graph, keys: Keys, first: Tab, handedOver: Uri?, onOpened: () -> Unit, sentTo: Intent?, onArrived: () -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val stack = rememberNavBackStack(ToLibrary)
+    val stack = rememberNavBackStack(first.key)
     var notice by remember { mutableStateOf<Notice?>(null) }
     fun show(new: Notice) {
         notice?.onGone?.invoke()
@@ -224,7 +248,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
         val file = handedOver ?: return@LaunchedEffect
         val chapter = graph.library.openFile(file)?.let { graph.library.chapterNow(it) }
         if (chapter == null) show(Notice("That file can’t be opened. Yomu reads CBZ and ZIP.")) else {
-            // On top of the library, not of the comic that was open before.
+            // On top of the first tab, not of the comic that was open before.
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             stack += ToSeries(chapter.seriesId)
             stack += ToReader(chapter.seriesId, chapter.id, SystemClock.elapsedRealtime())
@@ -241,12 +265,13 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
             fun go(to: NavKey) {
                 if (stack.last() != to) stack += to
             }
-            // The library is below the other two. So "back" leads there first, and then out of the app.
+            // The tab that the app began with is below the other two. So "back" leads there first, and then out of the app.
             fun choose(tab: Tab) {
                 while (stack.size > 1) stack.removeAt(stack.lastIndex)
-                if (tab == Tab.SEARCH) stack += ToSearch
-                if (tab == Tab.DOWNLOADS) stack += ToDownloads
+                go(tab.key)
             }
+            val toDiscover = { choose(Tab.DISCOVER) }
+            val toSearch = { go(ToSearch) }
             val toSeries = { id: Long -> go(ToSeries(id)) }
             // The series that was tapped next to the library. When a tablet is turned or folded and there is room for one of the two, it is this one.
             var beside by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -263,7 +288,7 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
             val toRead = { series: Long, chapter: Long -> go(ToReader(series, chapter)) }
             val toServer = { id: String? -> go(ToServer(id)) }
             // The three tabs lie side by side and not on top of each other, so nothing moves between them.
-            val tabs = setOf(ToLibrary, ToSearch, ToDownloads).mapTo(HashSet()) { it.toString() }
+            val tabs = setOf(ToLibrary, ToDiscover, ToDownloads).mapTo(HashSet()) { it.toString() }
             NavDisplay(
                 backStack = stack,
                 onBack = { back() },
@@ -276,18 +301,19 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
                 entryProvider = entryProvider {
                     entry<ToLibrary> {
                         TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, onBeside = { beside = it })
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, onBeside = { beside = it })
                         }
                     }
-                    entry<ToSearch> {
-                        TabFrame(Tab.SEARCH, busy, ::choose) { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onComics = { go(ToComics) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onStorage = { go(ToStorage) }, onNotice = ::show) }
+                    entry<ToDiscover> {
+                        TabFrame(Tab.DISCOVER, busy, ::choose) { DiscoverScreen(graph, toSeries, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onComics = { go(ToComics) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = ::show) }
                     }
+                    entry<ToSearch> { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
                     entry<ToDownloads> {
-                        TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, onSearch = { choose(Tab.SEARCH) }, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
+                        TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, toDiscover, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
                     }
                     entry<ToSeries> { key ->
                         if (hasTwoSides()) TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, onSearch = { choose(Tab.SEARCH) }, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, open = key.id, onBeside = { beside = it })
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, open = key.id, onBeside = { beside = it })
                         } else {
                             // Not for the page that is about to leave because a tablet was turned: another series takes its place, with what was chosen in it.
                             LaunchedEffect(key.id) { if (stack.lastOrNull() == key) sheets.only(key.id) }
