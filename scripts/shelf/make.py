@@ -902,8 +902,12 @@ def make(web, pick, out, again, report, before=None):
             report.append(f"- {id}: **{chapter} starts with another page now**. Whoever has the chapter before it can miss some")
         if lost := [address for address in before_that if address not in everywhere]:
             report.append(f"- {id}: **{chapter} has {len(lost)} pages less now**, such as {lost[0]}. Maybe their creator took them away")
-        if [a for a in after if a in before_that] != [a for a in before_that if a in after]:
+        old_ones = [address for address in after if address in before_that]
+        if old_ones != [address for address in before_that if address in after]:
             report.append(f"- {id}: **{chapter} has its pages in another order now**")
+        # A phone that has saved the part takes what is new for its end.
+        elif after[: len(old_ones)] != old_ones:
+            report.append(f"- {id}: **{chapter} has new pages between the old ones**, such as {next(a for a in after if a not in before_that)}. They belong at the end")
     # Whoever has looked at every page knows how it ends.
     looked = all(rest for c in chapters for _, rest in c["pages"])
     endings = {"endings": pick["how"]["endings"]} if not looked and "endings" in pick["how"] else {}

@@ -629,6 +629,16 @@ class MakeTest(unittest.TestCase):
         self.assertEqual(len(file["chapters"][0]["pages"]), 2)
         self.assertIn("**1 has 1 pages less now**, such as https://v.example/2.png", "".join(self.report))
 
+    def test_a_new_page_between_the_old_ones_is_reported_and_one_at_the_end_is_not(self):
+        how = {"recipe": "numbered", "last": 3, "guess": "https://v.example/{n}.png"}
+        site = Site({f"https://v.example/{n}.png": drawn(kind="PNG") for n in (1, 2, 3, 4)})
+        self.make(site, how | {"without": [2]})
+        self.make(site, how | {"without": [2], "last": 4})
+        self.assertNotIn("**1 has", "".join(self.report))
+        _, file = self.make(site, how | {"last": 4})
+        self.assertEqual(len(file["chapters"][0]["pages"]), 4)
+        self.assertIn("**1 has new pages between the old ones**, such as https://v.example/2.png", "".join(self.report))
+
     def test_strips_with_a_number_are_put_together(self):
         pages = {"https://s.example/": "".join(f'<a href="/2020/01/0{n}/000{n}-x/">x</a>' for n in range(1, 6))}
         pages |= {f"https://s.example/c/{n}.jpg": drawn() for n in range(1, 6)}
