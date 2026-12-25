@@ -1,0 +1,29 @@
+# Makes the list of comics that come with Yomu, on a machine of GitHub's. It writes only to this branch. No secrets are used here.
+name: shelf
+
+on:
+  push:
+    branches: [shelf]
+
+permissions:
+  contents: write # for the list and the covers, on this branch
+
+concurrency:
+  group: shelf
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m venv ~/env && ~/env/bin/pip install pillow==13.0.0 requests==2.34.2
+      - run: timeout 80m ~/env/bin/python look.py
+      - if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add look
+          git commit -qm "Look at the comics' sites"
+          git push origin HEAD:shelf
