@@ -12,8 +12,8 @@
 - xkcd, 1301 to 1400: https://xkcd.com/1350/info.0.json: something to play with, not a picture
 - xkcd, 1601 to 1700: https://xkcd.com/1608/info.0.json: something to play with, not a picture
 - xkcd, 1601 to 1700: https://xkcd.com/1663/info.0.json: something to play with, not a picture
-- **xkcd**: 34 chapters, 3336 pages, 172 MB
-- **turnoff.us**: 13 chapters, 306 pages, 201 MB
+- **xkcd**: 34 chapters, 3337 pages, 172 MB
+- **turnoff.us**: 13 chapters, 307 pages, 203 MB
 - **Coded Resistance**: 1 chapters, 33 pages, 14 MB
 - **Therefore Repent!**: 1 chapters, 0 pages, 40 MB
 - **Theft! A History of Music**: 6 chapters, 262 pages, 66 MB

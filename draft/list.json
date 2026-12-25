@@ -634,8 +634,8 @@
    ],
    "mature": true,
    "chapters": 34,
-   "rev": "58badd091179",
-   "bytes": 172084829,
+   "rev": "09d4987df1ee",
+   "bytes": 172108914,
    "cover": {
     "file": "covers/xkcd-74707e9e.webp",
     "x": 0.5,
@@ -685,8 +685,8 @@
     "Funny"
    ],
    "chapters": 13,
-   "rev": "8ff4c800e419",
-   "bytes": 200893129,
+   "rev": "c4c50a024109",
+   "bytes": 202712426,
    "cover": {
     "file": "covers/turnoff-us-f71ab68c.webp",
     "x": 0.5,
@@ -4040,5 +4040,5 @@
    ]
   }
  ],
- "made": "2026-12-25T13:25:12Z"
+ "made": "2026-12-25T14:28:22Z"
 }

@@ -3040,6 +3040,7 @@
 "https://imgs.xkcd.com/comics/trig_identities.png": "28915 384x652",
 "https://imgs.xkcd.com/comics/trimester.png": "24617 304x434",
 "https://imgs.xkcd.com/comics/trimix.png": "16106 436x259",
+"https://imgs.xkcd.com/comics/triple_slit_experiment.png": "24085 299x209",
 "https://imgs.xkcd.com/comics/trochee_fixation.png": "96127 740x546",
 "https://imgs.xkcd.com/comics/trojan_horse.png": "33064 740x196",
 "https://imgs.xkcd.com/comics/troll_slayer.png": "103414 740x488",
@@ -6129,7 +6130,8 @@
 "internet_friends",
 "monthly",
 "landing_rockets",
-"observatory"
+"observatory",
+"triple_slit_experiment"
 ],
 "401": [
 "large_hadron_collider",
