@@ -633,8 +633,8 @@
    ],
    "mature": true,
    "chapters": 34,
-   "rev": "a371e7e52917",
-   "bytes": 172166065,
+   "rev": "58badd091179",
+   "bytes": 172084829,
    "cover": {
     "file": "covers/xkcd-b155fd0a.webp",
     "x": 0.5,
@@ -4032,5 +4032,5 @@
    ]
   }
  ],
- "made": "2026-12-25T06:33:21Z"
+ "made": "2026-12-25T07:55:20Z"
 }
