@@ -9,7 +9,7 @@ plugins {
 }
 
 // The only place with the version. The code is the same three numbers: 0.1.28 is 100028.
-val version = "0.1.26"
+val version = "0.1.27"
 val code = version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1 }
 
 android {
@@ -35,6 +35,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // To try on a phone: as small and as fast as a release, and it goes over a debug build with everything that is in it.
+        create("trial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 

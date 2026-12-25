@@ -85,8 +85,8 @@ class NewScreensTest {
         phone.shoot("$name-840")
         phone.size(800, 360)
         phone.shoot("$name-lying")
-        phone.size(360, 800, look = Look.DAY)
-        phone.shoot("$name-day")
+        phone.size(360, 800, look = Look.DIMMED)
+        phone.shoot("$name-dimmed")
         phone.size(360, 800)
     }
 
@@ -144,25 +144,26 @@ class NewScreensTest {
         phone.scrollTo("Long strips")
         phone.scrollTo("What are you in the mood for?")
         phone.shoot("free-moods")
-        phone.tap("Dark")
-        phone.waitFor("Winter Line")
         phone.scrollTo("See all 10 comics")
-        phone.shoot("free-mood")
         phone.tap("See all 10 comics")
         phone.waitFor("Their makers let everybody download and share them")
         phone.shoot("comics")
         all("comics")
-        compose.onNode(hasTextExactly("Mystery")).performClick()
+        // It is beside the screen.
+        compose.onNode(hasTextExactly("Mystery")).performScrollTo().performClick()
+        phone.settle()
         phone.waitFor("Winter Line")
         assertThat(phone.sees("Paper Tigers")).isFalse()
         phone.tap("Lantern Street")
-        phone.waitFor("Its own site")
+        phone.waitFor("MB to download")
         assertThat(phone.sees("Not for children")).isTrue()
-        assertThat(phone.sees("Lantern Street by Hana Seo, CC BY 4.0")).isTrue()
-        assertThat(phone.sees("About 6 MB each")).isTrue()
         phone.shoot("comic")
         all("comic")
-        phone.tap("Download")
+        phone.scrollTo("Its own site")
+        assertThat(phone.sees("Lantern Street by Hana Seo, CC BY 4.0")).isTrue()
+        // At the top of the screen the bar with the way back would lie over it.
+        phone.scrollTo("Read chapter 1", middle = true)
+        phone.press("Choose how many chapters to download")
         phone.waitFor("All 6")
         assertThat(phone.sees("Not for children")).isTrue()
         phone.shoot("comic-sheet")
@@ -180,29 +181,43 @@ class NewScreensTest {
         phone.waitFor("Winter Line")
         phone.shoot("free-found")
         phone.tap("Winter Line")
-        phone.waitFor("Its own site")
+        phone.waitFor("By Hana Seo")
     }
 
     @Test
-    fun `each mood begins at its first comic, and swiping the covers doesn't move the page below`() {
+    fun `a mood leads to all comics that fit it, and to the others from there`() {
         phone.size(360, 800)
         phone.start()
         phone.waitFor("Finished, start to end")
         phone.scrollTo("What are you in the mood for?")
-        phone.tap("Far away")
         phone.scrollTo("See all 10 comics")
-        val covers = compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)).onLast()
-        fun below() = compose.onNodeWithText("See all 10 comics").fetchSemanticsNode().boundsInRoot.top
-        covers.onChildren().filterToOne(hasText("Salt Tower")).assertIsDisplayed()
-        val before = below()
-        // The last one has a title of two lines, the first ones have one.
-        covers.performScrollToNode(hasText("The Lantern Courier"))
-        phone.settle()
-        covers.onChildren().filterToOne(hasText("The Lantern Courier")).assertIsDisplayed()
-        assertThat(below()).isEqualTo(before)
-        phone.shoot("free-far")
+        phone.tap("Dark")
+        phone.waitFor("All 10 comics")
+        phone.waitFor("Winter Line")
+        assertThat(phone.sees("Paper Tigers")).isFalse()
+        phone.shoot("free-mood")
         phone.tap("Funny")
-        covers.onChildren().filterToOne(hasText("Paper Tigers")).assertIsDisplayed()
+        assertThat(phone.sees("Paper Tigers")).isTrue()
+        assertThat(phone.sees("Winter Line")).isFalse()
+        phone.back()
+        // Where somebody was before.
+        compose.onNodeWithText("See all 10 comics").assertIsDisplayed()
+    }
+
+    @Test
+    fun `swiping the covers of a row doesn't move the page below`() {
+        phone.size(360, 800)
+        phone.start()
+        phone.waitFor("Finished, start to end")
+        phone.scrollTo("What are you in the mood for?")
+        val covers = compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)).onLast()
+        fun below() = compose.onNodeWithText("What are you in the mood for?").fetchSemanticsNode().boundsInRoot.top
+        val before = below()
+        for (title in listOf("Midnight Ramen", "Kite Season", "The Lantern Courier", "Lantern Street")) {
+            covers.performScrollToNode(hasText(title))
+            phone.settle()
+            assertThat(below()).isEqualTo(before)
+        }
     }
 
     @Test
@@ -215,9 +230,10 @@ class NewScreensTest {
         phone.scrollTo("See all 2 titles")
         phone.shoot("popular")
         all("popular")
+        phone.scrollTo("Tower of God")
         phone.tap("Tower of God")
         phone.waitFor("Read on WEBTOON")
-        assertThat(phone.sees("Yomu can’t download it")).isTrue()
+        assertThat(phone.sees("WEBTOON publishes it and doesn’t allow downloads, so Yomu only opens their page.")).isTrue()
         assertThat(phone.sees("Download")).isFalse()
         phone.shoot("title")
         all("title")
@@ -234,7 +250,7 @@ class NewScreensTest {
         phone.search()
         phone.type("tower of")
         phone.waitFor("WEBTOON")
-        assertThat(phone.sees("Not available to download here")).isTrue()
+        assertThat(phone.sees("On their official sites") && phone.sees("Yomu can’t download it")).isTrue()
         // Nothing here came from the service.
         assertThat(phone.sees("Titles and links from MangaBaka")).isFalse()
         phone.shoot("known-found")
@@ -257,19 +273,19 @@ class NewScreensTest {
         compose.onNodeWithText("Storage").performScrollTo()
         phone.shoot("settings-end-of-list")
         phone.tap("Storage")
-        phone.waitFor("4 chapters you have read")
+        phone.waitFor("4 chapters. You can undo this for 10 seconds.")
         phone.shoot("storage")
         all("storage")
-        phone.tap("Remove them, frees", first = true)
+        phone.tap("Remove what I’ve read, frees", first = true)
         phone.waitFor("4 chapters removed")
-        phone.waitFor("Nothing you have read is still here")
+        phone.waitFor("None of these are read yet.")
         phone.shoot("storage-undo")
         assertThat(phone.hardware.folder.walk().count { it.extension == "jpg" }).isEqualTo(36)
         phone.tap("Undo")
-        phone.waitFor("4 chapters you have read")
+        phone.waitFor("4 chapters. You can undo this for 10 seconds.")
         assertThat(phone.chapters("Lantern Street").count { it.state == State.READY }).isEqualTo(6)
 
-        phone.tap("Remove them, frees", first = true)
+        phone.tap("Remove what I’ve read, frees", first = true)
         // The line at the bottom leaves after 8 seconds, and the files with it.
         repeat(10) { compose.mainClock.advanceTimeBy(1000) }
         withTimeout(10_000) { phone.graph.library.chapters(id).first { rows -> rows.count { it.chapter.state == State.AWAY } == 4 } }
@@ -288,10 +304,11 @@ class NewScreensTest {
         phone.waitFor("The Lantern Courier")
         phone.shoot("results-failed")
         phone.type("nothing like it")
-        phone.waitFor("Retry")
+        // Somebody who didn't answer could have it.
+        phone.waitFor("Nothing so far")
         home.trouble = null
-        phone.tap("Retry")
-        phone.waitFor("Nothing found for")
+        phone.tap("Try again")
+        phone.waitFor("No match for")
         phone.shoot("results-none")
     }
 
@@ -302,13 +319,15 @@ class NewScreensTest {
         phone.search()
         phone.type("courier")
         phone.waitFor("The Lantern Courier")
-        assertThat(phone.lookup.asked).contains("courier")
+        // What Yomu knows itself is there at once, and MangaBaka is asked when nobody types any more.
+        compose.waitUntil(10_000) { "courier" in phone.lookup.asked }
         phone.press("Clear")
         phone.lookup.asked.clear()
         phone.scrollTo("Don’t ask MangaBaka")
         phone.tap("Don’t ask MangaBaka")
         phone.type("lantern")
-        phone.waitFor("Lantern Street")
+        compose.waitUntil(10_000) { phone.graph.finder.state.value?.run { words == "lantern" && done } == true }
+        assertThat(phone.sees("Lantern Street")).isTrue()
         assertThat(phone.lookup.asked).isEmpty()
         assertThat(phone.sees("Hwaseong")).isFalse()
     }
@@ -321,12 +340,12 @@ class NewScreensTest {
         phone.graph.downloads.take(offer, Keep.ALL, newToo = true)
         phone.start()
         phone.tap("Downloads")
-        phone.waitFor("pages checked")
-        phone.waitFor("/s")
+        phone.waitFor(" pages")
+        phone.waitFor("left")
         phone.shoot("downloads")
         all("downloads")
         phone.hardware.net.value = Net(online = false, wifi = false)
-        phone.waitFor("Waiting for internet")
+        phone.waitFor("No internet right now")
         phone.shoot("downloads-offline")
         phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
         phone.waitFor("Use mobile data once")
@@ -337,49 +356,13 @@ class NewScreensTest {
         all("series-arriving")
     }
 
-    /** docs/pictures has copies of these. */
-    @Test
-    fun `the pictures of downloading in the README`() = test {
-        val other = samplePages("First wind")
-        shelf.put("Lantern Street", *List(6) { "${it + 1}. Street ${it + 1}" to other.map { page -> page.named("$it") } }.toTypedArray())
-        phone.size(360, 780)
-        phone.start()
-        phone.search()
-        phone.type("lantern")
-        phone.waitFor("Tappytoon")
-        phone.waitFor("Lantern Street")
-        phone.key(android.view.KeyEvent.KEYCODE_ESCAPE)
-        phone.shoot("readme-search")
-        phone.press("Download The Lantern Courier")
-        phone.waitFor("Download 10 chapters")
-        phone.shoot("readme-choose")
-        phone.back()
-        shelf.speed = 60_000
-        download("The Lantern Courier")
-        download("Lantern Street")
-        phone.tap("Downloads")
-        withTimeout(20_000) { phone.graph.downloads.status.first { all -> all.values.any { it.active && it.done in 2..4 } } }
-        phone.waitFor("/s")
-        phone.shoot("readme-downloads")
-        ready("The Lantern Courier", 1)
-        shelf.speed = 6_000
-        phone.tap("Library")
-        phone.tap("The Lantern Courier", first = true)
-        phone.tap("Read chapter 1")
-        withTimeout(20_000) {
-            while (!phone.sees("The bridge is out")) phone.key(android.view.KeyEvent.KEYCODE_PAGE_DOWN)
-        }
-        repeat(3) { phone.key(android.view.KeyEvent.KEYCODE_PAGE_DOWN) }
-        phone.waitFor("Tell me when it’s ready")
-        phone.waitFor("2 of 6 pages are here")
-        phone.shoot("readme-next")
-    }
-
     private fun choose(title: String, words: String) {
         phone.start()
         phone.search()
         phone.type(words)
         phone.waitFor("Download $title")
+        // The other place that has it may answer later.
+        if (words == "courier") listOf("My server", "Open Shelf").forEach(phone::waitFor)
         phone.press("Download $title")
         phone.waitFor("How many chapters?")
         phone.waitFor("new chapters")
@@ -471,7 +454,7 @@ class NewScreensTest {
         phone.waitFor("Downloading 5 chapters of The Lantern Courier")
         phone.tap("Open")
         ready("The Lantern Courier", 5)
-        phone.waitFor("5 chapters")
+        phone.waitFor("1 to 5 are ready to read")
         val id = phone.series("The Lantern Courier").id
         fun here() = runBlocking { phone.graph.library.chapters(id).first() }.filter { it.chapter.state == State.READY }.map { it.chapter.number }
         assertThat(here()).isEqualTo((1..5).map { "$it" })
@@ -484,7 +467,7 @@ class NewScreensTest {
         phone.shoot("series-picked")
 
         // The sheet counts from what is here, and knows the number of the last time.
-        phone.press("Download more of it")
+        phone.press("Choose how many chapters to download")
         phone.waitFor("more, 6 unread are here")
         assertThat(written("How many new chapters")).isEqualTo("5")
         assertThat(phone.sees("Chapters 6 to 11")).isTrue()
@@ -493,6 +476,7 @@ class NewScreensTest {
 
         phone.start()
         phone.tap("The Lantern Courier", first = true)
+        phone.press("More")
         phone.tap("Stay ahead")
         phone.shoot("keep")
         phone.press("The next 10")
@@ -500,15 +484,18 @@ class NewScreensTest {
         assertThat(here()).isEqualTo((1..10).map { "$it" })
 
         shelf.most = 0
+        phone.press("More")
         phone.tap("Stay ahead")
         phone.tap("All chapters")
         withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
+        phone.press("More")
         phone.tap("Stay ahead")
         phone.tap("Off")
-        phone.waitFor("14 chapters are out of the queue")
+        phone.waitFor("14 chapters won’t come")
         phone.shoot("series-fewer")
         phone.tap("Undo")
         withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
+        phone.press("More")
         phone.waitFor("All chapters")
     }
 
@@ -583,7 +570,7 @@ class NewScreensTest {
         phone.graph.downloads.begin(offer, setOf(offer.list.chapters[0].key), null)
         ready("Salt Tower", 1)
         phone.tap("Salt Tower", first = true)
-        phone.press("Download more of it")
+        phone.press("Choose how many chapters to download")
         phone.tap("Pick exact ones")
         phone.tap("One by one")
         assertThat(phone.sees("Download 10 chapters")).isTrue()
@@ -613,7 +600,7 @@ class NewScreensTest {
         phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" }), Keep.NEXT, newToo = false, ahead = 2)
         ready("The Lantern Courier", 2)
         phone.tap("The Lantern Courier", first = true)
-        phone.press("Download more of it")
+        phone.press("Choose how many chapters to download")
         phone.tap("Pick exact ones")
         phone.press("Chapter 5")
         phone.press("Chapter 8")
@@ -626,37 +613,31 @@ class NewScreensTest {
     }
 
     @Test
-    fun `what was chosen in another series next to the library stays when the tablet is turned back`() = test {
-        for (title in listOf("Winter Line", "Kite Season")) shelf.put(title, *Array(3) { "${it + 1}. Snow" to samplePages("The last letter").map { page -> page.named("$title $it") } })
-        phone.size(800, 1280)
-        phone.startInLibrary()
-        for (title in listOf("Winter Line", "Kite Season")) download(title)
-        for (title in listOf("Winter Line", "Kite Season")) ready(title, 3)
-        phone.tap("Winter Line", first = true)
-        phone.waitFor("3 chapters")
+    fun `what was chosen out of the list stays when the tablet is turned`() = test {
+        shelf.put("Kite Season", *Array(3) { "${it + 1}. Snow" to samplePages("The last letter").map { page -> page.named("Kite Season $it") } })
         phone.size(1280, 800)
-        phone.waitFor("Library")
+        phone.startInLibrary()
+        download("Kite Season")
+        ready("Kite Season", 3)
         phone.tap("Kite Season", first = true)
         phone.settle()
-        compose.onAllNodesWithText("On this phone", substring = true)[1].performTouchInput { longClick() }
+        compose.onAllNodesWithText("n this phone", substring = true)[1].performTouchInput { longClick() }
         phone.waitFor("1 chosen")
         phone.size(800, 1280)
-        phone.settle()
         phone.waitFor("1 chosen")
         phone.press("Stop choosing")
-        phone.waitFor("Kite Season")
-        assertThat(phone.sees("Winter Line")).isFalse()
+        phone.waitFor("Read chapter 1")
     }
 
     @Test
-    fun `what was picked next to the library stays when the tablet is turned`() = test {
+    fun `what was picked in the sheet stays when the tablet is turned`() = test {
         phone.size(1280, 800)
         phone.startInLibrary()
         val offer = phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" })
         phone.graph.downloads.begin(offer, offer.list.chapters.take(2).mapTo(HashSet()) { it.key }, null)
         ready("The Lantern Courier", 2)
-        // Nobody has tapped on it. It is there because it is the last one.
-        phone.press("Download more of it")
+        phone.tap("The Lantern Courier", first = true)
+        phone.press("Choose how many chapters to download")
         phone.tap("Pick exact ones")
         phone.press("Chapter 5")
         phone.press("Chapter 8")
@@ -680,6 +661,7 @@ class NewScreensTest {
         phone.search()
         phone.type("courier")
         phone.waitFor("Download The Lantern Courier")
+        listOf("My server", "Open Shelf").forEach(phone::waitFor)
         phone.press("Download The Lantern Courier")
         phone.waitFor("Which chapters?")
         phone.shoot("pick-again")
@@ -732,16 +714,16 @@ class NewScreensTest {
         ready("The Lantern Courier", 3)
         phone.tap("The Lantern Courier", first = true)
         fun hold(name: String) {
-            phone.scrollTo(name)
-            compose.onAllNodesWithText(name)[0].performTouchInput { longClick() }
+            phone.scrollTo("Chapter $name", part = true)
+            compose.onAllNodesWithText("Chapter $name", substring = true)[0].performTouchInput { longClick() }
             phone.settle()
         }
         hold("5")
         phone.waitFor("1 chosen")
         // What is before a single one, up to the last that was read.
         phone.waitFor("Also pick 1 to 4")
-        phone.scrollTo("8")
-        compose.onAllNodesWithText("8")[0].performClick()
+        phone.scrollTo("Chapter 8", part = true)
+        phone.tap("Chapter 8", first = true)
         phone.waitFor("Also pick 6 to 7")
         all("chosen")
         phone.tap("Also pick 6 to 7")
@@ -762,11 +744,11 @@ class NewScreensTest {
         ready("The Lantern Courier", 7)
 
         // The last one is still seen once the buttons have come up.
-        phone.scrollTo("24")
-        compose.onAllNodesWithText("24")[0].performTouchInput { longClick() }
+        phone.scrollTo("Chapter 24", part = true)
+        compose.onAllNodesWithText("Chapter 24", substring = true)[0].performTouchInput { longClick() }
         phone.waitFor("1 chosen")
         phone.settle()
-        compose.onAllNodesWithText("24")[0].assertIsDisplayed()
+        compose.onAllNodesWithText("Chapter 24", substring = true)[0].assertIsDisplayed()
         phone.shoot("chosen-last")
         phone.back()
 
@@ -775,14 +757,14 @@ class NewScreensTest {
         phone.graph.downloads.get(id, phone.chapters("The Lantern Courier").slice(8..9))
         withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
         hold("6")
-        phone.scrollTo("10")
-        compose.onAllNodesWithText("10")[0].performClick()
+        phone.scrollTo("Chapter 10", part = true)
+        phone.tap("Chapter 10", first = true)
         phone.tap("Also pick 7 to 9")
         phone.waitFor("5 chosen")
-        assertThat(phone.sees("On this phone, 6 pages")).isTrue()
+        assertThat(phone.sees("on this phone")).isTrue()
         phone.shoot("chosen-mixed")
         phone.tap("Remove 5")
-        phone.waitFor("5 chapters removed")
+        phone.waitFor("3 chapters removed, and 2 won’t come")
         withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.none { it.state == yomu.engine.State.WANTED } } }
         phone.tap("Undo")
         withTimeout(10_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 2 } }
@@ -825,7 +807,6 @@ class NewScreensTest {
         withTimeout(10_000) { phone.graph.downloads.origin(id).first { it!!.keep == Keep.ALL } }
         ready("The Lantern Courier", 24)
 
-        phone.back()
         phone.size(1280, 800)
         phone.press("More")
         phone.tap("Remove from this phone")
@@ -839,6 +820,9 @@ class NewScreensTest {
         phone.tap("Remove 24 chapters")
         phone.waitFor("24 chapters removed")
         phone.back()
+        // The bar goes after ten seconds, and the chapters with it.
+        compose.mainClock.advanceTimeBy(12_000)
+        assertThat(phone.sees("24 chapters removed")).isFalse()
         withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.all { it.chapter.state == State.AWAY } } }
         assertThat(phone.graph.library.chapters(id).first().count { it.isRead }).isEqualTo(6)
     }
@@ -888,7 +872,9 @@ class NewScreensTest {
         phone.shoot("sheet-mobile")
         all("sheet-mobile")
         phone.tap("Use mobile data")
+        phone.shoot("sheet-mobile-yes")
         phone.tap("Download 10 chapters")
+        phone.shoot("sheet-mobile-taken")
         phone.waitFor("Downloading 10 chapters of The Lantern Courier")
         ready("The Lantern Courier", 10)
         assertThat(phone.graph.settings.prefs.value.onlyWifi).isTrue()
@@ -947,9 +933,10 @@ class NewScreensTest {
             phone.start()
             phone.search()
             phone.type("porter")
-            phone.waitFor("Nothing found for")
+            phone.waitFor("No match for")
             phone.back()
-            phone.scrollTo("Connect your own server")
+            phone.scrollTo("Add your own comics")
+            phone.tap("Add your own comics")
             phone.tap("Connect your own server")
             phone.type(komga.address, into = "Address")
             phone.type(komga.key, into = "API key")
@@ -1004,32 +991,7 @@ class NewScreensTest {
     }
 
     @Test
-    fun `a long series begins near the chapter to read next, and the ones before are a tap away`() = test {
-        phone.size(360, 800)
-        phone.startInLibrary()
-        download("The Lantern Courier")
-        ready("The Lantern Courier", 24)
-        val library = phone.graph.library
-        library.setRead(phone.series("The Lantern Courier"), phone.chapters("The Lantern Courier").take(15), read = true)
-        phone.tap("The Lantern Courier", first = true)
-        phone.waitFor("Show 14 earlier chapters")
-        phone.shoot("series-long")
-        assertThat(phone.sees("Read chapter 16")).isTrue()
-        compose.onNode(hasTextExactly("14", "The bridge is out", "Read")).assertDoesNotExist()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Show 14 earlier chapters"))
-        phone.tap("Show 14 earlier chapters")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTextExactly("1", "The last letter", "Read"))
-        assertThat(phone.sees("Show 14 earlier chapters")).isFalse()
-        phone.shoot("series-long-all")
-        // From far away there is a way back to where one was.
-        phone.tap("Go to 16")
-        phone.settle(20)
-        phone.shoot("series-long-back")
-        compose.onNode(hasTextExactly("16", "Rain on the roof", "On this phone, 6 pages")).assertIsDisplayed()
-    }
-
-    @Test
-    fun `on a tablet the library and a series are side by side`() = test {
+    fun `on a tablet a comic and its chapters are side by side`() = test {
         phone.size(1280, 800)
         phone.startInLibrary()
         download("The Lantern Courier")
@@ -1040,14 +1002,15 @@ class NewScreensTest {
         phone.read("The Lantern Courier", 15, 2, 0.4)
         phone.tap("Lantern Street", first = true)
         phone.waitFor("Read chapter 1")
+        fun left(text: String) = compose.onAllNodesWithText(text, substring = true)[0].fetchSemanticsNode().boundsInRoot.left
         for ((width, height) in listOf(1280 to 800, 1100 to 840, 840 to 600)) for (text in listOf(1f, 2f)) {
             phone.size(width, height, text)
             phone.shoot("tablet-$width${if (text > 1f) "-large" else ""}")
-            assertWithMessage("$width").that(phone.sees("Read chapter 1") && phone.sees("The Lantern Courier")).isTrue()
+            assertWithMessage("$width").that(left("on this phone")).isGreaterThan(left(if (text > 1f) "Read" else "Read chapter 1"))
             compose.onNodeWithContentDescription("More").assertIsDisplayed()
         }
-        phone.size(1280, 800, look = Look.DAY)
-        phone.shoot("tablet-day")
+        phone.size(1280, 800, look = Look.DIMMED)
+        phone.shoot("tablet-dimmed")
         // Folded up it is one screen, with the way back to the library.
         phone.size(411, 891)
         phone.shoot("tablet-folded")
@@ -1057,15 +1020,12 @@ class NewScreensTest {
     }
 
     @Test
-    fun `new chapters are a filter of their own until the series was opened`() = test {
+    fun `what is set in a sheet of the settings leads back to them`() = test {
         phone.size(360, 800)
         phone.startInLibrary()
         download("Lantern Street")
         ready("Lantern Street", 6)
-        phone.tap("New 0")
-        phone.waitFor("No series has new chapters since you last read it")
-        phone.shoot("library-new-none")
-        for ((row, inside) in listOf("Stay ahead" to "The number that a new comic starts with", "Backup file" to "Save a backup file", "Add files or a folder" to "Pick a folder")) {
+        for ((row, inside) in listOf("Stay ahead" to "The number that a new comic starts with", "Backup file" to "Save a backup file", "Files and folders" to "Pick a folder")) {
             phone.press("Settings")
             assertThat(phone.sees("Never saved")).isTrue()
             compose.onNodeWithText(row).performScrollTo()
@@ -1088,19 +1048,18 @@ class NewScreensTest {
             compose.onNodeWithText(text).performScrollTo()
             compose.onNodeWithText(text).assertIsDisplayed()
         }
-        phone.press("Sort")
-        reaches("Last added")
-        phone.tap("Last added")
         phone.press("Settings")
-        compose.onNodeWithText("End of a chapter").performScrollTo()
-        phone.tap("End of a chapter")
-        reaches("Flow on")
-        phone.tap("Flow on")
+        compose.onNodeWithText("Background").performScrollTo()
+        phone.tap("Background")
+        reaches("Dark grey")
+        phone.tap("Dark grey")
         compose.onNodeWithText("Storage").performScrollTo()
         phone.tap("Storage")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lantern Street"))
         phone.tap("Lantern Street", first = true)
-        reaches("Remove all 6 chapters")
+        // Its button stays below what scrolls.
+        phone.waitFor("Remove 6 chapters")
+        compose.onNodeWithText("Remove 6 chapters").assertIsDisplayed()
     }
 
     @Test
@@ -1113,6 +1072,7 @@ class NewScreensTest {
     fun `a server of one's own`() {
         phone.size(360, 800)
         phone.startInLibrary()
+        phone.tap("Add your own comics")
         phone.tap("Connect your own server")
         phone.shoot("server")
         phone.tap("Connect")

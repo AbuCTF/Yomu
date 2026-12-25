@@ -1,6 +1,7 @@
 package io.github.abuctf.yomu.downloads
 
 import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.keyOf
@@ -10,8 +11,8 @@ import yomu.comic.ChapterName
 import yomu.comic.NumberOrder
 import yomu.comic.numberLabel
 import yomu.comic.readChapterName
-import yomu.source.ChapterKey
 import yomu.source.Chapter as Offered
+import yomu.source.ChapterKey
 
 private const val SCHEME = "yomu:"
 
@@ -103,7 +104,10 @@ internal fun listing(seriesId: Long, known: List<Chapter>, offered: List<Offered
     }
 
     val before = known.associateBy { it.id }
-    val placed = merge(order.filterNotNull(), known.filter { it.id !in gone && it.key !in taken }).mapIndexed { i, row -> if (row.position == i) row else row.copy(position = i) }
+    val placed = merge(order.filterNotNull(), known.filter { it.id !in gone && it.key !in taken }).mapIndexed { i, row ->
+        val isListed = if (row.kind == Kind.DOWNLOAD) row.place in places else null
+        if (row.position == i && row.isListed == isListed) row else row.copy(position = i, isListed = isListed)
+    }
     return Listing(lost.values.toList(), placed.filter { it.id != 0L && it != before[it.id] }, placed.filter { it.id == 0L }, order.asList())
 }
 
@@ -124,7 +128,16 @@ internal fun nameOf(item: Offered): ChapterName {
     val volume = item.volume?.trim()?.ifEmpty { null }?.let(::numberLabel)
     // Some of them have no other place for the number than the title.
     if (number == null && volume == null) return read.copy(series = null, title = read.title ?: if (read.number == null && read.volume == null) item.title.trim().ifEmpty { null } else null)
-    val isNamed = read.number != null || read.volume != null
+    // "1 to 10" says what is in the first chapter. It isn't "to 10" with a number before it.
+    val isNamed = (read.number != null || read.volume != null) && !SPAN.matches(item.title.trim())
     val fits = (read.number == null || read.number == number) && (read.volume == null || read.volume == volume || read.volume == number)
     return ChapterName(volume = volume, number = number, title = if (isNamed && fits) read.title else item.title.trim().ifEmpty { null })
+}
+
+private val SPAN = Regex("""\d+(\.\d+)?\s*(to|and|&|[-\u2013\u2014])\s*\d+(\.\d+)?""", RegexOption.IGNORE_CASE)
+
+/** The chapters of a series as the library would list them, for somebody who only looks. None of these rows is stored. */
+internal fun Offer.rows(): List<ChapterRow> = listing(0, emptyList(), list.chapters, 0).offered.mapIndexedNotNull { i, chapter ->
+    // Nothing of it is stored, but each needs to be told from the others.
+    chapter?.copy(id = -1L - i, position = i, state = if (list.chapters[i].key in here) State.READY else State.AWAY)?.let { ChapterRow(it, null, null, null, finished = list.chapters[i].key in read, null) }
 }

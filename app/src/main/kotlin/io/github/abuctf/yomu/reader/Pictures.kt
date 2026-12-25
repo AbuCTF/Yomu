@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import io.github.abuctf.yomu.data.Arriving
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.OpenChapter
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import yomu.comic.ImageSize
@@ -127,6 +129,13 @@ class Pictures(
             wantedSet = wanted.toHashSet()
         }
         bell.trySend(Unit)
+    }
+
+    /** Waits until all of these are there, or can't be. They go before everything else. */
+    suspend fun ready(tiles: List<Tile>) {
+        if (tiles.isEmpty()) return
+        want((tiles + synchronized(lock) { wanted }).distinct())
+        snapshotFlow { arrived }.first { synchronized(lock) { tiles.all { it in kept || it in hopeless || it.page.note.size == null || it.page.file == null } } }
     }
 
     /** The piece at this size, or at another one until this one is there. */

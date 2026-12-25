@@ -12,13 +12,21 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import java.util.IdentityHashMap
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import yomu.comic.Place
 import yomu.comic.Section
 import yomu.comic.StripLayout
@@ -39,9 +47,12 @@ sealed interface Part {
     class Arriving(val chapter: LoadedChapter) : Part
 }
 
-/** Where a strip is and how large it is shown. All movement goes through here. */
+/** A glide is the weight of the page and no decoration, so it is the same for everybody, also for those who have turned animations off or made them faster. */
+internal object AsItIs : MotionDurationScale { override val scaleFactor = 1f }
+
+/** Where a strip is and how large it is shown. All movement goes through here. [dp] is how many pixels one of those has. */
 @Stable
-class StripState(private val scope: CoroutineScope, private val decay: DecayAnimationSpec<Float>, private val panelHeight: Int, private val pullDistance: Float) {
+class StripState(private val scope: CoroutineScope, private val decay: DecayAnimationSpec<Float>, private val panelHeight: Int, private val dp: Float) {
     var parts by mutableStateOf<List<Part>>(emptyList())
         private set
     var layout by mutableStateOf(StripLayout(IntArray(0)))
@@ -53,6 +64,9 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     var width = 0
         private set
 
+    /** What a camera takes away of the screen at its top. The first panel begins below it. */
+    private var head = 0
+
     /** The place in the strip at the top edge of the screen. */
     var offset by mutableDoubleStateOf(0.0)
         private set
@@ -63,38 +77,72 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     var left by mutableFloatStateOf(0f)
         private set
 
-    /** How far the strip was pulled past its end. */
+    /** How far the strip is past one of its ends, and below 0 if that is the upper one. */
     var pull by mutableFloatStateOf(0f)
         private set
 
-    val isPulledFar: Boolean get() = pull >= pullDistance
+    /** What a finger has done for that. The strip follows it with more and more weight. */
+    private var pulled = 0f
+
+    /** There is a chapter after this one, and somebody can pull it up. */
+    var mayPull = false
+
+    /** The finger came down when the strip was at its end already. Only then a pull is meant. */
+    private var isMeant = false
+
+    /** Letting go now opens the next chapter. A glide that ends here never does. */
+    val isPulledFar: Boolean get() = pull >= FAR * dp && isMeant
     var forward by mutableStateOf(true)
+        private set
+
+    /** It moves by itself, or will as soon as the finger is gone that holds it. */
+    var isRolling by mutableStateOf(false)
         private set
 
     private val panels = IdentityHashMap<Part, Int>()
     private var sections: List<Pair<LoadedChapter, IntRange>> = emptyList()
 
+
+
     /** Where the strip should be. It holds until someone moves it, because panels further up may still turn out higher. */
-    private var wish: Pair<LoadedChapter, Place>? = null
+    private var wish by mutableStateOf<Pair<LoadedChapter, Place>?>(null)
     private var movement: Job? = null
 
+    /** Where the presses of a key lead that it is still on its way for. */
+    private var target: Double? = null
+
+    /** Pixels in a second, below 0 on the way up. */
+    private var speed = 0f
+
     private val visibleHeight: Double get() = view.height / zoom.toDouble()
-    val lowest: Double get() = (layout.height - visibleHeight).coerceAtLeast(0.0)
+    private val highest: Double get() = -head / zoom.toDouble()
+
+    val lowest: Double get() = (layout.height - visibleHeight).coerceAtLeast(highest)
     val isAtEnd: Boolean get() = offset >= lowest - 0.5
 
     // What is in it
 
     fun show(list: List<Part>) {
-        val old = parts
+        var old = parts
         // What was there already stays the same part, so that nothing has to be measured again.
         val known = old.filterIsInstance<Part.OfPage>().associateByTo(IdentityHashMap()) { it.page }
-        val coming = old.lastOrNull() as? Part.Arriving
         val new = list.map { part ->
             when (part) {
                 is Part.OfPage -> known[part.page] ?: part
-                is Part.Arriving -> coming?.takeIf { it.chapter === part.chapter } ?: part
-                else -> part
+                is Part.Arriving -> old.firstOrNull { it is Part.Arriving && it.chapter === part.chapter } ?: part
+                is Part.End -> old.firstOrNull { it is Part.End && it.chapter === part.chapter } ?: part
+                is Part.Divider -> old.firstOrNull { it is Part.Divider && it.next === part.next } ?: part
             }
+        }
+        // Chapters that were read are taken away above, and nothing on the screen moves because of it.
+        val gone = new.firstOrNull()?.let(old::indexOf) ?: -1
+        if (gone > 0 && layout.count == old.size) {
+            val height = layout.top(gone)
+            val before = layout
+            old = old.drop(gone)
+            layout = StripLayout(IntArray(old.size) { before.heightOf(it + gone) })
+            offset -= height
+            target = target?.minus(height)
         }
         parts = new
         var from = 0
@@ -117,20 +165,23 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
             // Another chapter. What was measured of the last one is of no use.
             panels.clear()
             layout = StripLayout(IntArray(new.size) { heightOf(new[it]) })
-            offset = 0.0
+            offset = highest
+            target = null
         }
         fulfil()
     }
 
     private fun Part?.sameChapterAs(other: Part?) = this is Part.OfPage && other is Part.OfPage && page.chapter === other.page.chapter
 
-    fun resize(view: IntSize, width: Int) {
-        if (view == this.view && width == this.width) return
+    fun resize(view: IntSize, width: Int, head: Int = 0) {
+        if (view == this.view && width == this.width && head == this.head) return
         val kept = wish ?: place()
         this.view = view
         this.width = width
+        this.head = head
         zoom = 1f
         left = (view.width - width) / 2f
+        target = null
         panels.clear()
         layout = StripLayout(IntArray(parts.size) { heightOf(parts[it]) })
         wish = kept
@@ -167,7 +218,11 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
             val moved = if (isInstead || old.heightOf(part) == new.heightOf(part) || old.heightOf(part) == 0) inside else inside / old.heightOf(part) * new.heightOf(part)
             layout = new
             // At the very top, new things below it change nothing.
-            if (offset > 0) offset = (new.top(part) + moved - visibleHeight / 2).coerceIn(0.0, lowest)
+            if (offset > highest) {
+                val was = offset
+                offset = (new.top(part) + moved - visibleHeight / 2).coerceIn(highest, lowest)
+                target = target?.plus(offset - was)
+            }
         } else {
             layout = new
         }
@@ -197,8 +252,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         return offset + visibleHeight >= section.bottom - 1
     }
 
+    /** How many screens there are between the top edge of this chapter and that of the screen. */
+    fun screensInto(chapter: LoadedChapter): Double = if (view.height == 0) 0.0 else section(chapter)?.let { (offset - it.top) / visibleHeight } ?: 0.0
+
+    /** How many screens of this chapter are still to come. */
+    fun screensLeft(chapter: LoadedChapter): Double = if (view.height == 0) Double.MAX_VALUE else section(chapter)?.let { (it.bottom - offset - visibleHeight) / visibleHeight } ?: Double.MAX_VALUE
+
     /** True as long as the place that somebody comes back to isn't here yet. Until then, nothing of this is where they were. */
     val isShortOfPlace: Boolean get() = wish?.let { (chapter, place) -> chapter.isArriving && place.page >= chapter.pages.size } == true
+
+    /** The page that somebody comes back to and that isn't here yet, counted from 0. */
+    val awaited: Int? get() = wish?.second?.page?.takeIf { isShortOfPlace }
 
     fun place(): Pair<LoadedChapter, Place>? {
         val chapter = chapterInView() ?: return null
@@ -226,14 +290,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         val (chapter, place) = wish ?: return
         if (view.height == 0) return
         val section = section(chapter) ?: return
-        offset = section.offset(place).coerceIn(0.0, lowest)
+        offset = (if (place == Place.Start) startOf(section) else section.offset(place)).coerceIn(highest, lowest)
     }
+
+    /** Just below the camera. */
+    private fun startOf(section: Section): Double = section.top + highest
 
     fun goTo(chapter: LoadedChapter, progress: Double) {
         stop()
         wish = null
         val section = section(chapter) ?: return
-        offset = (section.offset(progress) + (view.height - visibleHeight) / 2).coerceIn(0.0, lowest)
+        offset = (if (progress <= 0) startOf(section) else section.offset(progress) + (view.height - visibleHeight) / 2).coerceIn(highest, lowest)
     }
 
     /** Moves the strip by [delta] pixels of the screen. False when it can't go any further. */
@@ -241,8 +308,8 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         wish = null
         if (delta != 0f) forward = delta > 0
         val to = offset + delta / zoom
-        offset = to.coerceIn(0.0, lowest)
-        return to in 0.0..lowest
+        offset = to.coerceIn(highest, lowest)
+        return to in highest..lowest
     }
 
     private fun moveSideways(delta: Float): Boolean {
@@ -256,86 +323,259 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         return if (shown <= view.width) (view.width - shown) / 2 else left.coerceIn(view.width - shown, 0f)
     }
 
+    /**
+     * A finger has come down. It stops everything, and this says how fast that was. With [asksForMore] it is where a tap moves the strip
+     * on: then a step that is still on its way goes on, and the tap adds the next one.
+     */
+    fun touch(asksForMore: Boolean = false): Float {
+        if (asksForMore && target != null) return 0f
+        // While it rolls, a touch anywhere is a tap.
+        val was = if (movement?.isActive == true && !isRolling) abs(speed) else 0f
+        movement?.cancel()
+        movement = null
+        target = null
+        speed = 0f
+        isMeant = mayPull && offset >= lowest - 24 * dp / zoom
+        // Whatever was springing back stays under the finger.
+        pulled = when {
+            pull == 0f -> 0f
+            isMeant && pull > 0 -> pull * 2
+            else -> -sign(pull) * GIVE_WEIGHT * dp * ln(1 - (abs(pull) / (GIVE * dp)).coerceAtMost(0.99f))
+        }
+        return was
+    }
+
     /** A finger moved by [by]. */
     fun drag(by: Offset) {
+        if (target != null) touch()
         if (zoom > 1f) moveSideways(by.x)
         var up = -by.y
-        if (pull > 0f && up < 0f) {
+        if (pulled != 0f && sign(up) != sign(pulled)) {
             // Going back first undoes the pull.
-            val back = minOf(pull, -up * PULL_WEIGHT)
-            pull -= back
-            up += back / PULL_WEIGHT
+            val back = minOf(abs(pulled), abs(up)) * sign(pulled)
+            pulled -= back
+            up += back
         }
-        if (up == 0f) return
-        val room = ((lowest - offset) * zoom).toFloat()
-        if (up > room) {
-            move(room)
-            forward = true
-            pull += (up - room) * PULL_WEIGHT
-        } else {
-            move(up)
+        if (up != 0f) {
+            val room = ((if (up > 0) lowest - offset else highest - offset) * zoom).toFloat()
+            if (abs(up) > abs(room)) {
+                move(room)
+                forward = up > 0
+                pulled += up - room
+            } else move(up)
         }
+        // The next chapter comes up at half the speed of the finger. Any other end only gives a little.
+        pull = if (isMeant && pulled > 0) pulled / 2 else sign(pulled) * GIVE * dp * (1 - exp(-abs(pulled) / (GIVE_WEIGHT * dp)))
     }
 
     fun letGo(velocity: Velocity) {
-        if (pull > 0f) {
-            movement = scope.launch { animate(pull, 0f, animationSpec = spring(stiffness = 500f)) { value, _ -> pull = value } }
-            return
+        // Nothing took the step over that was on its way when the finger came down.
+        if (target != null) return
+        moves {
+            // Two fingers that came back to nearly the usual size meant exactly that.
+            if (zoom > 1f && zoom < 1.1f) zoomTo(1f, Offset(view.width / 2f, view.height / 2f)) else {
+                if (zoom > 1f) launch { glide(velocity.x) { moveSideways(it) } }
+                if (pull != 0f) giveBack() else {
+                    var way = 0f
+                    try {
+                        val hit = glide(-velocity.y) {
+                            way += abs(it)
+                            move(it)
+                        }
+                        if (hit != 0f) giveBack(hit / 5)
+                    } finally {
+                        if (way > 5 * view.height) onRaced()
+                    }
+                }
+            }
         }
+    }
+
+    /** One stroke went past more than five screens. Nobody has read those. */
+    var onRaced: () -> Unit = {}
+
+    /** One movement takes the place of the last one. If it was rolling, it goes on with that a moment after the finger has gone, or after the movement if that takes longer. */
+    private fun moves(block: suspend CoroutineScope.() -> Unit) {
+        movement?.cancel()
         movement = scope.launch {
-            launch { glide(-velocity.y) { move(it) } }
-            if (zoom > 1f) launch { glide(velocity.x) { moveSideways(it) } }
+            coroutineScope {
+                if (isRolling) launch { delay(600) }
+                block()
+            }
+            if (isRolling) rollOn()
         }
     }
 
-    private suspend fun glide(velocity: Float, step: (Float) -> Boolean) {
+    /** Whatever is past an end comes back, or goes there first with [speed] and then comes back. */
+    private suspend fun giveBack(speed: Float = 0f) {
+        pulled = 0f
+        val most = 24 * dp
+        animate(pull, 0f, speed, spring(stiffness = 500f)) { value, _ -> pull = if (speed == 0f) value else value.coerceIn(-most, most) }
+    }
+
+    /** Gets slower by itself. The answer is how fast it still was when it came to an end, or 0. */
+    private suspend fun glide(from: Float, step: (Float) -> Boolean): Float {
         var last = 0f
-        AnimationState(0f, velocity).animateDecay(decay) {
-            val delta = value - last
-            last = value
-            if (!step(delta)) cancelAnimation()
+        var hit = 0f
+        withContext(AsItIs) {
+            AnimationState(0f, from).animateDecay(decay) {
+                val delta = value - last
+                last = value
+                speed = velocity
+                if (!step(delta)) {
+                    hit = velocity
+                    cancelAnimation()
+                }
+            }
         }
+        speed = 0f
+        return hit
     }
 
-    /** Stops whatever is moving. True if something was. */
-    fun stop(): Boolean {
-        val moving = movement?.isActive == true
+    /** Stops whatever is moving. */
+    fun stop() {
         movement?.cancel()
         movement = null
-        if (pull > 0f) pull = 0f
-        return moving
+        target = null
+        speed = 0f
+        pulled = 0f
+        pull = 0f
+        isRolling = false
     }
 
-    /** Down or up by a part of the screen, such as 0.8. */
-    fun step(screens: Float) {
-        stop()
-        val distance = view.height * screens
-        movement = scope.launch {
+    /**
+     * Down or up by a part of the screen, such as 0.8. Presses that come while it is still on its way add up. The first one after the
+     * last page brings all of the end. False if there is nothing left in this direction, and nothing on its way there.
+     */
+    fun step(screens: Float): Boolean {
+        val isDown = screens > 0
+        val from = target?.takeIf { (it > offset) == isDown } ?: offset
+        if (if (isDown) from >= lowest - 0.5 else from <= highest + 0.5) return abs(from - offset) > visibleHeight / 10
+        val isEndNext = isDown && parts.last() !is Part.OfPage && from + visibleHeight >= layout.top(parts.lastIndex) - 1
+        goOnTo(if (isEndNext) lowest else (from + visibleHeight * screens).coerceIn(highest, lowest), speed)
+        return true
+    }
+
+    private fun goOnTo(to: Double, from: Float) {
+        pulled = 0f
+        pull = 0f
+        target = to
+        moves {
             var last = 0f
-            animate(0f, distance, animationSpec = spring(stiffness = 300f, visibilityThreshold = 0.5f)) { value, _ ->
+            animate(0f, ((to - offset) * zoom).toFloat(), from, spring(stiffness = 400f, visibilityThreshold = 0.5f)) { value, now ->
+                speed = now
                 move(value - last)
                 last = value
             }
+            // Something above it can have turned out higher in the meantime.
+            target?.let { offset = it.coerceIn(highest, lowest) }
+            target = null
+            speed = 0f
         }
     }
 
-    /** Moves down by itself, [speed] pixels a second, until a finger or a key stops it or nothing is left. Then it says [onEnd]. */
-    fun roll(speed: Float, onEnd: () -> Unit) {
+    /** On into the next chapter, which was put below this one just now, as fast as the finger was, until that one begins at the top of the screen. */
+    fun goOnInto(chapter: LoadedChapter, velocity: Float = 0f) {
+        val section = section(chapter) ?: return
+        // What the finger has pulled up already stays where it is.
+        offset += pull / zoom
+        goOnTo(startOf(section).coerceIn(highest, lowest), velocity)
+    }
+
+    /** A key is held: evenly down or up, until [letGoOfKey]. Never into another chapter. */
+    fun holdKey(down: Boolean) {
+        if (heldKey == down) return
+        heldKey = down
+        target = null
+        moves { cruise(faster = 200, slower = { 200 }) { if (heldKey == down) (if (down) HELD else -HELD) * dp else 0f } }
+    }
+
+    fun letGoOfKey() {
+        heldKey = null
+    }
+
+    private var heldKey: Boolean? = null
+
+    // By itself
+
+    /** How far it rolls in a second, in dp. */
+    private var rollSpeed = 0f
+
+    /** 0 while it goes on, or in how many ms it comes to rest. */
+    private var rollEnds = 0
+
+    /** Moves down by itself, [speed] dp in a second, until a tap ends it or nothing is left. A finger only holds it. */
+    fun roll(speed: Float) {
+        stop()
+        rollSpeed = speed
+        rollEnds = 0
+        onRest = null
+        isRolling = true
+        movement = scope.launch { rollOn() }
+    }
+
+    /** Comes to rest slowly, and doesn't go on. Then there is [then]. */
+    fun endRoll(then: () -> Unit) {
+        if (!isRolling) return
+        rollEnds = 600
+        onRest = then
+    }
+
+    private var onRest: (() -> Unit)? = null
+
+    /** For a second, so that somebody sees how fast [speed] is. */
+    fun tryRoll(speed: Float) {
         stop()
         movement = scope.launch {
-            try {
-                var last = withFrameNanos { it }
-                while (true) {
-                    val now = withFrameNanos { it }
-                    // Whoever comes back after an hour isn't an hour further down.
-                    val goesOn = move(speed * (now - last).coerceAtMost(100_000_000) / 1e9f)
-                    last = now
-                    if (!goesOn) break
-                }
-            } finally {
-                onEnd()
+            var isOver = false
+            launch {
+                delay(1000)
+                isOver = true
             }
+            cruise(faster = 400, slower = { 200 }) { if (isOver) 0f else speed * dp }
         }
+    }
+
+    private suspend fun rollOn() {
+        cruise(faster = 400, slower = { rollEnds }) { if (rollEnds == 0) rollSpeed * dp else 0f }
+        isRolling = false
+        onRest?.invoke()
+        onRest = null
+    }
+
+    /**
+     * Moves evenly, so many pixels in a second as [goal] says, which is asked with every frame. All frames get the same whole number of
+     * pixels, or thin lines would shimmer. It ends once the goal is 0 and reached, or when nothing is left.
+     */
+    private suspend fun cruise(faster: Int, slower: () -> Int, goal: () -> Float) {
+        val times = ArrayDeque<Long>()
+        var last = withFrameNanos { it }
+        var passed = 0L
+        var full = goal()
+        var part = if (full == 0f) 0f else (speed / full).coerceIn(0f, 1f)
+        while (true) {
+            val now = withFrameNanos { it }
+            // Whoever comes back after an hour isn't an hour further down.
+            val since = (now - last).coerceIn(1, 100_000_000)
+            last = now
+            passed += since
+            times += since
+            if (times.size > 8) times.removeFirst()
+            // What the display says of itself is not always how often it really draws. Above 75 times in a second only every second one moves
+            // it, or the slower ones of the five speeds would all be one pixel each time.
+            val frame = times.sorted()[times.size / 2]
+            val turn = if (frame < 1_000_000_000 / 75) 2 * frame else frame
+            if (passed < turn - frame / 2) continue
+            val wanted = goal()
+            if (wanted != 0f) full = wanted
+            part = if (wanted != 0f) minOf(1f, part + passed / 1e6f / faster) else maxOf(0f, part - passed / 1e6f / slower().coerceAtLeast(1))
+            speed = full * part
+            if (part == 0f && wanted == 0f) break
+            val even = Math.round(abs(full) * turn / 1e9f).coerceAtLeast(1) * Math.round(passed / turn.toFloat()).coerceAtLeast(1)
+            if (!move(if (part < 1f) speed * passed / 1e9f else sign(full) * even)) break
+            passed = 0
+        }
+        speed = 0f
     }
 
     fun scrollNow(by: Float): Float {
@@ -351,24 +591,26 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     fun zoomBy(factor: Float, around: Offset, pan: Offset = Offset.Zero) {
         if (width == 0) return
         wish = null
+        target = null
         val to = (zoom * factor).coerceIn(1f, LARGEST)
         val y = offset + around.y / zoom
         val x = (around.x - left) / zoom
         zoom = to
-        offset = (y - (around.y + pan.y) / to).coerceIn(0.0, lowest)
+        offset = (y - (around.y + pan.y) / to).coerceIn(highest, lowest)
         left = keepIn(around.x + pan.x - x * to)
     }
 
     fun toggleZoom(at: Offset) {
         stop()
-        val from = zoom
         val to = if (zoom > 1.05f) 1f else if (width < view.width) maxOf(2f, view.width / width.toFloat()) else 2f
-        movement = scope.launch {
-            animate(from, to, animationSpec = spring(stiffness = 500f, visibilityThreshold = 0.002f)) { value, _ -> zoomBy(value / zoom, at) }
-            if (to == 1f) {
-                zoom = 1f
-                left = keepIn(left)
-            }
+        movement = scope.launch { zoomTo(to, at) }
+    }
+
+    private suspend fun zoomTo(to: Float, at: Offset) {
+        animate(zoom, to, animationSpec = spring(stiffness = 500f, visibilityThreshold = 0.002f)) { value, _ -> zoomBy(value / zoom, at) }
+        if (to == 1f) {
+            zoom = 1f
+            left = keepIn(left)
         }
     }
 
@@ -382,8 +624,22 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
 
     fun edge(part: Int, inPart: Int): Float = place(layout.top(part) + inPart)
 
+    /**
+     * Where a small picture begins that has only room for [high] of a screen, for the place [progress] of [chapter]. At the start of it
+     * that is the upper part of the screen, at the end the lower one, and in between what is in the middle.
+     */
+    fun topOfSmall(chapter: LoadedChapter, progress: Double, high: Double): Double =
+        section(chapter)?.let { it.offset(progress) + (view.height - high) * progress.coerceIn(0.0, 1.0) } ?: 0.0
+
+    /** The page in the middle of the screen, if somebody were at [progress] of [chapter]. */
+    fun pageAt(chapter: LoadedChapter, progress: Double): Page? =
+        section(chapter)?.let { (parts.getOrNull(layout.at(it.offset(progress) + view.height / 2.0).coerceIn(it.first, it.first + it.pages - 1)) as? Part.OfPage)?.page }
+
+    /** A finger on the slider rests at this place of this chapter. */
+    var sought by mutableStateOf<Pair<LoadedChapter, Double>?>(null)
+
     fun partsInView(extraScreens: Double = 0.0): IntRange =
-        layout.between(offset - extraScreens * visibleHeight, offset + visibleHeight * (1 + extraScreens) + pull)
+        layout.between(offset - extraScreens * visibleHeight, offset + visibleHeight * (1 + extraScreens) + maxOf(pull, 0f) / zoom)
 
     /** Changes a few times per screen, whenever other pieces of pages should be read. */
     val wantKey: List<Any>
@@ -401,13 +657,26 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         return (if (forward) now + below + above else now + above + below).distinct()
     }
 
-    private fun tiles(from: Double, to: Double): List<Tile> = buildList {
+    /** The pieces for a small picture at [progress] of [chapter], [scale] times as wide as the strip. */
+    fun smallTiles(chapter: LoadedChapter, progress: Double, high: Double, scale: Float): List<Tile> = topOfSmall(chapter, progress, high).let { tiles(it, it + high, scale) }
+
+    /** The first pieces that a chapter needs that isn't in here yet, so many [screens] from [place] on. */
+    fun tilesOf(chapter: LoadedChapter, place: Place, screens: Double): List<Tile> {
+        if (view.height == 0 || chapter.pages.isEmpty()) return emptyList()
+        val alone = StripLayout(IntArray(chapter.pages.size) { i -> chapter.pages[i].note.size?.let { shownHeight(it, width) } ?: panelHeight })
+        val from = Section(alone, 0, alone.count, view.height).offset(place)
+        return tiles(from, from + screens * view.height, 1f, alone, chapter.pages::getOrNull)
+    }
+
+    private fun tiles(from: Double, to: Double, scale: Float = zoom): List<Tile> = tiles(from, to, scale, layout) { (parts[it] as? Part.OfPage)?.page }
+
+    private fun tiles(from: Double, to: Double, scale: Float, layout: StripLayout, pageAt: (Int) -> Page?): List<Tile> = buildList {
         for (i in layout.between(from.coerceAtLeast(0.0), to)) {
-            val page = (parts[i] as? Part.OfPage)?.page ?: continue
+            val page = pageAt(i) ?: continue
             val size = page.note.size ?: continue
             if (page.file == null) continue
             val shown = layout.heightOf(i)
-            val shrink = Pictures.shrinkFor(size, width * zoom.toDouble())
+            val shrink = Pictures.shrinkFor(size, width * scale.toDouble())
             for (tile in 0 until Tiles.count(size.height)) {
                 val rows = Tiles.rows(tile, size.height)
                 val start = layout.top(i) + Tiles.edge(rows.first, size.height, shown)
@@ -420,8 +689,14 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     private companion object {
         const val LARGEST = 4f
 
-        /** Pulling past the end feels heavier than scrolling. */
-        const val PULL_WEIGHT = 0.5f
+        /** Past an end the strip follows the finger with more and more weight, and never further than this. In dp, like the next ones. */
+        const val GIVE = 32f
+        const val GIVE_WEIGHT = 64f
+
+        /** As far as the next chapter has to come up, so that it opens. */
+        const val FAR = 64f
+
+        /** How far it moves in a second while a key is held. */
+        const val HELD = 800f
     }
 }
-

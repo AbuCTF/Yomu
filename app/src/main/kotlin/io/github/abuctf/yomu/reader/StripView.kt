@@ -3,6 +3,8 @@ package io.github.abuctf.yomu.reader
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
@@ -38,7 +40,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.look.Night
+import io.github.abuctf.yomu.look.night
 import kotlinx.coroutines.flow.distinctUntilChanged
+import yomu.comic.Place
 import yomu.comic.Tiles
 
 /** The widest a strip gets on its own. On a tablet a wider one is only larger, not easier to read. */
@@ -51,22 +55,41 @@ private val WIDEST = 600.dp
  * what has text or buttons, such as a card for a missing page, is laid out, and it moves along.
  */
 @Composable
-fun StripView(
+internal fun StripView(
     state: StripState,
     pictures: Pictures,
+    night: Night,
     modifier: Modifier = Modifier,
-    onTap: (Offset, IntSize) -> Unit,
-    onPulledFar: () -> Unit,
+    /** The next chapter, if it is ready and not in the strip yet. */
+    ahead: () -> LoadedChapter?,
+    /** Whether a tap there moves the strip on or back, see [zoneAt]. */
+    zone: (Offset, IntSize) -> Boolean?,
+    /** A tap can still turn out to be the first of two. */
+    waits: () -> Boolean,
+    onTap: (zone: Boolean?) -> Unit,
+    onZoom: () -> Unit,
+    /** A finger has really moved it. */
+    onMoved: () -> Unit,
+    /** Let go so far down that the next chapter comes, as fast as the finger was. The answer is whether the strip runs on by itself. */
+    onPulledFar: (Float) -> Boolean,
     onControls: () -> Unit,
     panel: @Composable (Part) -> Unit,
 ) {
     val tap by rememberUpdatedState(onTap)
+    val zoneOf by rememberUpdatedState(zone)
+    val moved by rememberUpdatedState(onMoved)
     val pulledFar by rememberUpdatedState(onPulledFar)
+    val next by rememberUpdatedState(ahead)
     val touch = LocalHapticFeedback.current
+    val head = WindowInsets.displayCutout.getTop(LocalDensity.current)
 
-    // Read what is on the screen and what comes next.
+    // Read what is on the screen and what comes next. Where a finger rests on the slider goes first, but only as sharp as a small picture has to be.
     LaunchedEffect(state, pictures) {
-        snapshotFlow { state.wantKey to state.parts }.distinctUntilChanged().collect { pictures.want(state.wantedTiles(ahead = 4.0, behind = 1.5)) }
+        snapshotFlow { listOf(state.wantKey, state.parts, state.sought, next()) }.distinctUntilChanged().collect {
+            val sought = state.sought?.let { (chapter, part) -> state.smallTiles(chapter, part, high = 1.5 * state.width, SMALL) }.orEmpty()
+            val after = next()?.let { state.tilesOf(it, Place.Start, screens = 1.5) }.orEmpty()
+            pictures.want((sought + state.wantedTiles(ahead = 4.0, behind = 1.5) + after).distinct())
+        }
     }
     // A page that turns out to be broken, or larger than it said, moves what is below it.
     LaunchedEffect(state) {
@@ -105,17 +128,27 @@ fun StripView(
                 }
             }
             .pointerInput(state) {
+                var way = Offset.Zero
                 readGestures(
-                    onDrag = state::drag,
-                    onZoom = state::zoomBy,
-                    onLetGo = {
-                        val far = state.isPulledFar
-                        state.letGo(it)
-                        if (far) pulledFar()
+                    onDrag = {
+                        state.drag(it)
+                        way += it
+                        if (way.getDistance() > 24.dp.toPx()) moved()
                     },
-                    onDown = state::stop,
-                    onTap = { tap(it, size) },
-                    onDoubleTap = state::toggleZoom,
+                    onZoom = state::zoomBy,
+                    onLetGo = { if (!state.isPulledFar || !pulledFar(-it.y)) state.letGo(it) },
+                    onDown = {
+                        way = Offset.Zero
+                        state.touch(asksForMore = zoneOf(it, size) != null)
+                    },
+                    onTap = { tap(zoneOf(it, size)) },
+                    onDoubleTap = {
+                        onZoom()
+                        state.toggleZoom(it)
+                    },
+                    mayZoom = { zoneOf(it, size) == null },
+                    waits = waits,
+                    keepsUpright = { state.zoom > 1f },
                 )
             }
             .pointerInput(state) {
@@ -129,11 +162,14 @@ fun StripView(
                     }
                 }
             }
-            .drawBehind { drawPages(state, pictures) },
+            .drawBehind {
+                drawPages(state, pictures)
+                night(night)
+            },
     ) { measurables, constraints ->
         val view = IntSize(constraints.maxWidth, constraints.maxHeight)
         val width = minOf(view.width, WIDEST.roundToPx())
-        state.resize(view, width)
+        state.resize(view, width, head)
         val panels = measurables.map { measurable ->
             val i = measurable.layoutId as Int
             val part = state.parts.getOrNull(i)
@@ -158,7 +194,6 @@ fun StripView(
 }
 
 private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
-private val waiting = Night.raised
 
 private fun DrawScope.drawPages(state: StripState, pictures: Pictures) {
     pictures.arrived
@@ -174,6 +209,25 @@ private fun DrawScope.drawPages(state: StripState, pictures: Pictures) {
     }
 }
 
+/** How sharp a small picture has to be, next to the strip itself. */
+internal const val SMALL = 0.25f
+
+/** What is at the place [progress] of [chapter], small. A card between the pages is only its color. */
+internal fun DrawScope.drawSmall(state: StripState, chapter: LoadedChapter, progress: Double, pictures: Pictures) {
+    pictures.arrived
+    if (state.layout.count != state.parts.size || state.width == 0) return
+    val scale = size.width / state.width
+    val high = size.height / scale.toDouble()
+    val start = state.topOfSmall(chapter, progress, high)
+    for (i in state.layout.between(start, start + high)) {
+        val page = (state.parts[i] as? Part.OfPage)?.page ?: continue
+        val whole = page.note.size ?: continue
+        drawPage(page, whole, 0f, size.width, Pictures.shrinkFor(whole, size.width.toDouble()), pictures) { row ->
+            Math.round((state.layout.top(i) + Tiles.edge(row, whole.height, state.layout.heightOf(i)) - start) * scale).toFloat()
+        }
+    }
+}
+
 private val from = Rect()
 private val to = Rect()
 
@@ -184,14 +238,12 @@ internal inline fun DrawScope.drawPage(page: Page, size: yomu.comic.ImageSize, l
         val top = edgeAt(rows.first)
         val bottom = edgeAt(rows.last + 1)
         if (bottom <= 0f || top >= this.size.height) continue
-        val picture = pictures.get(Tile(page, tile, shrink))
-        if (picture == null) drawWaiting(left, top, right, bottom) else drawPiece(picture, left, top, right, bottom)
+        // Until it is there, only the dark around the pages is to be seen.
+        pictures.get(Tile(page, tile, shrink))?.let { drawPiece(it, left, top, right, bottom) }
     }
 }
 
-@PublishedApi
-internal fun DrawScope.drawWaiting(left: Float, top: Float, right: Float, bottom: Float) =
-    drawRect(waiting, Offset(left, top), Size(right - left, bottom - top))
+
 
 @PublishedApi
 internal fun DrawScope.drawPiece(picture: android.graphics.Bitmap, left: Float, top: Float, right: Float, bottom: Float) {

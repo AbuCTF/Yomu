@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.search
 
+import android.os.SystemClock
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -8,10 +9,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -19,20 +23,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.downloads.Begun
-import io.github.abuctf.yomu.downloads.HowSheet
+import io.github.abuctf.yomu.downloads.HowPage
+import io.github.abuctf.yomu.downloads.HowState
 import io.github.abuctf.yomu.downloads.Plan
 import io.github.abuctf.yomu.downloads.Room
+import io.github.abuctf.yomu.downloads.Said
 import io.github.abuctf.yomu.downloads.Wish
+import io.github.abuctf.yomu.downloads.asksWhich
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.look.Chip
+import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.Wait
+import io.github.abuctf.yomu.look.waitWords
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import yomu.engine.Net
 import yomu.engine.State
 import yomu.source.Problem
 import yomu.source.SourceException
@@ -43,7 +54,19 @@ fun roomNow(graph: Graph): Room {
     val pace by graph.downloads.engine.pace.collectAsStateWithLifecycle()
     val free by produceState(Long.MAX_VALUE, pace) { value = withContext(Dispatchers.IO) { graph.downloads.free() } }
     val waits by remember { graph.downloads.waitsForWifi }.collectAsStateWithLifecycle(false)
-    return Room(free, pace.bytesPerSecond, waits, promised = pace.bytesLeft)
+    val isOffline by remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false)
+    val speed by graph.downloads.speed.collectAsStateWithLifecycle()
+    val promised by remember { graph.downloads.promised }.collectAsStateWithLifecycle(0)
+    return Room(free, speed, waits, promised, isOffline)
+}
+
+/** What happens to chapters that were just asked for. [isInside] is for those that came with the app, and [waits] for those that may not come over this connection. */
+internal fun beginning(net: Net, waits: Boolean, isLocal: Boolean, isInside: Boolean): String = when {
+    isInside -> "Downloading "
+    // A server at home can only be reached from there.
+    isLocal -> if (net.wifi) "Downloading " else "Waiting for Wi-Fi with "
+    !net.online -> "Waiting for internet with "
+    else -> if (waits) "Waiting for Wi-Fi with " else "Downloading "
 }
 
 /** What was chosen begins, and a line at the bottom says so for as long as it can be taken back. [title] and [onSeries] are for where the series itself isn't on the screen. */
@@ -51,20 +74,24 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
     graph.scope.launch {
         val downloads = graph.downloads
         val waits = !wish.onMobile && downloads.waitsForWifi.first()
+        val isOffline = !isLocal && downloads.isOffline.first()
         val begun = start(wish)
         val open = onSeries?.takeIf { begun.isNew }?.let { to -> "Open" to { to(begun.series) } }
         // Who chose to wait in the sheet has just said so.
         val hurry = if (waits && !isLocal && wish.choice == null) "Use mobile data" to { graph.scope.launch { downloads.useMobile(begun.series, begun.chapters) }; Unit } else null
-        val words = (if (waits) "Waiting for Wi-Fi with " else "Downloading ") + countWords(wish.picked.size, "chapter") + title?.let { " of $it" }.orEmpty()
+        val words = beginning(downloads.connection.value, waits, isLocal, wish.picked.all { downloads.sources[it.source]?.isInside(it) == true }) + countWords(wish.picked.size, "chapter") + title?.let { " of $it" }.orEmpty()
         onNotice(Notice(words, "Undo", other = hurry ?: open) { graph.scope.launch { downloads.takeBack(begun) } })
     }
 
-/** The sheet for the series that was tapped in a list of a source. With only a few chapters there is nothing to choose, and they come at once. */
+/** The sheet for the series that was tapped in a list of a source. [isNamed] says that the screen behind it has its name already. With only a few chapters there is nothing to choose, and they come at once. */
 @Composable
-fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit) {
+fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onNotice: (Notice) -> Unit, isNamed: Boolean = false) {
     val finder = graph.finder
     val chosen by finder.chosen.collectAsStateWithLifecycle()
-    val now = chosen ?: return
+    // The sheet still shows what it was about while it leaves.
+    var last by remember { mutableStateOf(chosen) }
+    chosen?.let { last = it }
+    val now = chosen ?: last ?: return
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val offer = (now as? Finder.Chosen.Here)?.offer
     val isLocal = graph.downloads.sources[now.card.key.source]?.limits?.local == true
@@ -74,13 +101,20 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     val shelf = freeComics(graph)
     val isMature = shelf?.firstOrNull { it.key == now.card.key }?.mature == true
     val room = roomNow(graph)
+    // What was chosen for a comic is still there when its sheet is opened again, and when somebody takes another source for it.
+    val how = rememberSaveable(saver = Kept.Saver) { Kept() }
+    val state = how.of((now.cards.firstOrNull() ?: now.card).key.toString(), isOpen = chosen != null)
     val take = { wish: Wish ->
+        // A second tap can come before the sheet has heard of the first one.
+        val isFirst = finder.chosen.value != null
         finder.drop()
-        if (offer != null) begin(graph, wish, isLocal, onNotice, now.card.title, onSeries) { graph.downloads.begin(offer, it.picked, it.choice, it.onMobile) }
+        how.isTaken = true
+        if (offer != null && isFirst) begin(graph, wish, isLocal, onNotice, now.card.title, onSeries) { graph.downloads.begin(offer, it.picked, it.choice, it.onMobile) }
     }
-    val atOnce = plan?.takeIf { shelf != null && !isMature && now.cards.size == 1 && it.isFew(room.left) }
+    val isOpen = chosen != null
+    val atOnce = plan?.takeIf { isOpen && shelf != null && !isMature && now.cards.size == 1 && it.isFew(room.left) }
     LaunchedEffect(atOnce) { if (atOnce != null) take(Wish(atOnce.left.mapNotNullTo(HashSet()) { it.key }, null, onMobile = false)) }
-    val hasAll = offer != null && now.cards.size == 1 && plan?.chapters?.all { it.here } == true
+    val hasAll = isOpen && offer != null && now.cards.size == 1 && plan?.chapters?.all { it.here } == true
     LaunchedEffect(hasAll) {
         if (!hasAll) return@LaunchedEffect
         finder.drop()
@@ -92,31 +126,59 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
             onNotice(Notice("${now.card.title} is in your library again", "Undo", other = "Open" to { onSeries(back.series) }) { graph.scope.launch { graph.downloads.takeBack(back) } })
         }
     }
+    val name = graph.downloads.sources[now.card.key.source]?.name ?: "Its site"
     // Most answers are there before anybody misses them. A sheet that comes and goes again would only flicker.
-    var isSlow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(250)
-        isSlow = true
+    val wait = waitWords(remember(now.card.key, now is Finder.Chosen.Asking) { SystemClock.elapsedRealtime() })
+    val said = when {
+        why == null -> Said(if (wait == Wait.QUIET) "" else if (wait == Wait.ASKING) "Asking $name for the chapters" else "$name is slow to answer.")
+        signIn -> Said("${why.sourceWords()}.", "Sign in again") {
+            finder.drop()
+            onServer(now.card.key.source)
+        }
+        else -> Said(if (why is java.io.IOException) "$name didn’t answer." else "${why.sourceWords()}.", "Try again") { finder.choose(now.card, now.cards) }
     }
-    if (atOnce != null || hasAll || now is Finder.Chosen.Asking && !isSlow) return
-    HowSheet(
-        plan, room, prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, onTake = take,
+    val isThere = isOpen && atOnce == null && !hasAll && !(now is Finder.Chosen.Asking && wait == Wait.QUIET)
+    Sheet(plan.asksWhich(state).takeIf { isThere }, finder::drop, page = { it }) { which -> HowPage(
+        which, plan, room, prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, onTake = take,
         onStorage = {
             finder.drop()
             onStorage()
         },
-        onClose = finder::drop, title = now.card.title, trouble = why?.let { it.sourceWords() to if (signIn) "Sign in again" else "Try again" },
-        onTrouble = {
-            if (signIn) {
-                finder.drop()
-                onServer(now.card.key.source)
-            } else finder.choose(now.card, now.cards)
-        },
+        state, title = now.card.title.takeIf { !isNamed }, said,
     ) {
         if (isMature) MatureNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
         // The same title at several places. They are shown as one, and the user says from where.
         if (now.cards.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
             for (card in now.cards) Chip(graph.downloads.sources[card.key.source]?.name ?: card.title, card.key == now.card.key) { if (card.key != now.card.key) finder.choose(card, now.cards) }
         }
+    } }
+}
+
+/** What somebody has chosen in the sheet of the last comic, until it is on its way. */
+@Stable
+private class Kept {
+    private var key = ""
+    private var how = HowState()
+    private var wasOpen = false
+    var isTaken = false
+
+    /** What was taken is over when the sheet opens the next time. While it leaves it still shows what was chosen. */
+    fun of(now: String, isOpen: Boolean): HowState {
+        if (now != key || isTaken && isOpen && !wasOpen) {
+            how = HowState()
+            isTaken = false
+        }
+        key = now
+        wasOpen = isOpen
+        return how
+    }
+
+    companion object {
+        val Saver = listSaver<Kept, Any?>({ listOf(it.key) + it.how.save() }, { from ->
+            Kept().apply {
+                key = from[0] as String
+                how.restore(from.drop(1))
+            }
+        })
     }
 }

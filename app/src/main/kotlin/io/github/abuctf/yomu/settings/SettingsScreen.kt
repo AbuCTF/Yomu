@@ -1,123 +1,157 @@
 package io.github.abuctf.yomu.settings
 
+import android.text.format.DateUtils
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
+import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.downloads.Counts
 import io.github.abuctf.yomu.downloads.Downloads
+import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.countWords
-import io.github.abuctf.yomu.library.AddSheet
+import io.github.abuctf.yomu.library.AddRows
+import io.github.abuctf.yomu.library.Found
+import io.github.abuctf.yomu.library.found
 import io.github.abuctf.yomu.library.rememberAdd
 import io.github.abuctf.yomu.library.sizeWords
-import io.github.abuctf.yomu.look.Choice
+import io.github.abuctf.yomu.look.ComicLight
+import io.github.abuctf.yomu.look.FittedText
+import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
+import io.github.abuctf.yomu.look.Lit
+import io.github.abuctf.yomu.look.LocalDim
+import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.Look
+import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.PickRow
+import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.edge
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.melts
+import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.shade
 import io.github.abuctf.yomu.reader.Sheet
+import io.github.abuctf.yomu.search.freeComics
+import io.github.abuctf.yomu.search.picture
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class Ask { NOTHING, END, BACKDROP, KEEP, ADD, BACKUP, CREDITS }
+private enum class Ask { NOTHING, BACKDROP, KEEP, FILES, SERVERS, BACKUP }
 
 @Composable
-fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onCredits: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val roots by graph.library.roots.collectAsStateWithLifecycle(emptyList())
+    val roots by graph.library.roots.collectAsStateWithLifecycle(null)
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
     val stored by remember { graph.library.stored }.collectAsStateWithLifecycle(null)
+    val servers by produceState<List<Server>?>(null, graph) { withContext(Dispatchers.IO) { graph.downloads.sources.servers }.collect { value = it } }
+    val stoppedAt by graph.background.beat.trial.stoppedAt.collectAsStateWithLifecycle()
     val add = rememberAdd(graph, onSeries, onNotice)
     val backup = rememberBackup(graph, onNotice)
     var ask by remember { mutableStateOf(Ask.NOTHING) }
     val change = graph.settings::change
 
-    Column(Modifier.fillMaxSize().background(ink.ground).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().page().windowInsetsPadding(WindowInsets.safeDrawing)) {
         TopBar("Settings", onBack)
-        Column(Modifier.widthIn(max = 600.dp).padding(bottom = 24.dp)) {
-            Section("Look")
-            Choice(listOf(Triple(Look.PHONE, "Phone", null), Triple(Look.DAY, "Day", null), Triple(Look.NIGHT, "Night", null)), prefs.look, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) { look -> change { it.copy(look = look) } }
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().edges(scroll, top = true).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 640.dp).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                Lights(graph, prefs.look) { look -> change { it.copy(look = look) } }
 
-            Section("Downloads")
-            SwitchRow("Only on Wi-Fi", prefs.onlyWifi) { on -> change { it.copy(onlyWifi = on) } }
-            LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
-            LinkRow("Keep running in the background", onClick = onKeepGoing)
-            SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
-
-            Section("Reading")
-            LinkRow("End of a chapter", value = if (prefs.flow) "Flow on" else "Pull to go on") { ask = Ask.END }
-            LinkRow("Background", value = if (prefs.backdrop == Backdrop.BLACK) "Black" else "Dark grey") { ask = Ask.BACKDROP }
-            SwitchRow("Volume keys move the page", prefs.volumeKeys) { on -> change { it.copy(volumeKeys = on) } }
-
-            Section("Your library")
-            LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
-            LinkRow("Backup file", value = savedWords(prefs.savedAt)) { ask = Ask.BACKUP }
-            LinkRow("Add files or a folder") { ask = Ask.ADD }
-            for (root in roots) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(root.name)
-                        Text("New chapters in this folder show up by themselves", Type.small, ink.second)
-                    }
-                    IconButton(Icons.close, "Stop looking into ${root.name}", color = ink.third) {
-                        graph.scope.launch { graph.library.forgetFolder(root) }
-                        onNotice(Notice("Yomu no longer looks into ${root.name}. Its files stay where they are."))
-                    }
+                Section("Downloads") {
+                    SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers and search still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
+                    LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
+                    LinkRow("When Yomu is closed", value = goingWords(stoppedAt), onClick = onKeepGoing)
+                    LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
                 }
+                Section("Reading") {
+                    SwitchRow("Go to the next chapter by itself", prefs.flow) { on -> change { it.copy(flow = on) } }
+                    SwitchRow("Volume keys move the page", prefs.volumeKeys) { on -> change { it.copy(volumeKeys = on) } }
+                    SwitchRow("Keep the screen on", prefs.keepScreenOn) { on -> change { it.copy(keepScreenOn = on) } }
+                    LinkRow("Background", value = if (prefs.backdrop == Backdrop.BLACK) "Black" else "Dark grey") { ask = Ask.BACKDROP }
+                }
+                Section("Search") {
+                    SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
+                }
+                Section("Your comics") {
+                    LinkRow("Files and folders", value = roots?.let { if (it.isEmpty()) "Add" else countWords(it.size, "folder") }) { ask = Ask.FILES }
+                    LinkRow("Your own server", value = servers?.let { if (it.isEmpty()) "Connect" else it.singleOrNull()?.name ?: countWords(it.size, "server") }) { if (servers.isNullOrEmpty()) onServer(null) else ask = Ask.SERVERS }
+                    LinkRow("Backup file", value = savedWords(prefs.savedAt)) { ask = Ask.BACKUP }
+                    LinkRow("Credits and licenses", onClick = onCredits)
+                }
+                Text("Yomu ${BuildConfig.VERSION_NAME}. No account, no ads, no tracking.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 24.dp), align = TextAlign.Center)
             }
-            if (unchecked > 0) Text(if (unchecked == 1) "1 chapter is still being checked" else "$unchecked chapters are still being checked", Type.small, ink.second, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-
-            Section("About")
-            LinkRow("Made with", value = "Fonts and libraries") { ask = Ask.CREDITS }
-            Text("Yomu ${BuildConfig.VERSION_NAME}. It has no account, no ads and no tracking. It only uses the internet to search and to download.", Type.small, ink.second, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
     }
 
     when (ask) {
         Ask.NOTHING -> {}
-        Ask.END -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-                Heading("End of a chapter", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-                PickRow("Pull to go on", !prefs.flow, more = "A panel says what comes next. Pull once more, or tap") {
-                    change { it.copy(flow = false) }
-                    ask = Ask.NOTHING
-                }
-                PickRow("Flow on", prefs.flow, more = "The next chapter follows right below") {
-                    change { it.copy(flow = true) }
-                    ask = Ask.NOTHING
-                }
-            }
-        }
         Ask.BACKDROP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                 Heading("Background", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
@@ -134,18 +168,49 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         Ask.KEEP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
                 Heading("Stay ahead", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("The number that a new comic starts with when you download it. Yomu remembers what you choose for each one", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
+                Text("The number that a new comic starts with when you download it. Yomu remembers what you choose for each one", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
                 Counts(Downloads.COUNTS, prefs.stayAhead, start = 16.dp) { count ->
                     change { it.copy(stayAhead = count) }
                     ask = Ask.NOTHING
                 }
             }
         }
-        Ask.ADD -> AddSheet(add) { ask = Ask.NOTHING }
+        Ask.FILES -> Sheet({ ask = Ask.NOTHING }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                Heading("Files and folders", modifier = Modifier.padding(horizontal = 16.dp))
+                for (root in roots.orEmpty()) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(root.name, Type.name)
+                            Text("New chapters in this folder show up by themselves", Type.small, light.soft)
+                        }
+                        IconButton(Icons.close, "Stop looking into ${root.name}") {
+                            graph.scope.launch { graph.library.forgetFolder(root) }
+                            onNotice(Notice("Yomu no longer looks into ${root.name}. Its files stay where they are."))
+                        }
+                    }
+                }
+                if (unchecked > 0) Text(if (unchecked == 1) "1 chapter is still being checked" else "$unchecked chapters are still being checked", Type.small, light.soft, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                AddRows(add) { ask = Ask.NOTHING }
+            }
+        }
+        Ask.SERVERS -> Sheet({ ask = Ask.NOTHING }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                Heading("Your own server", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                for (server in servers.orEmpty()) LinkRow(server.name, more = server.host) {
+                    ask = Ask.NOTHING
+                    onServer(server.id)
+                }
+                LinkRow("Connect another one") {
+                    ask = Ask.NOTHING
+                    onServer(null)
+                }
+            }
+        }
         Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 Heading("Backup file", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("It remembers how far you are in every chapter, and these settings. It has no comics in it and no sign-ins.", Type.small, ink.second, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                Text("It remembers how far you are in every chapter, and these settings. It has no comics in it and no sign-ins.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
                 LinkRow("Save a backup file") {
                     ask = Ask.NOTHING
                     backup.save()
@@ -156,25 +221,78 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 }
             }
         }
-        Ask.CREDITS -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp), Arrangement.spacedBy(16.dp)) {
-                Heading("Made with")
-                Credit("Archivo", "The typeface, by Omnibus-Type. SIL Open Font License 1.1")
-                Credit("AndroidX and Jetpack Compose", "The Android Open Source Project. Apache License 2.0")
-                Credit("Kotlin, coroutines and serialization", "JetBrains. Apache License 2.0")
-                Credit("OkHttp and Okio", "Square. Apache License 2.0")
-                Credit("MangaBaka", "The titles and official links in the search come from mangabaka.org")
-                Credit("Yomu itself", "MIT License. The code is at github.com/AbuCTF/Yomu")
+    }
+}
+
+/** What is known about this phone, from the test or from a download that was cut off. */
+private fun goingWords(stoppedAt: Long?): String = when {
+    stoppedAt == null -> "Not tested"
+    stoppedAt == 0L -> "Keeps going"
+    DateUtils.isToday(stoppedAt) -> "Stopped at ${clockWords(stoppedAt)}"
+    else -> "Stopped on ${DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH).format(Instant.ofEpochMilli(stoppedAt).atZone(ZoneId.systemDefault()))}"
+}
+
+/** Three small pages of the comic that somebody came with, one for each light. The third is what the phone makes of it. */
+@Composable
+private fun Lights(graph: Graph, chosen: Look, onChoose: (Look) -> Unit) {
+    val now = light.page
+    val shelf by produceState<List<SeriesRow>?>(null, graph) { value = graph.library.shelf.first() }
+    val row = remember(shelf) { shelf?.let { all -> all.firstOrNull { row -> listOf(true, false).any { row.series.light.shade(it).page == now } } ?: all.maxByOrNull { maxOf(it.series.openedAt, it.series.addedAt) } } }
+    // Before there is any comic, it is the one whose light the app begins with.
+    val free = if (shelf?.isEmpty() == true) freeComics(graph)?.firstOrNull { it.mayCrop && it.scene != null } else null
+    val found = if (row != null) graph.library.covers.found(row.series, row.mayCrop, isPlace = false) else graph.shelfPictures.picture(free?.scene?.page, wide = true)?.let(::Found)
+    val comic = row?.series?.light ?: ComicLight.PEPPER_AND_CARROT
+    val name = row?.series?.title.orEmpty()
+    Name("Light", top = 8.dp)
+    Row(Modifier.padding(top = 4.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+        for ((look, label) in listOf(Look.FULL to "Full", Look.DIMMED to "Dimmed", Look.PHONE to "Like the phone")) {
+            val on = look == chosen
+            val wide = if (LocalWindowInfo.current.containerDpSize.width < 360.dp) 90.dp else 104.dp
+            Column(Modifier.width(wide).selectable(on, role = Role.RadioButton) { onChoose(look) }.semantics(mergeDescendants = true) { contentDescription = label }, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                val white = light.text
+                Box(
+                    Modifier.size(wide, 132.dp).drawBehind {
+                        if (!on) return@drawBehind
+                        val (out, thick) = 3.dp.toPx() to 2.5.dp.toPx()
+                        val away = out + thick / 2
+                        drawRoundRect(white, Offset(-away, -away), Size(size.width + 2 * away, size.height + 2 * away), CornerRadius(20.dp.toPx() + away), Stroke(thick))
+                    }.clip(Shapes.card).edge(),
+                ) {
+                    if (look != Look.DIMMED) SmallPage(comic, found, name, dim = false, Modifier)
+                    if (look != Look.FULL) SmallPage(comic, found, name, dim = true, if (look == Look.PHONE) Modifier.clip(EndHalf) else Modifier)
+                }
+                Text(label, Type.chip, if (on) light.text else light.soft, Modifier.clearAndSetSemantics {}, align = TextAlign.Center)
             }
+        }
+    }
+    Text(if (chosen == Look.DIMMED) "Darker pages and the strongest contrast. Good at night and in bright sun." else "Colors come from the comic you’re reading.", Type.small, light.soft, Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp))
+}
+
+/** A page as this app draws it, small: its picture, that melts into the color, and the one thing to press. */
+@Composable
+private fun SmallPage(comic: ComicLight, found: Found?, name: String, dim: Boolean, modifier: Modifier) = CompositionLocalProvider(LocalDim provides dim) {
+    Lit(comic) {
+        Box(modifier.fillMaxSize().page()) {
+            if (found?.picture != null) Image(found.picture, null, Modifier.fillMaxWidth().height(97.dp).melts(0.dp, 61.dp), alignment = LookAt(), contentScale = ContentScale.Crop)
+            else if (found != null) FittedText(name, Modifier.fillMaxWidth().height(97.dp).padding(start = 10.dp, end = 10.dp, top = 10.dp).clearAndSetSemantics {}, SMALL_NAMES, light.lamp)
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).size(60.dp, 14.dp).background(light.lamp, Shapes.round))
         }
     }
 }
 
-@Composable
-private fun Credit(name: String, more: String) = Column {
-    Text(name, Type.strong)
-    Text(more, Type.small, ink.second)
+private val SMALL_NAMES = listOf(44, 36, 30, 26, 22, 19, 16)
+
+private val EndHalf = GenericShape { size, direction ->
+    val start = if (direction == LayoutDirection.Rtl) 0f else size.width / 2
+    addRect(Rect(start, 0f, start + size.width / 2, size.height))
 }
 
+/** What the settings below it have in common. It is quiet, because they are what somebody looks for. */
 @Composable
-private fun Section(title: String) = Heading(title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp))
+private fun Name(title: String, top: Dp = 28.dp) = Heading(title, Type.chip, light.soft, Modifier.padding(start = 18.dp, top = top, bottom = 8.dp))
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Name(title)
+    CompositionLocalProvider(LocalSide provides 18.dp) { Group(content = content) }
+}

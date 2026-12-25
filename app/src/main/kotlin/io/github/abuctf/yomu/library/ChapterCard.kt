@@ -1,0 +1,153 @@
+package io.github.abuctf.yomu.library
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.LocalCovers
+import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.data.lowLabel
+import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.needsYou
+import io.github.abuctf.yomu.look.Icon
+import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.On
+import io.github.abuctf.yomu.look.PlaceLine
+import io.github.abuctf.yomu.look.Shapes
+import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.notHere
+import io.github.abuctf.yomu.look.press
+import io.github.abuctf.yomu.look.rememberProgress
+import yomu.engine.Status
+import yomu.engine.Why
+
+/** How the chapters of a comic look in its list. Without any picture the number is enough. */
+enum class Cards(val high: Dp, val wide: Dp, corner: Dp) {
+    USUAL(76.dp, 104.dp, 20.dp),
+
+    /** For more than a hundred. */
+    MANY(64.dp, 88.dp, 17.dp),
+    PLAIN(60.dp, 0.dp, 18.dp);
+
+    val shape = RoundedCornerShape(corner)
+
+    companion object {
+        fun of(rows: List<ChapterRow>) = if (rows.none { it.chapter.picture > 0 }) PLAIN else if (rows.size > 100) MANY else USUAL
+    }
+}
+
+/**
+ * One chapter. What is on this phone is lit: a filled card, and its picture in full color. Anything else is only an outline.
+ *
+ * [waits] is how far its download has come, and [usual] how large the chapters of this comic are, for one whose size nobody has said.
+ * The button at its end gets the chapter, or helps one that is stuck. A list can have its own [line] below the name, and its own [trailing] part.
+ */
+@Composable
+fun ChapterCard(
+    row: ChapterRow, cards: Cards, modifier: Modifier = Modifier, waits: Status? = null, isNextUp: Boolean = false, sourceName: String = "", usual: Usual = Usual.NONE,
+    picked: Boolean? = null, onGet: (() -> Unit)? = null, onHelp: ((Why) -> Unit)? = null, onHold: (() -> Unit)? = null, line: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) {
+    val chapter = row.chapter
+    val light = light
+    val isHere = chapter.state != State.AWAY && chapter.state != State.NEW && chapter.state != State.GONE && chapter.state != State.BROKEN
+    val part = when {
+        row.isStarted && waits == null && chapter.state != State.AWAY -> (row.part ?: 0.0).toFloat()
+        waits != null && waits.total > 0 && waits.done > 0 -> waits.done / waits.total.toFloat()
+        else -> null
+    }
+    val isMoving = waits == null || waits.active || waits.why == null
+    val large = LocalDensity.current.fontScale >= 1.3f
+    val touch = press(if (isHere) On.ROW else On.LINE, cards.shape)
+    // What arrives glides on, and what was read stands where it is.
+    val progress = rememberProgress(chapter.id, part ?: 0f, glides = waits != null)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = if (large && cards != Cards.PLAIN) 116.dp else cards.high).height(IntrinsicSize.Min).clip(cards.shape)
+            .then(if (isHere) Modifier.background(light.card) else Modifier)
+            .then(
+                if (picked != null) Modifier.toggleable(picked, null, touch, role = Role.Checkbox) { onClick() }
+                else Modifier.combinedClickable(null, touch, role = Role.Button, onLongClick = onHold, onLongClickLabel = "Choose this chapter".takeIf { onHold != null }, onClick = onClick),
+            )
+            .then(if (isHere) Modifier else Modifier.border(light.outline, light.line, cards.shape)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val number = chapter.number ?: chapter.volume
+        if (cards == Cards.PLAIN) {
+            if (number != null) Text(number, Type.number, modifier = Modifier.padding(start = 18.dp).widthIn(min = 42.dp).clearAndSetSemantics { text = AnnotatedString(chapter.label()) }, lines = 1)
+        } else Box(Modifier.width(if (large || picked != null) 88.dp else cards.wide).fillMaxHeight(), Alignment.Center) {
+            val covers = LocalCovers.current
+            val picture = if (covers == null || chapter.picture <= 0) null else covers.picture(covers.chapter(chapter.id), chapter.picture)
+            if (picture != null) ChapterPicture(picture, isLit = isHere || chapter.state == State.NEW, part.takeIf { waits != null }, Modifier.matchParentSize().alpha(if (row.isRead && isHere) 0.5f else 1f))
+            else if (chapter.picture <= 0) {
+                if (number != null) Text(number, Type.number, modifier = Modifier.clearAndSetSemantics {}, lines = 1) else Icon(Icons.book)
+                if (!isHere) Box(Modifier.align(Alignment.CenterEnd).width(1.dp).fillMaxHeight().background(light.line))
+            }
+        }
+        val from = if (cards == Cards.PLAIN && number != null) 0.dp else if (cards == Cards.PLAIN) 18.dp else 14.dp
+        Box(Modifier.weight(1f).fillMaxHeight()) { Column(Modifier.align(Alignment.CenterStart).padding(start = from, end = 8.dp, top = 8.dp, bottom = if (part != null) 14.dp else 8.dp), Arrangement.spacedBy(2.dp)) {
+            // The number stands beside it already.
+            val name = if (cards == Cards.PLAIN && number != null) chapter.title else chapter.title ?: chapter.label()
+            if (name != null) Text(name, Type.name, lines = if (large) 3 else 2)
+            Text(line ?: lineWords(row, waits, sourceName, isNextUp, usual, isPlain = cards == Cards.PLAIN), Type.small, light.soft, lines = if (large) 4 else 2)
+        }
+            if (part != null) PlaceLine({ progress.value }, Modifier.align(Alignment.BottomStart).padding(start = from, end = 14.dp, bottom = 6.dp), waits = !isMoving)
+        }
+        val why = waits?.why?.takeIf { it.needsYou && !waits.active }
+        val end = Modifier.fillMaxHeight()
+        when {
+            picked != null -> Box(end.width(56.dp), Alignment.Center) { PickMark(picked) }
+            why != null && why != Why.NOT_ALLOWED && onHelp != null -> Box(end.heightIn(min = 48.dp).padding(end = 8.dp).clip(Shapes.round).clickable(role = Role.Button) { onHelp(why) }.padding(horizontal = 4.dp), Alignment.Center) {
+                Box(Modifier.clip(Shapes.round).background(light.button).heightIn(min = 40.dp).padding(horizontal = 14.dp), Alignment.Center) { Text(if (why == Why.SIGN_IN || why == Why.SOURCE_MISSING) "Sign in" else "Try again", Type.chip, lines = 1) }
+            }
+            trailing != null -> trailing()
+            chapter.state == State.AWAY && waits == null && onGet != null -> Box(end.width(56.dp).clickable(role = Role.Button, onClick = onGet), Alignment.Center) { Icon(Icons.download, "Download ${chapter.lowLabel()}") }
+        }
+    }
+}
+
+/** In full color, or only its light and dark in the color of the page. While it arrives, the color comes in from the left, as far as it is. */
+@Composable
+private fun ChapterPicture(picture: ImageBitmap, isLit: Boolean, part: Float?, modifier: Modifier) {
+    val page = light.page
+    if (isLit) return Image(picture, null, modifier, contentScale = ContentScale.Crop)
+    Image(picture, null, modifier, contentScale = ContentScale.Crop, colorFilter = remember(page) { notHere(page) })
+    if (part != null) Image(picture, null, modifier.drawWithContent { clipRect(right = size.width * part) { this@drawWithContent.drawContent() } }, contentScale = ContentScale.Crop)
+}

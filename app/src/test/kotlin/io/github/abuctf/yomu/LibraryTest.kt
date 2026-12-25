@@ -19,8 +19,10 @@ import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Spot
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
+import io.github.abuctf.yomu.data.lightOf
 import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.library.troubles
@@ -190,17 +192,53 @@ class LibraryTest {
     }
 
     @Test
-    fun `every cover has its two colors, and one without a cover those of its name`() = test {
-        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+    fun `a series has the colors of its large picture, or else of its cover, or else of its name`() = test {
+        // The banner has no room for a large picture, so the cover and that one come from different pages.
+        card.putCbz("Salt Tower/1.cbz", *numbered(listOf(plain(0xFF2060C0.toInt(), 900, 300)) + strip))
+        card.putCbz("Winter Line/1.cbz", *numbered(listOf(plain(0xFF2060C0.toInt(), 900, 300))))
         library.addFolder(tree)
-        val series = checked().single().series
-        assertThat(series.tones!!.rule).isEqualTo(ComicLight.RULE)
-        assertThat(series.light).isEqualTo(library.covers.light(series.id))
-        assertThat(series.copy(tones = null).light).isEqualTo(ComicLight.ofName("Salt Tower"))
+        checked()
+        for (title in listOf("Salt Tower", "Winter Line")) drawn(title)
+        val (tower, line) = library.shelf.first().map { it.series }.sortedBy { it.title }
+        assertThat(listOf(tower, line).map { it.scene }).isEqualTo(listOf(1, -1))
+        assertThat(listOf(tower, line).map { it.tones!!.rule }.distinct()).containsExactly(ComicLight.RULE)
+        assertThat(tower.light).isEqualTo(lightOf(library.covers.scene(tower.id)))
+        assertThat(tower.light).isNotEqualTo(lightOf(library.covers.cover(tower.id)))
+        assertThat(line.light).isEqualTo(lightOf(library.covers.cover(line.id)))
+        assertThat(line.copy(tones = null).light).isEqualTo(ComicLight.ofName("Winter Line"))
+
+        // Another cover has a say only where there is no large picture.
+        for (series in listOf(tower, line)) library.saveCover(series.id, plain(0xFFC02020.toInt(), 480, 720), of = 0)
+        assertThat(library.seriesNow(tower.id)!!.light).isEqualTo(tower.light)
+        assertThat(library.seriesNow(line.id)!!.light.page).isWithin(20f).of(27f)
+
         // From before there were any, or from another rule.
-        db.library().tones(series.id, 1f, 0f, 2f, 0f, rule = 0)
+        db.library().tones(tower.id, 1f, 0f, 2f, 0f, rule = 0)
+        db.openHelper.writableDatabase.execSQL("UPDATE Series SET cover = 0")
         library.check()
-        withTimeout(20_000) { library.series(series.id).first { it!!.light == series.light } }
+        withTimeout(20_000) { library.series(tower.id).first { it!!.light == tower.light } }
+    }
+
+    /** A page in one color. */
+    private fun plain(color: Int, width: Int, height: Int): ByteArray = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.jpeg()
+
+    @Test
+    fun `the picture of a place begins where the screen did, and says where that was`() = test {
+        // Four colors, one below the other, and each as high as half a picture.
+        val colors = listOf(0xFFC02020, 0xFF20A040, 0xFF2060C0, 0xFFE0C020).map { it.toInt() }
+        val page = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888).apply { for ((i, color) in colors.withIndex()) setPixels(IntArray(1080 * 600) { color }, 0, 1080, 0, i * 600, 1080, 600) }.jpeg()
+        card.putCbz("Salt Tower/1.cbz", "1.jpg" to strip[0], "2.jpg" to page)
+        library.addFolder(tree)
+        checked()
+        val chapter = chapters("Salt Tower").single().chapter
+        assertThat(library.seriesNow(chapter.seriesId)!!.spot).isNull()
+        library.files.open(chapter).use { library.savePlace(chapter.seriesId, (it.slots[1] as Slot.File).file, Spot(chapter.id, 1, 0.25)) }
+        assertThat(library.seriesNow(chapter.seriesId)!!.spot).isEqualTo(Spot(chapter.id, 1, 0.25))
+        val picture = BitmapFactory.decodeFile(library.covers.place(chapter.seriesId).path)
+        assertThat(picture.width to picture.height).isEqualTo(1080 to 1200)
+        fun hue(y: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(picture.getPixel(540, y), it) }[0]
+        assertThat(hue(20)).isWithin(12f).of(135f)
+        assertThat(hue(1180)).isWithin(12f).of(216f)
     }
 
     @Test
@@ -218,7 +256,8 @@ class LibraryTest {
         // It is looked at again, and read.
         library.lookAt(chapter.id)
         checked()
-        library.files.open(chapter).use { library.savePlace(chapter.seriesId, (it.slots[0] as Slot.File).file, 0.5) }
+        library.files.open(chapter).use { library.savePlace(chapter.seriesId, (it.slots[0] as Slot.File).file, Spot(chapter.id, 0, 0.5)) }
+        assertThat(library.seriesNow(chapter.seriesId)!!.spot).isNull()
         withTimeout(20_000) { while (!library.covers.cover(chapter.seriesId).exists()) delay(20) }
         assertThat(drawn("Salt Tower").single().picture to db.library().series(chapter.seriesId)!!.scene).isEqualTo(-1 to -1)
         assertThat(cuts()).isEqualTo(0)
@@ -244,10 +283,10 @@ class LibraryTest {
 
         val rows = chapters("Salt Tower")
         assertThat(rows.map { it.chapter.state }).containsExactly(State.FLAWED, State.FLAWED, State.FLAWED, State.BROKEN).inOrder()
-        assertThat(rows[0].troubles()).containsExactly("Page 5 is missing")
+        assertThat(rows[0].chapter.troubles()).containsExactly("Page 5 is missing")
         assertThat(PageNotes.read(rows[1].chapter.notes)!!.map { it.trouble }).containsExactly(null, PageTrouble.CUT, PageTrouble.NOT_A_PICTURE, PageTrouble.DAMAGED).inOrder()
-        assertThat(rows[1].troubles()).containsExactly("Pages 2, 3, 4 are damaged")
-        assertThat(rows[2].troubles().first()).startsWith("The file is cut off after page")
+        assertThat(rows[1].chapter.troubles()).containsExactly("Pages 2, 3, 4 are damaged")
+        assertThat(rows[2].chapter.troubles().first()).startsWith("The file is cut off after page")
         val row = library.shelf.first().single()
         assertThat(listOf(row.ready, row.flawed, row.broken)).containsExactly(0, 3, 1).inOrder()
         assertThat(row.words()).isEqualTo("Pages missing")
@@ -498,6 +537,8 @@ class LibraryTest {
 
     @Test
     fun `two comics with the same file name stay two, and a repaired file takes the place of the damaged one`() = test {
+        // The app ended while it made a copy.
+        File(context.filesDir, "opened").apply { mkdirs() }.resolve("copy1.part").writeBytes(ByteArray(5000))
         card.putCbz("a/Chapter 1.cbz", *numbered(strip))
         card.putCbz("b/Chapter 1.cbz", *numbered(strip.reversed()))
         val one = library.openFile(TestStorage.file(tree, "a/Chapter 1.cbz"))!!
@@ -541,7 +582,7 @@ class LibraryTest {
         assertThat(rows.map { it.chapter.state }).containsExactly(State.FLAWED, State.FLAWED, State.READY).inOrder()
         assertThat(PageNotes.read(rows[0].chapter.notes)!!.map { it.trouble }).containsExactly(null, PageTrouble.DAMAGED, null).inOrder()
         assertThat(PageNotes.read(rows[1].chapter.notes)!!.map { it.trouble }).containsExactly(null, PageTrouble.TOO_LARGE).inOrder()
-        assertThat(rows[1].troubles()).containsExactly("Page 2 is too large for this phone")
+        assertThat(rows[1].chapter.troubles()).containsExactly("Page 2 is too large for this phone")
     }
 
     @Test
@@ -763,7 +804,7 @@ class LibraryTest {
         card.putCbz("Salt Tower/1.cbz", *numbered(strip))
         library.addFolder(tree)
         val series = checked().single().series
-        assertThat(chapters("Salt Tower").single().troubles()).isEmpty()
+        assertThat(chapters("Salt Tower").single().chapter.troubles()).isEmpty()
         library.remove(series.id)
         db.library().checkAgain(library.chaptersNow(series.id).single().id)
         library.putBack(series.id)

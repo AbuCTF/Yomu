@@ -14,6 +14,7 @@ import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.downloads.Choice
 import io.github.abuctf.yomu.downloads.Going
+import io.github.abuctf.yomu.downloads.Mark
 import io.github.abuctf.yomu.downloads.Offer
 import io.github.abuctf.yomu.downloads.Plan
 import io.github.abuctf.yomu.downloads.Removal
@@ -21,7 +22,9 @@ import io.github.abuctf.yomu.downloads.Room
 import io.github.abuctf.yomu.downloads.costWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.listing
+import io.github.abuctf.yomu.downloads.nearestOf
 import io.github.abuctf.yomu.downloads.placeOf
+import io.github.abuctf.yomu.downloads.saidRanges
 import io.github.abuctf.yomu.downloads.spanWords
 import io.github.abuctf.yomu.library.Handful
 import io.github.abuctf.yomu.library.More
@@ -341,6 +344,7 @@ class HowManyTest {
 
     @Test
     fun `the number that somebody types`() {
+        fun items(count: Int) = List<String?>(count) { "${it + 1}" }
         val seasons = items(50) + items(50)
         assertThat(placeOf(seasons, "5", near = 54)).isEqualTo(54)
         assertThat(placeOf(seasons, "5", near = 3)).isEqualTo(4)
@@ -357,9 +361,27 @@ class HowManyTest {
         assertThat(placeOf(all, "07", near = 0)).isEqualTo(6)
         assertThat(placeOf(all, "500", near = 0)).isEqualTo(23)
         for (nothing in listOf("", " ", "0", "7.5", "seven", "."))  assertWithMessage(nothing).that(placeOf(all, nothing, near = 0)).isNull()
-        val half = all + Plan.Item(null, "24.5", null, 0, 0, here = false, read = false)
+        val half = all + "24.5"
         assertThat(placeOf(half, "24,5", near = 0)).isEqualTo(24)
-        assertThat(placeOf(listOf(Plan.Item(null, null, "Prologue", 0, 0, here = false, read = false)), "5", near = 0)).isNull()
+        assertThat(placeOf(listOf(null), "5", near = 0)).isNull()
+        // "Go to" always leads somewhere: to the nearest, and to the lower of two that are as near.
+        val holes = listOf("1", "2", null, "6", "44", "46")
+        assertThat(nearestOf(holes, "4", near = 0)).isEqualTo(1)
+        assertThat(nearestOf(holes, "5", near = 0)).isEqualTo(3)
+        assertThat(nearestOf(holes, "45", near = 0)).isEqualTo(4)
+        assertThat(nearestOf(holes, "900", near = 0)).isEqualTo(5)
+        assertThat(nearestOf(holes, "0", near = 0)).isEqualTo(0)
+        assertThat(nearestOf(listOf(null, null, null), "2", near = 0)).isEqualTo(1)
+        assertThat(nearestOf(holes, ".", near = 0)).isNull()
+    }
+
+    @Test
+    fun `the picture of a comic is said in ranges`() {
+        val numbers = List(186) { "${it + 1}" }
+        val marks = List(186) { if (it < 31) Mark.READ else if (it < 56) Mark.HERE else Mark.AWAY }
+        assertThat(saidRanges(marks, numbers)).isEqualTo("186 chapters. Read, 1 to 31. On this phone, 32 to 56. Not here, 57 to 186.")
+        assertThat(saidRanges(listOf(Mark.HERE, Mark.AWAY, Mark.HERE), listOf("1", "2", "3"))).isEqualTo("3 chapters. On this phone, 1 and 3. Not here, 2.")
+        assertThat(saidRanges(List(9) { if (it % 2 == 0) Mark.HERE else Mark.AWAY }, List(9) { null })).isEqualTo("9 chapters. On this phone, 5 chapters between 1 and 9. Not here, 4 chapters between 2 and 8.")
     }
 
     /** What the sheet does with one of its ways to make room. */
@@ -374,9 +396,9 @@ class HowManyTest {
         assertThat(waysToRemove(id)).isEqualTo(mapOf(Going.LATER to (11..16).toList(), Going.EVERYTHING to (1..16).toList()))
         library.setRead(library.seriesNow(id)!!, rows(id).take(3).map { it.chapter }, true)
         assertThat(waysToRemove(id)).isEqualTo(mapOf(Going.READ to listOf(1, 2, 3), Going.LATER to listOf(1, 2, 3, 14, 15, 16), Going.EVERYTHING to (1..16).toList()))
-        // The one that somebody is in the middle of stays too, wherever it is.
+        // The next ones count from the one that somebody is in the middle of. It stays, and what is before it can go.
         library.keepPlace(library.seriesNow(id)!!, rows(id)[14].chapter, 0, 0.4, 0.4, false)
-        assertThat(waysToRemove(id)[Going.LATER]).isEqualTo(listOf(1, 2, 3, 14, 16))
+        assertThat(waysToRemove(id)[Going.LATER]).isEqualTo((1..14).toList())
         library.setRead(library.seriesNow(id)!!, listOf(rows(id)[14].chapter), false)
         // With nothing further on, "all but the next 10" is the same as what was read, and isn't said twice.
         downloads.remove(rows(id).slice(13..15).map { it.chapter })

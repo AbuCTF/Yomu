@@ -1,19 +1,22 @@
 package io.github.abuctf.yomu.library
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -23,192 +26,318 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
-import io.github.abuctf.yomu.data.Added
+import io.github.abuctf.yomu.R
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Library
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.Sort
+import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
-import io.github.abuctf.yomu.data.next
+import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.readWords
+import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
+import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Chip
+import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.look.Cover
+import io.github.abuctf.yomu.look.FittedText
+import io.github.abuctf.yomu.look.GoesToTop
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
+import io.github.abuctf.yomu.look.LitBy
+import io.github.abuctf.yomu.look.LookAt
+import io.github.abuctf.yomu.look.Melting
 import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.PickRow
-import io.github.abuctf.yomu.look.ReadingBar
+import io.github.abuctf.yomu.look.PlaceLine
+import io.github.abuctf.yomu.look.RoundButton
+import io.github.abuctf.yomu.look.Shapes
+import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
-import io.github.abuctf.yomu.look.TopBar
+import io.github.abuctf.yomu.look.TextRoom
+import io.github.abuctf.yomu.look.TopEdge
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.hasTwoSides
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.comesIn
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.focus
+import io.github.abuctf.yomu.look.isLying
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.listEnd
+import io.github.abuctf.yomu.look.melts
+import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.pictureHeight
+import io.github.abuctf.yomu.look.rememberProgress
 import io.github.abuctf.yomu.look.safeArea
-import io.github.abuctf.yomu.reader.Sheet
+import io.github.abuctf.yomu.look.shaded
+import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.search.freeComics
+import io.github.abuctf.yomu.settings.rememberBackup
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import yomu.comic.NaturalOrder
+import yomu.source.SeriesKey
 
-private enum class Filter { ALL, READY, NEW, FINISHED }
+private enum class Filter { ALL, NEW, FINISHED }
 
 private enum class Ask { NOTHING, SORT, ADD }
 
+/** With fewer others than this the small library stays simple: larger covers, and nothing to filter. */
+private const val FEW = 4
+
+/** The comic at the top, and its chapter. [waits] is one that was read later and can't go on without internet. */
+internal class Now(val row: SeriesRow, val next: ChapterRow, val waits: SeriesRow? = null)
+
+/** What "Continue" goes on with: the comic read last that still has a chapter, or before anything was read the one that came last. Without internet one that is on this phone goes first. */
+internal fun nowOf(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>, isOnline: Boolean): Now? {
+    val some = shelf.filter { it.series.id in nexts }
+    fun SeriesRow.isHere() = nexts.getValue(series.id).chapter.state.let { it != State.AWAY && it != State.GONE }
+    fun best(rows: List<SeriesRow>) = rows.firstOrNull { isOnline || it.isHere() }
+    val read = some.filter { it.series.openedAt > 0 }.sortedByDescending { it.series.openedAt }
+    val new = some.filter { it.series.openedAt == 0L }.sortedByDescending { it.series.addedAt }
+    val row = best(read) ?: best(new) ?: read.firstOrNull() ?: new.firstOrNull() ?: return null
+    return Now(row, nexts.getValue(row.series.id), read.firstOrNull()?.takeIf { it !== row })
+}
+
+/** Decides that once for as long as the screen is open, so that it never changes under a finger. Only the chapter goes on. */
+private class Top(private val isOnline: Boolean) {
+    private var last: Now? = null
+
+    fun of(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): Now? {
+        val row = shelf.firstOrNull { it.series.id == last?.row?.series?.id }
+        val next = nexts[row?.series?.id]
+        last = if (row != null && next != null) Now(row, next, last?.waits) else nowOf(shelf, nexts, isOnline)
+        return last
+    }
+}
+
+private fun Context.isOnline(): Boolean = getSystemService(ConnectivityManager::class.java).activeNetwork != null
+
+/** The same for as long as somebody looks. */
 @Composable
-fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit, sheets: OpenSheets, onStorage: () -> Unit = {}, open: Long? = null, onBeside: (Long) -> Unit = {}) {
-    if (!hasTwoSides()) return Shelf(graph, false, onSeries, onRead, onSettings, onDiscover, onSearch, onServer, onNotice)
-    // On a tablet the series is next to the library: the one that was tapped, or the one that was read last.
-    val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(null)
-    var tapped by rememberSaveable(open) { mutableStateOf(open) }
-    val all = shelf ?: return Box(Modifier.fillMaxSize().background(ink.ground))
-    val now = all.firstOrNull { it.series.id == tapped } ?: all.maxByOrNull { maxOf(it.series.openedAt, it.series.addedAt) }
-    if (now == null) return Shelf(graph, false, onSeries, onRead, onSettings, onDiscover, onSearch, onServer, onNotice)
-    Row {
-        Box(Modifier.width(408.dp)) { Shelf(graph, true, onSeries = { tapped = it; onBeside(it) }, onRead, onSettings, onDiscover, onSearch, onServer, onNotice) }
-        val safe = safeArea()
-        val id = now.series.id
-        LaunchedEffect(id) { sheets.only(id) }
-        Box(Modifier.weight(1f).padding(top = maxOf(24.dp, safe.calculateTopPadding()), end = 24.dp + safe.calculateEndPadding(LocalLayoutDirection.current)).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
-            key(id) { SeriesScreen(graph, id, onRead = { onRead(id, it) }, onStorage, onBack = {}, onGone = {}, onNotice, sheets.of(id), isBeside = true) }
+private fun rememberOnline(): Boolean {
+    val context = LocalContext.current
+    var isOnline by remember { mutableStateOf(context.isOnline()) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val heard = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOnline = true
+            }
+
+            override fun onLost(network: Network) {
+                isOnline = false
+            }
+        }
+        // It throws if an app asks for too many of these, and then it stays as it was.
+        val isHeard = runCatching { manager.registerDefaultNetworkCallback(heard) }.isSuccess
+        onDispose { if (isHeard) manager.unregisterNetworkCallback(heard) }
+    }
+    return isOnline
+}
+
+@Composable
+fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
+    val library = graph.library
+    val loaded by graph.known.library.collectAsStateWithLifecycle()
+    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var ask by remember { mutableStateOf(Ask.NOTHING) }
+    val add = rememberAdd(graph, onSeries, onNotice)
+    val list = rememberLazyGridState()
+    GoesToTop(list)
+
+    val (shelf, nexts) = loaded ?: return Box(Modifier.fillMaxSize().page())
+    val safe = safeArea()
+    if (shelf.isEmpty()) {
+        EmptyLibrary(graph, safe, onDiscover, onAdd = { ask = Ask.ADD }, onSettings, onNotice)
+        AddSheet(add, onServer, isOpen = ask == Ask.ADD) { ask = Ask.NOTHING }
+        return
+    }
+
+    val context = LocalContext.current
+    val first = remember { Top(context.isOnline()) }
+    val now = remember(shelf, nexts) { first.of(shelf, nexts) }
+    val lastOpened = remember(shelf) { shelf.maxBy { it.series.openedAt } }
+    LitBy((now?.row ?: lastOpened).series.light)
+    val also = remember(shelf, nexts, now) { shelf.filter { it.series.openedAt > 0 && it.series.id in nexts && it !== now?.row }.sortedByDescending { it.series.openedAt } }
+    val isFew = shelf.size <= FEW
+    // One that has nothing to show any more is only left when somebody comes back.
+    remember { (if (shelf.any { filter.fits(it) }) filter else Filter.ALL).also { filter = it } }
+    val shown = remember(shelf, filter, isFew, prefs.sort) { shelf.filter { isFew || filter.fits(it) }.sortedWith(prefs.sort.order()) }
+    val side = LocalLayoutDirection.current
+    val (start, end) = EDGE + safe.calculateStartPadding(side) to EDGE + safe.calculateEndPadding(side)
+    val top = safe.calculateTopPadding()
+    val hasLargeText = textRoom != TextRoom.USUAL
+    val across = Across(isFew, hasLargeText)
+    val isLarge = (isFew || hasLargeText) && LocalWindowInfo.current.containerDpSize.width < 600.dp
+    // Where the title begins. When it gets near to the clock, the page comes in behind that.
+    val titleTop = remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().page().readsThat(library)) {
+        LazyVerticalGrid(across, Modifier.fillMaxSize().edges(list), list, PaddingValues(start = start, end = end, bottom = listEnd()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "top", span = { GridItemSpan(maxLineSpan) }, contentType = "top") {
+                Column(Modifier.outdent(start, end)) {
+                    Box {
+                        key(now?.row?.series?.id) { if (now != null) Continue(graph, now, isFew, top, titleTop, onSeries, onRead, onDownloads, onNotice) else AllRead(graph, lastOpened, isFew, top, titleTop, onSeries, onDiscover) }
+                        Row(Modifier.fillMaxWidth().padding(start = start, end = end, top = top + 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
+                            RoundButton(Icons.search, "Search", onPicture = true, onClick = onSearch)
+                            RoundButton(Icons.gear, "Settings", onPicture = true, onClick = onSettings)
+                        }
+                    }
+                    if (isFew) Spacer(Modifier.height(28.dp)) else {
+                        if (also.isNotEmpty()) {
+                            Heading("Also reading", modifier = Modifier.padding(start = start, end = end, top = 20.dp, bottom = 10.dp))
+                            LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(also, key = { it.series.id }) { row ->
+                                    val next = nexts.getValue(row.series.id)
+                                    val spoken = listOfNotNull(row.series.title, next.chapter.lowLabel(), next.part?.takeIf { next.isStarted }?.let { "${Math.round(it * 100)} percent read" }).joinToString(", ")
+                                    ComicRow(
+                                        graph, row.series, row.mayCrop, listOfNotNull(next.chapter.label(), row.lastWords()).joinToString(", "), Modifier.animateItem(),
+                                        part = (next.part ?: 0.0).toFloat().takeIf { next.isStarted } ?: 0f, small = true, spoken = spoken,
+                                    ) { onRead(row.series.id, next.chapter.id) }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = if (also.isEmpty()) 28.dp else 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val chips = rememberScrollState()
+                            Row(Modifier.weight(1f).edges(end = { if (chips.canScrollForward) 1f else 0f }).horizontalScroll(chips).padding(start = start, end = 8.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+                                for (choice in Filter.entries) if (choice == Filter.ALL || choice == filter || shelf.any { choice.fits(it) }) Chip(choice.words(shelf), filter == choice) { filter = choice }
+                            }
+                            // Its sign ends where the covers do.
+                            IconButton(Icons.sort, "Sort", Modifier.padding(end = end - 12.5.dp)) { ask = Ask.SORT }
+                        }
+                    }
+                    Files(graph, shelf, Modifier.padding(start = start, end = end), onSeries)
+                }
+            }
+            items(shown, key = { it.series.id }, contentType = { "comic" }) { row ->
+                SeriesCell(graph, row, nexts[row.series.id], isLarge, Modifier.animateItem().padding(bottom = 20.dp)) { onSeries(row.series.id) }
+            }
+            if (shelf.size == 1) item(key = "free", span = { GridItemSpan(maxLineSpan) }) { FreeRow(graph, start, end, onComic) }
+            if (shown.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) { Text(filter.none, color = light.soft, modifier = Modifier.padding(vertical = 16.dp)) }
+        }
+        val density = LocalDensity.current
+        TopEdge(top) { if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset.toFloat().let { scrolled -> with(density) { comesIn(top.toPx(), titleTop.intValue - scrolled, scrolled) } } }
+    }
+
+    Sheet(prefs.sort.takeIf { ask == Ask.SORT }, onGone = { ask = Ask.NOTHING }) { chosen ->
+        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
+            Heading("Sort by", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            for (sort in SORTS) PickRow(sort.label, chosen == sort) {
+                graph.settings.change { it.copy(sort = sort) }
+                ask = Ask.NOTHING
+            }
         }
     }
 }
 
-/** The covers. [isBeside] a series there is less room, and no card to go on reading: that is what the series is for. */
-@Composable
-private fun Shelf(graph: Graph, isBeside: Boolean, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onNotice: (Notice) -> Unit) {
-    val library = graph.library
-    val scope = rememberCoroutineScope()
-    val loaded by produceState<List<SeriesRow>?>(null) { library.shelf.collect { value = it } }
-    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
-    val looking by library.looking.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
-    var ask by remember { mutableStateOf(Ask.NOTHING) }
-
-    val add = rememberAdd(graph, onSeries, onNotice)
-
-    val shelf = loaded ?: return Box(Modifier.fillMaxSize().background(ink.ground))
-    val safe = safeArea()
-    if (shelf.isEmpty()) {
-        EmptyLibrary(looking, safe, onDiscover, onServer, onFiles = { ask = Ask.ADD }, onSettings)
-        if (ask == Ask.ADD) AddSheet(add) { ask = Ask.NOTHING }
-        return
+/** Three covers side by side on a phone, or two large ones if there are only a few or the text is large. On a tablet five and more. */
+private class Across(private val isFew: Boolean, private val isLarge: Boolean) : GridCells {
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val room = availableSize.toDp()
+        val count = if (room < 560.dp) (if (isFew || isLarge) 2 else 3) else if (isLarge) ((room + 8.dp) / 190.dp).toInt().coerceAtLeast(3) else ((room + 8.dp) / 150.dp).toInt().coerceIn(5, 8)
+        val free = availableSize - spacing * (count - 1)
+        return List(count) { free / count + if (it < free % count) 1 else 0 }
     }
 
-    val shown = remember(shelf, filter, prefs.sort) { shelf.filter(filter::fits).sortedWith(prefs.sort.order()) }
-    val last = shelf.filter { it.series.openedAt > 0 }.maxByOrNull { it.series.openedAt }
-    val side = LocalLayoutDirection.current
-    val isWide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
-    val edge = if (isWide) 24.dp else 16.dp
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(coverWidth()),
-        modifier = Modifier.fillMaxSize().background(ink.ground),
-        contentPadding = PaddingValues(start = edge + safe.calculateStartPadding(side), end = edge + if (isBeside) 0.dp else safe.calculateEndPadding(side), top = safe.calculateTopPadding(), bottom = 4.dp + safe.calculateBottomPadding()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.padding(bottom = 8.dp)) {
-                TopBar("Library", null, Modifier.outdent(edge).padding(horizontal = edge - 16.dp)) {
-                    IconButton(Icons.search, "Search", onClick = onSearch)
-                    IconButton(Icons.sort, "Sort", onClick = { ask = Ask.SORT })
-                    IconButton(Icons.sliders, "Settings", onClick = onSettings)
-                }
-                if (last != null && !isBeside) ContinueCard(graph, last, isWide, onSeries, onRead)
-                Row(Modifier.outdent(edge).horizontalScroll(rememberScrollState()).padding(start = edge, end = edge, top = if (last != null && !isBeside) 12.dp else 0.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
-                    for (choice in Filter.entries) {
-                        Chip(if (choice == Filter.FINISHED) choice.label else "${choice.label} ${shelf.count(choice::fits)}", filter == choice) { filter = choice }
-                    }
-                }
-                looking?.let { Text(if (it == 0) "Looking through the folder" else "Looking through the folder, $it files so far", Type.small, ink.second, Modifier.padding(top = 8.dp)) }
-            }
-        }
-        items(shown, key = { it.series.id }) { row -> SeriesCell(graph, row, Modifier.animateItem().padding(bottom = 20.dp)) { onSeries(row.series.id) } }
-        if (shown.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) { Text(filter.none, color = ink.second) }
-    }
-
-    when (ask) {
-        Ask.NOTHING -> {}
-        Ask.SORT -> Sheet({ ask = Ask.NOTHING }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-                Heading("Sort by", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-                for (sort in Sort.entries) PickRow(sort.label, prefs.sort == sort) {
-                    graph.settings.change { it.copy(sort = sort) }
-                    ask = Ask.NOTHING
-                }
-            }
-        }
-        Ask.ADD -> AddSheet(add) { ask = Ask.NOTHING }
-    }
+    override fun equals(other: Any?) = other is Across && other.isFew == isFew && other.isLarge == isLarge
+    override fun hashCode() = (if (isFew) 1 else 0) + if (isLarge) 2 else 0
 }
 
 /** Two covers across on a small phone, three on a usual one, five or more on a tablet. Large text needs wider ones. */
 @Composable
 internal fun coverWidth(): Dp = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
 
-private val Filter.label get() = when (this) {
-    Filter.ALL -> "All"
-    Filter.READY -> "Ready"
-    Filter.NEW -> "New"
+private fun Filter.words(shelf: List<SeriesRow>): String = when (this) {
+    Filter.ALL -> "All ${shelf.size}"
+    Filter.NEW -> shelf.count(::fits).let { if (it == 0) "New" else "New $it" }
     Filter.FINISHED -> "Finished"
 }
 
 private val Filter.none get() = when (this) {
     Filter.ALL -> "Nothing here yet"
-    Filter.READY -> "No series has a chapter that is ready and not read yet"
-    Filter.NEW -> "No series has new chapters since you last read it"
-    Filter.FINISHED -> "No series is read to its end yet"
+    Filter.NEW -> "No new chapters right now"
+    Filter.FINISHED -> "No finished comics right now"
 }
 
 private fun Filter.fits(row: SeriesRow): Boolean = when (this) {
     Filter.ALL -> true
-    Filter.READY -> row.ready > 0
     Filter.NEW -> row.fresh > 0
-    Filter.FINISHED -> row.total > 0 && row.read == row.total
+    Filter.FINISHED -> row.isAllRead
 }
+
+private val SeriesRow.isAllRead get() = total > 0 && read == total
+
+/** The first is how it is until somebody picks another one. */
+private val SORTS = listOf(Sort.ADDED, Sort.LAST_READ, Sort.TITLE, Sort.MOST_READY)
 
 private val Sort.label get() = when (this) {
     Sort.LAST_READ -> "Last read"
@@ -227,123 +356,270 @@ private fun Sort.order(): Comparator<SeriesRow> {
     }
 }
 
-/** What can be said about a series in two or three words. */
-internal fun SeriesRow.words(): String = when {
-    ready > 0 && read + ready == total -> if (total == 1) "Ready" else if (ready == 1) "Last one ready" else "All $ready ready"
-    ready > 0 -> "$ready ready"
-    total > 0 && read == total -> "All read"
-    unchecked > 0 -> "Checking"
+/** What is going on in the folder that somebody has just picked, or that nothing was in it. */
+@Composable
+private fun folderWords(library: Library): String? {
+    val picked by library.picked.collectAsStateWithLifecycle()
+    val looking by library.looking.collectAsStateWithLifecycle()
+    val nothing by library.foundNothingIn.collectAsStateWithLifecycle()
+    return picked?.let { if ((looking ?: 0) == 0) "Looking through “$it”" else "Looking through “$it”, ${countWords(looking ?: 0, "file")} so far" } ?: nothing?.let { "No comics in “$it”. Yomu looks for CBZ, ZIP and folders of pictures." }
+}
+
+/** The next touch says that somebody has seen that there was nothing in the folder. */
+private fun Modifier.readsThat(library: Library): Modifier = pointerInput(library) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        library.foundNothingIn.value = null
+    }
+}
+
+/** How the files on this phone get on: they are looked for, then looked at, and what can't be opened stays until somebody has seen to it. */
+@Composable
+private fun Files(graph: Graph, shelf: List<SeriesRow>, modifier: Modifier, onSeries: (Long) -> Unit) {
+    folderWords(graph.library)?.let { Text(it, Type.small, light.soft, modifier.padding(bottom = 16.dp)) }
+    val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
+    var all by rememberSaveable { mutableIntStateOf(0) }
+    var isLong by remember { mutableStateOf(false) }
+    LaunchedEffect(unchecked) { all = if (unchecked == 0) 0 else maxOf(all, unchecked) }
+    // One or two are done before anybody could read it.
+    LaunchedEffect(unchecked > 0) {
+        isLong = false
+        if (unchecked > 0) delay(1000)
+        isLong = unchecked > 0
+    }
+    if (isLong && all > 0) Column(modifier.padding(bottom = 16.dp)) {
+        Text("Checking ${countWords(all, "file")}, ${all - unchecked} done. You can read already.", Type.small, light.soft)
+        val at = rememberProgress(all, (all - unchecked) / all.toFloat())
+        PlaceLine({ at.value }, Modifier.padding(top = 8.dp))
+    }
+    val broken = shelf.filter { it.broken > 0 }
+    var shows by remember { mutableStateOf(false) }
+    if (broken.isNotEmpty()) Row(
+        modifier.padding(bottom = 12.dp).clip(Shapes.lowCard).clickable(role = Role.Button, onClickLabel = "Show them") { if (broken.size == 1) onSeries(broken.first().series.id) else shows = true }.heightIn(min = 48.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        NeedsYouMark(Modifier.size(20.dp), null)
+        Text("${countWords(broken.sumOf { it.broken }, "file")} can’t be opened", Type.small, modifier = Modifier.weight(1f, fill = false))
+        Icon(Icons.right, size = 18.dp)
+    }
+    Sheet(broken.takeIf { shows && it.isNotEmpty() }, onGone = { shows = false }) { some ->
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Heading("These need you", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            for (row in some) LinkRow(row.series.title, more = "${countWords(row.broken, "file")} can’t be opened") {
+                shows = false
+                onSeries(row.series.id)
+            }
+        }
+    }
+}
+
+/** What can be read of a comic right now, without internet. [here] is how many of its chapters are on this phone, once all of them were read. */
+internal fun SeriesRow.words(here: Int? = null): String = when {
+    isAllRead -> when (here) {
+        null -> ""
+        0 -> "Not on this phone"
+        else -> "$here on this phone"
+    }
+    // It would count up by itself otherwise.
+    unchecked > 0 -> countWords(total, "chapter")
+    ready > 0 -> "$ready ready to read"
     flawed > 0 -> "Pages missing"
-    broken > 0 -> "Can’t be opened"
-    total > 0 -> "None ready"
+    broken > 0 && away == 0 -> "Can’t be opened"
+    total > 0 -> "Not on this phone"
     else -> "No chapters"
 }
 
+/** The chapter that somebody is in, on the page where they stopped. All below is lit by it. */
 @Composable
-private fun ContinueCard(graph: Graph, row: SeriesRow, isWide: Boolean, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit) {
-    val chapters by remember(row.series.id) { graph.library.chapters(row.series.id) }.collectAsStateWithLifecycle(emptyList<ChapterRow>())
-    val next = chapters.next()
-    val covers = graph.library.covers
-    val saved by covers.places.collectAsStateWithLifecycle()
-    val scene = covers.picture(covers.place(row.series.id), saved)
-    val cover = if (row.mayCrop) covers.picture(covers.cover(row.series.id), row.series.cover) else null
-    val bar = @Composable { modifier: Modifier -> ReadingBar(row.read, row.ready, row.total - row.read - row.ready, 6.dp, modifier) }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.raised).clickable(role = Role.Button) { onSeries(row.series.id) },
-    ) {
-        val words = @Composable { modifier: Modifier ->
-            Column(modifier) {
-                Heading(row.series.title, lines = 2)
-                Text(next?.let { "${it.chapter.label()}${it.partWords()}" } ?: "All ${row.total} chapters read", Type.small, ink.second, lines = 2)
-            }
-        }
-        val button = @Composable { modifier: Modifier ->
-            if (next != null) Button(if (next.isStarted || row.read > 0) "Continue" else "Read", modifier) { onRead(row.series.id, next.chapter.id) }
-        }
-        if (isWide) {
-            Row(Modifier.height(IntrinsicSize.Min)) {
-                Cover(scene ?: cover, "", Modifier.width(254.dp).heightIn(min = 176.dp).fillMaxHeight(), RoundedCornerShape(0.dp))
-                Column(Modifier.weight(1f).padding(start = 24.dp, top = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-                    words(Modifier)
-                    button(Modifier)
-                }
-            }
-            bar(Modifier)
-            return@Column
-        }
-        Cover(scene ?: cover, "", Modifier.fillMaxWidth().aspectRatio(328 / 151f), RoundedCornerShape(0.dp))
-        bar(Modifier.padding(top = 2.dp))
-        if (LocalDensity.current.fontScale > 1.3f) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
-                words(Modifier)
-                button(Modifier.fillMaxWidth())
-            }
-        } else {
-            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                words(Modifier.weight(1f))
-                button(Modifier)
-            }
+private fun Continue(graph: Graph, now: Now, isFew: Boolean, top: Dp, titleTop: MutableIntState, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
+    val (series, chapter) = now.row.series to now.next.chapter
+    val found = graph.library.covers.found(series, now.row.mayCrop)
+    // The comic is named once: large where its picture would be, below the title of its chapter, or in place of that.
+    val isNamed = found != null && found.picture == null
+    val title = chapter.title ?: if (isNamed) chapter.label() else series.title
+    val small = when {
+        chapter.title == null && isNamed -> null
+        chapter.title == null -> chapter.label()
+        isNamed -> chapter.label().takeIf { it != chapter.title }
+        chapter.number == null && chapter.volume == null -> series.title
+        else -> "${series.title}, ${chapter.lowLabel()}"
+    }.let { listOfNotNull(it, now.row.lastWords() ?: now.next.readWords()).joinToString(", ").ifEmpty { null } }
+    Front(found, series.title, title, small, isFew, top, titleTop, onTitle = { onSeries(series.id) }) {
+        val isOn = now.next.isStarted || now.row.read > 0
+        if (chapter.state != State.AWAY || rememberOnline()) Button(if (isOn) "Continue" else "Read ${chapter.lowLabel()}", Modifier.wide(), Icons.play) { onRead(series.id, chapter.id) }
+        else GetItLater(graph, series.id, chapter, onDownloads, onNotice)
+        now.waits?.let { Text("${it.series.title} goes on when you’re online", Type.small, light.soft, Modifier.padding(top = 8.dp), align = TextAlign.Center) }
+    }
+}
+
+/** The chapter isn't here and there is no internet, so the button says what it can do instead of opening an empty page. */
+@Composable
+private fun GetItLater(graph: Graph, seriesId: Long, chapter: Chapter, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
+    val downloads = graph.downloads
+    val waits by remember(chapter.id) { downloads.progress(chapter) }.collectAsStateWithLifecycle(null)
+    if (waits?.state == yomu.engine.State.WANTED) Button("Waiting for internet", Modifier.wide(), kind = ButtonKind.QUIET, onClick = onDownloads)
+    else Button("Get it when I’m online", Modifier.wide(), Icons.download) {
+        graph.scope.launch {
+            downloads.get(seriesId, listOf(chapter))
+            onNotice(Notice("Waiting for internet with 1 chapter", "Undo") { graph.scope.launch { downloads.remove(listOf(chapter)) } })
         }
     }
 }
 
-private fun ChapterRow.partWords() = if (isStarted) ", ${readWords()}" else ""
+/** "last read 4 December", if that is two weeks ago or more. */
+private fun SeriesRow.lastWords(): String? {
+    val at = series.openedAt.takeIf { it > 0 && it < System.currentTimeMillis() - TimeUnit.DAYS.toMillis(14) } ?: return null
+    val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+    return "last read ${day.format(DateTimeFormatter.ofPattern(if (day.year == LocalDate.now().year) "d MMMM" else "d MMMM yyyy", Locale.ENGLISH))}"
+}
 
+/** Nothing is left to go on with. The comic that was read last keeps the place. */
 @Composable
-private fun SeriesCell(graph: Graph, row: SeriesRow, modifier: Modifier, onClick: () -> Unit) {
-    val covers = graph.library.covers
-    Column(modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(8.dp)) {
-        Cover(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, Modifier.fillMaxWidth().aspectRatio(2 / 3f))
-        ReadingBar(row.read, row.ready, row.total - row.read - row.ready, 4.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(row.series.title, Type.cover, lines = 2)
-            val color = if (row.ready > 0) ink.ready else if (row.flawed + row.broken > 0 && row.unchecked == 0) ink.needsYou else ink.second
-            if (color == ink.needsYou) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NeedsYouMark(Modifier.size(16.dp), null)
-                Text(row.words(), Type.tiny, color)
-            } else Text(row.words(), Type.tiny, color)
-        }
+private fun AllRead(graph: Graph, last: SeriesRow, isFew: Boolean, top: Dp, titleTop: MutableIntState, onSeries: (Long) -> Unit, onDiscover: () -> Unit) {
+    val found = graph.library.covers.found(last.series, last.mayCrop)
+    val title = if (last.read == 0) "No chapters yet" else if (last.total == 1) "You’ve read it all" else "You’ve read all ${last.total} chapters"
+    val origin by remember(last.series.id) { graph.library.origin(last.series.id) }.collectAsStateWithLifecycle(null)
+    val comes = "The next one downloads by itself".takeIf { origin?.newToo == true && origin?.finished != true }
+    val small = listOfNotNull(last.series.title.takeIf { found?.picture != null }, comes).joinToString(". ").ifEmpty { null }?.let { if (comes == null) it else "$it." }
+    Front(found, last.series.title, title, small, isFew, top, titleTop, onTitle = { onSeries(last.series.id) }) { Button("Find something to read", Modifier.wide(), onClick = onDiscover) }
+}
+
+/** With a single comic there is room for more of them. */
+@Composable
+private fun FreeRow(graph: Graph, start: Dp, end: Dp, onComic: (SeriesKey) -> Unit) {
+    val free = freeComics(graph).orEmpty().filter { !it.mature && it.mayCrop && it.scene != null }.take(8)
+    if (free.isNotEmpty()) Column(Modifier.outdent(start, end)) {
+        Heading("Free to read in Yomu", modifier = Modifier.padding(start = start, end = end, top = 8.dp, bottom = 12.dp))
+        LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(free, key = { "${it.key}" }) { FreeCard(graph, it) { onComic(it.key) } } }
     }
 }
 
+/**
+ * The picture at the top of the library, that melts into the page, and on it the [title] with one [small] line and the [rest]. All of
+ * it stands at the lower end of the picture, which gets higher if larger text needs that. [titleTop] is told where the title begins.
+ */
 @Composable
-private fun EmptyLibrary(looking: Int?, safe: PaddingValues, onDiscover: () -> Unit, onServer: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
-    val side = LocalLayoutDirection.current
-    Column(
-        Modifier.fillMaxSize().background(ink.ground).verticalScroll(rememberScrollState())
-            .padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding(), bottom = 24.dp + safe.calculateBottomPadding()),
-    ) {
-        TopBar("Library", null) { IconButton(Icons.sliders, "Settings", onClick = onSettings) }
-        Column(Modifier.widthIn(max = 560.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
-            Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(8.dp)) {
-                val line = ink.read
-                repeat(3) {
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(2 / 3f).drawBehind {
-                                val thick = 1.5.dp.toPx()
-                                drawRoundRect(
-                                    line, Offset(thick / 2, thick / 2), Size(size.width - thick, size.height - thick), CornerRadius(8.dp.toPx() - thick / 2),
-                                    Stroke(thick, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), thick))),
-                                )
-                            },
-                        )
-                        ReadingBar(0, 0, 0, 4.dp)
-                    }
-                }
-            }
-            Heading("Nothing here yet", Type.screen, modifier = Modifier.padding(top = 32.dp), lines = 3)
-            Text(
-                if (looking == null) "Whatever you read or download stays here."
-                else if (looking == 0) "Looking through the folder" else "Looking through the folder, $looking files so far",
-                color = ink.second, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+private fun Front(found: Found?, name: String, title: String, small: String?, isFew: Boolean, top: Dp, titleTop: MutableIntState, onTitle: (() -> Unit)?, rest: @Composable ColumnScope.() -> Unit) {
+    val screen = LocalWindowInfo.current.containerDpSize
+    val lying = isLying()
+    val more = ((screen.width - 360.dp) / 240.dp).coerceIn(0f, 1f)
+    val high = if (isFew) pictureHeight(440.dp, low = 372.dp, lying = 240.dp) else pictureHeight(356.dp, low = 300.dp, lying = 240.dp)
+    val fade = if (lying) 160.dp else if (isFew) 207.dp + 113.dp * more else 160.dp + 87.dp * more
+    val first = if (lying) 46 else if (screen.width < 340.dp) 40 else if (screen.width >= 600.dp) 72 else if (isFew) 60 else 46
+    var titleHeight by remember { mutableIntStateOf(0) }
+    var solid by remember { mutableIntStateOf(0) }
+    Layout({
+        Box(propagateMinConstraints = true) {
+            // A wide screen would leave only a strip of it, so there it ends before the edges.
+            if (found?.picture != null) Image(
+                found.picture, null, Modifier.melts(0f, if (screen.width >= 840.dp) 80.dp else 0.dp) { solid.toFloat() to maxOf(fade.toPx(), titleHeight / 0.55f) }.shaded(),
+                alignment = Alignment.TopCenter, contentScale = ContentScale.Crop,
             )
-            Button("Find something to read", Modifier.fillMaxWidth(), height = 56.dp, onClick = onDiscover)
         }
-        Heading("Add your own comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp))
-        Column(Modifier.widthIn(max = 560.dp)) {
-            IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images", onClick = onFiles)
-            IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address", onClick = onServer)
+        Column(
+            Modifier.clip(Shapes.card).then(if (onTitle == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Show its chapters", onClick = onTitle)).fillMaxWidth().padding(horizontal = EDGE),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BigText(title, Modifier.layout { text, limits -> text.measure(limits).let { titleHeight = it.height; layout(it.width, it.height) { it.place(0, 0) } } }, TITLES.filter { it <= first }, line = 0.915f)
+            if (small != null) Text(small, Type.small, light.soft, Modifier.padding(top = 1.dp), lines = 2, align = TextAlign.Center)
+        }
+        Column(Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 15.dp), horizontalAlignment = Alignment.CenterHorizontally, content = rest)
+        // Beside the two buttons.
+        Box(Modifier.padding(start = EDGE, end = EDGE + 116.dp), propagateMinConstraints = true) { if (found != null && found.picture == null) FittedText(name, Modifier.clearAndSetSemantics {}, NAMES, light.lamp) }
+    }, Modifier.fillMaxWidth()) { (behind, words, below, alone), limits ->
+        val loose = limits.copy(minHeight = 0)
+        val text = words.measure(loose)
+        val rest = below.measure(loose)
+        solid = text.height - titleHeight + rest.height + 13.dp.roundToPx()
+        // One line of small text is what the picture has room for. With large text it needs more of it itself.
+        val extra = maxOf(solid - 105.dp.roundToPx(), (48.dp * (fontScale - 1).coerceIn(0f, 0.5f)).roundToPx())
+        val total = maxOf(high.roundToPx() + extra, (top + 64.dp).roundToPx() + text.height + rest.height)
+        val at = total - rest.height - text.height
+        titleTop.intValue = at
+        val wide = if (screen.width >= 840.dp) minOf(limits.maxWidth, 840.dp.roundToPx()) else limits.maxWidth
+        val picture = behind.measure(Constraints.fixed(wide, total))
+        val nameTop = (top + 8.dp).roundToPx()
+        val nameHigh = at - 8.dp.roundToPx() - nameTop
+        val large = if (nameHigh >= 24.dp.roundToPx()) alone.measure(Constraints.fixed(limits.maxWidth, nameHigh)) else null
+        layout(limits.maxWidth, total) {
+            picture.place((limits.maxWidth - wide) / 2, 0)
+            large?.place(0, nameTop)
+            text.place(0, at)
+            rest.place(0, at + text.height)
         }
     }
+}
+
+/** The sizes for the title of a chapter. */
+private val TITLES = listOf(72, 60, 56, 46, 40, 36, 30)
+
+@Composable
+private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val covers = graph.library.covers
+    val picture = covers.picture(covers.cover(row.series.id), row.series.cover)
+    // Nobody else needs to know that, so it is only asked for the few that are in sight.
+    val here by if (row.isAllRead) remember(row.series.id) { graph.library.chapters(row.series.id).map { all -> all.count { it.chapter.state != State.AWAY && it.chapter.state != State.GONE } } }.collectAsStateWithLifecycle(null) else remember { mutableStateOf(null) }
+    val spoken = listOfNotNull(row.series.title, next?.chapter?.lowLabel() ?: "all read".takeIf { row.isAllRead }, row.words(here).ifEmpty { null }, if (row.fresh > 0) "${row.fresh} new" else null).joinToString(", ")
+    Column(modifier.clip(Shapes.cover).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = spoken }, Arrangement.spacedBy(8.dp)) {
+        val new = @Composable { place: Modifier -> if (row.fresh > 0) Box(place.heightIn(min = 26.dp).background(light.text, Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text("${row.fresh} new", Type.chip, light.onWhite, lines = 1) } }
+        Box(Modifier.fillMaxWidth().aspectRatio(2 / 3f)) {
+            // One that may not be changed stands whole and alone.
+            if (!row.mayCrop && picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) else Cover(picture, row.series.title, Modifier.fillMaxSize())
+            if (row.mayCrop) new(Modifier.padding(6.dp))
+        }
+        if (!row.mayCrop) new(Modifier)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(row.series.title, if (isLarge) Type.name else Type.nameSmall, lines = 2)
+            val style = if (isLarge) Type.small else Type.tiny
+            (next?.chapter?.label() ?: "All read".takeIf { row.isAllRead })?.let { Text(it, style, light.soft, lines = 2) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (row.ready == 0 && row.unchecked == 0 && row.flawed + row.broken > 0) NeedsYouMark(Modifier.size(16.dp), null)
+                Text(row.words(here), style, light.soft, lines = 2)
+            }
+        }
+    }
+}
+
+/** Before the first comic is in it: something to look at, and the ways to begin. */
+@Composable
+private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onNotice: (Notice) -> Unit) {
+    LitBy(ComicLight.PEPPER_AND_CARROT)
+    val backup = rememberBackup(graph, onNotice)
+    val screen = LocalWindowInfo.current.containerDpSize
+    val resources = LocalResources.current
+    val picture by produceState<ImageBitmap?>(null, resources) { value = withContext(Dispatchers.IO) { BitmapFactory.decodeResource(resources, R.drawable.library_empty)?.asImageBitmap() } }
+    val side = LocalLayoutDirection.current
+    val top = safe.calculateTopPadding()
+    // The buttons below it are in sight, wherever that is possible.
+    val high = minOf(pictureHeight(520.dp, low = 400.dp, lying = 240.dp), maxOf(screen.height - 280.dp, 240.dp))
+    val scroll = rememberScrollState()
+    var titleHeight by remember { mutableIntStateOf(0) }
+    var small by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().page().readsThat(graph.library)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp + safe.calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().heightIn(min = high), Alignment.BottomCenter) {
+                Box(Modifier.matchParentSize(), Alignment.TopCenter) {
+                    val solid = with(LocalDensity.current) { small.toDp() } + 36.dp
+                    Melting(picture, high, Modifier.widthIn(max = 840.dp).fillMaxHeight(), solid, fade = 240.dp, sides = if (screen.width >= 840.dp) 80.dp else 0.dp, focus = LookAt(0.5f, 0.4f)) { titleHeight }
+                }
+                Column(Modifier.padding(start = EDGE, end = EDGE, top = top + 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    BigText("Nothing here yet", Modifier.widthIn(max = 240.dp).onSizeChanged { titleHeight = it.height }, TITLES.filter { it <= if (isLying()) 46 else 60 }, line = 0.9f)
+                    Text(folderWords(graph.library) ?: "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 8.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
+                }
+            }
+            Column(Modifier.padding(start = EDGE, end = EDGE, top = 20.dp), Arrangement.spacedBy(8.dp)) {
+                Button("Find something to read", Modifier.wide(), onClick = onDiscover)
+                Button("Add your own comics", Modifier.wide(), kind = ButtonKind.QUIET, onClick = onAdd)
+            }
+            Box(Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(Shapes.round).clickable(role = Role.Button, onClick = backup.bringBack).padding(horizontal = 20.dp), Alignment.Center) { Text("Bring back a backup file", Type.chip) }
+        }
+        RoundButton(Icons.gear, "Settings", Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = EDGE + safe.calculateEndPadding(side)), onPicture = true, onClick = onSettings)
+    }
+}
+
+/** Lets a row reach the edges of the screen from inside something that keeps so much away from them. */
+private fun Modifier.outdent(start: Dp, end: Dp): Modifier = layout { measurable, constraints ->
+    val wide = constraints.maxWidth + (start + end).roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-start.roundToPx(), 0) }
 }

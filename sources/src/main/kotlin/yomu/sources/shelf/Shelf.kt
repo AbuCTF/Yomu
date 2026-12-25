@@ -161,6 +161,7 @@ class Shelf(
                 inside = inside.count(key),
                 mature = entry.mature,
                 mayCrop = entry.mayCrop,
+                id = entry.id,
             )
         }
         return Read(file, places, entries, items, file.elsewhere.mapNotNull { it.read(Elsewhere.serializer())?.known() }.distinctBy { it.id })

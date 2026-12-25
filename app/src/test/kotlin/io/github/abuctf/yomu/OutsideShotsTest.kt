@@ -1,0 +1,272 @@
+package io.github.abuctf.yomu
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.View.MeasureSpec
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.testing.WorkManagerTestInitHelper
+import io.github.abuctf.yomu.background.Trial
+import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.widget.Art
+import io.github.abuctf.yomu.widget.Face
+import io.github.abuctf.yomu.widget.Goes
+import io.github.abuctf.yomu.widget.arrivingFace
+import io.github.abuctf.yomu.widget.goOnFace
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import yomu.comic.Shape
+import yomu.engine.Net
+import yomu.engine.Rest
+import yomu.engine.Why
+
+/** The notifications and the widgets as pictures in app/build/shots, with the real comics. Nothing is compared: a person looks at them. */
+@RunWith(AndroidJUnit4::class)
+class OutsideShotsTest {
+    @get:Rule(order = 0) val temporary = TemporaryFolder()
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val source = TestSource()
+    private lateinit var phone: Phone
+    private val graph get() = phone.graph
+    private val notes get() = context.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification }
+
+    @Before
+    fun setUp() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val free = RealShelf(source)
+        phone = Phone(compose, temporary.newFolder("Comics"), source, free = free)
+        ApplicationProvider.getApplicationContext<TestApp>().graph = graph
+        val pages = listOf("ep01_Potion-of-Flight" to 2..3, "ep02_Rainbow-potions" to 2..7, "ep03_The-secret-ingredients" to 2..6).flatMap { (at, numbers) ->
+            numbers.mapNotNull { n -> javaClass.getResourceAsStream("/yomu/shelf/inside/peppercarrot/en/$at/${"%03d".format(n)}.webp")?.use { it.readBytes() } }
+        }.ifEmpty { samplePages("First wind") }
+        free.fill(source) { count -> List(count) { i -> "${i + 1}. ${NAMES[i] ?: "Episode ${i + 1}"}" to List(8) { pages[(i * 3 + it) % pages.size].named("$i $it") } } }
+        source.put("The Ninth Sword", *Array(9) { i -> "Chapter ${i + 1}" to List(4) { pages[(i + it) % pages.size].named("sword $i $it") } })
+        phone.size(360, 800)
+    }
+
+    @After
+    fun tearDown() {
+        phone.close()
+        source.close()
+    }
+
+    private suspend fun until(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
+
+    private suspend fun take(title: String, vararg chapters: Int): Long {
+        val offer = graph.downloads.look(source.search(title).items.first { it.title == title })
+        return graph.downloads.take(offer, Keep.PICKED, newToo = false, picked = chapters.mapTo(HashSet()) { offer.list.chapters[it - 1].key })
+    }
+
+    private fun picture(view: RemoteViews, width: Int, height: Int?): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val inside = view.apply(context, FrameLayout(context))
+        // Android gives a note as much room as it needs, up to 256. Without any limit its texts take no room at all.
+        inside.measure(MeasureSpec.makeMeasureSpec((width * density).toInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(((height ?: 256) * density).toInt(), if (height == null) MeasureSpec.AT_MOST else MeasureSpec.EXACTLY))
+        inside.layout(0, 0, inside.measuredWidth, inside.measuredHeight)
+        return createBitmap(inside.measuredWidth, inside.measuredHeight).also { inside.draw(Canvas(it)) }
+    }
+
+    /** One below the other, on a ground like that of the drawing. */
+    private fun shoot(name: String, ground: Int, all: List<Bitmap>, card: Int? = null) {
+        val whole = createBitmap(maxOf(720, all.maxOf { it.width } + 48), 80 + all.sumOf { it.height + 32 })
+        val canvas = Canvas(whole).apply { drawColor(ground) }
+        var y = 80f
+        for (one in all) {
+            val x = if (card != null) 16f else 24f
+            if (card != null) canvas.drawRoundRect(x, y, x + one.width, y + one.height, 56f, 56f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = card })
+            canvas.drawBitmap(one, x, y, null)
+            y += one.height + if (card != null) 16 else 32
+        }
+        File("build/shots").mkdirs()
+        File("build/shots/$name.png").outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** On a phone that is dark, as they are drawn. */
+    private fun shootNotes(name: String, all: List<Notification>) {
+        RuntimeEnvironment.setQualifiers("+night")
+        shoot(name, 0xFF0B0D0E.toInt(), all.map { note ->
+            // The clock of the test stands still in 1970, and that of the downloader doesn't.
+            if (note.actions.size == 2) note.`when` = all.last().`when` - 120_000
+            picture(Notification.Builder.recoverBuilder(context, note).run { createBigContentView() ?: createContentView() }, 344, null)
+        }, card = 0xFF25292C.toInt())
+        RuntimeEnvironment.setQualifiers("+notnight")
+    }
+
+    private fun widget(face: Face, width: Int, height: Int, dim: Boolean = false) =
+        picture(graph.widgets.views(if (face.art is Art.Tiles || face.art is Art.Filling) R.layout.widget_arriving else R.layout.widget_continue, face, listOf(android.util.SizeF(width.toFloat(), height.toFloat())), dim), width, height)
+
+    private fun shootWidgets(name: String, vararg all: Bitmap) = shoot(name, 0xFF2A3235.toInt(), all.toList())
+
+    /** Five of eight pages of a chapter are here, the sixth is on its way, and nine more chapters wait. */
+    private suspend fun arriving(): Long {
+        source.letThrough("Pepper&Carrot", 21, pages = 5)
+        val id = take("Pepper&Carrot", *(21..30).toList().toIntArray())
+        return id
+    }
+
+    @Test
+    fun `what is said outside of the app`() = test {
+        val id = arriving()
+        val said = java.util.concurrent.CopyOnWriteArrayList<Notification>()
+        val working = launch { graph.background.run { said += it } }
+        until { graph.downloads.status.value.values.any { it.done == 5 } }
+        source.speed = 50
+        source.most = Int.MAX_VALUE
+        fun five() = said.lastOrNull { "Chapter 21, 5 of 8 pages. 9" in it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }
+        until { five() != null }
+        val now = five()!!
+        source.speed = 0
+        working.join()
+        graph.background.tellNews()
+        until { graph.library.chaptersNow(id).count { it.state == State.READY } == 10 }
+        val here = notes.single()
+        graph.background.notes.clear()
+        phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
+        val sword = take("The Ninth Sword", *(1..9).toList().toIntArray())
+        graph.library.saveCover(sword, File(System.getenv("YOMU_PICTURES").orEmpty(), "covers/scarlet-61d63052.webp").takeIf { it.exists() }?.readBytes() ?: samplePages("First wind").first(), of = 0)
+        graph.background.after(Rest(null, setOf(Why.NEEDS_WIFI)))
+        val waits = notes.single()
+        shootNotes("notifications", listOf(now, here, waits))
+        graph.background.stop()
+        until { notes.any { "stopped" in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() } }
+        shootNotes("notifications-stopped", notes)
+        phone.size(360, 800, text = 1.5f)
+        shootNotes("notifications-large", listOf(now, here, waits))
+    }
+
+    @Test
+    fun `both widgets`() = test {
+        shootWidgets("widgets-empty", widget(graph.goOnFace(), 336, 220), widget(graph.arrivingFace(), 336, 182))
+        val free = take("Pepper&Carrot", 13)
+        graph.downloads.work(500)
+        until { graph.library.chaptersNow(free).any { it.state == State.READY } }
+        val series = graph.library.seriesNow(free)!!
+        graph.library.keepPlace(series, graph.library.chaptersNow(free)[12], 3, 0.4, 0.42, false)
+        graph.library.chooseShape(free, Shape.STRIP)
+        until { graph.goOnFace().line == "Chapter 13, 42% read" }
+        val goOn = graph.goOnFace()
+        val resting = graph.arrivingFace()
+
+        source.letThrough("Pepper&Carrot", 21, pages = 5)
+        take("Pepper&Carrot", *(21..30).toList().toIntArray())
+        val working = launch { graph.background.run {} }
+        until { graph.downloads.status.value.values.any { it.done == 5 } }
+        source.speed = 50
+        source.most = Int.MAX_VALUE
+        until { graph.arrivingFace().line.startsWith("Chapter 21, 5 of 8 pages at ") }
+        val arriving = graph.arrivingFace()
+        graph.downloads.pause(true)
+        until { graph.arrivingFace().line.startsWith("Paused") }
+        val paused = graph.arrivingFace()
+        working.cancel()
+
+        shootWidgets("widgets", widget(goOn, 336, 220), widget(arriving, 336, 182))
+        // These two are the pictures in the phone's own list of widgets, res/drawable-nodpi.
+        for ((name, one) in listOf("widget_continue_preview" to widget(goOn, 336, 220), "widget_arriving_preview" to widget(arriving.copy(line = "Chapter 21, 5 of 8 pages"), 336, 182))) File("build/shots/$name.webp").outputStream().use { one.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
+        shootWidgets("widgets-dimmed", widget(goOn, 336, 220, dim = true), widget(arriving, 336, 182, dim = true))
+        shootWidgets("widgets-other", widget(paused, 336, 182), widget(resting, 336, 182), widget(arriving.copy(line = "Waiting for internet, 10 chapters"), 276, 200))
+        shootWidgets("widgets-small", widget(goOn, 150, 150), widget(arriving, 150, 170), widget(goOn, 336, 100), widget(arriving, 336, 100), widget(goOn, 110, 80), widget(arriving, 110, 80))
+        shootWidgets("widgets-wide", widget(goOn, 560, 300), widget(arriving, 560, 420), widget(goOn, 360, 420))
+        shootWidgets(
+            "widgets-odd", widget(goOn.copy(name = "The Extraordinarily Long Afternoon of Professor Wintergreen"), 336, 220), widget(arriving.copy(name = "The Extraordinarily Long Afternoon of Professor Wintergreen", line = "Open Shelf asked for a break, again at 9:41 PM"), 336, 182),
+            widget(goOn.copy(name = "겨울의 노래"), 336, 220), widget(goOn.copy(name = "Vattu", line = "Chapter 3, on this phone", art = Art.Name("Vattu")), 336, 220), widget(goOn.copy(art = Art.Name("Order of Tales")), 336, 220),
+            widget(arriving.copy(line = "Chapter 21, 31 of 48 MB at 21:40", art = Art.Filling((goOn.art as? Art.Melting)?.shot, "Pepper&Carrot", 31 / 48f, false)), 336, 182), widget(arriving.copy(art = Art.Filling(null, "Order of Tales", 0.3f, true)), 336, 182),
+            widget(Face("Pepper&Carrot", "You’ve read all 39 chapters", goOn.light, goOn.art, Goes.Comic(1)), 336, 220),
+        )
+        phone.size(360, 800, text = 1.5f)
+        shootWidgets("widgets-large", widget(goOn, 336, 220), widget(arriving, 336, 182), widget(goOn, 150, 150))
+        phone.size(360, 800, text = 2f)
+        shootWidgets("widgets-largest", widget(goOn, 336, 220), widget(arriving, 336, 182), widget(arriving, 336, 260))
+        phone.size(360, 800)
+    }
+
+    @Test
+    fun `the three steps and the dark screen`() = test {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("INFINIX")
+        source.letThrough("Pepper&Carrot", 21, pages = 5)
+        take("Pepper&Carrot", *(21..30).toList().toIntArray())
+        phone.start()
+        phone.press("Settings")
+        phone.waitFor("When Yomu is closed")
+        compose.onNodeWithText("When Yomu is closed").performScrollTo().performClick()
+        phone.waitFor("Lock it in recent apps")
+        phone.waitFor("Carry on while I watch")
+        phone.shoot("three-steps")
+        val trial = graph.background.beat.trial
+        trial.outcome.value = Trial.Outcome(Trial.End.KEPT, 30)
+        phone.waitFor("Yomu worked while you were away. You can leave it while it downloads.")
+        phone.shoot("three-steps-passed")
+        trial.outcome.value = Trial.Outcome(Trial.End.STOPPED, 5)
+        phone.waitFor("Test it again")
+        phone.shoot("three-steps-failed")
+        phone.size(360, 800, text = 1.5f)
+        phone.shoot("three-steps-failed-large")
+        phone.size(320, 640)
+        phone.shoot("three-steps-failed-small")
+        trial.outcome.value = null
+        phone.waitFor("Test it")
+        phone.shoot("three-steps-small")
+        phone.size(360, 800, text = 1.5f)
+        phone.shoot("three-steps-large")
+        phone.size(360, 800)
+        source.speed = 50
+        source.most = Int.MAX_VALUE
+        phone.tap("Carry on while I watch")
+        phone.waitFor("Plug your phone in. The screen stays on.")
+        phone.shoot("night")
+        phone.hardware.net.value = Net(online = false)
+        // On a phone the page on the line breaks off as well.
+        graph.downloads.pause(true)
+        until { graph.downloads.status.value.values.none { it.active } }
+        graph.downloads.pause(false)
+        phone.waitFor("No internet right now")
+        phone.shoot("night-waiting")
+    }
+
+    /** As the start of the app and a home screen show them: a circle, a square with round corners, and small. */
+    @Test
+    fun `the icon and the start screen`() {
+        val icon = context.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+        fun icon(size: Int, round: Float) = createBitmap(size, size).also { bitmap ->
+            val canvas = Canvas(bitmap)
+            canvas.clipPath(android.graphics.Path().apply { addRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size * round, size * round, android.graphics.Path.Direction.CW) })
+            // A quarter on each side is only there for movement.
+            for (layer in listOf(icon.background, icon.foreground)) layer.apply { setBounds(-size / 4, -size / 4, size + size / 4, size + size / 4) }.draw(canvas)
+        }
+        shoot("icon", 0xFF2A3235.toInt(), listOf(icon(432, 0.5f), icon(432, 0.24f), icon(96, 0.5f), icon(96, 0.24f)))
+        val start = createBitmap(720, 1600)
+        val canvas = Canvas(start).apply { drawColor(context.getColor(R.color.ground)) }
+        context.getDrawable(R.drawable.ic_start)!!.apply { setBounds(72, 512, 648, 1088) }.draw(canvas)
+        File("build/shots").mkdirs()
+        File("build/shots/start.png").outputStream().use { start.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private companion object {
+        val NAMES = mapOf(12 to "The Pyjama Party", 20 to "The Magic Contest", 21 to "The Voting System", 22 to "Take a Chance", 23 to "The Unity Tree")
+    }
+}

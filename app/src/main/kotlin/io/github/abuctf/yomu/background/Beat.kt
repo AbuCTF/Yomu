@@ -26,6 +26,9 @@ class Beat(private val context: Context) {
     /** How the last download was cut off, until somebody has seen it. */
     val stopped = MutableStateFlow<Stop?>(null)
 
+    /** The same question, for somebody who doesn't want to wait for the next download. */
+    val trial by lazy { Trial(context) }
+
     suspend fun during(block: suspend () -> Unit) {
         lookBack()
         try {
@@ -49,7 +52,9 @@ class Beat(private val context: Context) {
         val now = System.currentTimeMillis()
         if (last == 0L || now - last < LONG) return
         store.edit { remove(LAST) }
-        if (!hasReason(last)) stopped.value = Stop(last, Build.VERSION.SDK_INT >= 30 && endedBy(last, setOf(ApplicationExitInfo.REASON_USER_REQUESTED)))
+        if (hasReason(last)) return
+        trial.wasStopped(last)
+        stopped.value = Stop(last, Build.VERSION.SDK_INT >= 30 && endedBy(last, setOf(ApplicationExitInfo.REASON_USER_REQUESTED)))
     }
 
     /** The phone was switched off, Yomu was updated, or it crashed. No setting of the phone would help. */

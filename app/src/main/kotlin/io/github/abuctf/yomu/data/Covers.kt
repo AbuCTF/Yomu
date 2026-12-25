@@ -10,8 +10,12 @@ import android.graphics.RectF
 import android.os.Build
 import androidx.collection.LruCache
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.applyCanvas
@@ -53,9 +57,10 @@ class Covers(context: Context) {
     fun saveCover(seriesId: Long, page: ByteArray, whole: Boolean = false): Boolean =
         tryTo(cover(seriesId), page, if (whole) ::whole else cut(2 / 3f, width = 480) { 0 })
 
-    /** The part of the page that was on the screen. */
-    fun savePlace(seriesId: Long, page: ByteArray, inPage: Double): Boolean =
-        tryTo(place(seriesId), page, cut(1080 / 1200f, width = 1080) { rows -> (inPage * rows).toInt() }).also { saves.value++ }
+    /** The part of the page that was on the screen, from its upper edge on. */
+    fun savePlace(seriesId: Long, page: ByteArray, inPage: Double): Boolean = tryTo(place(seriesId), page) { region ->
+        cut(PLACE, width = 1080) { rows -> (inPage * rows + region.width / PLACE / 2).toInt() }(region)
+    }.also { saves.value++ }
 
     /** The first pages of a chapter. Each is looked at once, however many pictures come of them. */
     class Pages(internal val read: List<() -> ByteArray>) {
@@ -76,6 +81,12 @@ class Covers(context: Context) {
         return false
     }
 
+    /** The large picture that the list of free comics has for it. Most have the right shape already. The others are cut to it, around the spot that has to stay in sight. */
+    fun saveScene(seriesId: Long, page: ByteArray, focusX: Float, focusY: Float): Boolean = tryTo(scene(seriesId), page) { region ->
+        val shape = (region.width / region.height.toFloat()).coerceIn(1080 / 1620f, 1080 / 1100f)
+        cut(shape, width = 1080, across = { columns -> (focusX * columns).toInt() }) { rows -> (focusY * rows).toInt() }(region)
+    }
+
     /** The best art of the first three pages. False if they have only words or empty space. Throws like [saveScene]. */
     fun saveChapter(chapterId: Long, pages: Pages): Boolean {
         val best = pages.copies.take(3).mapIndexedNotNull { i, copy -> copy.value?.art(CHAPTER)?.let { pages.read[i] to it } }.maxByOrNull { it.second.room }
@@ -84,8 +95,8 @@ class Covers(context: Context) {
         return done
     }
 
-    /** The two colors of a cover, or null if there is none. */
-    fun light(seriesId: Long): ComicLight? = lightOf(cover(seriesId))
+    /** The two colors of the large picture of a series, or of its cover if it has no other. Null if it has neither. */
+    fun light(seriesId: Long): ComicLight? = lightOf(scene(seriesId)) ?: lightOf(cover(seriesId))
 
     private fun tryTo(file: File, page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Boolean = try {
         make(file, page, how)
@@ -135,10 +146,28 @@ class Covers(context: Context) {
     suspend fun load(file: File, version: Any): ImageBitmap? = memory["$file $version"] ?: withContext(Dispatchers.IO) {
         BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { memory.put("$file $version", it) }
     }
+
+    /** Half as wide and half as high, for where there are dozens of them. */
+    suspend fun loadSmall(shot: Shot): ImageBitmap? = "small ${shot.chapter} ${shot.version}".let { name ->
+        memory[name] ?: withContext(Dispatchers.IO) {
+            BitmapFactory.decodeFile(chapter(shot.chapter).path, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()?.also { memory.put(name, it) }
+        }
+    }
 }
+
+/** The picture of a chapter, and which one: when it is made anew, it has another number. */
+data class Shot(val chapter: Long, val version: Int)
+
+fun Chapter.shot(): Shot? = if (picture > 0) Shot(id, picture) else null
+
+/** For whatever shows pictures without being told which covers there are. */
+val LocalCovers = staticCompositionLocalOf<Covers?> { null }
 
 /** Three wide to two high, for a line in a list. */
 private const val CHAPTER = 396 / 264f
+
+/** The picture of a place, as wide as a phone and a little higher. */
+private const val PLACE = 1080 / 1200f
 
 internal class SmallCopy(val pixels: IntArray, val width: Int) {
     fun art(shape: Float): Stretch? = stretchOf(pixels, width, shape)
@@ -167,13 +196,13 @@ private fun decoded(page: ByteArray, how: (BitmapRegionDecoder) -> Bitmap): Bitm
     null
 }
 
-/** As much of the page as has this shape, around its [middle], and not wider than [width]. */
-private fun cut(shape: Float, width: Int, middle: (rows: Int) -> Int) = { region: BitmapRegionDecoder ->
+/** As much of the page as has this shape, around its [middle], and not wider than [width]. [across] is the middle from left to right. */
+private fun cut(shape: Float, width: Int, across: (columns: Int) -> Int = { it / 2 }, middle: (rows: Int) -> Int) = { region: BitmapRegionDecoder ->
     val rows = minOf(region.height, (region.width / shape).toInt())
     // A page wider than the shape loses its sides, a taller one its bottom.
     val columns = minOf(region.width, (rows * shape).toInt())
     val top = (middle(region.height) - rows / 2).coerceIn(0, region.height - rows)
-    val left = (region.width - columns) / 2
+    val left = (across(region.width) - columns / 2).coerceIn(0, region.width - columns)
     val options = BitmapFactory.Options().apply {
         inSampleSize = 1
         while (columns / (inSampleSize * 2) >= width) inSampleSize *= 2
@@ -198,9 +227,11 @@ private fun whole(region: BitmapRegionDecoder): Bitmap {
 }
 
 /** The two colors of a picture on this phone, or null if it can't be shown. What is empty around a whole cover doesn't count. */
-fun lightOf(picture: File): ComicLight? {
+fun lightOf(picture: File): ComicLight? =
     // Read as a whole, so that it isn't open any more when a better one takes its place.
-    val bytes = runCatching { picture.readBytes() }.getOrNull() ?: return null
+    runCatching { picture.readBytes() }.getOrNull()?.let(::lightOf)
+
+fun lightOf(bytes: ByteArray): ComicLight? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     if (options.outWidth <= 0) return null
@@ -208,11 +239,34 @@ fun lightOf(picture: File): ComicLight? {
     options.inSampleSize = 1
     while (minOf(options.outWidth, options.outHeight) / (options.inSampleSize * 2) >= 32) options.inSampleSize *= 2
     val small = try {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.scale(32, 32)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.averages(32)
     } catch (_: OutOfMemoryError) {
         null
     } ?: return null
-    return ComicLight.of(small.pixels().filter { it ushr 24 > 200 }.ifEmpty { return null }.toIntArray())
+    return ComicLight.of(small.filter { it ushr 24 > 200 }.ifEmpty { return null }.toIntArray())
+}
+
+/** It in [size] by [size] fields. Each is the average of its part, so that a thin line can't stand for all that is around it. */
+private fun Bitmap.averages(size: Int): IntArray {
+    val pixels = pixels()
+    return IntArray(size * size) { field ->
+        val left = field % size * width / size
+        val top = field / size * height / size
+        val right = maxOf(left + 1, (field % size + 1) * width / size)
+        val bottom = maxOf(top + 1, (field / size + 1) * height / size)
+        val sums = IntArray(4)
+        for (y in top until bottom) for (x in left until right) for (i in 0..3) sums[i] += pixels[y * width + x] ushr (24 - 8 * i) and 0xFF
+        sums.fold(0) { all, sum -> all shl 8 or sum / ((right - left) * (bottom - top)) }
+    }
+}
+
+/** Small ones of all these chapters, as they come. */
+@Composable
+fun smallPictures(shots: List<Shot?>): Map<Shot, ImageBitmap> {
+    val covers = LocalCovers.current
+    val loaded = remember { mutableStateMapOf<Shot, ImageBitmap>() }
+    LaunchedEffect(covers, shots) { for (shot in shots) if (shot != null && shot !in loaded) covers?.loadSmall(shot)?.let { loaded[shot] = it } }
+    return loaded
 }
 
 /** The picture, or null while it loads or if there is none. */

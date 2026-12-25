@@ -32,6 +32,9 @@ import yomu.source.PageRef
 import yomu.source.Problem
 import yomu.source.SourceException
 
+/** Something answers at the address, but it isn't the kind of server that somebody took it for. */
+class OtherKind(message: String, cause: Throwable? = null) : SourceException(Problem.BROKEN, message, cause = cause)
+
 /**
  * Sends one source's list and detail requests: signs them, keeps the pace, follows redirects without
  * leaking the sign-in, and turns bad answers into [SourceException]. Page images go through the download engine.
@@ -74,8 +77,9 @@ class SourceClient(
     internal suspend fun <T> expecting(kind: String, ask: suspend () -> T): T = try {
         ask()
     } catch (e: SourceException) {
+        if (e.cause is SerializationException) throw OtherKind(e.message.orEmpty(), e)
         if (e.problem != Problem.GONE) throw e
-        throw SourceException(Problem.BROKEN, "There is no $kind at this address. Check the address and the kind of server", cause = e)
+        throw OtherKind("There is no $kind at this address. Check the address and the kind of server", e)
     }
 
     /** For the request before a download: there "not found" speaks of the whole server, not of the chapter, so the chapter is not gone. */

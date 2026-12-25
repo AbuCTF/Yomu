@@ -17,6 +17,12 @@ interface TitleLookup {
 
     /** Best match first. Throws the same things as a source. */
     suspend fun find(words: String): List<KnownTitle>
+
+    /** The same for a lookup that asks more than one place, and may know something although one of them didn't answer. */
+    suspend fun ask(words: String): Answer = Answer(find(words))
+
+    /** [trouble] is why there could be more than these [titles]. */
+    class Answer(val titles: List<KnownTitle>, val trouble: Exception? = null)
 }
 
 /**

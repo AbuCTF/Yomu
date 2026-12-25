@@ -1,6 +1,7 @@
 package io.github.abuctf.yomu
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,7 +45,42 @@ class UpdateTest {
                     db.execSQL("INSERT INTO Origin (seriesId, source, series, sourceName, authors, keep, newToo, lookedAt${if (version >= 4) ", ahead" else ""}${if (version >= 5) ", wished" else ""}) VALUES ($id, 'shelf', 'series $id', 'Open Shelf', '', '$keep', ${if (version >= 5) 0 else newToo}, 5${if (version >= 4) ", 50" else ""}${if (version >= 5) ", $wished" else ""})")
                 }
             }
+            if (version >= 6) {
+                db.execSQL("UPDATE Series SET scene = 3, chosenShape = 'PAGES', coverOf = 1, pageHue = 210, pageStrength = 0.04, lightHue = 60, lightStrength = 0.15, rule = 1 WHERE id = 7")
+                db.execSQL("UPDATE Chapter SET picture = 2, dropped = 1, title = 'The tower' WHERE id = 2")
+                db.execSQL("INSERT INTO Server (id, kind, name, host, secret, addedAt) VALUES ('home', 'KOMGA', 'Home', '192.168.1.20', 'sealed', 5)")
+                db.execSQL("INSERT INTO Note (`key`, value) VALUES ('c/shelf series 7', '{}')")
+            }
             db.version = version
+        }
+    }
+
+    /** Every value in every table that [version] of the app knew, by table, row and column. */
+    private fun everything(version: Int, query: (String) -> Cursor): Map<String, String?> = buildMap {
+        for (table in schema(version).list("entities").map { (it as JSONObject).getString("tableName") }) query("SELECT * FROM `$table` ORDER BY 1, 2").use { rows ->
+            while (rows.moveToNext()) for (column in rows.columnNames) put("$table ${rows.position} $column", rows.getString(rows.getColumnIndexOrThrow(column)))
+        }
+    }
+
+    @Test
+    fun `the update that clears the colors changes nothing else`() = test {
+        write(6, "colors.db")
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("colors.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(6) { db.rawQuery(it, null) } }
+        assertThat(schema(6).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "colors.db")
+        try {
+            val after = everything(6) { db.openHelper.readableDatabase.query(it) }
+            val cleared = listOf("pageHue", "pageStrength", "lightHue", "lightStrength", "rule").map { "Series 0 $it" }
+            assertThat(before.keys).containsAtLeastElementsIn(cleared)
+            assertThat(after.filterKeys { it in before }).isEqualTo(before + cleared.associateWith { null })
+            // Yomu works them out again, and nothing is about to go.
+            assertThat(db.library().withoutTones(1)).containsExactly(7L, 8L)
+            assertThat(db.downloads().partings()).isEmpty()
+            // What is new says that nobody knows yet, and claims nothing.
+            assertThat(db.library().series(7)!!.let { listOf(it.sceneOf, it.spot, it.earlierAsked) }).containsExactly(null, null, false).inOrder()
+            assertThat(db.library().chapters(7).map { it.isListed }).containsExactly(null, null)
+        } finally {
+            db.close()
         }
     }
 
@@ -64,8 +100,8 @@ class UpdateTest {
                 assertThat(chapters.map { it.chapter.place }).containsExactly("content://card/1", "content://card/2").inOrder()
                 assertThat(chapters.map { it.part }).containsExactly(0.7, null).inOrder()
                 // Yomu looks for these after the update.
-                assertThat(chapters.map { it.chapter.picture }).containsExactly(0, 0)
-                assertThat(row.series.scene to row.series.tones).isEqualTo(0 to null)
+                assertThat(chapters.map { it.chapter.picture }).containsExactly(0, if (version < 6) 0 else 2).inOrder()
+                assertThat(row.series.scene to row.series.tones).isEqualTo((if (version < 6) 0 else 3) to null)
                 val origin = db.downloads().origin(7)
                 if (version < 3) assertThat(origin).isNull() else {
                     assertThat(origin!!.keep).isEqualTo(Keep.NEXT)
@@ -77,7 +113,7 @@ class UpdateTest {
                     val picked = db.downloads().origin(8)!!
                     assertThat(Triple(picked.keep, picked.newToo, picked.wished)).isEqualTo(Triple(Keep.PICKED, false, 10))
                 }
-                assertThat(db.downloads().servers()).isEmpty()
+                assertThat(db.downloads().servers().map { it.secret }).isEqualTo(if (version < 6) emptyList() else listOf("sealed"))
                 assertThat(db.openHelper.readableDatabase.version).isEqualTo(newest)
             } finally {
                 db.close()

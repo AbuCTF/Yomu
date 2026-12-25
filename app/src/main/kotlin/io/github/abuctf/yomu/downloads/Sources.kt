@@ -3,6 +3,7 @@ package io.github.abuctf.yomu.downloads
 import io.github.abuctf.yomu.data.DownloadDao
 import io.github.abuctf.yomu.data.Server
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,6 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Connection
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import yomu.source.ChapterSource
 import yomu.source.SourceCheck
@@ -51,16 +55,19 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
         tell()
     }
 
-    /** Asks the server first, and saves it only if it answers. Throws what a source throws. */
-    suspend fun add(kind: ServerKind, name: String, address: String, credential: Credential, id: String = newServerId()): Pair<Server, SourceCheck> = withContext(Dispatchers.IO) {
+    /** Asks the server first, and saves it only if it answers. Throws what a source throws. [onFound] is as soon as something is there, before it has said anything. */
+    suspend fun add(kind: ServerKind, name: String, address: String, credential: Credential, id: String = newServerId(), onFound: () -> Unit = {}): Pair<Server, SourceCheck> = withContext(Dispatchers.IO) {
         val secret = Secret.of(address, credential)
         val host = serverAddress(address).host
         val shown = name.trim().ifEmpty { host }
-        val source = connect(id, kind, shown, secret)
-        val check = source.check()
+        // One that sleeps needs a while to wake up.
+        val patient = http.newBuilder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).eventListener(object : EventListener() {
+            override fun connectionAcquired(call: Call, connection: Connection) = onFound()
+        }).build()
+        val check = connect(id, kind, shown, secret, patient).check()
         val server = Server(id, kind, shown, host, vault.seal(Json.encodeToString(secret)), now())
         dao.save(server)
-        open[id] = source
+        open[id] = connect(id, kind, shown, secret)
         tell()
         server to check
     }
@@ -81,7 +88,7 @@ class Sources(private val dao: DownloadDao, private val vault: Vault, private va
 
     private fun secretOf(server: Server): Secret? = vault.open(server.secret)?.let { runCatching { Json.decodeFromString<Secret>(it) }.getOrNull() }
 
-    private fun connect(id: String, kind: ServerKind, name: String, secret: Secret): ChapterSource = SavedServer(id, kind, name, secret.address).open(http, secret.credential())
+    private fun connect(id: String, kind: ServerKind, name: String, secret: Secret, http: OkHttpClient = this.http): ChapterSource = SavedServer(id, kind, name, secret.address).open(http, secret.credential())
 
     /** An address can hold a key too. So all of it is sealed. */
     @Serializable

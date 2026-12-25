@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.reader
 
+import android.os.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,12 +15,15 @@ import io.github.abuctf.yomu.data.OpenException
 import io.github.abuctf.yomu.data.OpenTrouble
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Spot
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
 import io.github.abuctf.yomu.data.measure
+import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.download
 import java.io.IOException
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,21 +33,34 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import yomu.comic.Place
 import yomu.comic.Shape
 import yomu.comic.shapeOf
 
-/** What the reader is showing: the open chapters, and the place in the one that is being read. */
+/** Where somebody was before they jumped or were carried away: how far into the chapter, and in words. [unread] are chapters that ran through since then without anybody looking. */
+class WayBack(val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList())
+
+/** What the reader is showing: the open chapters, and the place in the one that is being read. [clock] counts on while the phone sleeps. */
 @Stable
-class Reader(private val library: Library, private val downloads: () -> Downloads, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope) {
+class Reader(
+    private val library: Library, private val downloads: () -> Downloads, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope, private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
     var series by mutableStateOf<Series?>(null)
         private set
     var rows by mutableStateOf<List<ChapterRow>>(emptyList())
         private set
 
-    /** One, or more once they flow into each other. */
+    /** One, or more once somebody has gone on from the end of it. */
     var open by mutableStateOf<List<LoadedChapter>>(emptyList())
         private set
+
+    /** The next chapter, opened without a word, so that going on takes no time. */
+    var ahead by mutableStateOf<LoadedChapter?>(null)
+        private set
+
+    /** Looks after the first pieces of a chapter before it takes the place of the last one. */
+    var getReady: (suspend (LoadedChapter, Place) -> Unit)? = null
 
     /** The one on the screen. */
     var current by mutableStateOf<LoadedChapter?>(null)
@@ -67,11 +84,26 @@ class Reader(private val library: Library, private val downloads: () -> Download
     private var home = 0L
     private var following: Job? = null
 
-    /** The chapter that was asked for isn't in the library any more, under no name. */
+    /** The chapter that was asked for isn't in the library anymore, under no name. */
     var isLost by mutableStateOf(false)
         private set
 
-    private data class Saved(val chapter: Chapter, val page: Page, val place: Place, val part: Double, val finished: Boolean)
+    private data class Saved(val chapter: Chapter, val page: Page, val place: Place, val part: Double, val hasSeenEnd: Boolean)
+
+    /** Since when the comic and the chapter on the screen are open. */
+    private var openSince = 0L
+    private var chapterSince = 0L
+
+    /** A look into some chapter isn't reading it. This one was being read before, or has been open for long enough. */
+    private var isReading = false
+
+    /** The comic is the one to continue with. */
+    private var isContinued = false
+
+    /** Where somebody has landed who jumped or raced there, in screens or pages from the start of the chapter. */
+    private class Landing(val way: Double, val at: Long)
+    private var landing: Landing? = null
+    var wayBack by mutableStateOf<WayBack?>(null)
 
     /** What the first pages look like of a chapter that isn't whole yet. Only a whole one says it for good. */
     private var guess by mutableStateOf<Shape?>(null)
@@ -108,7 +140,7 @@ class Reader(private val library: Library, private val downloads: () -> Download
      * Opens a chapter where it was left. One that was read to the end starts again, unless the reader only [comesBack]
      * after Android closed the app.
      */
-    fun read(chapterId: Long, comesBack: Boolean = false) {
+    fun read(chapterId: Long, comesBack: Boolean = false, at: Place? = null) {
         // Tapped once more, because it takes a while. Starting over would only make it longer.
         if (opening?.isActive == true && askedFor == chapterId) return
         opening?.cancel()
@@ -120,7 +152,8 @@ class Reader(private val library: Library, private val downloads: () -> Download
                 return@launch
             }
             save()
-            val loaded = load(chapter) ?: return@launch
+            val prepared = ahead?.takeIf { it.chapter.id == chapterId }
+            val loaded = prepared ?: load(chapter) { trouble = chapter to it } ?: return@launch
             try {
                 // By its own row, because it may have been moved since someone tapped it.
                 val now = library.chapterNow(chapterId) ?: chapter
@@ -129,34 +162,52 @@ class Reader(private val library: Library, private val downloads: () -> Download
                     trouble = chapter to OpenTrouble.GONE
                     return@launch
                 }
+                val progress = library.progress(series, now)
+                val place = at ?: if (progress == null || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
+                withTimeoutOrNull(250) { getReady?.invoke(loaded, place) }
                 this@Reader.series = series
                 follow(series.id)
-                library.opened(series.id)
-                val progress = library.progress(series, now)
-                val place = if (progress == null || progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
-                val old = open
+                if (openSince == 0L) openSince = clock()
+                // Before anything in here was read there is nothing else to continue with.
+                if (!isContinued && library.shelf.first().none { it.series.openedAt > 0 }) goOnWith(series)
+                val old = open + listOfNotNull(ahead?.takeIf { it !== loaded })
                 last = null
+                landing = null
+                ahead = null
                 trouble = null
                 open = listOf(loaded)
                 current = loaded
                 order = Order(order.count + 1, loaded, place)
                 old.forEach(::close)
-                lookAhead(loaded, isOpen = chapter.state == State.AWAY)
+                begins(loaded, series, isOpen = chapter.state == State.AWAY || prepared != null)
             } finally {
                 // Another chapter was asked for before this one was there.
-                if (loaded !in open) close(loaded)
+                if (loaded !in open && loaded !== ahead) close(loaded)
             }
         }
     }
 
-    /** The next chapters go before all other downloads, so that they are here in time. */
-    private fun lookAhead(loaded: LoadedChapter, isOpen: Boolean = false) {
+    /** This chapter is on the screen now. The page has to come at once, and everything else waits until somebody reads it. */
+    private suspend fun begins(loaded: LoadedChapter, series: Series, isOpen: Boolean) {
         val chapter = loaded.chapter
-        if (chapter.kind != Kind.DOWNLOAD) return
+        chapterSince = clock()
+        val isStarted = library.progress(series, chapter)?.let { it.part > 0 && !it.finished } == true
+        isReading = isStarted || library.chapters(series.id).first().next()?.chapter?.id == chapter.id
+        if (chapter.kind == Kind.DOWNLOAD && !isOpen) keep.launch { if (!loaded.closed) downloads().open(chapter, loaded) }
+        if (isReading) lookAhead(chapter)
+    }
+
+    /** The next chapters go before all other downloads, so that they are here in time. */
+    private fun lookAhead(chapter: Chapter) {
         keep.launch {
-            if (!isOpen && !loaded.closed) downloads().open(chapter, loaded)
-            downloads().reading(chapter.seriesId, chapter.id)
+            // Who only has files needs no downloader. But a comic can have some of both.
+            if (chapter.kind == Kind.DOWNLOAD || library.origin(chapter.seriesId).first() != null) downloads().reading(chapter.seriesId, chapter.id)
         }
+    }
+
+    private suspend fun goOnWith(series: Series) {
+        isContinued = true
+        library.opened(series.id)
     }
 
     private fun close(chapter: LoadedChapter) {
@@ -193,11 +244,12 @@ class Reader(private val library: Library, private val downloads: () -> Download
         return loaded
     }
 
-    private suspend fun load(chapter: Chapter): LoadedChapter? {
+    /** Null if it can't be opened, and [onTrouble] hears why. */
+    private suspend fun load(chapter: Chapter, onTrouble: (OpenTrouble) -> Unit): LoadedChapter? {
         if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return try {
             loadArriving(chapter)
         } catch (_: IOException) {
-            trouble = chapter to OpenTrouble.NOT_NOW
+            onTrouble(OpenTrouble.NOT_NOW)
             null
         }
         var opened: OpenChapter? = null
@@ -220,7 +272,7 @@ class Reader(private val library: Library, private val downloads: () -> Download
             OpenTrouble.NOT_NOW
         }
         library.lookAt(chapter.id)
-        trouble = chapter to why
+        onTrouble(why)
         return null
     }
 
@@ -234,52 +286,126 @@ class Reader(private val library: Library, private val downloads: () -> Download
         return if (at < 0) null else rows.getOrNull(at + step)
     }
 
-    fun readyAfter(row: ChapterRow): Int = rows.drop(rows.indexOf(row) + 1).takeWhile { it.chapter.state == State.READY || it.chapter.state == State.FLAWED }.size
+    /** A chapter that couldn't be opened ahead isn't tried again and again. The panel at the end says what is wrong with it. */
+    private var notAhead: Long? = null
 
-    /** Opens the next chapter below this one, so that the strip just goes on. */
-    fun flowOn() {
+    /** Opens the next chapter quietly, if it is on the phone. */
+    fun prepareNext() {
         val after = open.lastOrNull() ?: return
         val next = next(after)?.chapter ?: return
         // The panel at the end of this one says how far the next one is, if it is still on its way.
-        if (opening?.isActive == true || after.isArriving || next.state == State.GONE || next.state == State.BROKEN || next.state == State.AWAY) return
+        if (ahead != null || opening?.isActive == true || after.isArriving || next.id == notAhead || next.state == State.GONE || next.state == State.BROKEN || next.state == State.AWAY) return
         askedFor = null
         opening = scope.launch {
-            val loaded = load(next)
-            if (loaded == null) {
-                // The end panel of this chapter says what is wrong with the next one.
-                trouble = null
-                return@launch
-            }
-            open = open + loaded
+            val loaded = load(next) { notAhead = next.id } ?: return@launch
+            // Somebody may have gone on to another one while this one was opened.
+            if (open.lastOrNull() === after) ahead = loaded else close(loaded)
         }
     }
 
-    /** Called again and again while reading. Written down when it matters, see [save]. */
-    fun isAt(chapter: LoadedChapter, place: Place, part: Double, finished: Boolean) {
+    /** Puts the chapter that is [ahead] below the open one. */
+    fun goOn(): LoadedChapter? {
+        val next = ahead ?: return null
+        ahead = null
+        open = open + next
+        return next
+    }
+
+    /** Somebody goes on from the panel at the end. Then they have read this one, however they came there. */
+    fun leavesFromEnd() {
+        landing = null
+    }
+
+    /** The chapters before this one are read, and nobody needs their files anymore. */
+    fun dropBefore(chapter: LoadedChapter) {
+        val read = open.takeWhile { it !== chapter }
+        if (read.isEmpty() || read.size == open.size) return
+        open = open.drop(read.size)
+        read.forEach(::close)
+    }
+
+    /**
+     * Called again and again while reading. Written down when it matters, see [save]. [way] is how many screens or pages there are from the
+     * start of the chapter to here.
+     */
+    fun isAt(chapter: LoadedChapter, place: Place, part: Double, hasSeenEnd: Boolean, way: Double) {
         // A last word from the one before.
         if (chapter !in open) return
         if (current !== chapter) {
             save()
             last = null
+            landing = null
             current = chapter
-            lookAhead(chapter)
+            val series = series
+            if (series != null) scope.launch { begins(chapter, series, isOpen = false) }
+        }
+        // Whoever has a way back that was kept from before the app was closed has landed here just now.
+        if (landing == null && wayBack != null) landing = Landing(way, clock())
+        if (landing?.let { abs(way - it.way) >= READ_AFTER } == true) {
+            landing = null
+            wayBack = null
         }
         // Nobody read anything if there is nothing to see. The place from before stays, for when the file is whole again.
         if (chapter.pages.none { it.note.size != null }) return
         val page = chapter.pages.getOrNull(place.page) ?: return
         // Nobody has read to the end of something that isn't all here.
-        last = Saved(chapter.chapter, page, place, part * chapter.here, finished && !chapter.isArriving)
+        last = Saved(chapter.chapter, page, place, part * chapter.here, hasSeenEnd && !chapter.isArriving)
+    }
+
+    /** Somebody jumped or raced to another place, [way] screens or pages into the chapter. [from] is where they were, and the first of several such places counts. */
+    fun landed(way: Double, from: WayBack? = null) {
+        landing = Landing(way, clock())
+        if (wayBack == null) wayBack = from
+    }
+
+    /** The chapters that came to their end since somebody last touched the phone. Null if the strip doesn't move by itself. */
+    private var alone: LinkedHashSet<Long>? = null
+
+    /** From now on nobody may be looking. */
+    fun runsAlone(yes: Boolean) {
+        alone = if (yes) LinkedHashSet() else null
+    }
+
+    /** It ran for a long time without anybody, up to here. */
+    fun ranAlone(way: Double, from: WayBack?) {
+        landing = Landing(way, clock())
+        wayBack = from?.run { WayBack(chapter, place, part, words, alone.orEmpty().toList()) }
+    }
+
+    /** To the place from before a jump, as if it hadn't been. */
+    fun goBack() {
+        val to = wayBack ?: return
+        val series = series ?: return
+        wayBack = null
+        landing = null
+        last = null
+        scope.launch {
+            if (to.unread.isNotEmpty()) library.setRead(series, to.unread.mapNotNull { library.chapterNow(it) }, false)
+            val chapter = open.firstOrNull { it.chapter.id == to.chapter }
+            if (chapter != null) order = Order(order.count + 1, chapter, to.place) else read(to.chapter, at = to.place)
+        }
     }
 
     /** Writes down the place. It goes on even when the reader is closed right after it. */
     fun save(withScene: Boolean = false) {
         val now = last ?: return
         val series = series ?: return
+        val time = clock()
+        if (!isReading) {
+            if (time - chapterSince < minOf(LOOKING, now.page.chapter.pages.size * LOOKING_AT_ONE)) return
+            isReading = true
+            lookAhead(now.chapter)
+        }
+        val finished = now.hasSeenEnd && landing.let { it == null || time - it.at >= LOOKING }
+        if (finished && rows.none { it.chapter.id == now.chapter.id && it.isRead }) alone?.add(now.chapter.id)
+        val goesOn = !isContinued && (finished || time - openSince >= LOOKING)
         keep.launch {
-            library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, now.finished)
-            if (now.finished && now.chapter.download != null) downloads().readOn(series.id)
+            if (goesOn) goOnWith(series)
+            library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, finished)
+            // One of somebody's own files counts as well, if the other chapters of its comic come from a source.
+            if (finished && (now.chapter.download != null || library.origin(series.id).first() != null)) downloads().readOn(series.id)
             if (withScene) withContext(Dispatchers.IO + NonCancellable) {
-                now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, now.place.inPage) }
+                now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
             }
         }
     }
@@ -316,6 +442,11 @@ class Reader(private val library: Library, private val downloads: () -> Download
     fun choose(shape: Shape) = keepSetting { library.chooseShape(home, shape) }
     fun choose(rightToLeft: Boolean) = keepSetting { library.chooseDirection(home, rightToLeft) }
 
+    /** Somebody doesn't want to wait for the page they were on. */
+    fun startOver() {
+        order = Order(order.count + 1, current ?: return, Place.Start)
+    }
+
     /** From strip to pages and back, at the same place. */
     fun stayHere() {
         val now = last ?: return
@@ -329,11 +460,22 @@ class Reader(private val library: Library, private val downloads: () -> Download
 
     fun close() {
         save(withScene = true)
-        val old = open
+        val old = open + listOfNotNull(ahead)
         keep.launch(Dispatchers.IO) {
             // The picture of the place is still being read from it.
             kotlinx.coroutines.delay(1500)
             old.forEach(::close)
         }
+    }
+
+    private companion object {
+        /** So long somebody only looks, and after that they read. */
+        const val LOOKING = 20_000L
+
+        /** The same for a chapter of only a few pages, for each of them. */
+        const val LOOKING_AT_ONE = 2_000L
+
+        /** So many screens or pages after a jump, somebody has begun to read there. */
+        const val READ_AFTER = 3
     }
 }

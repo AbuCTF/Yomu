@@ -44,14 +44,31 @@ data class Series(
     val hidden: Boolean = false,
     /** The same for its large picture, see [Chapter.picture]. */
     @ColumnInfo(defaultValue = "0") val scene: Int = 0,
-    /** Two colors taken from the cover: what the page of the series is in, and the light on it. Null until the cover was looked at. */
+    /** The large picture is the one that the list of free comics has for it: this is the name of that one, see [fileName]. Null if Yomu has cut it out of a chapter. */
+    val sceneOf: String? = null,
+    /** Two colors taken from its large picture, or from the cover if it has none: what the page of the series is in, and the light on it. Null until one of them was looked at. */
     @Embedded val tones: Tones? = null,
+    /** Where the picture of the place that somebody left begins. Null for one from before v0.1.27, which has that place in its middle. */
+    @Embedded val spot: Spot? = null,
+    /** Somebody was asked whether the chapters before the one they began with were read somewhere else. Once is enough. */
+    @ColumnInfo(defaultValue = "0") val earlierAsked: Boolean = false,
 ) {
-    val light: ComicLight get() = tones?.run { ComicLight(pageHue, pageStrength, lightHue, lightStrength) } ?: ComicLight.of(title)
+    val light: ComicLight get() = tones?.light ?: ComicLight.of(title)
 }
 
 /** The four numbers of a [ComicLight]. [rule] says which version of Yomu's rule has made them, so that a better one can do it again. */
-data class Tones(val pageHue: Float, val pageStrength: Float, val lightHue: Float, val lightStrength: Float, val rule: Int)
+data class Tones(val pageHue: Float, val pageStrength: Float, val lightHue: Float, val lightStrength: Float, val rule: Int) {
+    val light: ComicLight get() = ComicLight(pageHue, pageStrength, lightHue, lightStrength)
+}
+
+/** A place in a chapter: the page at the top of the screen, and which part of it was above that. */
+data class Spot(val spotChapter: Long, val spotPage: Int, val spotInPage: Double)
+
+fun ComicLight.tones() = Tones(page, pageStrength, lamp, lampStrength, ComicLight.RULE)
+
+/** The same numbers for a cover that was only looked at, of a series that isn't in the library. [name] is the one of its [fileName]. */
+@Entity
+data class CoverLight(@PrimaryKey val name: String, @Embedded val tones: Tones)
 
 enum class Kind {
     ZIP, FOLDER,
@@ -109,6 +126,8 @@ data class Chapter(
     @ColumnInfo(defaultValue = "0") val dropped: Boolean = false,
     /** Goes up when its small picture changes. 0 is that nobody has looked for one yet, and -1 that it has none, because no page is good for one or none may be cut. It stays when the chapter is removed. */
     @ColumnInfo(defaultValue = "0") val picture: Int = 0,
+    /** For a download: if the last list of its source had it. Null as long as nobody has looked. One that the list doesn't have couldn't come back. */
+    val isListed: Boolean? = null,
 )
 
 /** Kept apart from the files, and never deleted with them. */
@@ -150,6 +169,7 @@ data class Origin(
     val wished: Int? = null,
     /** Makes the next look for new chapters cheap. */
     val marker: String? = null,
+    /** When its source answered the last time. */
     val lookedAt: Long = 0,
 ) {
     /** False if the license allows no changes. Then its cover is shown whole. */
@@ -167,6 +187,13 @@ data class Server(
     val secret: String,
     val addedAt: Long,
 )
+
+/** A chapter that is about to go, off the phone or out of the line, and can still be taken back. If the app ends before that is over, it goes at the next start. One that [comesBack] comes again by itself when it is its turn. */
+@Entity
+data class Parting(@PrimaryKey val chapterId: Long, val comesBack: Boolean)
+
+/** How large a chapter is that isn't here yet, as far as its source has said. */
+data class SizeAway(val place: String, val bytes: Long)
 
 /** What the downloader writes down for itself. */
 @Entity
@@ -323,11 +350,15 @@ interface LibraryDao {
     @Query("SELECT * FROM Progress")
     suspend fun allProgress(): List<Progress>
 
+    /** Somebody has read a page of anything. */
+    @Query("SELECT EXISTS (SELECT 1 FROM Progress)")
+    suspend fun hasRead(): Boolean
+
     @Query("SELECT * FROM Progress WHERE seriesKey = :series AND chapterKey = :chapter")
     suspend fun progress(series: String, chapter: String): Progress?
 
-    @Query("SELECT chapterKey FROM Progress WHERE seriesKey = :series AND finished")
-    suspend fun finished(series: String): List<String>
+    @Query("SELECT * FROM Progress WHERE seriesKey = :series")
+    suspend fun progress(series: String): List<Progress>
 
     @Upsert
     suspend fun save(progress: Progress)
@@ -417,21 +448,37 @@ interface LibraryDao {
     @Query("UPDATE Chapter SET picture = :to WHERE seriesId = :seriesId")
     suspend fun allPictures(seriesId: Long, to: Int)
 
-    @Query("UPDATE Series SET scene = :to WHERE id = :id")
+    @Query("UPDATE Series SET scene = :to, sceneOf = NULL WHERE id = :id")
     suspend fun scene(id: Long, to: Int)
 
-    /** Series with a cover whose two colors are missing, or come from an older rule. */
-    @Query("SELECT id FROM Series WHERE cover > 0 AND (rule IS NULL OR rule != :rule) ORDER BY openedAt DESC")
+    @Query("UPDATE Series SET spotChapter = :chapter, spotPage = :page, spotInPage = :inPage WHERE id = :id")
+    suspend fun spot(id: Long, chapter: Long, page: Int, inPage: Double)
+
+    @Query("UPDATE Series SET earlierAsked = 1 WHERE id = :id")
+    suspend fun earlierAsked(id: Long)
+
+    /** Series whose two colors are missing, or come from an older rule, and that have something to take them from. The one that was read last comes first. */
+    @Query("SELECT id FROM Series WHERE (cover > 0 OR scene > 0) AND (rule IS NULL OR rule != :rule) ORDER BY openedAt DESC")
     suspend fun withoutTones(rule: Int): List<Long>
 
     @Query("UPDATE Series SET pageHue = :page, pageStrength = :pageStrength, lightHue = :lamp, lightStrength = :lampStrength, rule = :rule WHERE id = :id")
     suspend fun tones(id: Long, page: Float, pageStrength: Float, lamp: Float, lampStrength: Float, rule: Int)
 
+    @Query("SELECT * FROM CoverLight WHERE name = :name")
+    suspend fun coverLight(name: String): CoverLight?
+
+    @Upsert
+    suspend fun save(light: CoverLight)
+
+    /** Only the last [most] stay. */
+    @Query("DELETE FROM CoverLight WHERE rowid <= (SELECT MAX(rowid) FROM CoverLight) - :most")
+    suspend fun forgetCoverLights(most: Int)
+
     @Query("SELECT id FROM Chapter")
     suspend fun allChapterIds(): List<Long>
 
-    @Query("UPDATE Series SET scene = CASE WHEN :found THEN MAX(scene, 0) + 1 ELSE -1 END WHERE id = :id")
-    suspend fun sceneChanged(id: Long, found: Boolean)
+    @Query("UPDATE Series SET scene = CASE WHEN :found THEN MAX(scene, 0) + 1 ELSE -1 END, sceneOf = :of WHERE id = :id")
+    suspend fun sceneChanged(id: Long, found: Boolean, of: String? = null)
 
     @Query("UPDATE Chapter SET tries = tries + 1 WHERE id = :id")
     suspend fun trying(id: Long)
@@ -493,6 +540,10 @@ interface DownloadDao {
     @Query("UPDATE Origin SET wished = :wished WHERE seriesId = :seriesId")
     suspend fun wish(seriesId: Long, wished: Int?)
 
+    /** The same if there is none yet. */
+    @Query("UPDATE Origin SET wished = :wished WHERE seriesId = :seriesId AND wished IS NULL")
+    suspend fun hasChosen(seriesId: Long, wished: Int)
+
     /** What came with a source, and the source. Files stay. */
     @Query("DELETE FROM Origin WHERE seriesId = :seriesId")
     suspend fun forget(seriesId: Long)
@@ -509,6 +560,28 @@ interface DownloadDao {
 
     @Query("SELECT place FROM Chapter WHERE kind = 'DOWNLOAD'")
     suspend fun places(): List<String>
+
+    @Query("SELECT * FROM Chapter WHERE id IN (:ids)")
+    suspend fun chapters(ids: List<Long>): List<Chapter>
+
+    @Query("SELECT place, bytes FROM Chapter WHERE kind = 'DOWNLOAD' AND state = 'AWAY' AND bytes > 0")
+    fun sizesAway(): Flow<List<SizeAway>>
+
+    @Query("SELECT * FROM Parting")
+    suspend fun partings(): List<Parting>
+
+    @Insert
+    suspend fun insert(partings: List<Parting>)
+
+    @Query("DELETE FROM Parting")
+    suspend fun forgetPartings()
+
+    /** These are about to go now, and no others. */
+    @Transaction
+    suspend fun part(partings: List<Parting>) {
+        forgetPartings()
+        insert(partings)
+    }
 
     @Query("SELECT COUNT(*) FROM Chapter WHERE kind = 'DOWNLOAD'")
     fun count(): Flow<Int>
@@ -552,6 +625,9 @@ interface DownloadDao {
     @Query("SELECT * FROM Note")
     fun notes(): List<Note>
 
+    @Query("SELECT value FROM Note WHERE `key` = :key")
+    suspend fun note(key: String): String?
+
     @Upsert
     fun write(notes: List<Note>)
 
@@ -566,14 +642,14 @@ interface DownloadDao {
     }
 }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class], version = 6)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class], version = 7)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures).addCallback(careful).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings).addCallback(careful).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -615,6 +691,21 @@ abstract class Db : RoomDatabase() {
                 for (name in listOf("pageHue", "pageStrength", "lightHue", "lightStrength")) db.execSQL("ALTER TABLE Series ADD COLUMN $name REAL")
                 db.execSQL("ALTER TABLE Series ADD COLUMN rule INTEGER")
                 db.execSQL("ALTER TABLE Chapter ADD COLUMN picture INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val addPartings = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // v0.1.24 had numbers of an older rule, under the same number that the rule has now. So all of them are worked out again.
+                db.execSQL("UPDATE Series SET pageHue = NULL, pageStrength = NULL, lightHue = NULL, lightStrength = NULL, rule = NULL")
+                db.execSQL("ALTER TABLE Series ADD COLUMN sceneOf TEXT")
+                db.execSQL("ALTER TABLE Series ADD COLUMN spotChapter INTEGER")
+                db.execSQL("ALTER TABLE Series ADD COLUMN spotPage INTEGER")
+                db.execSQL("ALTER TABLE Series ADD COLUMN spotInPage REAL")
+                db.execSQL("ALTER TABLE Series ADD COLUMN earlierAsked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE Chapter ADD COLUMN isListed INTEGER")
+                db.execSQL("CREATE TABLE IF NOT EXISTS CoverLight (name TEXT NOT NULL, pageHue REAL NOT NULL, pageStrength REAL NOT NULL, lightHue REAL NOT NULL, lightStrength REAL NOT NULL, rule INTEGER NOT NULL, PRIMARY KEY(name))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS Parting (chapterId INTEGER NOT NULL, comesBack INTEGER NOT NULL, PRIMARY KEY(chapterId))")
             }
         }
 

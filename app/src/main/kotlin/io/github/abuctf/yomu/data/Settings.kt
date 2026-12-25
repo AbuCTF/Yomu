@@ -1,11 +1,15 @@
 package io.github.abuctf.yomu.data
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
 import io.github.abuctf.yomu.look.Look
+import io.github.abuctf.yomu.look.Shade
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 enum class Sort { LAST_READ, TITLE, MOST_READY, ADDED }
@@ -14,8 +18,10 @@ enum class Backdrop { BLACK, DARK_GREY }
 
 @Serializable
 data class Prefs(
-    val look: Look = Look.PHONE,
-    val sort: Sort = Sort.LAST_READ,
+    /** Up to v0.1.23 the word "look" was for day and night. */
+    @SerialName("lit") val look: Look = Look.FULL,
+    /** Up to v0.1.25 it was called "sort", and held the last one read for everybody. */
+    @SerialName("order") val sort: Sort = Sort.ADDED,
     val newestFirst: Boolean = false,
     /** Go straight on into the next chapter, without the panel in between. */
     val flow: Boolean = false,
@@ -30,6 +36,8 @@ data class Prefs(
     val light: Float = 1f,
     /** 0 is off. */
     val warmth: Float = 0f,
+    /** How fast a strip moves by itself, from 0 to 4. */
+    val rollSpeed: Int = 2,
     val onlyWifi: Boolean = true,
     /** How many chapters a new series starts with. */
     val stayAhead: Int = 10,
@@ -39,13 +47,15 @@ data class Prefs(
     val lookup: Boolean = true,
     /** What was searched for, the last one first. */
     val searches: List<String> = emptyList(),
+    /** The popular titles whose official page was opened, the last one first, by their ids in Yomu's list. */
+    val titles: List<String> = emptyList(),
     /** Whether Android has asked once if Yomu may show notes. */
     val askedForNotes: Boolean = false,
     /** When the last backup file was written, 0 for never. */
     val savedAt: Long = 0,
 ) {
     /** They can come from a file that somebody has changed. */
-    fun sane() = copy(light = light.coerceIn(0f, 1f), warmth = warmth.coerceIn(0f, 1f), stayAhead = stayAhead.coerceIn(1, 1000))
+    fun sane() = copy(light = light.coerceIn(0f, 1f), warmth = warmth.coerceIn(0f, 1f), rollSpeed = rollSpeed.coerceIn(0, 4), stayAhead = stayAhead.coerceIn(1, 1000))
 }
 
 /** What the user chose, on this phone. Read once at the start, so the first frame already has the right colors. */
@@ -58,8 +68,8 @@ class Settings(context: Context) {
         val new = block(state.value)
         state.value = new
         store.edit {
-            putString("look", new.look.name)
-            putString("sort", new.sort.name)
+            putString("lit", new.look.name)
+            putString("order", new.sort.name)
             putBoolean("newestFirst", new.newestFirst)
             putBoolean("flow", new.flow)
             putString("backdrop", new.backdrop.name)
@@ -70,21 +80,30 @@ class Settings(context: Context) {
             putBoolean("stayUpright", new.stayUpright)
             putFloat("light", new.light)
             putFloat("warmth", new.warmth)
+            putInt("rollSpeed", new.rollSpeed)
             putBoolean("onlyWifi", new.onlyWifi)
             putInt("stayAhead", new.stayAhead)
             putBoolean("useMobile", new.useMobile)
             putBoolean("lookup", new.lookup)
             putString("searches", new.searches.joinToString("\n"))
+            putString("titles", new.titles.joinToString("\n"))
             putBoolean("askedForNotes", new.askedForNotes)
             putLong("savedAt", new.savedAt)
         }
     }
 
+    /** The colors that the app was closed with. It opens with them, or the first thing to see would be a flash of others. */
+    var shade: Shade?
+        get() = SHADE.map { store.getInt(it, 0) }.takeIf { all -> all.all { it != 0 } }?.let { (page, lamp, onLamp, onWhite) -> Shade(Color(page), Color(lamp), Color(onLamp), Color(onWhite)) }
+        set(new) = store.edit { new?.run { SHADE.zip(listOf(page, lamp, onLamp, onWhite)) { name, color -> putInt(name, color.toArgb()) } } }
+
     private fun load(): Prefs {
         val base = Prefs()
         return Prefs(
-            look = pick("look", base.look),
-            sort = pick("sort", base.sort),
+            // Who wanted it dark all day still does.
+            look = pick("lit", if (store.getString("look", null) == "NIGHT") Look.DIMMED else base.look),
+            // Who had picked another order than the one from before keeps it.
+            sort = pick("order", pick("sort", Sort.LAST_READ).takeIf { it != Sort.LAST_READ } ?: base.sort),
             newestFirst = store.getBoolean("newestFirst", base.newestFirst),
             flow = store.getBoolean("flow", base.flow),
             backdrop = pick("backdrop", base.backdrop),
@@ -95,15 +114,21 @@ class Settings(context: Context) {
             stayUpright = store.getBoolean("stayUpright", base.stayUpright),
             light = store.getFloat("light", base.light),
             warmth = store.getFloat("warmth", base.warmth),
+            rollSpeed = store.getInt("rollSpeed", base.rollSpeed),
             onlyWifi = store.getBoolean("onlyWifi", base.onlyWifi),
             // Up to v0.1.18 the number only meant something next to this word, and everybody else had 20 without having chosen it.
             stayAhead = store.getInt("stayAhead", if (store.getString("keep", null) == Keep.NEXT.name) store.getInt("ahead", base.stayAhead) else base.stayAhead),
             useMobile = store.getBoolean("useMobile", base.useMobile),
             lookup = store.getBoolean("lookup", base.lookup),
             searches = store.getString("searches", null).orEmpty().split('\n').filter { it.isNotEmpty() },
+            titles = store.getString("titles", null).orEmpty().split('\n').filter { it.isNotEmpty() },
             askedForNotes = store.getBoolean("askedForNotes", false),
             savedAt = store.getLong("savedAt", 0),
         ).sane()
+    }
+
+    private companion object {
+        val SHADE = listOf("page", "lamp", "onLamp", "onWhite")
     }
 
     private inline fun <reified T : Enum<T>> pick(name: String, other: T): T =

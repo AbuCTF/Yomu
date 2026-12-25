@@ -1,8 +1,10 @@
 package io.github.abuctf.yomu.search
 
+import android.os.SystemClock
 import io.github.abuctf.yomu.data.Settings
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.Offer
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,19 +24,21 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import yomu.engine.Net
 import yomu.source.ChapterSource
 import yomu.source.Problem
 import yomu.source.SeriesCard
 import yomu.source.SourceException
-import yomu.sources.search.SearchState
+import yomu.sources.search.Failed
 import yomu.sources.search.KnownTitle
 import yomu.sources.search.OwnTitles
+import yomu.sources.search.SearchState
 import yomu.sources.search.TitleLookup
 import yomu.sources.search.TitleSearch
 
 /** What is being looked for. It outlives the screen, so that the results are still there after a look at one of them. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Finder(private val downloads: Downloads, private val settings: Settings, private val scope: CoroutineScope, private val lookup: TitleLookup, private val own: () -> List<KnownTitle> = { emptyList() }) {
+class Finder(private val downloads: Downloads, private val settings: Settings, private val scope: CoroutineScope, private val lookup: TitleLookup, private val lists: ServerLists, private val clock: () -> Long = SystemClock::elapsedRealtime, private val own: () -> List<KnownTitle> = { emptyList() }) {
     /** [now] is when somebody pressed Enter and doesn't want to wait for more letters. */
     private data class Typed(val words: String, val now: Boolean = false, val round: Int = 0)
 
@@ -48,10 +52,28 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         emitAll(
             flow {
                 downloads.start()
-                emitAll(TitleSearch(downloads.sources.all(), OwnTitles(lookup.takeIf { asks }, list = own)).search(what.words))
+                val (quiet, others) = downloads.sources.all().partition(::isQuiet)
+                emitAll(
+                    TitleSearch(others, OwnTitles(lookup.takeIf { asks }, list = own)).search(what.words).map { state ->
+                        for (failed in state.failed) failed.source?.takeIf { failed.problem == null }?.let { quietSince.putIfAbsent(it, Quiet(clock(), downloads.connection.value)) }
+                        state.copy(failed = state.failed + quiet.map { Failed(it.id, it.name, null, "") })
+                    },
+                )
             }.flowOn(Dispatchers.Default),
         )
     }.stateIn(scope, SharingStarted.Lazily, null)
+
+    /** A server that is off costs everybody some seconds at every search. So it is left alone for a while, unless something has changed. */
+    private class Quiet(val at: Long, val net: Net)
+
+    private val quietSince = ConcurrentHashMap<String, Quiet>()
+
+    private fun isQuiet(source: ChapterSource): Boolean {
+        val since = quietSince[source.id] ?: return false
+        if (clock() - since.at < QUIET && since.net == downloads.connection.value) return true
+        quietSince.remove(source.id)
+        return false
+    }
 
     val credit get() = lookup.credit
     val lookupName get() = lookup.name
@@ -60,14 +82,15 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         typed.value = Typed(words.take(200), round = typed.value.round)
     }
 
-    /** Enter, a search from before, or once more after a source didn't answer. */
+    /** Enter, or a search from before. */
     fun go(words: String = typed.value.words) {
         typed.value = Typed(words.take(200), now = true, round = typed.value.round + 1)
         remember()
     }
 
-    /** A server was added, or answers again. What was found without it isn't all. */
+    /** A server was added or can be reached again, or somebody wants to know. What was found without it isn't all. */
     fun again() {
+        quietSince.clear()
         typed.value = typed.value.let { it.copy(now = true, round = it.round + 1) }
     }
 
@@ -78,6 +101,9 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     }
 
     fun forget(words: String) = settings.change { it.copy(searches = it.searches - words) }
+
+    /** Its official page was opened. Whoever reads it there comes back for it. */
+    fun opened(title: String) = settings.change { it.copy(titles = (listOf(title) + (it.titles - title)).take(TITLES)) }
 
     // One series, and what its source has of it
 
@@ -119,7 +145,8 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
 
     // All that a source has
 
-    data class Shelf(val items: List<SeriesCard> = emptyList(), val loading: Boolean = false, val isWhole: Boolean = false, val why: Exception? = null)
+    /** [since] is when somebody last saw this list, as long as the source hasn't said what is there now. */
+    data class Shelf(val items: List<SeriesCard> = emptyList(), val loading: Boolean = false, val isWhole: Boolean = false, val why: Exception? = null, val since: Long? = null)
 
     inner class Browse(val id: String) {
         val name: String get() = downloads.sources[id]?.name.orEmpty()
@@ -137,11 +164,15 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
             if (job?.isActive == true || _state.value.isWhole) return
             _state.value = _state.value.copy(loading = true, why = null)
             job = scope.launch {
+                if (_state.value.items.isEmpty()) withContext(Dispatchers.IO) { lists.of(id) }?.let { _state.value = Shelf(it.items, loading = true, since = it.at) }
                 _state.value = try {
                     downloads.start()
                     val from = downloads.sources[id] ?: throw SourceException(Problem.SIGN_IN, "Sign in to this server again")
                     source = from
-                    val had = _state.value.items
+                    val shown = _state.value
+                    val had = if (shown.since == null) shown.items else emptyList()
+                    // Not less than was there already, or what somebody looks at would go away.
+                    val enough = if (shown.since == null) had.size + 1 else shown.items.size
                     var items = had
                     do {
                         val page = withContext(Dispatchers.IO) { from.browse(next) }
@@ -151,7 +182,8 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
                         items = (items + page.items).distinctBy { it.key }
                         // A page with nothing new on it isn't the end. One that leads back to an earlier page is.
                         val isWhole = page.next == null || page.next in asked
-                    } while (!isWhole && items.size == had.size)
+                    } while (!isWhole && items.size < enough)
+                    if (had.size < ServerLists.MOST) withContext(Dispatchers.IO) { lists.keep(id, items) }
                     Shelf(items, isWhole = next == null || next in asked)
                 } catch (e: CancellationException) {
                     throw e
@@ -167,6 +199,9 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     /** The last one is kept, so that it is still there after a look at one of its series. */
     fun browse(id: String): Browse = browsing?.takeIf { it.id == id && it.isCurrent && it.state.value.why == null } ?: Browse(id).also { browsing = it }
 
+    /** It was disconnected, and what it had goes with it. */
+    suspend fun forgetList(source: String) = withContext(Dispatchers.IO) { lists.forget(source) }
+
     /** Somebody who goes there anew wants to see what is there now. */
     fun forgetShelf() {
         browsing = null
@@ -176,5 +211,7 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
         /** Long enough that nobody is asked for every letter. */
         const val PAUSE = 600L
         const val RECENT = 8
+        const val TITLES = 4
+        const val QUIET = 10 * 60_000L
     }
 }

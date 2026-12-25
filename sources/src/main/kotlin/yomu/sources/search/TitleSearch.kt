@@ -75,11 +75,14 @@ class TitleSearch(sources: List<ChapterSource>, private val lookup: TitleLookup?
         }
         withTimeoutOrNull(ALL_MS) {
             val known = async {
-                val answer = attempt(OTHER_MS) { lookup?.find(typed).orEmpty() }
+                val answer = attempt(OTHER_MS) { lookup?.ask(typed) ?: TitleLookup.Answer(emptyList()) }
                 if (lookup != null) {
                     change {
                         asking.remove(null)
-                        answer.onSuccess { add(it) }.onFailure { failed[null] = it }
+                        answer.onSuccess { known ->
+                            add(known.titles)
+                            known.trouble?.let { failed[null] = it }
+                        }.onFailure { failed[null] = it }
                     }
                 }
             }

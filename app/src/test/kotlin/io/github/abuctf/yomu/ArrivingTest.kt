@@ -80,28 +80,38 @@ class ArrivingTest {
 
     private fun down(times: Int = 1) = repeat(times) { phone.key(KeyEvent.KEYCODE_PAGE_DOWN) }
 
+    /** All of what is below the last page. One more press would open the next chapter. */
+    private fun toEnd() {
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        down()
+    }
+
+    /** The page that waits for the first one. What it says about that depends on how fast the source hangs up. */
+    private fun waitsForFirst() = phone.sees("The first page is coming") || phone.sees("No internet right now")
+
     @Test
     fun `the first pages can be read while the others come`() = test {
         source.most = 0
         val id = take("lantern")
         phone.start()
         phone.tap("The Lantern Courier", first = true)
-        phone.waitFor("Chapter 1 is on its way")
-        phone.tap("Chapter 1 is on its way")
+        phone.tap("Read chapter 1")
         phone.settle()
-        phone.waitFor("Chapter 1 is on its way")
-        phone.waitFor("0 of 6 pages are here")
+        until {
+            phone.settle(1)
+            waitsForFirst()
+        }
         phone.shoot("arriving-none")
 
         source.letThrough("The Lantern Courier", 1, pages = 3)
         until { here("The Lantern Courier", 1) >= 2 }
         phone.settle()
-        assertWithMessage("the first page took the place of the panel").that(phone.sees("Chapter 1 is on its way")).isFalse()
+        assertWithMessage("the first page took the place of the panel").that(waitsForFirst()).isFalse()
         assertThat(phone.sees("Page 1 of 6")).isTrue()
         phone.shoot("arriving-first")
         until {
             down()
-            phone.sees("is on its way")
+            phone.sees("is coming")
         }
         down(3)
         phone.shoot("arriving-panel")
@@ -113,7 +123,7 @@ class ArrivingTest {
             down()
             phone.sees("The bridge is out")
         }
-        assertThat(phone.sees("is on its way")).isFalse()
+        assertThat(phone.sees("is coming")).isFalse()
         until {
             down()
             phone.progress("The Lantern Courier", 0)?.finished == true
@@ -124,7 +134,7 @@ class ArrivingTest {
     /** A strip without a screen: 100 wide and 150 high, with pages of 200 and panels of 300. */
     private class Strip {
         val chapter = LoadedChapter(Chapter(id = 1, seriesId = 1, position = 0, kind = Kind.DOWNLOAD, place = "yomu:a/b/c", fileName = "c", key = "1", addedAt = 0))
-        val state = StripState(CoroutineScope(Dispatchers.Unconfined), exponentialDecay(), panelHeight = 300, pullDistance = 96f).apply { resize(IntSize(100, 150), 100) }
+        val state = StripState(CoroutineScope(Dispatchers.Unconfined), exponentialDecay(), panelHeight = 300, dp = 1f).apply { resize(IntSize(100, 150), 100) }
         private val file = object : PageFile {
             override val name = "1.jpg"
             override fun read() = ByteArray(0)
@@ -236,20 +246,23 @@ class ArrivingTest {
         take("kite")
         phone.start()
         phone.tap("Kite Season", first = true)
-        phone.waitFor("Chapter 1 is on its way")
-        phone.tap("Chapter 1 is on its way")
+        phone.tap("Read chapter 1")
+        until {
+            phone.settle(1)
+            waitsForFirst()
+        }
         source.letThrough("Kite Season", 1, pages = 5)
         until { here("Kite Season", 1) >= 3 }
         until {
             down()
-            phone.sees("is on its way")
+            phone.sees("is coming")
         }
         down()
         phone.shoot("arriving-book")
         source.most = Int.MAX_VALUE
         until { state("Kite Season", 1) == State.READY }
         phone.settle()
-        assertThat(phone.sees("is on its way")).isFalse()
+        assertThat(phone.sees("is coming")).isFalse()
         phone.shoot("arriving-book-after")
     }
 
@@ -268,7 +281,7 @@ class ArrivingTest {
         source.letThrough("Kite Season", 1, pages = 3)
         until { here("Kite Season", 1) >= 2 }
         phone.settle()
-        assertThat(phone.sees("is on its way")).isTrue()
+        assertThat(phone.sees("is coming")).isTrue()
         assertWithMessage("nothing is written down before that").that(phone.progress("Kite Season", 0)?.page).isEqualTo(3)
         source.most = Int.MAX_VALUE
         until { state("Kite Season", 1) == State.READY }
@@ -296,7 +309,7 @@ class ArrivingTest {
         until { here("Kite Season", 1) == 7 }
         until {
             down()
-            phone.sees("Page 8 is on its way")
+            phone.sees("Page 8 is coming")
         }
         // The panel is there before it is on the screen.
         down()
@@ -322,11 +335,11 @@ class ArrivingTest {
         phone.tap("Read the 5 pages now")
         until {
             down()
-            phone.sees("Page 2 is on its way")
+            phone.sees("Page 2 is coming")
         }
         down(3)
         phone.settle()
-        assertThat(phone.sees("Page 7 is on its way")).isFalse()
+        assertThat(phone.sees("Page 7 is coming")).isFalse()
         assertThat(phone.progress("The Lantern Courier", 0)?.finished ?: false).isFalse()
         source.refused.clear()
         graph.downloads.retry(listOf(chapter("The Lantern Courier", 1).download!!))
@@ -453,7 +466,7 @@ class ArrivingTest {
         until { graph.downloads.status.value[chapter("The Lantern Courier", 1).download!!]?.why == yomu.engine.Why.PAGE_REFUSED }
         phone.shoot("arriving-late")
         source.refused.clear()
-        phone.tap("Try now")
+        phone.tap("Try again")
         until { state("The Lantern Courier", 1) == State.READY }
         phone.settle()
         assertThat(phone.sees("Page 2 is late")).isFalse()
@@ -474,17 +487,23 @@ class ArrivingTest {
             down()
             phone.sees("The bridge is out")
         }
-        down(4)
-        assertThat(phone.sees("It isn’t on this phone yet.")).isTrue()
-        assertThat(phone.sees("Ready in other series")).isTrue()
+        toEnd()
+        assertThat(phone.sees("It isn’t on this phone yet")).isTrue()
+        assertThat(phone.sees("Read what’s on this phone")).isTrue()
         phone.shoot("next-away")
+        // Nobody has to be told of something that is here in less than a minute.
+        val net = phone.hardware.net.value
+        phone.hardware.net.value = Net(online = false)
         graph.downloads.get(id, phone.chapters("The Lantern Courier").drop(1))
         phone.waitFor("Tell me when it’s ready")
-        down(4)
+        toEnd()
+        phone.tap("Tell me when it’s ready")
+        source.speed = 3_000
+        phone.hardware.net.value = net
+        toEnd()
         until { here("The Lantern Courier", 2) >= 2 }
         phone.settle()
         phone.shoot("next-arriving")
-        phone.tap("Tell me when it’s ready")
         assertThat(phone.sees("Yomu will tell you")).isTrue()
 
         graph.isSeen.value = false
@@ -492,7 +511,7 @@ class ArrivingTest {
         source.speed = 0
         graph.background.run {}
         val titles = notes.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TITLE) }
-        assertThat(titles).contains("Chapter 2 of The Lantern Courier is ready")
+        assertThat(titles).contains("The Lantern Courier, chapter 2 is ready")
         assertThat(graph.background.waitedFor.value).isEmpty()
     }
 
@@ -504,14 +523,17 @@ class ArrivingTest {
         phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
         take("lantern")
         phone.tap("The Lantern Courier", first = true)
-        phone.tap("Chapter 1 is on its way")
-        phone.waitFor("Waiting for Wi-Fi")
-        assertThat(phone.sees("Ready in other series")).isTrue()
+        phone.tap("Read chapter 1")
+        phone.waitFor("This chapter waits for Wi-Fi.")
+        assertThat(phone.sees("Read what’s on this phone")).isTrue()
         assertThat(source.asked.none { it.startsWith("the-lantern") }).isTrue()
         phone.shoot("arriving-wifi")
         phone.tap("Use mobile data once")
         until { here("The Lantern Courier", 1) == 6 }
-        phone.settle()
+        delay(300)
+        assertWithMessage("the yes was for this chapter, and the others go on waiting").that(source.asked.filter { it.startsWith("the-lantern") && !it.startsWith("the-lantern-courier-1.") }).isEmpty()
+        // It doesn't change under a finger that was there a moment ago.
+        phone.tap("pages now", first = true)
         assertThat(phone.sees("Page 1 of 6")).isTrue()
     }
 
@@ -521,19 +543,21 @@ class ArrivingTest {
         take("kite")
         take("lantern")
         phone.start()
+        // It is the next one to read. Any other counts only after a while.
+        for (chapter in 0..1) phone.read("The Lantern Courier", chapter, 0, 1.0, finished = true)
         phone.tap("The Lantern Courier", first = true)
         phone.tap("The wrong address", first = true)
         until { graph.downloads.status.value[chapter("The Lantern Courier", 3).download!!]?.lane == yomu.engine.Lane.OPENED }
-        until { graph.downloads.status.value[chapter("The Lantern Courier", 8).download!!]?.lane == yomu.engine.Lane.NEXT_UP }
-        assertThat(graph.downloads.status.value[chapter("The Lantern Courier", 9).download!!]?.lane).isEqualTo(yomu.engine.Lane.BULK)
+        until { graph.downloads.status.value[chapter("The Lantern Courier", 5).download!!]?.lane == yomu.engine.Lane.NEXT_UP }
+        assertThat(graph.downloads.status.value[chapter("The Lantern Courier", 6).download!!]?.lane).isEqualTo(yomu.engine.Lane.BULK)
         val before = source.asked.size
         source.most = Int.MAX_VALUE
         until { state("The Lantern Courier", 3) == State.READY }
-        until { state("The Lantern Courier", 8) == State.READY }
-        // Whatever comes after the last page of chapter 8 may be anything. One page may have been on its way already.
+        until { state("The Lantern Courier", 5) == State.READY }
+        // Whatever comes after the last page of chapter 5 may be anything. One page may have been on its way already.
         val asked = source.asked.drop(before).map { it.substringBefore('/') }
-        val order = asked.take(asked.indexOfLast { "courier-8" in it } + 1).distinct()
-        assertThat(order.filter { "courier" in it }).hasSize(6)
+        val order = asked.take(asked.indexOfLast { "courier-5" in it } + 1).distinct()
+        assertThat(order.filter { "courier" in it }).hasSize(3)
         assertThat(order.filter { "courier" !in it }.size).isAtMost(1)
         phone.back()
         until { state("Kite Season", 3) == State.READY }

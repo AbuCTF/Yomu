@@ -1,30 +1,25 @@
 package io.github.abuctf.yomu.downloads
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,34 +31,51 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.Removed
 import io.github.abuctf.yomu.data.Chapter
-import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Stored
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.library.ComicRow
+import io.github.abuctf.yomu.library.EDGE
+import io.github.abuctf.yomu.library.removeWay
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
-import io.github.abuctf.yomu.look.Cover
 import io.github.abuctf.yomu.look.Heading
-import io.github.abuctf.yomu.look.Icon
+import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
-import io.github.abuctf.yomu.look.LinkRow
-import io.github.abuctf.yomu.look.PickRow
+import io.github.abuctf.yomu.look.Shapes
+import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.counting
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.listEnd
+import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
-import io.github.abuctf.yomu.reader.Sheet
+import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.look.upTo
+import io.github.abuctf.yomu.reader.meltsBelow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -72,25 +84,27 @@ fun removeWithUndo(graph: Graph, chapters: List<Chapter>, onNotice: (Notice) -> 
     val all = chapters + stopped
     if (all.isEmpty()) return
     val going = if (chapters.isEmpty()) null else graph.downloads.removeSoon(chapters)
-    val what = all.singleOrNull()?.label() ?: countWords(all.size, "chapter")
-    onNotice(Notice(if (going == null) "$what won’t come" else "$what removed, ${sizeWords(chapters.sumOf { it.bytes })}", "Undo", onGone = { going?.finish() }) {
+    val removed = Removed(chapters.size, chapters.sumOf { it.bytes }, stopped.size) {
         going?.undo()
-        if (stopped.isNotEmpty()) graph.scope.launch { graph.downloads.getBack(stopped.first().seriesId, stopped) }
-    })
+        if (stopped.isNotEmpty()) graph.downloads.getBack(stopped.first().seriesId, stopped)
+    }
+    val words = all.singleOrNull()?.label()?.let { if (going == null) "$it won’t come" else "$it removed, ${sizeWords(removed.bytes)}" } ?: removed.words()
+    onNotice(Notice(words, "Undo", onGone = { going?.finish() }, removed = removed))
 }
 
-private enum class Order(val label: String) { LARGEST("Largest first"), READ("Most read first"), TITLE("By title") }
-
-/** What the downloads take up, and the only place besides a series where they are taken away. */
+/** What the downloads take up, and the only place besides a comic where they are taken away. */
 @Composable
 fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val stored by remember { graph.library.stored }.collectAsStateWithLifecycle(null)
+    val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(null)
     val leaving by graph.downloads.leaving.collectAsStateWithLifecycle()
-    var chosen by remember { mutableStateOf<Long?>(null) }
-    var order by rememberSaveable { mutableStateOf(Order.LARGEST) }
-    var sorting by remember { mutableStateOf(false) }
+    var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
+    var going by rememberSaveable { mutableStateOf<Going?>(null) }
+    var showsOpened by remember { mutableStateOf(false) }
+    val filesOff by filesLeaving.collectAsStateWithLifecycle()
     val all = stored?.filter { it.id !in leaving }
-    val free by produceState<Long?>(null, all?.size) { value = withContext(Dispatchers.IO) { graph.downloads.free() } }
+    val opened by produceState(emptyList<Opened>(), shelf, filesOff) { shelf?.let { value = openedFiles(graph, it) } }
+    val free by produceState<Long?>(null, all?.size, filesOff) { value = withContext(Dispatchers.IO) { graph.downloads.free() } }
 
     /** The rows say how large they are. What is removed is looked up when it is asked for. */
     fun remove(some: List<Stored>) = graph.scope.launch {
@@ -99,87 +113,115 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
     }
 
     val safe = safeArea()
-    val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+    val direction = LocalLayoutDirection.current
+    Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction), top = safe.calculateTopPadding())) {
         TopBar("Storage", onBack)
         if (all == null) return@Column
-        val series = all.groupBy { it.series.id }.values.sortedByDescending { rows -> rows.sumOf { it.bytes } }.let { some ->
-            when (order) {
-                Order.LARGEST -> some
-                Order.READ -> some.sortedByDescending { rows -> rows.sumOf { if (it.finished == true) it.bytes else 0 } }
-                Order.TITLE -> some.sortedBy { it.first().series.title.lowercase() }
-            }
-        }
-        val sum = all.sumOf { it.bytes }
+        val comics = remember(all) { all.groupBy { it.series.id }.values.sortedByDescending { rows -> rows.sumOf { it.bytes } } }
         val read = all.filter { it.finished == true }
-        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
-            item(key = "sum") {
-                FlowRow(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
-                    Heading(if (all.isEmpty()) "0 MB" else sizeWords(sum), Type.screen, modifier = Modifier.alignByBaseline())
-                    Text(listOfNotNull("used", free?.let { "${sizeWords(it)} free" }).joinToString(", "), color = ink.second, modifier = Modifier.alignByBaseline())
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val side = maxOf(EDGE, (maxWidth - 640.dp) / 2)
+            val list = rememberLazyListState()
+            LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = side, end = side, bottom = listEnd())) {
+                item(key = "sum") {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 21.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (all.isEmpty()) {
+                            Says("Nothing to clear", "Chapters you download are counted here. Your own files are never touched.")
+                            free?.let { Text("${sizeWords(it)} free on this phone.", color = light.soft, modifier = Modifier.padding(top = 12.dp), align = TextAlign.Center) }
+                        } else {
+                            Sum(all.sumOf { it.bytes }, Modifier.padding(top = 10.dp))
+                            Text(listOfNotNull("used by ${countWords(all.size, "chapter")}", free?.let { "${sizeWords(it)} free" }).joinToString(". ", postfix = "."), color = light.soft, modifier = Modifier.padding(top = 8.dp), align = TextAlign.Center)
+                            if (read.isNotEmpty()) Button("Remove what I’ve read, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.padding(top = 16.dp).wide(), kind = ButtonKind.WHITE, side = 16.dp) { remove(read) }
+                            Text(
+                                if (read.isEmpty()) "None of these are read yet." else "${countWords(read.size, "chapter")}. You can undo this for 10 seconds.", Type.small, light.soft,
+                                Modifier.padding(top = if (read.isEmpty()) 4.dp else 9.dp), align = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
-            }
-            if (all.isNotEmpty()) item(key = "read") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp)).background(ink.raised).padding(16.dp), Arrangement.spacedBy(4.dp)) {
-                    Text(if (read.isEmpty()) "Nothing you have read is still here" else "${countWords(read.size, "chapter")} you have read", Type.strong)
-                    Text("Nothing is removed unless you do it here or in the series. Your place always stays.", Type.small, ink.second)
-                    if (read.isNotEmpty()) Button("Remove them, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.fillMaxWidth().padding(top = 12.dp), Icons.bin, side = 12.dp) { remove(read) }
+                items(comics, key = { it.first().series.id }) { rows ->
+                    val series = rows.first().series
+                    val mayCrop = shelf?.firstOrNull { it.series.id == series.id }?.mayCrop != false
+                    ComicRow(graph, series, mayCrop, rows.readWords(), Modifier.animateItem().padding(bottom = 8.dp), sizeWords(rows.sumOf { it.bytes })) { chosen = series.id }
                 }
-            }
-            if (series.isNotEmpty()) item(key = "by") {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp).heightIn(min = 64.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Heading("By series", modifier = Modifier.weight(1f))
-                    if (series.size > 1) Button(order.label, kind = ButtonKind.QUIET, height = 40.dp) { sorting = true }
-                }
-            }
-            items(series, key = { it.first().series.id }) { rows -> StoredRow(graph, rows.first().series, rows, sum, Modifier.animateItem()) { chosen = rows.first().series.id } }
-            if (all.isEmpty()) item(key = "none") { Text("Nothing is downloaded. Files that you picked yourself are yours, and Yomu neither counts nor removes them.", color = ink.second, modifier = Modifier.padding(horizontal = 16.dp)) }
-        }
-    }
-    if (sorting) Sheet({ sorting = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-            Heading("Sort by", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-            for (one in Order.entries) PickRow(one.label, order == one) {
-                order = one
-                sorting = false
+                if (opened.isNotEmpty()) item(key = "opened") { OpenedRow(opened, Modifier.animateItem().padding(bottom = 8.dp)) { showsOpened = true } }
+                if (all.isNotEmpty() || opened.isNotEmpty()) item(key = "foot") { Text("Nothing is removed unless you ask.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 16.dp), align = TextAlign.Center) }
             }
         }
     }
-    val rows = all?.filter { it.series.id == chosen }.orEmpty()
-    if (rows.isNotEmpty()) Sheet({ chosen = null }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Heading(rows.first().series.title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-            val read = rows.filter { it.finished == true }
-            if (read.isNotEmpty() && read.size < rows.size) LinkRow("Remove what you have read", more = "${countWords(read.size, "chapter")}, frees ${sizeWords(read.sumOf { it.bytes })}") {
-                chosen = null
-                remove(read)
-            }
-            LinkRow(if (rows.size == 1) "Remove its chapter" else "Remove all ${rows.size} chapters", more = "Frees ${sizeWords(rows.sumOf { it.bytes })}. It stays in your library, and so does your place") {
-                chosen = null
-                remove(rows)
-            }
+    // The same sheet as on the page of the comic.
+    Sheet(chosen, onGone = { chosen = null }) { id ->
+        val rows by remember(id) { graph.library.chapters(id) }.collectAsStateWithLifecycle(null)
+        val origin by remember(id) { graph.library.origin(id) }.collectAsStateWithLifecycle(null)
+        val status by graph.downloads.status.collectAsStateWithLifecycle()
+        val close = {
+            chosen = null
+            going = null
         }
+        rows?.let { all ->
+            val coming = all.filter { row -> row.chapter.download?.let { status[it] }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
+            RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, going, onChoose = { going = it }, onClose = close, onRemove = { way ->
+                close()
+                graph.scope.launch { removeWay(graph, id, graph.library.origin(id).first(), way, onNotice) }
+            })
+        }
+    }
+    OpenedSheet(opened.takeIf { showsOpened && it.isNotEmpty() }, onClose = { showsOpened = false }) { some ->
+        if (some.size == opened.size) showsOpened = false
+        removeOpened(graph, some, onNotice)
+    }
+}
+
+/** "31 read, 25 to read" */
+private fun List<Stored>.readWords(): String = count { it.finished == true }.let { read ->
+    listOfNotNull(if (read > 0) "$read read" else null, if (size > read) "${size - read} to read" else null).joinToString(", ")
+}
+
+/** A size as the one large thing on a screen. After something was removed it counts to where it is now. */
+@Composable
+private fun Sum(bytes: Long, modifier: Modifier) {
+    val now by animateFloatAsState(bytes.toFloat(), tween(400), label = "sum")
+    val words = sizeWords(if (now == bytes.toFloat()) bytes else now.toLong())
+    Row(modifier.clearAndSetSemantics {
+        contentDescription = sizeWords(bytes)
+        heading()
+    }, Arrangement.spacedBy(8.dp)) {
+        Text(words.substringBefore(' '), Type.big.copy(fontSize = 112.sp, lineHeight = (96 / 112f).em).upTo(1.08f).counting(), light.lamp, Modifier.alignByBaseline(), lines = 1)
+        Text(words.substringAfter(' '), Type.big.copy(fontSize = 46.sp, lineHeight = 1.em).upTo(1.08f), light.lamp, Modifier.alignByBaseline(), lines = 1)
+    }
+}
+
+/** Not one comic, so it has no picture and no light of its own. */
+@Composable
+private fun OpenedRow(opened: List<Opened>, modifier: Modifier, onClick: () -> Unit) {
+    val large = textRoom != TextRoom.USUAL
+    val size = sizeWords(opened.sumOf { it.bytes })
+    Row(modifier.fillMaxWidth().heightIn(min = 76.dp).clip(Shapes.card).background(light.card).clickable(role = Role.Button, onClick = onClick).padding(start = 18.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Opened from other apps", Type.name)
+            Text(countWords(opened.size, "file"), Type.small, light.soft, Modifier.padding(top = 1.dp))
+            if (large) Text(size, Type.chip, modifier = Modifier.padding(top = 2.dp))
+        }
+        if (!large) Text(size, Type.chip)
     }
 }
 
 @Composable
-private fun StoredRow(graph: Graph, series: Series, rows: List<Stored>, sum: Long, modifier: Modifier, onClick: () -> Unit) {
-    val covers = graph.library.covers
-    val bytes = rows.sumOf { it.bytes }
-    val read = rows.count { it.finished == true }
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 76.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Cover(covers.picture(covers.cover(series.id), series.cover), "", Modifier.width(40.dp).aspectRatio(2 / 3f), RoundedCornerShape(6.dp))
-        Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(series.title, Type.strong, modifier = Modifier.weight(1f), lines = if (LocalDensity.current.fontScale > 1.3f) 3 else 1)
-                Text(sizeWords(bytes), Type.chip)
+private fun OpenedSheet(now: List<Opened>?, onClose: () -> Unit, onRemove: (List<Opened>) -> Unit) = Sheet(now, onClose) { opened ->
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f, fill = false).meltsBelow(scroll).verticalScroll(scroll)) {
+            Heading("Opened from other apps", modifier = Modifier.fillMaxWidth().padding(horizontal = EDGE), align = TextAlign.Center)
+            Text("Yomu keeps a copy, because the other app only lends a file for a moment. Removing one doesn’t touch the original.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 4.dp, bottom = 8.dp), align = TextAlign.Center)
+            for (one in opened) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = EDGE, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(one.name, Type.name, lines = 2)
+                    Text(sizeWords(one.bytes), Type.small, light.soft)
+                }
+                IconButton(Icons.bin, "Remove ${one.name}") { onRemove(listOf(one)) }
             }
-            // How much of everything it is, so that the bars together are the number at the top.
-            Box(Modifier.padding(top = 6.dp, bottom = 4.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(ink.pressed)) {
-                Box(Modifier.fillMaxWidth(if (sum > 0) bytes.toFloat() / sum else 0f).widthIn(min = 6.dp).height(6.dp).background(ink.second, CircleShape))
-            }
-            Text(if (read > 0) "$read read" else "None read yet", Type.tiny, ink.second)
         }
-        Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.right, color = ink.third) }
+        Text("You can undo this for 10 seconds.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 12.dp), align = TextAlign.Center)
+        Button("Remove ${countWords(opened.size, "file")}, frees ${sizeWords(opened.sumOf { it.bytes })}", Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 8.dp, bottom = 16.dp), kind = ButtonKind.WHITE) { onRemove(opened) }
     }
 }

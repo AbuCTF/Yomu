@@ -59,20 +59,20 @@ class BackupTest {
         val old = phone()
         old.read("The Lantern Courier", 0, 5, finished = true)
         old.read("The Lantern Courier", 1, 2)
-        old.settings.change { it.copy(look = Look.DAY, stayAhead = 50, searches = listOf("something private")) }
+        old.settings.change { it.copy(look = Look.DIMMED, stayAhead = 50, searches = listOf("something private")) }
         val file = old.file()
         assertThat(old.settings.prefs.value.savedAt).isGreaterThan(0)
         assertThat(file.decodeToString()).doesNotContain("private")
 
         val new = phone()
-        new.settings.change { it.copy(look = Look.NIGHT, stayAhead = 20, searches = listOf("kite"), savedAt = 7) }
+        new.settings.change { it.copy(look = Look.FULL, stayAhead = 20, searches = listOf("kite"), savedAt = 7) }
         assertThat(new.place("The Lantern Courier", 1)).isNull()
         val result = new.backup.bringBack(file.inputStream())
         assertThat(result.words()).isEqualTo("Your settings are back, and your place in 2 chapters")
         assertThat(new.place("The Lantern Courier", 0)!!.finished).isTrue()
         assertThat(new.place("The Lantern Courier", 1)).isEqualTo(old.place("The Lantern Courier", 1))
         new.settings.prefs.value.let {
-            assertThat(it.look).isEqualTo(Look.DAY)
+            assertThat(it.look).isEqualTo(Look.DIMMED)
             assertThat(it.stayAhead).isEqualTo(50)
             assertThat(it.searches).containsExactly("kite")
             assertThat(it.savedAt).isEqualTo(7)

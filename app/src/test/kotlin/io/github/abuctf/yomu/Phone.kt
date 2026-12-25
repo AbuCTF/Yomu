@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -65,16 +67,16 @@ class TestApp : YomuApp() {
 
 /** The whole app on a phone of any size, with the comics that are in [card]. */
 @OptIn(ExperimentalRoborazziApi::class)
-class Phone(private val compose: ComposeTestRule, val card: File, vararg sources: ChapterSource, free: (String) -> java.io.InputStream? = { null }) : Closeable {
+class Phone(private val compose: ComposeTestRule, val card: File, vararg sources: ChapterSource, free: (String) -> java.io.InputStream? = { null }, isReal: Boolean = false) : Closeable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val db = Db.inMemory(context)
     val hardware = TestHardware(File(card.parentFile, "chapters").apply { mkdirs() })
     val lookup = TestLookup()
-    val graph = testGraph(context, db, scope, hardware, *sources, lookup = lookup, free = free)
+    val graph = if (isReal) insideGraph(context, db, scope, hardware) else testGraph(context, db, scope, hardware, *sources, lookup = lookup, free = free)
     private var scenario: ActivityScenario<MainActivity>? = null
 
-    fun size(width: Int, height: Int, text: Float = 1f, look: Look = Look.NIGHT, language: String = "en") {
+    fun size(width: Int, height: Int, text: Float = 1f, look: Look = Look.FULL, language: String = "en") {
         val density = if (width >= 600) "hdpi" else "xhdpi"
         RuntimeEnvironment.setQualifiers("$language-w${width}dp-h${height}dp-${if (width > height) "land" else "port"}-$density")
         RuntimeEnvironment.setFontScale(text)
@@ -166,7 +168,9 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     }
 
     /** Pictures are read on other threads, and the place is written down a moment after the page rests. Waits for both. */
-    fun settle(times: Int = 8) = repeat(times) {
+    private var isFilming = false
+
+    fun settle(times: Int = 8) = if (isFilming) Unit else repeat(times) {
         compose.waitForIdle()
         Thread.sleep(40)
         compose.mainClock.advanceTimeBy(120)
@@ -238,12 +242,20 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     /** As if somebody had added [source] as a server of their own. */
     fun connect(source: TestSource) = runBlocking { db.downloads().save(Server(source.id, ServerKind.KOMGA, source.name, "192.168.1.20", "", 0)) }
 
+    /** Its last chapter came long after the comic itself, and nobody has seen it yet. */
+    fun grow(title: String) = db.openHelper.writableDatabase.execSQL("UPDATE Chapter SET addedAt = addedAt + 86400000 WHERE id = (SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId WHERE s.title = ? ORDER BY c.position DESC LIMIT 1)", arrayOf(title))
+
     /** The downloader can't write anything down while this is so. */
     fun isFull(yes: Boolean) = db.openHelper.writableDatabase.execSQL(if (yes) "CREATE TRIGGER isFull BEFORE INSERT ON Note BEGIN SELECT RAISE(ABORT, 'full'); END" else "DROP TRIGGER isFull")
 
     /** For what is further down in the list. Rows of covers in it go sideways. */
-    fun scrollTo(text: String) {
-        compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText(text))
+    /** At least so far that it isn't behind the tabs, or into the [middle] of the list. */
+    fun scrollTo(text: String, middle: Boolean = false, part: Boolean = false) {
+        val list = compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        list.performScrollToNode(hasText(text, substring = part))
+        // It can still be behind the bar with the tabs. A finger pulls the list up until it is well in sight.
+        val far = compose.onAllNodesWithText(text, substring = part)[0].fetchSemanticsNode().boundsInRoot.top - list.fetchSemanticsNode().boundsInRoot.center.y
+        if (far > 0 || middle) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, far) }
         settle()
     }
 
@@ -252,9 +264,57 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         captureScreenRoboImage("build/shots/$name.png")
     }
 
+    /** The screen as it is now, on phones and with settings that all have to work. With [wide] also on a tablet. */
+    fun shootAll(name: String, wide: Boolean = true) {
+        size(360, 800)
+        shoot(name)
+        size(360, 800, look = Look.DIMMED)
+        shoot("$name-dimmed")
+        size(320, 640)
+        shoot("$name-small")
+        size(360, 800, text = 1.5f)
+        shoot("$name-large")
+        if (wide) {
+            size(800, 1280)
+            shoot("$name-800")
+            size(1280, 800)
+            shoot("$name-1280")
+        }
+        size(360, 800)
+    }
+
+    /** With the way out that every sheet has for a screen reader, which is the same as a tap beside it. */
+    fun closeSheet() {
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        settle()
+    }
+
+    /** What a movement looks like so many milliseconds after [start]. */
+    fun film(name: String, at: List<Int> = listOf(0, 50, 100, 200, 300, 400), start: () -> Unit) {
+        settle()
+        compose.mainClock.autoAdvance = false
+        try {
+            isFilming = true
+            start()
+            isFilming = false
+            var now = 0
+            for (moment in at) {
+                compose.mainClock.advanceTimeBy((moment - now).toLong())
+                now = moment
+                captureScreenRoboImage("build/shots/$name-$moment.png")
+            }
+        } finally {
+            isFilming = false
+            compose.mainClock.autoAdvance = true
+        }
+        settle()
+    }
+
     override fun close() {
         scenario?.close()
         scope.stop()
+        // A cover that was just coming is given up with its screen, but the last thing it wrote to the database may still be on its way.
+        if (scenario != null) Thread.sleep(80)
         db.close()
     }
 }

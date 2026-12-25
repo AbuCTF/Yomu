@@ -14,18 +14,23 @@ import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.lightOf
 import io.github.abuctf.yomu.downloads.Offer
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.downloadAt
 import io.github.abuctf.yomu.downloads.listing
 import io.github.abuctf.yomu.downloads.place
+import io.github.abuctf.yomu.downloads.weave
+import io.github.abuctf.yomu.look.ComicLight
 import java.io.IOException
+import java.io.InputStream
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -53,11 +58,11 @@ class DownloadsTest {
     private val downloads get() = graph.downloads
     private val library get() = graph.library
 
-    private fun start(name: String = "test.db", folder: String = "chapters", more: List<TestSource> = emptyList()) {
+    private fun start(name: String = "test.db", folder: String = "chapters", more: List<TestSource> = emptyList(), free: (String) -> InputStream? = { null }) {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         db = Db.open(context, name)
         phone = TestHardware(temporary.root.resolve(folder).apply { mkdirs() })
-        graph = testGraph(context, db, scope, phone, source, *more.toTypedArray())
+        graph = testGraph(context, db, scope, phone, source, *more.toTypedArray(), free = free)
         scope.launch { downloads.work() }
     }
 
@@ -178,12 +183,10 @@ class DownloadsTest {
         assertThat(rows.map { it.chapter.state }).containsExactly(State.AWAY, State.READY, State.READY, State.AWAY).inOrder()
         assertThat(rows[0].chapter.bytes).isEqualTo(strip.take(2).sumOf { it.named("day 1").size })
         assertThat(offer("salt").here).hasSize(2)
-        // Reading doesn't bring others by itself, because the user picks.
+        // Reading brings the next two in every comic, and nothing else.
         downloads.reading(id, rows[2].chapter.id)
-        delay(300)
-        assertThat(rows(id)[3].chapter.state).isEqualTo(State.AWAY)
-        downloads.get(id, listOf(rows[3].chapter))
         until(id) { it[3].chapter.state == State.READY }
+        assertThat(rows(id)[0].chapter.state).isEqualTo(State.AWAY)
     }
 
     @Test
@@ -209,7 +212,7 @@ class DownloadsTest {
         library.setRead(library.seriesNow(id)!!, rows.take(2).map { it.chapter }, true)
         downloads.reading(id, rows[2].chapter.id)
         until(id) { now -> now.count { it.chapter.state == State.READY } == 7 }
-        assertThat(downloads.choose(id, Keep.NEXT, newToo = true, ahead = 10)).isEmpty()
+        assertThat(downloads.choose(id, Keep.NEXT, newToo = true, ahead = 10).gone).isEmpty()
         until(id) { now -> now.count { it.chapter.state == State.READY } == 12 }
         delay(300)
         assertThat(rows(id).map { it.chapter.state == State.READY }).isEqualTo(List(30) { it < 12 })
@@ -224,7 +227,7 @@ class DownloadsTest {
         suspend fun queue(size: Int) = withTimeout(5000) { downloads.status.first { it.size == size } }
         queue(30)
         val before = downloads.origin(id).first()!!
-        val over = downloads.choose(id, Keep.NEXT, newToo = true, ahead = 5)
+        val over = downloads.choose(id, Keep.NEXT, newToo = true, ahead = 5).gone
         assertThat(over.map { it.number }).isEqualTo((6..30).map { "$it" })
         queue(5)
         // And back, with one tap.
@@ -235,7 +238,7 @@ class DownloadsTest {
         // What somebody has picked by hand stays, whatever is chosen for the series.
         downloads.choose(id, Keep.NEXT, newToo = true, ahead = 5)
         downloads.get(id, listOf(rows(id)[19].chapter))
-        assertThat(downloads.choose(id, Keep.PICKED, newToo = true)).hasSize(5)
+        assertThat(downloads.choose(id, Keep.PICKED, newToo = true).gone).hasSize(5)
         assertThat(queue(1).values.single().label.key).isEqualTo(rows(id)[19].chapter.download)
         // The others come again when it is their turn.
         downloads.choose(id, Keep.NEXT, newToo = true, ahead = 10)
@@ -403,6 +406,348 @@ class DownloadsTest {
         downloads.removeSoon(rows.take(3)).finish()
         downloads.take(offer("salt"), Keep.ALL, newToo = true)
         assertThat(allReady(id)).hasSize(5)
+    }
+
+    /** What somebody sees of the line, such as "Moss Kingdom 1". */
+    private fun line() = downloads.status.value.values.filter { it.state == Stage.WANTED }.sortedWith(compareBy({ it.lane }, { it.place })).map { "${it.label.seriesTitle} ${it.label.number}" }
+    private fun stagedPages() = phone.folder.walk().count { it.extension == "jpg" }
+
+    @Test
+    fun `what was stopped comes back with its pages and in its old place`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(3))
+        source.put("Salt Tower", *chapters(3, from = 11))
+        source.letThrough("Moss Kingdom", 1, pages = 1)
+        val moss = downloads.take(offer("moss"), Keep.ALL, newToo = false)
+        val salt = downloads.take(offer("salt"), Keep.ALL, newToo = false)
+        val before = (1..3).map { "Moss Kingdom $it" } + (11..13).map { "Salt Tower $it" }
+        withTimeout(10_000) { downloads.status.first { now -> now.values.sumOf { it.done } == 1 } }
+        assertThat(line()).isEqualTo(before)
+
+        val waiting = downloads.stop(moss)
+        assertThat(waiting).hasSize(3)
+        assertThat(line()).isEqualTo(before.drop(3))
+        // The others have their turn now. Nothing more comes of what was stopped.
+        val first = downloads.engine.chapters.value.entries.sortedBy { it.value.place }.take(3).map { it.key.series }
+        assertThat(first.distinct()).containsExactly("Salt Tower")
+        val more = downloads.stop(salt)
+        assertThat(line()).isEmpty()
+        // What was already on its way to the server still gets there.
+        delay(300)
+        source.most = Int.MAX_VALUE
+        source.asked.clear()
+        delay(600)
+        assertThat(source.asked).isEmpty()
+
+        source.letThrough("Moss Kingdom", 1, pages = 1)
+        downloads.getBack(moss, waiting)
+        assertThat(line()).isEqualTo(before.take(3))
+        assertThat(downloads.status.value.values.sumOf { it.done }).isEqualTo(1)
+        downloads.getBack(salt, more)
+        assertThat(line()).isEqualTo(before)
+        source.asked.clear()
+        source.most = Int.MAX_VALUE
+        allReady(moss)
+        allReady(salt)
+        // The page that was here before didn't come a second time.
+        assertThat(source.asked).doesNotContain("moss-kingdom-1.-day-1/1")
+    }
+
+    @Test
+    fun `chapters that were stopped are off the phone once nobody can undo it`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(3))
+        source.letThrough("Moss Kingdom", 1, pages = 1)
+        val id = downloads.take(offer("moss"), Keep.ALL, newToo = false)
+        withTimeout(10_000) { downloads.status.first { now -> now.values.sumOf { it.done } == 1 } }
+        val waiting = downloads.stop(id)
+        assertThat(stagedPages()).isEqualTo(1)
+        // One of them is asked for again, with the button in its own row.
+        downloads.get(id, waiting.drop(2))
+        downloads.undoIsOver()
+        withTimeout(5000) { downloads.engine.chapters.first { it.size == 1 } }
+        withTimeout(5000) { while (stagedPages() > 0) delay(20) }
+        assertThat(line()).containsExactly("Moss Kingdom 3")
+        // Who comes too late still gets them, from the first page on.
+        source.most = Int.MAX_VALUE
+        downloads.getBack(id, waiting)
+        allReady(id)
+    }
+
+    @Test
+    fun `a removal goes on after the next start if the app was closed before it was over`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(6))
+        source.put("Salt Tower", *chapters(3, from = 11))
+        val id = downloads.take(offer("moss"), Keep.NEXT, newToo = false, ahead = 4)
+        val rows = until(id) { rows -> rows.count { it.chapter.state == State.READY } == 4 }.map { it.chapter }
+        source.most = 0
+        val salt = downloads.take(offer("salt"), Keep.ALL, newToo = false)
+        downloads.stop(salt)
+        downloads.removeSoon(rows.slice(1..2), comeBack = setOf(rows[2].id))
+        // Taken back, so it stays.
+        downloads.removeSoon(rows.slice(3..3)).undo()
+        withTimeout(5000) { while (db.downloads().partings().size != 5) delay(20) }
+        assertThat(rows(id).count { it.chapter.state == State.READY }).isEqualTo(4)
+        shutDown()
+
+        start()
+        val after = until(id) { now -> now.count { it.chapter.state == State.AWAY } == 4 }
+        assertThat(after.map { it.chapter.state == State.READY }).containsExactly(true, false, false, true, false, false).inOrder()
+        assertThat(after.map { it.chapter.dropped }).containsExactly(false, true, false, false, false, false).inOrder()
+        assertThat(downloads.status.value.keys.map { it.series }.distinct()).containsExactly("Moss Kingdom")
+        withTimeout(5000) { while (db.downloads().partings().isNotEmpty()) delay(20) }
+        assertThat(stagedPages()).isEqualTo(4)
+    }
+
+    @Test
+    fun `a choice says what comes because of it, and can be taken back`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(12))
+        source.most = 0
+        val offer = offer("moss")
+        val id = downloads.take(offer, Keep.PICKED, newToo = false, picked = offer.list.chapters.take(2).mapTo(HashSet()) { it.key })
+        downloads.remove(rows(id).slice(3..3).map { it.chapter })
+        val before = downloads.origin(id).first()!!
+        val chosen = downloads.choose(id, Keep.NEXT, newToo = true, ahead = 6)
+        assertThat(chosen.gone).isEmpty()
+        assertThat(chosen.added.map { it.number }).containsExactly("3", "4", "5", "6").inOrder()
+        assertThat(line()).hasSize(6)
+        downloads.goOn(before, chosen.gone, downloads.origin(id).first(), chosen.added)
+        assertThat(line()).containsExactly("Moss Kingdom 1", "Moss Kingdom 2").inOrder()
+        assertThat(downloads.origin(id).first()).isEqualTo(before)
+        assertThat(rows(id).filter { it.chapter.dropped }.map { it.chapter.number }).containsExactly("4")
+        assertThat(downloads.choose(id, Keep.ALL, newToo = true).added).hasSize(10)
+        // Who has chosen something else since keeps it, with everything that came of it.
+        val all = downloads.origin(id).first()!!
+        val fewer = downloads.choose(id, Keep.NEXT, newToo = true, ahead = 3)
+        assertThat(fewer.gone).hasSize(9)
+        downloads.goOn(before, emptyList(), all, rows(id).map { it.chapter })
+        assertThat(line()).hasSize(3)
+    }
+
+    @Test
+    fun `off is a choice too, and undo takes it back`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(6))
+        val offer = offer("moss")
+        val id = downloads.begin(offer, setOf(offer.list.chapters[0].key), null).series
+        val before = downloads.origin(id).first()!!
+        assertThat(before.wished).isNull()
+        suspend fun wished() = downloads.origin(id).first()!!.wished
+        downloads.choose(id, Keep.PICKED, newToo = false)
+        assertThat(wished()).isEqualTo(10)
+        downloads.goOn(before, emptyList())
+        assertThat(downloads.origin(id).first()).isEqualTo(before)
+        downloads.stop(id, forGood = true)
+        assertThat(wished()).isEqualTo(10)
+        downloads.goOn(before, emptyList())
+        downloads.followNew(id, false)
+        assertThat(wished()).isEqualTo(10)
+        downloads.goOn(before, emptyList())
+        // The number is the one that it had, where there was one.
+        downloads.choose(id, Keep.NEXT, newToo = false, ahead = 5)
+        assertThat(wished()).isEqualTo(5)
+        db.downloads().wish(id, null)
+        downloads.stop(id, forGood = true)
+        assertThat(wished()).isEqualTo(5)
+        // Nothing changes a number that somebody has chosen.
+        downloads.choose(id, Keep.NEXT, newToo = false, ahead = 20)
+        assertThat(wished()).isEqualTo(5)
+    }
+
+    @Test
+    fun `a new start still knows how fast it was, and how much room the line takes up`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(1))
+        source.put("Salt Tower", *chapters(4, from = 11))
+        assertThat(downloads.speed.value).isEqualTo(0)
+        allReady(downloads.take(offer("moss"), Keep.ALL, newToo = false))
+        withTimeout(10_000) { while (db.downloads().note("speed") == null) delay(20) }
+        source.most = 0
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = false)
+        assertThat(line()).hasSize(4)
+        shutDown()
+
+        start()
+        withTimeout(5000) { downloads.speed.first { it > 0 } }
+        withTimeout(5000) { downloads.status.first { it.size == 5 } }
+        assertThat(downloads.engine.pace.value.run { bytesPerSecond to bytesLeft }).isEqualTo(0L to 0L)
+        val pages = source.series.getValue("Salt Tower").flatMap { it.pages }
+        assertThat(downloads.promised.first()).isEqualTo(pages.sumOf { it.size.toLong() })
+        // What has come takes up its room already.
+        source.letThrough("Salt Tower", 1, pages = 1)
+        withTimeout(10_000) { downloads.promised.first { it == pages.drop(1).sumOf { page -> page.size.toLong() } } }
+        // And what was stopped won't take any.
+        downloads.stop(id)
+        withTimeout(5000) { downloads.promised.first { it == 0L } }
+    }
+
+    @Test
+    fun `whoever comes back into a line stands behind the one that was before`() {
+        assertThat(weave(listOf("a", "b"), listOf("x", "a", "y", "z", "b", "w"))).containsExactly("x", "a", "y", "z", "b", "w").inOrder()
+        // The line has changed meanwhile.
+        assertThat(weave(listOf("b", "new", "a"), listOf("a", "x", "b", "y"))).containsExactly("b", "y", "new", "a", "x").inOrder()
+        assertThat(weave(emptyList<String>(), listOf("a", "b"))).containsExactly("a", "b").inOrder()
+        assertThat(weave(listOf("a"), emptyList())).containsExactly("a")
+    }
+
+    /** The list with colors for each of its comics, as the real one has them. */
+    private fun lit(shelf: TestShelf): (String) -> InputStream? = { path ->
+        if (path != "list.json") shelf(path) else shelf(path)!!.reader().readText().replace("\"finished\":", "\"light\":{\"rule\":${ComicLight.RULE},\"page\":120,\"pageStrength\":0.05,\"lamp\":40,\"lampStrength\":0.12},\"finished\":").byteInputStream()
+    }
+    private val listed = ComicLight(120f, .05f, 40f, .12f)
+    private fun moss(license: String = "CC BY 4.0") = lit(TestShelf(source, TestShelf.Comic("Moss Kingdom", listOf("Fantasy"), 2, license, hasScene = true)))
+    private suspend fun withListScene(id: Long) = withTimeout(10_000) { library.series(id).first { it!!.sceneOf != null } }!!
+
+    @Test
+    fun `a comic from the list has the colors and the large picture of the list, whatever else comes`() = test {
+        start(free = moss())
+        source.put("Moss Kingdom", *chapters(2))
+        val offer = offer("moss")
+        val id = downloads.begin(offer, offer.list.chapters.mapTo(HashSet()) { it.key }, null).series
+        assertThat(library.seriesNow(id)!!.light).isEqualTo(listed)
+        val scene = withListScene(id).scene
+        val picture = library.covers.scene(id).readBytes()
+        allReady(id)
+        until(id) { rows -> rows.all { it.chapter.picture != 0 } }
+        withTimeout(10_000) { library.series(id).first { it!!.coverOf == 0L } }
+        library.saveCover(id, strip[3], of = 0)
+        val after = library.seriesNow(id)!!
+        assertThat(after.light to after.scene).isEqualTo(listed to scene)
+        assertThat(library.covers.scene(id).readBytes()).isEqualTo(picture)
+    }
+
+    @Test
+    fun `a comic that was here before gets the colors and the large picture of the list after a start`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(2))
+        source.put("Salt Tower", *chapters(1, from = 11))
+        val id = downloads.take(offer("moss"), Keep.ALL, newToo = false)
+        val other = downloads.take(offer("salt"), Keep.ALL, newToo = false)
+        for (series in listOf(id, other)) {
+            allReady(series)
+            until(series) { rows -> rows.all { it.chapter.picture != 0 } }
+        }
+        val before = library.seriesNow(id)!!
+        val own = library.seriesNow(other)!!
+        val picture = library.covers.scene(id).readBytes()
+        assertThat(before.light).isNotEqualTo(listed)
+        assertThat(before.sceneOf).isNull()
+        shutDown()
+
+        start(free = moss())
+        assertThat(withListScene(id).light).isEqualTo(listed)
+        assertThat(library.covers.scene(id).readBytes()).isNotEqualTo(picture)
+        assertThat(library.seriesNow(other)!!).isEqualTo(own)
+        shutDown()
+        // Only the colors have changed in the list since. That doesn't need the downloader.
+        start(free = moss())
+        db.library().tones(id, 1f, 0f, 2f, 0f, ComicLight.RULE)
+        library.check()
+        withTimeout(10_000) { library.series(id).first { it!!.light == listed } }
+    }
+
+    @Test
+    fun `a comic that may not be changed comes in while the pictures of others are made`() = test {
+        start()
+        source.put("Kite", *chapters(1))
+        val other = downloads.take(offer("kite"), Keep.ALL, newToo = false)
+        allReady(other)
+        source.licenseUrl = "https://creativecommons.org/licenses/by-nd/4.0/"
+        for (i in 1..8) source.put("Moss $i", *chapters(1))
+        val offers = (1..8).map { offer("moss $it") }
+        // It holds the same lock and then writes. Each of the two once waited for the other, and nothing could be saved any more.
+        val making = scope.launch { while (isActive) library.saveCover(other, strip[0], 0) }
+        for (offer in offers) withTimeout(10_000) { downloads.begin(offer, emptySet(), null) }
+        making.cancel()
+        assertThat(library.shelf.first { it.size == 9 }).hasSize(9)
+    }
+
+    @Test
+    fun `a yes to mobile data ends when the phone leaves a Wi-Fi that costs something`() = test {
+        start()
+        phone.net.value = Net(online = true, metered = true, wifi = true)
+        delay(100)
+        downloads.mobileOnce.value = true
+        delay(100)
+        assertThat(downloads.mobileOnce.value).isTrue()
+        phone.net.value = Net(online = true, metered = true, wifi = false)
+        withTimeout(5000) { downloads.mobileOnce.first { !it } }
+        // On mobile data it holds for as long as that lasts.
+        downloads.mobileOnce.value = true
+        delay(100)
+        assertThat(downloads.mobileOnce.value).isTrue()
+    }
+
+    @Test
+    fun `nothing is cut out of the large picture of a comic that may not be changed`() = test {
+        source.licenseUrl = "https://creativecommons.org/licenses/by-nd/4.0/"
+        start(free = moss("CC BY-ND 4.0"))
+        source.put("Moss Kingdom", *chapters(1))
+        val id = downloads.take(offer("moss"), Keep.ALL, newToo = false)
+        allReady(id)
+        withTimeout(10_000) { library.series(id).first { it!!.coverOf == 0L } }
+        delay(300)
+        val series = library.seriesNow(id)!!
+        assertThat(series.light to series.sceneOf).isEqualTo(listed to null)
+        assertThat(library.covers.scene(id).exists()).isFalse()
+    }
+
+    @Test
+    fun `files that were joined with the list have their own colors and picture again after undo`() = test {
+        start(free = moss())
+        val card = temporary.newFolder("Comics")
+        card.putCbz("Moss Kingdom/Moss Kingdom 001.cbz", *numbered(strip))
+        source.put("Moss Kingdom", *chapters(2))
+        val tree = TestStorage.show(card)
+        library.files.near += tree.authority!!
+        library.addFolder(tree)
+        val before = withTimeout(20_000) { library.shelf.first { shelf -> shelf.singleOrNull()?.series?.let { it.scene > 0 && it.tones != null } == true } }.single().series
+        val picture = library.covers.scene(before.id).readBytes()
+        val offer = offer("moss")
+        val begun = downloads.begin(offer, setOf(offer.list.chapters[1].key), null)
+        assertThat(begun.series).isEqualTo(before.id)
+        assertThat(withListScene(before.id).light).isEqualTo(listed)
+        downloads.takeBack(begun)
+        withTimeout(20_000) { library.series(before.id).first { it!!.scene > 0 && it.sceneOf == null && it.light == before.light } }
+        assertThat(library.covers.scene(before.id).readBytes()).isEqualTo(picture)
+    }
+
+    @Test
+    fun `a comic that comes into the library has the colors that its cover had outside of it`() = test {
+        start()
+        source.put("Moss Kingdom", *chapters(2))
+        val offer = offer("moss")
+        val cover = offer.series.card.cover!!
+        graph.pictures.get(cover)
+        val light = lightOf(java.io.File("src/test/covers/Moss Kingdom.jpg").readBytes())!!
+        assertThat(library.lights.of(cover)).isEqualTo(light)
+        shutDown()
+
+        // Now its server doesn't answer, and no chapter is here.
+        start()
+        source.refused["cover/Moss Kingdom"] = 500
+        source.most = 0
+        val id = downloads.take(offer("moss"), Keep.ALL, newToo = false)
+        assertThat(library.seriesNow(id)!!.light).isEqualTo(light)
+        assertThat(library.seriesNow(id)!!.cover).isEqualTo(0)
+    }
+
+    @Test
+    fun `a comic that came with the app is in the library as soon as somebody gets it, and not before`() = test {
+        start(free = moss())
+        source.put("Moss Kingdom", *chapters(2))
+        val item = graph.shelf.items.value.single()
+        graph.shelfPictures.get(item.cover!!.page)
+        val offer = downloads.look(item.series.card)
+        library.check()
+        library.lookAgain()
+        assertThat(library.isEmpty()).isTrue()
+        val begun = downloads.begin(offer, setOf(offer.list.chapters[0].key), null)
+        assertThat(library.isEmpty()).isFalse()
+        downloads.takeBack(begun)
+        assertThat(library.isEmpty()).isTrue()
     }
 
     @Test
@@ -667,6 +1012,12 @@ class DownloadsTest {
     private var ids = 0L
     private fun offered(id: String, number: String?, title: String = "Chapter $number") = Offered(ChapterKey("s", "x", id), title, number)
     private fun List<Chapter>.saved() = map { it.copy(id = ++ids) }
+
+    @Test
+    fun `a chapter that is named after what is in it keeps its whole name`() {
+        val rows = listing(1, emptyList(), listOf(offered("a", "1", "1 to 10"), offered("b", "2", "11 to 20"), offered("c", "3", "3. Rain"), offered("d", "4", "4-6")), 0).insert
+        assertThat(rows.map { it.number to it.title }).containsExactly("1" to "1 to 10", "2" to "11 to 20", "3" to "Rain", "4" to "4-6").inOrder()
+    }
 
     @Test
     fun `a list that changes keeps what was read under the same chapters`() {

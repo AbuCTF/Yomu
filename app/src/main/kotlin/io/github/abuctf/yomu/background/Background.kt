@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.LruCache
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -24,9 +26,17 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.YomuApp
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.Queue
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.needsYou
+import io.github.abuctf.yomu.downloads.place
+import io.github.abuctf.yomu.look.ComicLight
+import io.github.abuctf.yomu.widget.squareOf
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,11 +46,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -48,6 +61,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import yomu.engine.Rest
 import yomu.engine.Status
 import yomu.engine.Why
+import yomu.source.ChapterKey
 
 /**
  * Keeps the downloads going while Yomu isn't on the screen, as far as Android allows it.
@@ -58,7 +72,7 @@ import yomu.engine.Why
  * and goes on for a few minutes.
  */
 class Background(private val context: Context, private val graph: Graph) {
-    val notes by lazy { Notes(context) }
+    val notes by lazy { Notes(context) { graph.settings.shade?.lamp?.toArgb() ?: ComicLight.PEPPER_AND_CARROT.shine().lamp } }
     val beat = Beat(context)
 
     private val store = context.getSharedPreferences("background", Context.MODE_PRIVATE)
@@ -73,7 +87,16 @@ class Background(private val context: Context, private val graph: Graph) {
     }
 
     /** Series that were taken out of the queue from the note. Nothing of them is missing any more, and that doesn't make them ready. */
-    private val cancelled = MutableStateFlow<Set<Long>>(emptySet())
+    private val stopped = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** How many of the ways below are at it now. Two can overlap for a moment. */
+    private val running = MutableStateFlow(0)
+
+    /** Somebody downloads although the app isn't on the screen. */
+    val isRunning: StateFlow<Boolean> = running.map { it > 0 }.stateIn(graph.scope, SharingStarted.Eagerly, false)
+
+    /** What to say at the end. The note about what arrives and the one about what is here are never there together. */
+    private val news = ConcurrentHashMap<Long, () -> Unit>()
 
     private val isSeen get() = graph.isSeen
     private val work get() = WorkManager.getInstance(context)
@@ -118,28 +141,38 @@ class Background(private val context: Context, private val graph: Graph) {
     /** Downloads until there is nothing to do for now, and tells whoever isn't looking what came of it. [short] is for a worker that Android ends after ten minutes. */
     suspend fun run(short: Boolean = false, say: (android.app.Notification) -> Unit): Rest? {
         var rest: Rest? = null
+        running.update { it + 1 }
         try {
             beat.during { rest = runNow(short, say) }
         } catch (_: java.io.IOException) {
             // The phone is full, or its memory is damaged. Another try right now would end in the same way.
             rest = Rest(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(30))
+        } finally {
+            running.update { it - 1 }
         }
+        // Android may end the app right after this.
+        graph.widgets.draw()
         return rest
     }
 
     private suspend fun runNow(short: Boolean, say: (android.app.Notification) -> Unit): Rest? = coroutineScope {
         downloads.start()
         notes.stopWaiting()
-        cancelled.value = emptySet()
-        val before = graph.library.shelf.first().associate { it.series.id to it.ready }
+        stopped.value = emptySet()
+        // The phone may have frozen the app for hours. What stands outside of it is put right before anything else.
+        graph.widgets.draw()
+        graph.widgets.follow()
+        val before = downloads.origins.first().associate { origin -> origin.seriesId to graph.library.chaptersNow(origin.seriesId).filter { it.isHere }.mapTo(HashSet()) { it.id } }
         var rest: Rest? = null
-        val telling = launch {
-            downloads.status.collect {
-                say(notes.arriving(it.values))
+        // A short one has no note.
+        val telling = if (short) null else launch {
+            downloads.status.collect { all ->
+                val now = Queue(all.values).now
+                say(notes.arriving(all.values, now?.let { sightOf(it) }, now?.takeIf { it.why != null }?.let { originOf(it) }?.sourceName ?: "The source", downloads.engine.pace.value.lastProgress))
                 delay(1000)
             }
         }
-        val news = launch { tellReady(before) }
+        val looking = launch { lookForNews(before) }
         val beating = launch { beat.go() }
         val working = launch { rest = if (short) downloads.work(PATIENCE, SILENCE) else downloads.work(PATIENCE) }
         // Nobody has to wait for a minute of nothing after the last page.
@@ -154,44 +187,77 @@ class Background(private val context: Context, private val graph: Graph) {
         working.join()
         end.cancel()
         beating.cancel()
-        telling.cancel()
+        telling?.cancel()
         // The last chapter is looked at once more after it arrived, and the note about its series waits for that.
         withTimeoutOrNull(20_000) { graph.library.unchecked.first { it == 0 } }
         delay(500)
-        news.cancel()
+        looking.cancel()
         rest
     }
 
-    private suspend fun tellReady(before: Map<Long, Int>) {
-        val told = HashMap(before)
+    /** Call it when the note about what arrives is gone. */
+    fun tellNews() {
+        for (id in news.keys) news.remove(id)?.takeIf { !isSeen.value && id !in stopped.value }?.invoke()
+    }
+
+    private suspend fun originOf(status: Status): Origin? = downloads.origins.first().firstOrNull { it.source == status.label.source && it.series == status.label.series }
+
+    /** Kept, because the note is written anew with each page. */
+    private val sights = LruCache<Pair<ChapterKey, Boolean>, Sight>(8)
+
+    /** The colors and the picture of what arrives. The picture is chosen when the first three pages are here, and until then there is the one of the comic. */
+    private suspend fun sightOf(status: Status): Sight? {
+        val key = status.label.key to (!status.inMegabytes && status.total > 0 && status.done >= minOf(3, status.total))
+        val series = originOf(status)?.let { graph.library.seriesNow(it.seriesId) } ?: return null
+        // A comic gets its own colors a moment after its first picture, and from then on the note has them too.
+        sights[key]?.takeIf { it.lamp == series.light.shine().lamp }?.let { return it }
+        return sightOf(series.id, graph.library.chaptersNow(series.id).firstOrNull { it.place == status.label.key.place })?.also { if (it.picture != null) sights.put(key, it) }
+    }
+
+    private suspend fun sightOf(seriesId: Long, chapter: Chapter?): Sight? = graph.library.seriesNow(seriesId)?.let { series ->
+        Sight(series.light.shine().lamp, graph.squareOf(series, chapter, (72 * context.resources.displayMetrics.density).toInt()))
+    }
+
+    /** [before] are the chapters of each series that were here already. */
+    private suspend fun lookForNews(before: Map<Long, Set<Long>>) {
+        val old = HashMap(before)
+        val looked = HashMap<Long, SeriesRow>()
         combine(downloads.status, graph.library.shelf, downloads.origins, ::Triple).conflate().collect { (all, shelf, origins) ->
             for (id in waitedFor.value) {
                 val chapter = graph.library.chapterNow(id)
                 if (chapter != null && (chapter.state == State.AWAY || chapter.state == State.NEW)) continue
                 tellOf(id, false)
-                if (chapter != null && !isSeen.value) notes.ready(chapter, graph.library.seriesNow(chapter.seriesId)?.title ?: continue)
+                if (chapter == null || isSeen.value) continue
+                notes.ready(chapter, graph.library.seriesNow(chapter.seriesId)?.title ?: continue, sightOf(chapter.seriesId, chapter))
+                // It isn't told a second time together with the others.
+                old[chapter.seriesId] = old[chapter.seriesId].orEmpty() + id
             }
             for (origin in origins) {
                 val row = shelf.firstOrNull { it.series.id == origin.seriesId } ?: continue
                 val mine = all.values.filter { it.label.source == origin.source && it.label.series == origin.series }
                 // While it is paused nothing can go on, and that doesn't make anything ready.
                 if (row.unchecked > 0 || downloads.engine.paused.value || mine.any { it.canGoOn }) continue
-                if (row.ready <= (told[origin.seriesId] ?: 0)) continue
+                if (looked[origin.seriesId] == row) continue
                 val rows = graph.library.chapters(origin.seriesId).first()
                 // The downloader knows of the last chapter a moment before the library does. Until then the number would be too small.
                 if (rows.any { it.chapter.state == State.NEW || it.chapter.state == State.AWAY && it.chapter.download?.let { key -> all[key] }?.let { now -> now.state == yomu.engine.State.READY && now.toFix == 0 } == true }) continue
-                val ready = rows.count { it.chapter.state == State.READY && !it.isRead }
-                val arrived = ready - (told[origin.seriesId] ?: 0)
-                if (arrived <= 0) continue
-                told[origin.seriesId] = ready
-                if (!isSeen.value && origin.seriesId !in cancelled.value) notes.ready(origin.seriesId, row.series.title, rows, arrived, missing = mine.count { it.state == yomu.engine.State.WANTED })
+                looked[origin.seriesId] = row
+                // What came while the app was open was seen there.
+                if (isSeen.value) old[origin.seriesId] = rows.filter { it.chapter.isHere }.mapTo(HashSet()) { it.chapter.id }
+                val came = rows.filter { it.chapter.isHere && !it.isRead && it.chapter.id !in old[origin.seriesId].orEmpty() }
+                if (came.isEmpty()) {
+                    news.remove(origin.seriesId)
+                    continue
+                }
+                val sight = sightOf(origin.seriesId, came.first().chapter)
+                news[origin.seriesId] = { notes.ready(origin.seriesId, row.series.title, rows, came, missing = mine.count { it.state == yomu.engine.State.WANTED }, sight) }
             }
             delay(300)
         }
     }
 
     /** What is left is tried again when it makes sense, for a few minutes each time. */
-    fun after(rest: Rest?, fromWorker: Boolean = false) {
+    suspend fun after(rest: Rest?, fromWorker: Boolean = false) {
         if (downloads.engine.paused.value) return
         val all = downloads.status.value.values.filter { it.state == yomu.engine.State.WANTED || it.toFix > 0 }
         fun minutes(count: Long) = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(count)
@@ -201,19 +267,29 @@ class Background(private val context: Context, private val graph: Graph) {
             if (aside != null) later(Rest(aside), fromWorker)
             return
         }
+        needingWifi(rest?.whys.orEmpty()).firstOrNull()?.let { sightOf(it) }
         tellWaiting(rest?.whys.orEmpty())
         // Without a time, only something outside can change it. The network that is asked for below is that, but it may not be all of it.
         val until = rest?.until ?: minutes(if (rest == null) 1 else 15)
         later(Rest(if (aside != null) minOf(aside, until) else until, rest?.whys.orEmpty()), fromWorker)
     }
 
-    /** [whys] are what the downloader said at its end. [lostNetwork] is what Android has seen a moment before the downloader does. */
-    fun tellWaiting(whys: Set<Why> = emptySet(), lostNetwork: Boolean = false) {
-        val left = downloads.status.value.values.filter { it.canGoOn }
+    /** What is left, if nobody looks and only Wi-Fi can bring it. */
+    private fun needingWifi(whys: Set<Why>, lostNetwork: Boolean = false): List<Status> {
+        val left = downloads.status.value.values.filter { it.canGoOn }.sortedWith(compareBy({ it.lane }, { it.place }))
         val needsWifi = lostNetwork && graph.settings.prefs.value.onlyWifi && !downloads.mobileOnce.value && !left.mayUseMobile() || whys == setOf(Why.NEEDS_WIFI) || left.all { it.why == Why.NEEDS_WIFI }
-        if (left.isEmpty() || isSeen.value || !needsWifi) return
+        return if (isSeen.value || !needsWifi) emptyList() else left
+    }
+
+    /** [whys] are what the downloader said at its end. [lostNetwork] is what Android has seen a moment before the downloader does. It doesn't wait for a picture that isn't there. */
+    fun tellWaiting(whys: Set<Why> = emptySet(), lostNetwork: Boolean = false) {
+        val left = needingWifi(whys, lostNetwork).ifEmpty { return }
+        val first = left.first().label
+        val sight = sights[first.key to true] ?: sights[first.key to false]
+        val isOne = left.all { it.label.source == first.source && it.label.series == first.series }
         // A server at home can't be reached over mobile data, whatever somebody presses.
-        notes.waitsForWifi(left.size, canUseMobile = left.any { downloads.sources[it.label.source]?.limits?.local == false })
+        val canUseMobile = left.any { downloads.sources[it.label.source]?.limits?.local == false }
+        notes.waitsForWifi(left.size, canUseMobile, first.seriesTitle.takeIf { isOne }, if (isOne) sight else sight?.let { Sight(it.lamp) })
     }
 
     private fun later(rest: Rest, fromWorker: Boolean = false) {
@@ -244,16 +320,16 @@ class Background(private val context: Context, private val graph: Graph) {
     }
 
     /** From the button on the note about what is arriving. */
-    suspend fun cancel() {
-        cancelled.value = downloads.origins.first().mapTo(HashSet()) { it.seriesId }
-        val gone = downloads.stopAll().flatMap { it.second }
-        if (gone.isNotEmpty()) notes.cancelled(gone.map { it.id })
+    suspend fun stop() {
+        stopped.value = downloads.origins.first().mapTo(HashSet()) { it.seriesId }
+        val gone = downloads.stopAll().filter { it.second.isNotEmpty() }
+        if (gone.isNotEmpty()) notes.stopped(gone.flatMap { it.second }.map { it.id }, gone.singleOrNull()?.let { (series, chapters) -> sightOf(series, chapters.first()) })
     }
 
     /** And from the one that says so. */
-    suspend fun undoCancel(chapters: List<Long>) {
-        notes.forgetCancelled()
-        cancelled.value = emptySet()
+    suspend fun undoStop(chapters: List<Long>) {
+        notes.forgetStopped()
+        stopped.value = emptySet()
         for ((series, some) in chapters.mapNotNull { graph.library.chapterNow(it) }.groupBy { it.seriesId }) downloads.getBack(series, some)
         later(Rest(null))
     }
@@ -292,6 +368,7 @@ class TransferJob : JobService() {
         running = scope.launch {
             background.after(background.run(say = ::say))
             jobFinished(params, false)
+            background.tellNews()
         }
         return true
     }
@@ -299,6 +376,7 @@ class TransferJob : JobService() {
     /** The network is gone, or Android needs the phone for something else. It starts it again when that has passed. */
     override fun onStopJob(params: JobParameters): Boolean {
         running?.cancel()
+        graph.background.tellNews()
         if (params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY) graph.background.tellWaiting(lostNetwork = true)
         return true
     }
@@ -328,6 +406,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         var rest: Rest? = null
         withTimeoutOrNull(if (long) Long.MAX_VALUE else Background.SHORT) { rest = background.run(short = !long) { if (long) background.notes.show(it) } }
         background.after(rest)
+        background.tellNews()
         return Result.success()
     }
 }
@@ -344,18 +423,19 @@ class CatchUp(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             rest = background.run(short = true) {}
         }
         background.after(rest, fromWorker = true)
+        background.tellNews()
         return Result.success()
     }
 }
 
-/** The buttons on the notes. */
+/** The buttons on the notes, and "Pause" on the widget. */
 class Press : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val graph = context.graph
         when (intent.action) {
             PAUSE -> soon(graph) { graph.downloads.pause(true) }
-            CANCEL -> soon(graph) { graph.background.cancel() }
-            UNDO -> soon(graph) { graph.background.undoCancel(intent.getLongArrayExtra(Notes.CHAPTERS)?.toList().orEmpty()) }
+            STOP -> soon(graph) { graph.background.stop() }
+            UNDO -> soon(graph) { graph.background.undoStop(intent.getLongArrayExtra(Notes.CHAPTERS)?.toList().orEmpty()) }
             MOBILE -> graph.background.useMobileOnce()
         }
     }
@@ -366,6 +446,7 @@ class Press : BroadcastReceiver() {
         graph.scope.launch {
             try {
                 what()
+                graph.widgets.draw()
             } finally {
                 pending.finish()
             }
@@ -374,7 +455,7 @@ class Press : BroadcastReceiver() {
 
     companion object {
         const val PAUSE = "pause"
-        const val CANCEL = "cancel"
+        const val STOP = "stop"
         const val UNDO = "undo"
         const val MOBILE = "mobile"
     }

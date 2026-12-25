@@ -19,15 +19,15 @@ import kotlin.math.sqrt
 data class ComicLight(val page: Float, val pageStrength: Float, val lamp: Float, val lampStrength: Float) {
 
     /** Every color a screen needs. [dim] is the darker one of the two lights. */
-    fun shine(dim: Boolean = false): Shine {
+    fun shine(dim: Boolean = false, strong: Boolean = false): Shine {
         val gray = maxOf(0.0, 1 - pageStrength / .06)
-        val lightness = if (dim) .33 - .05 * gray else .51 - .1 * gray
+        val lightness = if (dim) .33 - .05 * gray else (.51 - .1 * gray).coerceAtMost(if (strong) .42 else 1.0)
         val ground = oklch(lightness, if (dim) pageStrength * .75 else pageStrength.toDouble(), page.toDouble())
         return Shine(
             page = ground,
             card = mix(ground, BLACK, .16),
             button = mix(ground, BLACK, .3),
-            line = mix(ground, WHITE, .5),
+            line = mix(ground, WHITE, if (dim) .5 else .62),
             soft = mix(ground, WHITE, .9),
             lamp = oklch(if (lampStrength <= .05f) .94 else .86, lampStrength.toDouble(), lamp.toDouble()),
             onLamp = oklch(.24, min(.06, lampStrength * .5), lamp.toDouble()),
@@ -49,6 +49,11 @@ data class ComicLight(val page: Float, val pageStrength: Float, val lamp: Float,
                 sqrt(c) * if (h > 56 && h < 124) .22 else 1.0
             }
             if (page.seen < pixels.size * .05) return ComicLight(0f, 0f, 0f, 0f)
+            // A little color on a gray cover is its title, not its page. The page stays gray, and that color becomes the lamp.
+            val isYellow = page.hue > 56 && page.hue < 124
+            if (page.seen < pixels.size * .25 || isYellow && page.seen < pixels.size * .6) {
+                return ComicLight(0f, 0f, whole(lampHue(page.hue)), thousandth((page.chroma * 1.25).coerceIn(.125, .155)))
+            }
             val lamp = strongest(pixels, { l, c, h -> l > .5 && c > .05 && apart(h, page.hue) > 45 }) { l, c, h ->
                 c * c * l * if (h > 40 && h < 112) 2.2 else 1.0
             }
@@ -73,6 +78,27 @@ data class ComicLight(val page: Float, val pageStrength: Float, val lamp: Float,
 
         /** The color of a popular title's poster: one of twelve. */
         fun posterOf(title: String): Int = title.codePoints().sum() % 12
+
+        /** The poster itself, and what is written on it. */
+        fun tileOf(title: String): Pair<Int, Int> = posterOf(title).let { TILES[it] to if (it in setOf(1, 4, 6, 9)) INK else WHITE }
+
+        /**
+         * The page of a popular title, in the color of its poster. The four light posters get a darker page,
+         * so that white text and the phone's own icons can be read on it. It's the same in both lights.
+         */
+        fun poster(number: Int): Shine {
+            val ground = POSTER_PAGES[number]
+            return Shine(
+                page = ground,
+                card = mix(ground, BLACK, .16),
+                button = mix(ground, BLACK, .3),
+                line = mix(ground, WHITE, .62),
+                soft = mix(ground, WHITE, .9),
+                lamp = WHITE,
+                onLamp = INK,
+                onWhite = INK,
+            )
+        }
     }
 }
 
@@ -95,12 +121,14 @@ data class Shine(
      * For the picture of a chapter that isn't on the phone: its light and dark at 45%, in the color of the page.
      * Twenty numbers for `ColorFilter.colorMatrix(ColorMatrix(...))`, so it needs no layer and no second file.
      */
-    fun notHere(): FloatArray {
-        val (r, g, b) = listOf(16, 8, 0).map { (page shr it and 0xFF).toFloat() }
-        val own = .3f * r + .59f * g + .11f * b
-        fun row(part: Float) = listOf(.2126f * .45f, .7152f * .45f, .0722f * .45f, 0f, part - .45f * own)
-        return (row(r) + row(g) + row(b) + listOf(0f, 0f, 0f, 1f, 0f)).toFloatArray()
-    }
+    fun notHere(): FloatArray = notHere(page)
+}
+
+internal fun notHere(page: Int): FloatArray {
+    val (r, g, b) = listOf(16, 8, 0).map { (page shr it and 0xFF).toFloat() }
+    val own = .3f * r + .59f * g + .11f * b
+    fun row(part: Float) = listOf(.2126f * .45f, .7152f * .45f, .0722f * .45f, 0f, part - .45f * own)
+    return (row(r) + row(g) + row(b) + listOf(0f, 0f, 0f, 1f, 0f)).toFloatArray()
 }
 
 private const val BLACK = 0xFF000000.toInt()
@@ -192,3 +220,16 @@ private fun mix(from: Int, to: Int, share: Double): Int {
     fun part(shift: Int) = ((from shr shift and 0xFF) * (1 - share) + (to shr shift and 0xFF) * share).roundToInt() shl shift
     return (0xFF shl 24) or part(16) or part(8) or part(0)
 }
+
+private const val INK = 0xFF0B0D0E.toInt()
+
+private val TILES = longArrayOf(
+    0xFF862723, 0xFFF4BF3F, 0xFF1B4A76, 0xFF0E6549, 0xFFF9A782, 0xFF462E69,
+    0xFF9FDADD, 0xFF904016, 0xFF0C3D3F, 0xFFC3DC9B, 0xFF892B49, 0xFF343C77,
+).map { it.toInt() }
+
+/** The tiles 1, 4, 6 and 9 are light, so their pages are darker than the tile. All the others are the tile's color. */
+private val POSTER_PAGES = longArrayOf(
+    0xFF862723, 0xFF6C5005, 0xFF1B4A76, 0xFF0E6549, 0xFF7E4328, 0xFF462E69,
+    0xFF255F62, 0xFF904016, 0xFF0C3D3F, 0xFF495E20, 0xFF892B49, 0xFF343C77,
+).map { it.toInt() }

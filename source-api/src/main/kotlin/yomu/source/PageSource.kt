@@ -46,7 +46,7 @@ data class Limits(val requestsPerSecond: Double = 1.0, val atOnce: Int = 2, val 
 
 enum class Problem { SIGN_IN, NOT_ALLOWED, BUSY, GONE, BROKEN }
 
-class SourceException(
+open class SourceException(
     val problem: Problem,
     message: String,
     val retryAfterMs: Long? = null,

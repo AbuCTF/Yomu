@@ -1,13 +1,21 @@
 package io.github.abuctf.yomu.search
 
-import androidx.compose.foundation.background
+import android.os.SystemClock
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,27 +29,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.sourceWords
+import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
+import io.github.abuctf.yomu.look.Cover
+import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Heading
+import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
+import io.github.abuctf.yomu.look.RoundButton
+import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.Wait
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
-import io.github.abuctf.yomu.reader.Sheet
+import io.github.abuctf.yomu.look.waitWords
 import kotlinx.coroutines.launch
 import yomu.source.Problem
+import yomu.source.SeriesCard
 import yomu.source.SourceException
 
 /** Everything one source has, in its own order. */
@@ -55,32 +80,49 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
     var menu by remember { mutableStateOf(false) }
     val server = servers.firstOrNull { it.id == id }
     val list = rememberLazyListState()
-    val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 8 } }
+    val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 24 } }
     LaunchedEffect(nearEnd, state.items.size) { if (nearEnd && state.why == null) browse.more() }
+
+    val connection by graph.downloads.connection.collectAsStateWithLifecycle()
+    // Who couldn't be reached may answer in this network.
+    LaunchedEffect(connection.online, connection.wifi) { if (browse.state.value.why.let { it != null && it !is SourceException }) browse.more() }
+    val name = server?.name ?: browse.name
 
     val safe = safeArea()
     val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        TopBar(server?.name ?: browse.name, onBack) { if (server != null) IconButton(Icons.more, "More") { menu = true } }
-        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), list, PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
+    Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+        TopBar(name, onBack) { if (server != null) IconButton(Icons.more, "More") { menu = true } }
+        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = EDGE + safe.calculateBottomPadding())) {
+            val (why, since) = state.why to state.since
+            if (why != null && since != null) item(key = "old") {
+                val signIn = why.needsSignIn
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (signIn) onServer(id) else browse.more() }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    val day = remember(since) { dayWords(since, System.currentTimeMillis(), clock = ::clockWords) }
+                    Text("${why.about(name)} This is its list from $day.", Type.small, light.soft, Modifier.weight(1f))
+                    Text(if (signIn) "Sign in" else "Try again", Type.chip)
+                }
+            }
             items(state.items, key = { it.key.series }) { card ->
                 val origin = origins.firstOrNull { it.source == id && it.series == card.key.series }
                 val mine = origin?.let { shelf.firstOrNull { row -> row.series.id == it.seriesId } }
-                if (mine != null) OwnRow(graph, mine, "In your library", origin.finished) { onSeries(mine.series.id) } else OfferRow(graph, card, card.chapterCount, null) { graph.finder.choose(card, listOf(card)) }
+                if (mine != null) OwnRow(graph, mine, origin.finished) { onSeries(mine.series.id) } else OfferRow(graph, card) { graph.finder.choose(card, listOf(card)) }
             }
-            val why = state.why
-            if (why != null) item(key = "why") {
-                val signIn = (why as? SourceException)?.problem == Problem.SIGN_IN
-                Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
-                    Text(why.sourceWords(), color = ink.second)
-                    Button(if (signIn) "Sign in again" else "Try again", kind = ButtonKind.QUIET) { if (signIn) onServer(id) else browse.more() }
+            if (why != null && since == null) item(key = "why") {
+                val isFirst = state.items.isEmpty()
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (isFirst) 32.dp else 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (isFirst) BigText(why.about(name).removeSuffix("."), sizes = HEADLINE, line = 0.9f)
+                    val more = if (why is SourceException) why.sourceWords().takeIf { !why.needsSignIn }?.let { "$it." } else "It may be off, or this phone isn’t on its Wi-Fi."
+                    Text(if (isFirst) more.orEmpty() else why.about(name), Type.body, light.soft, Modifier.padding(top = 12.dp, bottom = 20.dp), align = TextAlign.Center)
+                    val wide = Modifier.widthIn(max = 400.dp).fillMaxWidth()
+                    Button(if (why.needsSignIn) "Sign in" else "Try again", wide, kind = if (isFirst) ButtonKind.MAIN else ButtonKind.QUIET) { if (why.needsSignIn) onServer(id) else browse.more() }
+                    if (isFirst && server != null && !why.needsSignIn) Button("Change the address", Modifier.padding(top = 8.dp).then(wide), kind = ButtonKind.QUIET) { onServer(id) }
                 }
-            } else if (state.loading) item(key = "loading") { Text("Loading", Type.small, ink.second, Modifier.padding(16.dp)) }
-            else if (state.items.isEmpty() && state.isWhole) item(key = "none") { Text("There is nothing on it yet", color = ink.second, modifier = Modifier.padding(16.dp)) }
+            } else if (state.loading && since == null) item(key = "asking") { Asking(name) }
+            else if (state.items.isEmpty() && state.isWhole) item(key = "none") { Text("There is nothing on it yet", color = light.soft, modifier = Modifier.padding(16.dp)) }
         }
     }
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
-    if (menu && server != null) Sheet({ menu = false }) {
+    Sheet(server.takeIf { menu }, onGone = { menu = false }) { server ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Heading(server.name, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
             LinkRow("Change the address or the sign-in") {
@@ -90,9 +132,52 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
             LinkRow("Disconnect", more = "What you downloaded from it stays on this phone") {
                 menu = false
                 onBack()
-                graph.scope.launch { graph.downloads.sources.forget(id) }
+                graph.scope.launch {
+                    graph.downloads.sources.forget(id)
+                    graph.finder.forgetList(id)
+                }
                 onNotice(Notice("${server.name} is disconnected", "Undo") { graph.scope.launch { graph.downloads.sources.putBack(server) } })
             }
         }
+    }
+}
+
+private val Exception.needsSignIn get() = (this as? SourceException)?.problem == Problem.SIGN_IN
+
+private fun Exception.about(name: String) = if (needsSignIn) "$name wants you to sign in." else if (this is SourceException) "$name can’t show it." else "$name didn’t answer."
+
+/** Only when it takes long enough to wonder about it. */
+@Composable
+private fun Asking(name: String) {
+    val since = remember { SystemClock.elapsedRealtime() }
+    val words = when (waitWords(since)) {
+        Wait.QUIET -> ""
+        Wait.ASKING -> "Asking $name"
+        Wait.SLOW, Wait.LONG -> "$name is slow to answer."
+    }
+    Text(words, Type.small, light.soft, Modifier.padding(16.dp).heightIn(min = 20.dp))
+}
+
+@Composable
+private fun OfferRow(graph: Graph, card: SeriesCard, onClick: () -> Unit) =
+    SeriesRow(graph.pictures.picture(card.cover), card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), onClick) { RoundButton(Icons.download, "Download ${card.title}", onClick = onClick) }
+
+@Composable
+private fun OwnRow(graph: Graph, row: SeriesRow, finished: Boolean?, onClick: () -> Unit) {
+    val covers = graph.library.covers
+    SeriesRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, listOf("In your library", chapterWords(row.total, finished) + if (row.ready > 0) ", ${row.ready} ready to read" else ""), onClick) {
+        Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.right, color = light.soft) }
+    }
+}
+
+@Composable
+private fun SeriesRow(cover: ImageBitmap?, title: String, lines: List<String>, onClick: () -> Unit, end: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(title, Type.name, lines = 2)
+            for (line in lines) Text(line, Type.small, light.soft, lines = 2)
+        }
+        end()
     }
 }

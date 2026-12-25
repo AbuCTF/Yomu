@@ -1,7 +1,6 @@
 package io.github.abuctf.yomu.library
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -32,24 +32,32 @@ import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
-import io.github.abuctf.yomu.look.Divider
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LocalLowerEdge
+import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.light
 import yomu.comic.NumberOrder
 
+/** With this one, or without it if it was there. */
+internal fun Set<Long>.turned(row: ChapterRow) = if (row.chapter.id in this) this - row.chapter.id else this + row.chapter.id
+
 /** The chapters that somebody has picked out of the list, and what can be done with all of them at once. */
-class Handful(all: List<ChapterRow>, picked: Set<Long>, isComing: (ChapterRow) -> Boolean) {
+class Handful(all: List<ChapterRow>, picked: Set<Long>, usual: Usual = Usual.NONE, isComing: (ChapterRow) -> Boolean) {
     val rows = all.filter { it.chapter.id in picked }
     private val downloads = rows.filter { it.chapter.kind == Kind.DOWNLOAD }
     val coming = downloads.filter(isComing)
     val away = downloads.filter { it.chapter.state == State.AWAY && !isComing(it) }
     val here = downloads.filter { it.chapter.state != State.AWAY }
     val isRead = rows.isNotEmpty() && rows.all { it.isRead }
-    val bytes = rows.sumOf { it.chapter.bytes }
+
+    /** How much the first button would fetch or make room for: "36 MB", or "about 36 MB" if a part of that is a guess. Null if nobody knows. */
+    val size: String? = away.ifEmpty { here }.map { it.chapter }.let { some ->
+        val sum = some.sumOf { if (it.bytes > 0) it.bytes else usual.of(it) }
+        if (sum == 0L) null else if (some.all { it.bytes > 0 }) sizeWords(sum) else "about ${sizeWords(sum)}"
+    }
 
     /** What is left out between the first and the last one. With nothing between them, the unread ones before them: so everything up to a chapter is two taps away. */
     val gap: List<ChapterRow>
@@ -79,41 +87,42 @@ fun PickedBar(some: Handful, onFill: () -> Unit, onClose: () -> Unit, modifier: 
     FlowRow(modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), Arrangement.SpaceBetween, Arrangement.Center) {
         Row(Modifier.heightIn(min = 56.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             IconButton(Icons.close, "Stop choosing", onClick = onClose)
-            val words = if (some.rows.isEmpty()) "Tap the chapters you want" else listOfNotNull("${some.rows.size} chosen", some.bytes.takeIf { it > 0 }?.let(::sizeWords)).joinToString(", ")
+            val words = if (some.rows.isEmpty()) "Tap the chapters you want" else listOfNotNull("${some.rows.size} chosen", some.size).joinToString(", ")
             Text(words, Type.strong, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        if (some.gap.isNotEmpty()) Box(Modifier.heightIn(min = 56.dp).padding(start = 8.dp), Alignment.Center) { Button(some.gapWords, kind = ButtonKind.QUIET, height = 40.dp, onClick = onFill) }
+        if (some.gap.isNotEmpty()) Box(Modifier.heightIn(min = 56.dp).padding(start = 8.dp), Alignment.Center) { Button(some.gapWords, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp, onClick = onFill) }
     }
 }
 
-/** At the bottom: get what isn't here, or take away what is. */
+/** At the bottom: get what isn't here, or take away what is. Nothing can be marked in a comic that isn't in the library yet. */
 @Composable
-fun PickedButtons(some: Handful, bottom: Dp, onGet: () -> Unit, onRemove: () -> Unit, onRead: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    if (some.rows.isEmpty()) return
+fun PickedButtons(some: Handful, bottom: Dp, onGet: () -> Unit, onRemove: () -> Unit = {}, onRead: ((Boolean) -> Unit)? = null, onMore: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val edge = LocalLowerEdge.current
     val density = LocalDensity.current
     DisposableEffect(edge) { onDispose { edge.height = 0.dp } }
-    Column(modifier.fillMaxWidth().background(ink.raised).onSizeChanged { edge.height = with(density) { it.height.toDp() } - bottom }) {
-        Divider()
-        val room = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottom)
+    Box(modifier.fillMaxWidth().onSizeChanged { edge.height = with(density) { it.height.toDp() } - bottom }) {
+        val room = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp + bottom)
         val buttons = @Composable { one: Modifier ->
             val going = some.here.size + some.coming.size
-            if (some.away.isNotEmpty()) Button("Download ${some.away.size}", one, Icons.download, height = 56.dp, side = 12.dp, onClick = onGet)
-            else if (some.here.isNotEmpty()) Button("Remove $going", one, Icons.bin, height = 56.dp, side = 12.dp, onClick = onRemove)
-            else if (some.coming.isNotEmpty()) Button("Don’t download $going", one, Icons.close, height = 56.dp, side = 12.dp, onClick = onRemove)
-            Button(if (some.isRead) "Mark as not read" else "Mark as read", one, kind = ButtonKind.QUIET, height = 56.dp, side = 12.dp) { onRead(!some.isRead) }
+            // Beside the third button there is no room for it.
+            fun sign(icon: ImageVector) = icon.takeIf { some.rows.size > 1 }
+            if (some.away.isNotEmpty()) Button("Download ${some.away.size}", one, sign(Icons.download), side = 12.dp, onClick = onGet)
+            else if (some.here.isNotEmpty()) Button("Remove $going", one, sign(Icons.bin), ButtonKind.WHITE, side = 12.dp, onClick = onRemove)
+            else if (some.coming.isNotEmpty()) Button("Don’t download $going", one, sign(Icons.close), ButtonKind.WHITE, side = 12.dp, onClick = onRemove)
+            if (onRead != null) Button(if (some.isRead) "Mark as not read" else "Mark as read", one, kind = ButtonKind.QUIET, side = 12.dp) { onRead(!some.isRead) }
+            if (some.rows.size == 1 && onMore != null) RoundButton(Icons.more, "More about this chapter", size = 56.dp, onClick = onMore)
         }
         if (LocalDensity.current.fontScale > 1.3f) Column(room, Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
         else Row(room, Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
     }
 }
 
-/** An empty ring, or a full one with a check in it. The row around it says which. */
+/** An empty ring, or a full one in the color of the lamp with a check in it. The row around it says which. */
 @Composable
 fun PickMark(on: Boolean, modifier: Modifier = Modifier) {
-    val full = ink.ink
-    val check = ink.onInk
-    val ring = ink.read
+    val full = light.lamp
+    val check = light.onLamp
+    val ring = light.line
     Canvas(modifier.size(28.dp)) {
         val u = size.width / 24
         if (!on) return@Canvas drawCircle(ring, 10 * u, style = Stroke(1.5.dp.toPx()))

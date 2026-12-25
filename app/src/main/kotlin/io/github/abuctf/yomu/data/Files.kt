@@ -15,8 +15,11 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.channels.Channels
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import yomu.comic.COMIC_INFO
 import yomu.comic.ChannelBytes
 import yomu.comic.ComicInfo
@@ -300,7 +303,7 @@ class ComicFiles(private val context: Context) {
         }
         val id = DocumentsContract.getTreeDocumentId(tree)
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-        val folder = visit(id, nameOf(root) ?: "Comics", root, 0)
+        val folder = visit(id, folderName(tree), root, 0)
         return Walked(folder, whole)
     }
 
@@ -310,6 +313,9 @@ class ComicFiles(private val context: Context) {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull()
     }
+
+    /** Of a folder that somebody has picked. */
+    fun folderName(tree: Uri): String = runCatching { nameOf(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))) }.getOrNull() ?: "Comics"
 
     fun sizeOf(uri: Uri): Long = if (uri.scheme == "file") File(uri.path.orEmpty()).length() else runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) it.getLong(0) else 0 }
@@ -342,14 +348,22 @@ class ComicFiles(private val context: Context) {
         false
     }
 
+    /** The copies of what other apps have handed over. Half of one, from when the app ended in the middle, goes before anything new comes. */
+    val opened: File by lazy {
+        File(context.filesDir, "opened").apply {
+            mkdirs()
+            listFiles { file -> file.extension == "part" }?.forEach { it.delete() }
+        }
+    }
+
     /**
      * Keeps a copy of a file that another app only lends for a moment, such as one opened from a mail.
      *
      * Two comics can have the same file name. The second one gets another name, unless [mayReplace] says that the first
      * one is of no use beside the new one.
      */
-    suspend fun keepCopy(uri: Uri, name: String, mayReplace: suspend (place: Uri, new: File) -> Boolean): Copied {
-        val folder = File(context.filesDir, "opened").apply { mkdirs() }
+    suspend fun keepCopy(uri: Uri, name: String, onBytes: (Long) -> Unit = {}, mayReplace: suspend (place: Uri, new: File) -> Boolean): Copied {
+        val folder = opened
         var safe = name.withoutComicEnding().map { if (it in "/\\:*?\"<>|" || it.code < 32) '_' else it }.joinToString("").trim()
             // With a dot in front it would be a hidden file.
             .trimStart('.', ' ').ifEmpty { "Comic" }
@@ -357,7 +371,7 @@ class ComicFiles(private val context: Context) {
         while (safe.toByteArray().size > LONGEST_NAME) safe = safe.dropLast(if (safe.last().isLowSurrogate()) 2 else 1)
         val part = File.createTempFile("copy", ".part", folder)
         try {
-            stream(uri).use { from -> part.outputStream().use { from.copyTo(it) } }
+            stream(uri).use { from -> part.outputStream().use { from.copyTo(it, onBytes) } }
             open(Kind.ZIP, Uri.fromFile(part).toString()).close()
             for (i in 1..1000) {
                 val target = File(folder, if (i == 1) "$safe.cbz" else "$safe ($i).cbz")
@@ -372,6 +386,20 @@ class ComicFiles(private val context: Context) {
             throw IOException("can't write $safe")
         } finally {
             part.delete()
+        }
+    }
+
+    /** It ends as soon as nobody wants it any more. */
+    private suspend fun InputStream.copyTo(to: OutputStream, onBytes: (Long) -> Unit) {
+        val block = ByteArray(65_536)
+        var all = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = read(block)
+            if (count < 0) return
+            to.write(block, 0, count)
+            all += count
+            onBytes(all)
         }
     }
 

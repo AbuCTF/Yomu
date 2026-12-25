@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -17,20 +18,23 @@ import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.next
+import io.github.abuctf.yomu.data.shot
+import io.github.abuctf.yomu.data.unread
 import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
-import io.github.abuctf.yomu.look.Divider
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.held
+import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.reader.Sheet
 
 enum class Going { READ, LATER, EVERYTHING }
 
-/** One way to make room, and the chapters that go with it. */
-class Removal(val going: Going, val rows: List<ChapterRow>) {
+/** One way to make room, and the chapters that go with it. Those in [coming] are still on their way, and leave the line. */
+class Removal(val going: Going, val rows: List<ChapterRow>, val coming: List<ChapterRow> = emptyList()) {
     val bytes: Long get() = rows.sumOf { it.chapter.bytes }
 
     companion object {
@@ -38,41 +42,50 @@ class Removal(val going: Going, val rows: List<ChapterRow>) {
         const val STAY = 10
 
         /** Every way that takes something else than the others. Only what Yomu has downloaded can go. */
-        fun of(rows: List<ChapterRow>): List<Removal> {
+        fun of(rows: List<ChapterRow>, isComing: (ChapterRow) -> Boolean = { false }): List<Removal> {
             val here = rows.filter { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state != State.AWAY }
-            val next = rows.drop(rows.indexOfLast { it.isRead } + 1).take(STAY).mapTo(HashSet()) { it.chapter.id }
+            val next = rows.unread().take(STAY).mapTo(HashSet()) { it.chapter.id }
             // The one that somebody is in the middle of can be somewhere else.
             rows.next()?.let { next += it.chapter.id }
             val read = here.filter { it.isRead }
             val later = here.filter { it.chapter.id !in next }
+            val coming = rows.filter { it.chapter.state == State.AWAY && isComing(it) }
             return buildList {
                 if (read.isNotEmpty()) add(Removal(Going.READ, read))
-                if (later.size > read.size && later.size < here.size) add(Removal(Going.LATER, later))
-                if (here.size > read.size) add(Removal(Going.EVERYTHING, here))
+                if (later.size > read.size && later.size < here.size) add(Removal(Going.LATER, later, coming.filter { it.chapter.id !in next }))
+                if (here.size > read.size || here.isNotEmpty() && coming.isNotEmpty()) add(Removal(Going.EVERYTHING, here, coming))
             }
         }
     }
 }
 
-/** "Remove from this phone": what goes, how much room that makes, and what stays. */
+/** "Remove from this phone": what goes, how much room that makes, and what stays. [staysAhead] says that chapters come by themselves, which ends with all of them. */
 @Composable
-fun RemoveSheet(rows: List<ChapterRow>, at: Going?, onChoose: (Going) -> Unit, onRemove: (Removal) -> Unit, onClose: () -> Unit) {
-    val ways = remember(rows) { Removal.of(rows) }
+fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, at: Going?, onChoose: (Going) -> Unit, onRemove: (Removal) -> Unit, onClose: () -> Unit) {
+    @Suppress("NAME_SHADOWING") val rows = held(rows)
+    @Suppress("NAME_SHADOWING") val coming = held(coming)
+    @Suppress("NAME_SHADOWING") val staysAhead = held(staysAhead)
+    val ways = remember(rows, coming) { Removal.of(rows) { it.chapter.id in coming } }
     // The last one can go somewhere else while this is open.
-    val way = ways.firstOrNull { it.going == at } ?: ways.firstOrNull() ?: return onClose()
+    val way = ways.firstOrNull { it.going == at } ?: ways.firstOrNull() ?: return SideEffect(onClose)
     val items = remember(rows) { rows.map { it.item() } }
-    val goes = remember(way) { way.rows.mapTo(HashSet()) { it.chapter.id } }
+    val goes = (way.rows + way.coming).mapTo(HashSet()) { it.chapter.id }
     val scroll = rememberScrollState()
-    Sheet(onClose) {
+    run {
         Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
-                Heading("Remove from this phone", Type.section)
+            Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll).padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
+                Heading("Remove from this phone", modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
                 Column(Modifier.selectableGroup(), Arrangement.spacedBy(8.dp)) {
                     for (one in ways) {
                         val ids = one.rows.mapTo(HashSet()) { it.chapter.id }
-                        val span = if (one.going == Going.EVERYTHING) "${countWords(one.rows.size, "chapter")}. The comic stays in your library"
                         // What isn't here doesn't go, and doesn't interrupt anything.
-                        else spanWords(items, rows.indices.filter { rows[it].chapter.id in ids }) { !it.here }
+                        val here = if (one.going == Going.EVERYTHING) countWords(one.rows.size, "chapter") else spanWords(items, rows.indices.filter { rows[it].chapter.id in ids }) { !it.here }
+                        val all = when (one.coming.size) {
+                            0 -> here
+                            1 -> "$here, and one that is on its way"
+                            else -> "$here, and ${one.coming.size} that are on their way"
+                        }
+                        val span = if (one.going == Going.EVERYTHING) "$all. The comic stays in your library${if (staysAhead) ", and nothing new downloads" else ""}" else all
                         Option(
                             when (one.going) {
                                 Going.READ -> "What I’ve read"
@@ -85,11 +98,11 @@ fun RemoveSheet(rows: List<ChapterRow>, at: Going?, onChoose: (Going) -> Unit, o
                 }
                 if (LocalWindowInfo.current.containerDpSize.height >= 700.dp) SeriesPicture(
                     rows.map { if (it.chapter.id in goes) Mark.GOES else if (it.chapter.state != State.AWAY) Mark.STAYS else Mark.AWAY }, rows.map { it.chapter.number },
+                    shots = remember(rows) { rows.map { it.chapter.shot() } },
                 )
             }
-            if (scroll.canScrollForward) Divider()
-            Text("You can undo this for 10 seconds. Your place is kept.", Type.small, ink.second, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
-            Button("Remove ${countWords(way.rows.size, "chapter")}", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), kind = ButtonKind.QUIET, height = 56.dp) { onRemove(way) }
+            Text("You can undo this for 10 seconds. Your place is kept.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
+            Button("Remove ${countWords(way.rows.size, "chapter")}", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), kind = ButtonKind.WHITE) { onRemove(way) }
         }
     }
 }

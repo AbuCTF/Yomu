@@ -29,6 +29,8 @@ data class ShelfItem(
     val mature: Boolean = false,
     /** False when the license allows no changes. Then its pictures are shown whole, never cut to fill a space. */
     val mayCrop: Boolean = true,
+    /** What the list calls it. It stays the same, wherever the comic is found. */
+    val id: String = "",
 ) {
     val key get() = series.card.key
 }

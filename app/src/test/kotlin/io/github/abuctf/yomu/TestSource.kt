@@ -11,9 +11,17 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -44,6 +52,7 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.open.PepperCarrotSource
 import yomu.sources.search.KnownTitle
 import yomu.sources.search.TitleLookup
 import yomu.sources.shelf.Inside
@@ -56,6 +65,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     val series = ConcurrentHashMap<String, List<Item>>()
     val finished = HashSet<String>()
     val otherTitles = HashMap<String, List<String>>()
+    val authors = HashMap<String, List<String>>()
 
     /** Pages that come with an error, or only the first half of them, by "chapter/number". */
     val refused = ConcurrentHashMap<String, Int>()
@@ -122,7 +132,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     override suspend fun series(key: SeriesKey): Series {
         trouble?.let { throw it }
         if (key.series !in series.keys) throw SourceException(Problem.GONE, "No longer on the server")
-        return Series(card(key.series), Rights(Permission.OPEN_LICENSE, licenseUrl = licenseUrl, credit = "${key.series} by Hana Seo, CC BY 4.0"), listOf("Hana Seo"), finished = key.series in finished)
+        return Series(card(key.series), Rights(Permission.OPEN_LICENSE, licenseUrl = licenseUrl, credit = "${key.series} by ${authors[key.series]?.joinToString(" and ") ?: "Hana Seo"}, CC BY 4.0"), authors[key.series] ?: listOf("Hana Seo"), finished = key.series in finished)
     }
 
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
@@ -152,7 +162,12 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
 }
 
 /** The same picture as a file of its own. A server that sends one file for many pages looks to the downloader as if it had only an error picture left. */
-fun ByteArray.named(name: String): ByteArray = copyOf(2) + byteArrayOf(-1, -2, 0, (name.length + 2).toByte()) + name.toByteArray() + copyOfRange(2, size)
+fun ByteArray.named(name: String): ByteArray = if (this[0] == 'R'.code.toByte()) {
+    // A WebP file ends with parts that have a name and a length, and nobody reads one that nobody knows.
+    val note = name.toByteArray().let { if (it.size % 2 == 1) it + 0 else it }
+    fun number(n: Int) = byteArrayOf(n.toByte(), (n shr 8).toByte(), (n shr 16).toByte(), (n shr 24).toByte())
+    copyOf(4) + number(size + 8 + note.size - 8) + copyOfRange(8, size) + "NAME".toByteArray() + number(note.size) + note
+} else copyOf(2) + byteArrayOf(-1, -2, 0, (name.length + 2).toByte()) + name.toByteArray() + copyOfRange(2, size)
 
 /** Seals nothing. The real one needs a chip that only phones have. */
 class TestVault : Vault {
@@ -203,9 +218,20 @@ fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: Corout
     return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { Shelf(it, live = sources.toList(), inside = inside, addresses = emptyList()) }, lookup = { lookup })
 }
 
+/** The comics as they really are, but only what is inside the app. Whatever isn't gets no answer. */
+fun insideGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware): Graph {
+    val inside = Inside()
+    fun OkHttpClient.alone() = newBuilder().addInterceptor(inside).addInterceptor { throw java.io.IOException("No test goes to the internet") }.build()
+    phone.http = phone.http.alone()
+    return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { http ->
+        val alone = http.alone()
+        Shelf(alone, live = listOf(PepperCarrotSource(alone, inside = inside, folder = File(phone.folder, "lists"))), inside = inside, addresses = emptyList())
+    }, lookup = { TestLookup() })
+}
+
 /** A list of free comics as the app has it inside, for series of [source]. The covers are the drawn ones. */
 class TestShelf(source: ChapterSource, vararg comics: Comic) : (String) -> InputStream? {
-    class Comic(val title: String, val genres: List<String>, val chapters: Int, val license: String = "CC BY 4.0", val mature: Boolean = false, val isStrip: Boolean = false, val moods: List<String> = emptyList(), val about: String = "A courier carries one letter through a city that forgot the way to the sea. Nobody has told her who wrote it.")
+    class Comic(val title: String, val genres: List<String>, val chapters: Int, val license: String = "CC BY 4.0", val mature: Boolean = false, val isStrip: Boolean = false, val moods: List<String> = emptyList(), val hasScene: Boolean = false, val about: String = "A courier carries one letter through a city that forgot the way to the sea. Nobody has told her who wrote it.")
 
     private val list = buildJsonObject {
         put("format", 1)
@@ -232,7 +258,7 @@ class TestShelf(source: ChapterSource, vararg comics: Comic) : (String) -> Input
                 put("chapters", comic.chapters)
                 put("bytes", comic.chapters * 6_000_000L)
                 put("mature", comic.mature)
-                putJsonObject("cover") {
+                if (File("src/test/covers/${comic.title}.jpg").exists()) for (picture in listOfNotNull("cover", "scene".takeIf { comic.hasScene })) putJsonObject(picture) {
                     put("file", "covers/${comic.title}.jpg")
                 }
             }
@@ -287,5 +313,30 @@ class TestKomga(private val pages: List<ByteArray>) : Closeable {
 
     private companion object {
         const val SERIES = """{"id":"S1","name":"The Night Porter","booksCount":3,"metadata":{"title":"The Night Porter"}}"""
+    }
+}
+
+/**
+ * The list that is really inside the app, but every chapter comes from [source], so nothing asks the internet. The pictures of comics
+ * that aren't inside the app come from the folder in `YOMU_PICTURES`, for whoever wants to see the screens with them.
+ */
+class RealShelf(private val source: ChapterSource) : (String) -> InputStream? {
+    private val inside = "/yomu/shelf"
+    private val pictures = System.getenv("YOMU_PICTURES")?.let(::File)
+    private val json = Json.parseToJsonElement(RealShelf::class.java.getResourceAsStream("$inside/list.json")!!.reader().readText()).jsonObject
+    private val list = JsonObject(
+        json + ("series" to JsonArray(json.getValue("series").jsonArray.map { it.jsonObject }.map { one -> JsonObject(one + ("place" to JsonPrimitive(source.id)) + ("at" to one.getValue("title"))) })),
+    ).toString()
+
+    /** Gives [test] as many chapters of each as the list says, or [others] if it doesn't. */
+    fun fill(test: TestSource, others: Int = 39, chapters: (Int) -> List<Pair<String, List<ByteArray>>>) {
+        for (one in json.getValue("series").jsonArray) test.authors[one.jsonObject.getValue("title").jsonPrimitive.content] = one.jsonObject.getValue("authors").jsonArray.map { it.jsonPrimitive.content }
+        for (one in json.getValue("series").jsonArray) test.put(one.jsonObject.getValue("title").jsonPrimitive.content, *chapters(one.jsonObject["chapters"]?.jsonPrimitive?.int ?: others).toTypedArray())
+    }
+
+    override fun invoke(path: String): InputStream? = when {
+        path == "list.json" -> list.byteInputStream()
+        !path.startsWith("covers/") -> null
+        else -> RealShelf::class.java.getResourceAsStream("$inside/$path") ?: pictures?.resolve(path)?.takeIf { it.isFile }?.inputStream()
     }
 }

@@ -3,27 +3,29 @@ package io.github.abuctf.yomu.library
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.PageNotes
+import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.downloads.countWords
-import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.readWords
 import io.github.abuctf.yomu.downloads.words
 import yomu.comic.NumberOrder
 import yomu.engine.Status
 
-/** "39 chapters, finished. 13 to 20 are on this phone." */
+/** "39 chapters, finished. 13 to 20 are ready to read." Only what nobody has read yet counts for that. */
 internal fun factWords(rows: List<ChapterRow>, finished: Boolean?, from: String?): String {
     val count = listOfNotNull(countWords(rows.size, "chapter"), "finished".takeIf { finished == true }, from?.let { "from $it" }).joinToString(", ")
-    val here = rows.filter { it.chapter.state != State.AWAY && it.chapter.state != State.GONE }.map { it.chapter }
+    val ready = rows.filter { !it.isRead && it.chapter.state != State.AWAY && it.chapter.state != State.GONE && it.chapter.state != State.BROKEN }.map { it.chapter }
     // Nothing else can be meant with somebody's own files.
     val isOwn = rows.all { it.chapter.kind != Kind.DOWNLOAD }
     return when {
-        here.isEmpty() || isOwn -> "$count."
-        here.size == rows.size -> "$count. ${if (rows.size == 1) "It is" else "All are"} on this phone."
-        here.size == 1 -> "$count. ${here.single().label()} is on this phone."
-        else -> "$count. ${rangeWords(here, rows) ?: here.size} are on this phone."
+        isOwn -> "$count."
+        ready.size < 2 -> if (finished == true || from != null) "$count." else "$count. New ones now and then."
+        ready.size == rows.size -> "$count. All are ready to read."
+        else -> "$count. ${rangeWords(ready, rows)?.let { if (ready.size == 2) it.replace(" to ", " and ") else it } ?: ready.size} are ready to read."
     }
 }
 
@@ -35,46 +37,97 @@ internal fun rangeWords(some: List<Chapter>, all: List<ChapterRow>): String? {
     return if (isRun && goesUp) "${some.first().number} to ${some.last().number}" else null
 }
 
-/** What stands below the name of a chapter: which one it is, and what is with it. True if it needs somebody. */
-internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = ""): Pair<String, Boolean> {
+/** What the chapters of a comic that are known take up: a whole one, and one page of it. 0 as long as nobody knows. */
+class Usual(val chapter: Long, val page: Long) {
+    fun of(chapter: Chapter) = if (chapter.pages > 0 && page > 0) chapter.pages * page else this.chapter
+
+    companion object {
+        val NONE = Usual(0, 0)
+
+        fun of(rows: List<ChapterRow>): Usual {
+            val known = rows.map { it.chapter }.filter { it.bytes > 0 }.ifEmpty { return NONE }
+            val counted = known.filter { it.pages > 0 }
+            return Usual(known.sumOf { it.bytes } / known.size, if (counted.isEmpty()) 0 else counted.sumOf { it.bytes } / counted.sumOf { it.pages })
+        }
+    }
+}
+
+/** What stands below the name of a chapter: which one it is, and what is with it. In a list that is [isPlain] its number stands beside it already. */
+internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false): String {
     val chapter = row.chapter
-    val (words, needsYou) = stateWords(row, waits, sourceName)
+    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual)) else stateWords(row, sizeWords(chapter, usual), isPlain)
     // Without a title its number is the name already.
-    val which = if (chapter.title != null && (chapter.number != null || chapter.volume != null)) chapter.label() else return words to needsYou
-    return "$which, ${words.goOn(sourceName)}" to needsYou
+    if (isPlain && chapter.number ?: chapter.volume != null || chapter.title == null || chapter.number == null && chapter.volume == null) return words
+    return "${chapter.label()}, ${words.goOn(sourceName)}"
 }
 
 /** Small letters in the middle of a sentence, but not for a name. */
 private fun String.goOn(name: String) = if (name.isNotEmpty() && startsWith(name)) this else replaceFirstChar { it.lowercase() }
 
-private fun stateWords(row: ChapterRow, waits: Status?, sourceName: String): Pair<String, Boolean> {
-    if (waits != null) return waitWords(waits, sourceName)
+private fun sizeWords(chapter: Chapter, usual: Usual): String? = when {
+    chapter.bytes > 0 -> sizeWords(chapter.bytes)
+    // A guess has nothing after the point. That also leaves it on one line.
+    usual.of(chapter) > 0 -> "about ${sizeWords(usual.of(chapter).let { if (it < 1_000_000) it else (it + 500_000) / 1_000_000 * 1_000_000 })}"
+    chapter.pages > 0 -> countWords(chapter.pages, "page")
+    else -> null
+}
+
+private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean): String {
     val chapter = row.chapter
     val place = row.readWords()
     return when (chapter.state) {
-        State.READY -> (place ?: "On this phone") to false
-        State.NEW -> (place ?: "Checking its pages") to false
-        State.FLAWED -> listOfNotNull(place, chapter.troubles().firstOrNull()).joinToString(", ") to true
-        State.BROKEN -> (if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown") to true
-        State.GONE -> "The file isn’t there any more" to true
+        State.READY -> place ?: "On this phone"
+        State.NEW -> place ?: "Checking its pages"
+        State.FLAWED -> listOfNotNull(place, chapter.troubles().firstOrNull()).joinToString(", ")
+        State.BROKEN -> if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown"
+        State.GONE -> "The file isn’t there anymore"
         State.AWAY -> {
-            val size = if (chapter.bytes > 0) "${sizeWords(chapter.bytes)} to download" else if (chapter.pages > 0) countWords(chapter.pages, "page") else null
-            listOfNotNull(place, size).ifEmpty { listOf("Not on this phone") }.joinToString(", ") to false
+            // With nothing in front of it, a size alone could be anything.
+            val more = if (isPlain && place == null && size != null && "MB" in size) "$size to download" else size
+            listOfNotNull(place, more).ifEmpty { listOf("Not on this phone") }.joinToString(", ").replaceFirstChar { it.uppercase() }
         }
     }
 }
 
 /** How far it is and what it waits for. */
-private fun waitWords(status: Status, sourceName: String): Pair<String, Boolean> {
+private fun waitWords(status: Status, sourceName: String, isNextUp: Boolean, size: String?): String {
     val pages = status.pageWords()
     val why = status.why
     return when {
-        status.active -> (pages ?: "Starting") to false
-        why != null -> listOfNotNull(pages.takeIf { status.done > 0 }, why.words(sourceName, status.until).let { if (status.done > 0) it.goOn(sourceName) else it }).joinToString(", ") to why.needsYou
-        status.done > 0 -> "$pages, in the queue" to false
-        else -> "In the queue" to false
+        status.active -> pages ?: "Starting"
+        why != null -> listOfNotNull(pages.takeIf { status.done > 0 }, why.words(sourceName, status.until).let { if (status.done > 0) it.goOn(sourceName) else it }).joinToString(", ")
+        isNextUp -> "Next"
+        status.done > 0 -> "$pages, in line"
+        else -> (size ?: "in line").replaceFirstChar { it.uppercase() }
     }
 }
+
+/** What the main button of a comic does: open the chapter, put it in the line until there is internet, or show the line. */
+internal enum class Does { READ, GET, WAIT }
+
+/** The one function for the words of that button, wherever it stands. [short] is for large text. It always names the chapter that somebody would go on with. */
+internal class NextStep(val does: Does, val words: String, val short: String)
+
+internal fun nextStep(chapter: Chapter, isStarted: Boolean, waits: Status? = null, isOffline: Boolean = false): NextStep {
+    val pages = waits?.takeIf { !it.inMegabytes }?.done ?: 0
+    val verb = if (isStarted) "Continue" else "Read"
+    return when {
+        chapter.state != State.AWAY || !isOffline && pages == 0 -> NextStep(Does.READ, "$verb ${chapter.lowLabel()}", verb)
+        // The first pages can be read before the others are here.
+        pages > 0 -> NextStep(Does.READ, "Read the ${countWords(pages, "page").removePrefix("1 ")} now", "Read")
+        waits != null -> NextStep(Does.WAIT, "Waiting for internet", "Waiting")
+        else -> NextStep(Does.GET, "Get it when I’m online", "Get it later")
+    }
+}
+
+/** "James Boyle, Jennifer Jenkins, Keith Aoki" with an "and" before the last one. */
+internal fun peopleWords(authors: String): String = authors.split(", ").let { all -> if (all.size < 2) authors else "${all.dropLast(1).joinToString(", ")} and ${all.last()}" }
+
+/** The same words, but they stay on one line. */
+internal fun String.inOnePiece(): String = replace(' ', '\u00A0').replace("-", "-\u2060")
+
+/** "Pepper&Carrot by David Revoy, CC BY 4.0", which never ends in a line with nothing but "4.0". */
+internal fun String.withLicenseInOnePiece(): String = replace(Regex("CC BY[A-Z-]*( [0-9.]+( [A-Z]{2})?)?|CC0( [0-9.]+)?")) { it.value.inOnePiece() }
 
 /** "CC BY-NC-SA 3.0 US", as the address of its text says it. */
 internal fun licenseName(url: String): String {
@@ -83,5 +136,39 @@ internal fun licenseName(url: String): String {
         "licenses" -> "CC ${parts.drop(1).joinToString(" ") { it.uppercase() }}"
         "publicdomain" -> if (parts.getOrNull(1) == "zero") "CC0" else "Public domain"
         else -> "License"
+    }
+}
+
+/** What is wrong with a chapter, at most a few lines. */
+internal fun Chapter.troubles(): List<String> {
+    val notes = PageNotes.read(notes) ?: return listOf()
+    val broken = notes.withIndex().filter { it.value.trouble != null && it.value.trouble != PageTrouble.FILE_ENDS }.map { (it.index + 1) to it.value.trouble!! }
+    val ends = notes.lastOrNull()?.trouble == PageTrouble.FILE_ENDS
+    return buildList {
+        if (ends) add("The file is cut off after page ${notes.size - 1}")
+        for ((what, pages) in broken.groupBy({ it.second.inShort() }, { it.first })) {
+            val list = if (pages.size <= 3) pages.joinToString(", ") else "${pages.take(2).joinToString(", ")} and ${pages.size - 2} more"
+            add(if (pages.size == 1) "Page $list ${what.first}" else "Pages $list ${what.second}")
+        }
+    }
+}
+
+/** For one page, and for more. */
+private fun PageTrouble.inShort(): Pair<String, String> = when (this) {
+    PageTrouble.MISSING -> "is missing" to "are missing"
+    PageTrouble.TOO_LARGE -> "is too large for this phone" to "are too large for this phone"
+    PageTrouble.NOT_SHOWN_HERE -> "can’t be shown on this phone" to "can’t be shown on this phone"
+    else -> "is damaged" to "are damaged"
+}
+
+/** "340 MB", "5.9 GB", "38 GB" */
+fun sizeWords(bytes: Long): String {
+    val mb = bytes / 1_000_000.0
+    return when {
+        mb >= 9_950 -> "${Math.round(mb / 1000)} GB"
+        mb >= 1000 -> "%.1f GB".format(java.util.Locale.ROOT, mb / 1000).replace(".0 ", " ")
+        mb >= 10 -> "${Math.round(mb)} MB"
+        mb >= 0.1 -> "%.1f MB".format(java.util.Locale.ROOT, mb).replace(".0 ", " ")
+        else -> "${(bytes / 1000).coerceAtLeast(1)} KB"
     }
 }

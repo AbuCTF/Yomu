@@ -30,9 +30,9 @@ fun ChapterRow.readWords(): String? = when {
     else -> "${Math.round((part ?: 0.0) * 100)}% read"
 }
 
-/** "31 of 48 pages", or nothing as long as nobody knows how many there are. A file whose size its source doesn't say has "12 MB". */
+/** "31 of 48 pages", or nothing as long as nobody knows how many there are. A file whose size its source doesn't say has "12 MB so far". */
 fun Status.pageWords(): String? = when {
-    total == 0 -> if (inMegabytes && done > 0) "$done MB" else null
+    total == 0 -> if (inMegabytes && done > 0) "$done MB so far" else null
     inMegabytes -> "$done of $total MB"
     else -> "$done of $total pages"
 }

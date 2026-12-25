@@ -46,6 +46,9 @@ import yomu.comic.readSeriesName
 import yomu.comic.seriesKey
 import yomu.comic.shapeOf
 import yomu.comic.withoutComicEnding
+import yomu.source.PageRef
+import yomu.sources.shelf.Picture
+import yomu.sources.shelf.ShelfItem
 
 /** What came of adding files. */
 sealed interface Added {
@@ -73,14 +76,29 @@ class Library(
     /** Hears of a download that had all its pages, and then one of them couldn't be opened after all. */
     var onBadDownload: (Chapter) -> Unit = {}
 
+    /** What the list of free comics has for a series with this source, or null if it isn't in it. The first look reads the list, so not on the main thread. */
+    var listed: (Origin) -> ShelfItem? = { null }
+
+    /** Colors of covers that were looked at before the series was in the library. */
+    val lights = CoverLights(dao)
+
     /** How many files were found so far, while a folder is being looked through. Null otherwise. */
     val looking: StateFlow<Int?> get() = lookingState.asStateFlow()
     private val lookingState = MutableStateFlow<Int?>(null)
+
+    /** The name of the folder that somebody has just picked, while it is being looked through. */
+    val picked: StateFlow<String?> get() = pickedState.asStateFlow()
+    private val pickedState = MutableStateFlow<String?>(null)
+
+    /** The name of the last one, if there was nothing in it, until somebody has read that. */
+    val foundNothingIn = MutableStateFlow<String?>(null)
 
     val shelf: Flow<List<SeriesRow>> = dao.shelf()
 
     /** The chapter to go on with, for each series that has one. */
     val nexts: Flow<Map<Long, ChapterRow>> = dao.nexts().map { all -> all.associateBy { it.chapter.seriesId } }
+
+    /** A comic that only came with the app isn't in here before somebody reads or downloads it. */
     suspend fun isEmpty(): Boolean = !dao.hasSeries()
 
     val roots: Flow<List<Root>> = dao.rootsFlow()
@@ -101,15 +119,22 @@ class Library(
         } catch (_: SecurityException) {
             return@lookThrough Added.NoAccess
         }
+        foundNothingIn.value = null
+        pickedState.value = files.folderName(tree)
         val walked = try {
             files.walk(tree) { lookingState.value = it }
         } catch (_: IOException) {
             return@lookThrough Added.NoAccess
         } catch (_: SecurityException) {
             return@lookThrough Added.NoAccess
+        } finally {
+            pickedState.value = null
         }
         val found = findSeries(walked.folder)
-        if (found.isEmpty() && walked.whole) return@lookThrough Added.Nothing(walked.folder.countOther())
+        if (found.isEmpty() && walked.whole) {
+            foundNothingIn.value = walked.folder.name
+            return@lookThrough Added.Nothing(walked.folder.countOther())
+        }
         dao.save(Root(tree.toString(), walked.folder.name, now()))
         if (found.isEmpty()) Added.Nothing(0, whole = false) else save(found, unhide = true).copy(whole = walked.whole)
     }
@@ -131,15 +156,18 @@ class Library(
     }
 
     /** A file that another app hands over. Android lends it only for now, so Yomu keeps a copy. Returns its chapter. */
-    suspend fun openFile(uri: Uri): Long? = lookThrough {
-        val copy = try {
-            files.keepCopy(uri, files.nameOf(uri) ?: "Comic") { place, new ->
-                // The one that was opened before under this name may be the damaged one that this file is to repair.
-                val old = dao.chapterAt(place.toString())
-                old == null || old.state == State.BROKEN || old.state == State.GONE || old.state == State.FLAWED && files.isRepairOf(place, new)
-            }
-        } catch (_: IOException) {
-            return@lookThrough null
+    suspend fun openFile(uri: Uri): Long? = try {
+        openFile(uri) {}
+    } catch (_: IOException) {
+        null
+    }
+
+    /** The same for somebody who wants to know how far it is, and why it didn't work: then it throws, most often an [OpenException]. */
+    suspend fun openFile(uri: Uri, onBytes: (Long) -> Unit): Long = lookThrough {
+        val copy = files.keepCopy(uri, files.nameOf(uri) ?: "Comic", onBytes) { place, new ->
+            // The one that was opened before under this name may be the damaged one that this file is to repair.
+            val old = dao.chapterAt(place.toString())
+            old == null || old.state == State.BROKEN || old.state == State.GONE || old.state == State.FLAWED && files.isRepairOf(place, new)
         }
         val place = copy.place.toString()
         val bytes = files.sizeOf(copy.place)
@@ -153,7 +181,7 @@ class Library(
             }
         }
         save(findSeries(listOf(Item(copy.name, Doc(place, bytes)))), unhide = true)
-        val chapter = dao.chapterAt(place) ?: return@lookThrough null
+        val chapter = dao.chapterAt(place) ?: throw IOException("not in the library")
         if (copy.isNew) dao.checkAgain(chapter.id)
         chapter.id
     }
@@ -575,9 +603,29 @@ class Library(
         val isFirst = dao.firstChapter(series.id) == chapter.id
         // Another chapter only stands in until the first one is here. It gives no more than the pages that are looked at anyway.
         val isThere = series.scene > 0 && covers.scene(series.id).exists()
-        if (isThere && !isFirst) return@withLock
+        // One that somebody has chosen for the list stays, whatever comes.
+        if (isThere && (!isFirst || series.sceneOf != null)) return@withLock
         val found = covers.saveScene(series.id, pages, most = if (isFirst) 6 else 3)
+        if (found) learnLight(series.id)
         if (found || !isThere) dao.sceneChanged(series.id, found)
+    }
+
+    /** The large picture that the list has for this series, if it isn't here yet and the series may have it. */
+    suspend fun missingScene(origin: Origin): Picture? {
+        val scene = listed(origin)?.takeIf { it.mayCrop && origin.mayCrop }?.scene ?: return null
+        val series = dao.series(origin.seriesId) ?: return null
+        return scene.takeIf { series.sceneOf != fileName(scene.page) || !covers.scene(series.id).exists() }
+    }
+
+    /** The cover that the list has for this series: chosen for it, and there without the internet. A site may only have the picture of its newest chapter. */
+    fun listedCover(origin: Origin): PageRef? = listed(origin)?.cover?.page
+
+    /** It takes the place of one that was cut out of a chapter, and stays. */
+    suspend fun saveScene(seriesId: Long, scene: Picture, picture: ByteArray) = learning.withLock {
+        // It may be out of the library again by now, or joined with a source that allows no changes.
+        if (db.downloads().origin(seriesId)?.mayCrop != true || !covers.saveScene(seriesId, picture, scene.focusX, scene.focusY)) return@withLock
+        learnLight(seriesId)
+        dao.sceneChanged(seriesId, true, of = fileName(scene.page))
     }
 
     private val drawing = Mutex()
@@ -595,7 +643,10 @@ class Library(
             covers.keepOnly(dao::allChapterIds)
             // Until version 0.1.22 there were cut ones of these.
             for (id in db.downloads().keptWhole()) covers.forgetCuts(id)
+            // The list can be newer than the series, and have other colors for it than the last time.
+            for (origin in db.downloads().origins()) learning.withLock { dao.series(origin.seriesId)?.let { series -> chosenLight(series)?.takeIf { it.tones() != series.tones }?.let { keepLight(series.id, it) } } }
             for (id in dao.withoutTones(ComicLight.RULE)) learning.withLock { learnLight(id) }
+            dao.forgetCoverLights(most = 2000)
             for (id in dao.withoutPicture()) {
                 val chapter = dao.chapter(id)?.takeIf { it.picture == 0 && it.state != State.NEW && id !in notNow && files.isNear(it) } ?: continue
                 try {
@@ -621,11 +672,15 @@ class Library(
         }
     }
 
-    /** The other way around: it is only files again. */
+    /** The other way around: it is only files again, and its pictures and colors are made out of them. */
     suspend fun mayCut(seriesId: Long) {
-        db.withTransaction {
-            dao.allPictures(seriesId, 0)
-            dao.scene(seriesId, 0)
+        learning.withLock {
+            covers.scene(seriesId).delete()
+            db.withTransaction {
+                dao.allPictures(seriesId, 0)
+                dao.scene(seriesId, 0)
+            }
+            learnLight(seriesId)
         }
         check()
     }
@@ -640,14 +695,28 @@ class Library(
         dao.coverChanged(seriesId, of)
     }
 
-    /** The part of a page where somebody stopped reading. */
-    suspend fun savePlace(seriesId: Long, page: PageFile, inPage: Double) = learning.withLock {
-        if (db.downloads().origin(seriesId)?.mayCrop != false) runCatching { covers.savePlace(seriesId, page.read(), inPage) }
+    /** The part of a page where somebody stopped reading. The [spot] says which part that is, for whoever wants to go on from the picture itself. */
+    suspend fun savePlace(seriesId: Long, page: PageFile, spot: Spot) = learning.withLock {
+        if (db.downloads().origin(seriesId)?.mayCrop != false && runCatching { covers.savePlace(seriesId, page.read(), spot.spotInPage) }.getOrDefault(false)) dao.spot(seriesId, spot.spotChapter, spot.spotPage, spot.spotInPage)
     }
 
+    /** Whether earlier chapters were read somewhere else isn't asked a second time. */
+    suspend fun earlierAsked(seriesId: Long) = dao.earlierAsked(seriesId)
+
     private suspend fun learnLight(seriesId: Long) {
-        val light = dao.series(seriesId)?.let { ComicLight.picked(it.title) } ?: covers.light(seriesId) ?: return
-        dao.tones(seriesId, light.page, light.pageStrength, light.lamp, light.lampStrength, ComicLight.RULE)
+        keepLight(seriesId, dao.series(seriesId)?.let { chosenLight(it) } ?: covers.light(seriesId) ?: return)
+    }
+
+    /** The colors that were chosen for a series. No picture of it changes them. */
+    private suspend fun chosenLight(series: Series): ComicLight? =
+        ComicLight.picked(series.title) ?: db.downloads().origin(series.id)?.let(listed)?.light?.takeIf { it.rule == ComicLight.RULE }?.run { ComicLight(page, pageStrength, lamp, lampStrength) }
+
+    private suspend fun keepLight(seriesId: Long, light: ComicLight) = dao.tones(seriesId, light.page, light.pageStrength, light.lamp, light.lampStrength, ComicLight.RULE)
+
+    /** For a series that has just come and has no picture yet: the colors of the list, or those that its [cover] had where somebody has found it. */
+    suspend fun firstLight(seriesId: Long, cover: PageRef?) = learning.withLock {
+        val series = dao.series(seriesId) ?: return@withLock
+        (chosenLight(series) ?: cover?.takeIf { series.tones == null }?.let { lights.of(it) })?.let { keepLight(seriesId, it) }
     }
 
     /** A folder on a server can still be loading, and half of its pages would look like a whole chapter. */
@@ -714,6 +783,12 @@ class Library(
         else chapters.chunked(500).forEach { some -> dao.forgetProgress(series.key, some.map { it.key }) }
     }
 
+    /** As it was before [setRead], with the places in those that were only started. The [rows] are from before it. */
+    suspend fun setBack(series: Series, rows: List<ChapterRow>) {
+        setRead(series, rows.map { it.chapter }, false)
+        dao.save(rows.mapNotNull { row -> row.readAt?.let { Progress(series.key, row.chapter.key, row.page ?: 0, row.inPage ?: 0.0, row.part ?: 0.0, row.finished == true, it) } })
+    }
+
     private companion object {
         /** Android keeps this many files open for one app, and drops the oldest without a word. */
         val MOST_KEPT = if (Build.VERSION.SDK_INT >= 30) 500 else 120
@@ -737,6 +812,14 @@ fun List<ChapterRow>.next(): ChapterRow? {
     if (started != null && (after == null || (started.readAt ?: 0) >= (getOrNull(lastRead)?.readAt ?: 0))) return started
     return after ?: firstOrNull { !it.isRead }
 }
+
+fun Chapter.with(progress: Progress?) = ChapterRow(this, progress?.page, progress?.inPage, progress?.part, progress?.finished, progress?.at)
+
+/** Where somebody is: at the chapter they have started, and otherwise at the one after the last that they finished. */
+fun List<ChapterRow>.place(): Int = next()?.takeIf { it.isStarted }?.let(::indexOf) ?: (indexOfLast { it.isRead } + 1)
+
+/** What is still to read from there on. */
+fun List<ChapterRow>.unread(): List<ChapterRow> = drop(place()).filter { !it.isRead }
 
 /** "Chapter 44", "Volume 3", or its name if it has no number. */
 fun Chapter.label(): String = when {

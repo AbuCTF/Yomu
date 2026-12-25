@@ -2,13 +2,18 @@ package io.github.abuctf.yomu
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.content.Context
 import android.content.Intent
+import android.os.BatteryManager
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.ListenableWorker
@@ -21,6 +26,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.background.Background
 import io.github.abuctf.yomu.background.CatchUp
+import io.github.abuctf.yomu.background.Done
 import io.github.abuctf.yomu.background.Notes
 import io.github.abuctf.yomu.background.Press
 import io.github.abuctf.yomu.background.TransferJob
@@ -66,7 +72,7 @@ class BackgroundTest {
         phone = Phone(compose, temporary.newFolder("Comics"), source)
         ApplicationProvider.getApplicationContext<TestApp>().graph = graph
         val strip = samplePages("The last letter")
-        source.put("Salt Tower", *List(5) { day -> "${day + 1}. Day ${day + 1}" to strip.map { it.named("$day") } }.toTypedArray())
+        source.put("Salt Tower", *List(5) { day -> "${day + 1}. ${NAMES[day]}" to strip.map { it.named("$day") } }.toTypedArray())
     }
 
     @After
@@ -78,6 +84,11 @@ class BackgroundTest {
     private suspend fun take(): Long = graph.downloads.take(graph.downloads.look(source.search("salt").items.single()), Keep.ALL, newToo = true)
     private fun shown(): Map<String, String> = notes.activeNotifications.associate { it.notification.extras.getString(Notification.EXTRA_TITLE).orEmpty() to it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty() }
     private fun note(title: String): Notification = notes.activeNotifications.first { title in it.notification.extras.getString(Notification.EXTRA_TITLE).orEmpty() }.notification
+    /** All of the way in the background, up to what is said at its end. */
+    private suspend fun download(say: (Notification) -> Unit = {}) {
+        graph.background.run(say = say)
+        graph.background.tellNews()
+    }
     private suspend fun until(what: () -> Boolean) = withTimeout(30_000) { while (!what()) delay(20) }
 
     private fun parameters(stopReason: Int = 0): JobParameters {
@@ -86,15 +97,15 @@ class BackgroundTest {
     }
 
     @Test
-    fun `the job downloads all of it, ends at once, and says that the series is ready`() = test {
+    fun `the job downloads all of it, ends at once, and says which chapters are here`() = test {
         source.speed = 200_000
         val id = take()
         val job = Robolectric.buildService(TransferJob::class.java).create().get()
         assertThat(job.onStartJob(parameters())).isTrue()
         until { shadowOf(job).isJobFinished }
         assertThat(graph.library.chapters(id).first().map { it.chapter.state }.distinct()).containsExactly(State.READY)
-        assertThat(shown()["Salt Tower is ready"]).isEqualTo("All 5 chapters are on your phone")
-        assertThat(note("Salt Tower is ready").actions.single().title.toString()).isEqualTo("Read chapter 1")
+        assertThat(shown()["5 new chapters are here"]).isEqualTo("Salt Tower, chapters 1 to 5")
+        assertThat(note("5 new chapters are here").actions.single().title.toString()).isEqualTo("Read chapter 1")
         assertThat(shadowOf(job).isRescheduleNeeded).isFalse()
     }
 
@@ -103,18 +114,34 @@ class BackgroundTest {
         source.speed = 100_000
         take()
         val said = java.util.concurrent.CopyOnWriteArrayList<Notification>()
-        graph.background.run { said += it }
+        download { said += it }
         val titles = said.map { it.extras.getString(Notification.EXTRA_TITLE) }
-        assertThat(titles).contains("Downloading chapter 1 of Salt Tower")
-        assertThat(said.map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }.any { Regex("[1-6] of 6 pages, [1-4] chapters? after it").matches(it) }).isTrue()
-        assertThat(said.first { "Salt Tower" in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }.actions.map { it.title.toString() }).containsExactly("Pause", "Cancel").inOrder()
+        assertThat(titles).contains("First light")
+        assertThat(said.map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }.any { Regex("Chapter [1-5], [1-6] of 6 pages\\. [1-4] chapters? after it\\.").matches(it) }).isTrue()
+        val first = said.last { it.extras.getString(Notification.EXTRA_TITLE) == "First light" }
+        assertThat(first.actions.map { it.title.toString() }).containsExactly("Pause", "Stop").inOrder()
+        assertWithMessage("the picture and the color of the comic").that(first.getLargeIcon()).isNotNull()
+        // The comic has its own colors only after its cover came, which can be later than the first chapter.
+        val last = said.last { it.extras.getString(Notification.EXTRA_TITLE) in NAMES }
+        assertThat(last.color).isEqualTo(graph.library.shelf.first().single().series.light.shine().lamp)
+    }
+
+    @Test
+    fun `a chapter without a name is told apart by its comic`() = test {
+        source.put("Night Bus", "1. " to samplePages("The last letter"), "2. " to samplePages("The bridge is out"))
+        graph.downloads.take(graph.downloads.look(source.search("night").items.single()), Keep.ALL, newToo = true)
+        source.speed = 100_000
+        val said = java.util.concurrent.CopyOnWriteArrayList<Notification>()
+        download { said += it }
+        val note = said.first { it.extras.getString(Notification.EXTRA_TITLE) == "Chapter 1" }
+        assertThat(note.extras.getCharSequence(Notification.EXTRA_TEXT).toString()).startsWith("Night Bus")
     }
 
     @Test
     fun `whoever has the app open isn't told what is on the screen anyway`() = test {
         take()
         graph.isSeen.value = true
-        graph.background.run {}
+        download()
         assertThat(shown()).isEmpty()
     }
 
@@ -130,12 +157,12 @@ class BackgroundTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         until { shadowOf(job).isJobFinished }
         assertThat(graph.downloads.engine.paused.value).isTrue()
-        assertWithMessage("the others are only paused").that(shown().keys.filter { "ready" in it }).isEmpty()
+        assertWithMessage("the others are only paused").that(shown().keys.filter { "here" in it }).isEmpty()
         assertThat(WorkManager.getInstance(context).getWorkInfosForUniqueWork("later").get()).isEmpty()
     }
 
     @Test
-    fun `cancel in the note stops everything, and one press there brings it back`() = test {
+    fun `stop in the note stops everything, and one press there brings it back`() = test {
         source.speed = 100_000
         val id = take()
         val job = Robolectric.buildService(TransferJob::class.java).create().get()
@@ -146,17 +173,17 @@ class BackgroundTest {
             context.sendBroadcast(what)
             shadowOf(android.os.Looper.getMainLooper()).idle()
         }
-        press(Intent(context, Press::class.java).setAction(Press.CANCEL))
-        until { shown().keys.any { "cancelled" in it } && shadowOf(job).isJobFinished }
+        press(Intent(context, Press::class.java).setAction(Press.STOP))
+        until { shown().keys.any { "stopped" in it } && shadowOf(job).isJobFinished }
         val here = graph.library.chapters(id).first().count { it.chapter.state != State.AWAY }
         assertThat(here).isAtLeast(1)
-        assertThat(shown().keys.single()).isEqualTo("${5 - here} downloads cancelled")
+        assertThat(shown()).containsExactly("${5 - here} downloads stopped", "What has arrived stays")
         assertThat(graph.downloads.status.value.values.none { it.state == yomu.engine.State.WANTED }).isTrue()
         source.speed = 0
-        press(shadowOf(note("cancelled").actions.single().actionIntent).savedIntent)
+        press(shadowOf(note("stopped").actions.single().actionIntent).savedIntent)
         until { graph.downloads.status.value.size == 5 }
         assertThat(shown()).isEmpty()
-        graph.background.run {}
+        download()
         assertThat(graph.library.chapters(id).first().map { it.chapter.state }.distinct()).containsExactly(State.READY)
     }
 
@@ -184,8 +211,8 @@ class BackgroundTest {
         working.cancel()
         working.join()
         graph.background.after(Rest(null, setOf(yomu.engine.Why.NEEDS_WIFI)))
-        assertThat(note("Waiting for Wi-Fi").actions.map { it.title.toString() }).containsExactly("Use mobile data once")
-        assertThat(shown()["Waiting for Wi-Fi"]).isEqualTo("5 chapters left. It carries on by itself.")
+        assertThat(note("Waiting for Wi-Fi").actions.map { it.title.toString() }).containsExactly("Use mobile data")
+        assertThat(shown()["Waiting for Wi-Fi"]).isEqualTo("Salt Tower, 5 chapters left. It carries on by itself.")
         val later = WorkManager.getInstance(context).getWorkInfosForUniqueWork("later").get().single()
         assertThat(later.state).isEqualTo(WorkInfo.State.ENQUEUED)
         assertThat(later.constraints.requiredNetworkType).isEqualTo(NetworkType.UNMETERED)
@@ -200,11 +227,11 @@ class BackgroundTest {
 
     @Test
     fun `a chapter whose pages are refused doesn't make the series ready, and is tried again`() = test {
-        source.refused["salt-tower-2.-day-2/3"] = 500
+        source.refused["salt-tower-2.-high-water/3"] = 500
         take()
         val before = System.currentTimeMillis()
         assertThat(TestListenableWorkerBuilder<CatchUp>(context).build().doWork()).isEqualTo(ListenableWorker.Result.success())
-        assertThat(shown()).containsExactly("4 chapters of Salt Tower arrived", "1 chapter needs you, see Downloads")
+        assertThat(shown()).containsExactly("4 new chapters are here", "Salt Tower, chapters 1, 3, 4 and 5. 1 chapter needs you, see Downloads.")
         val stuck = graph.downloads.status.value.values.single { it.state == yomu.engine.State.WANTED }
         assertThat(stuck.until).isGreaterThan(before)
         val later = WorkManager.getInstance(context).getWorkInfosForUniqueWork("later").get().last { !it.state.isFinished }
@@ -229,7 +256,7 @@ class BackgroundTest {
         val home = TestSource("home", "My server", local = true)
         val other = Phone(compose, temporary.newFolder("Other"), home)
         try {
-            home.put("Salt Tower", "1. Day 1" to samplePages("The last letter"))
+            home.put("Salt Tower", "1. First light" to samplePages("The last letter"))
             other.graph.downloads.take(other.graph.downloads.look(home.search("salt").items.single()), Keep.ALL, newToo = true)
             other.graph.background.after(Rest(null, setOf(yomu.engine.Why.NEEDS_WIFI)))
             assertThat(note("Waiting for Wi-Fi").actions.orEmpty()).isEmpty()
@@ -241,7 +268,7 @@ class BackgroundTest {
 
     @Test
     fun `who asked to be told is told, also after Android ended the app`() = test {
-        source.swapped["salt-tower-2.-day-2/3"] = "<html>Not found</html>".toByteArray()
+        source.swapped["salt-tower-2.-high-water/3"] = "<html>Not found</html>".toByteArray()
         val chapters = graph.library.chapters(take()).first().map { it.chapter }
         graph.background.tellOf(chapters[0].id, true)
         graph.background.tellOf(chapters[2].id, true)
@@ -250,19 +277,21 @@ class BackgroundTest {
         val anew = Background(context, graph)
         assertThat(anew.waitedFor.value).containsExactly(chapters[0].id, chapters[2].id)
         anew.run(short = true) {}
+        anew.tellNews()
         assertThat(anew.waitedFor.value).isEmpty()
-        assertThat(shown()["Chapter 1 of Salt Tower is ready"]).isEqualTo("All 6 pages are on your phone")
+        assertThat(shown()["Salt Tower, chapter 1 is ready"]).isEqualTo("First light")
+        assertWithMessage("nobody hears of the same chapter twice").that(shown()["2 new chapters are here"]).isEqualTo("Salt Tower, chapters 4 and 5. 1 chapter needs you, see Downloads.")
         // Each of them leads to its own chapter.
         fun leadsTo(title: String) = shadowOf(note(title).contentIntent).savedIntent.getLongExtra(Notes.CHAPTER, 0)
-        assertThat(listOf("Chapter 1 of Salt Tower", "Chapter 3 of Salt Tower").map(::leadsTo)).containsExactly(chapters[0].id, chapters[2].id).inOrder()
+        assertThat(listOf("Salt Tower, chapter 1 is ready", "Salt Tower, chapter 3 is ready").map(::leadsTo)).containsExactly(chapters[0].id, chapters[2].id).inOrder()
     }
 
     @Test
-    fun `a chapter with a page missing isn't called ready`() = test {
+    fun `a chapter with a page missing says so`() = test {
         val notes = PageNotes.write(List(6) { i -> if (i == 2) PageNote(null, PageTrouble.MISSING) else PageNote(ImageSize(800, 1200)) })
         val chapter = graph.library.chapters(take()).first().first().chapter
         graph.background.notes.ready(chapter.copy(state = State.FLAWED, pages = 6, notes = notes), "Salt Tower")
-        assertThat(shown()).containsExactly("Chapter 1 of Salt Tower is here", "Page 3 is missing")
+        assertThat(shown()).containsExactly("Salt Tower, chapter 1 is ready", "Page 3 is missing")
         graph.background.notes.clear()
         graph.background.notes.ready(chapter.copy(state = State.BROKEN), "Salt Tower")
         assertThat(shown()).isEmpty()
@@ -273,23 +302,73 @@ class BackgroundTest {
         val id = take()
         assertThat(TestListenableWorkerBuilder<TransferWorker>(context).build().doWork()).isEqualTo(ListenableWorker.Result.success())
         assertThat(graph.library.chapters(id).first().map { it.chapter.state }.distinct()).containsExactly(State.READY)
-        assertThat(shown().keys).contains("Salt Tower is ready")
+        assertThat(shown().keys).contains("5 new chapters are here")
+    }
+
+    @Test
+    fun `only what somebody asked to hear of makes a sound`() = test {
+        val chapters = graph.library.chapters(take()).first().map { it.chapter }
+        graph.background.tellOf(chapters[1].id, true)
+        download()
+        fun sound(title: String) = notes.getNotificationChannel(note(title).channelId).importance
+        assertThat(sound("4 new chapters are here")).isEqualTo(NotificationManager.IMPORTANCE_LOW)
+        assertThat(sound("Salt Tower, chapter 2 is ready")).isEqualTo(NotificationManager.IMPORTANCE_DEFAULT)
+    }
+
+    @Test
+    fun `the only chapter that came was announced already, and isn't told a second time`() = test {
+        val chapter = graph.library.chapters(take()).first().last().chapter
+        download()
+        graph.background.notes.clear()
+        source.series["Salt Tower"] = source.series.getValue("Salt Tower") + TestSource.Item("salt-tower-6", "6", "The last stair", samplePages("The bridge is out"))
+        graph.downloads.lookForNew(rightNow = true)
+        graph.background.tellOf(graph.library.chapters(chapter.seriesId).first().last().chapter.id, true)
+        download()
+        assertThat(shown()).containsExactly("Salt Tower, chapter 6 is ready", "The last stair")
+    }
+
+    @Test
+    fun `whoever had switched the old notes off doesn't get the new ones`() {
+        notes.createNotificationChannel(NotificationChannel("ready", "Ready to read", NotificationManager.IMPORTANCE_NONE))
+        Notes(context)
+        assertThat(listOf("news", "asked").map { notes.getNotificationChannel(it).importance }.distinct()).containsExactly(NotificationManager.IMPORTANCE_NONE)
+        assertThat(notes.getNotificationChannel("ready")).isNull()
+    }
+
+    @Test
+    fun `what is here is told when nothing arrives any more, and only what came while nobody looked`() = test {
+        source.speed = 60_000
+        take()
+        graph.isSeen.value = true
+        val said = java.util.concurrent.CopyOnWriteArrayList<Notification>()
+        val running = launch(kotlinx.coroutines.Dispatchers.Default) { graph.background.run { said += it } }
+        until { said.any { it.`when` > 0 && "of 6 pages" in it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() } }
+        graph.isSeen.value = false
+        source.speed = 0
+        running.join()
+        assertWithMessage("the note about what arrives is still there").that(shown()).isEmpty()
+        assertWithMessage("its age is that of the last page").that(said.last { it.actions != null }.`when`).isAtMost(graph.downloads.engine.pace.value.lastProgress)
+        graph.background.tellNews()
+        assertThat(shown().keys.single()).isEqualTo("5 new chapters are here")
+        graph.background.notes.clear()
+        graph.background.tellNews()
+        assertThat(shown()).isEmpty()
     }
 
     @Test
     fun `new chapters are found without anybody looking`() = test {
         val id = take()
-        graph.background.run {}
+        download()
         phone.graph.background.notes.clear()
-        assertThat(shown().keys).doesNotContain("Salt Tower is ready")
+        assertThat(shown()).isEmpty()
         val more = samplePages("The bridge is out")
-        source.series["Salt Tower"] = source.series.getValue("Salt Tower") + TestSource.Item("salt-tower-6", "6", "Day 6", more)
+        source.series["Salt Tower"] = source.series.getValue("Salt Tower") + TestSource.Item("salt-tower-6", "6", "The last stair", more)
         // It was looked at a moment ago, and a source isn't asked again that soon.
         assertThat(graph.downloads.lookForNew()).isEqualTo(0)
         assertThat(graph.downloads.lookForNew(rightNow = true)).isEqualTo(1)
         assertThat(TestListenableWorkerBuilder<CatchUp>(context).build().doWork()).isEqualTo(ListenableWorker.Result.success())
         assertThat(graph.library.chapters(id).first()).hasSize(6)
-        assertThat(shown()["Salt Tower is ready"]).isEqualTo("1 more chapter is on your phone")
+        assertWithMessage("only what just came").that(shown()).containsExactly("1 new chapter is here", "Salt Tower, chapter 6")
     }
 
     @Test
@@ -332,27 +411,73 @@ class BackgroundTest {
         phone.size(360, 800)
         phone.start()
         phone.tap("Downloads")
-        phone.waitFor("Nothing was lost. It’s downloading again now.")
+        phone.waitFor("Your phone stopped the download")
         phone.shoot("stopped")
-        phone.tap("Stop this happening")
-        phone.waitFor("Battery: No restrictions")
+        phone.tap("Show me the step")
+        phone.waitFor("Set it to No restrictions")
         phone.shoot("keep-going")
-        phone.back()
-        phone.tap("Finish with the screen on")
+        phone.tap("Carry on while I watch")
         phone.waitFor("Tap to go back")
         phone.shoot("night")
         phone.back()
         phone.press("Close")
         compose.waitForIdle()
-        assertThat(phone.sees("Nothing was lost. It’s downloading again now.")).isFalse()
+        assertThat(phone.sees("Your phone stopped the download")).isFalse()
         assertWithMessage("a proper end leaves nothing behind").that(store.contains("beat")).isFalse()
+    }
+
+    @Test
+    fun `the dark screen lets the phone sleep before its battery is empty`() = test {
+        // Slow, and not silent: after a moment of silence the screen would speak of the internet instead.
+        source.speed = 500
+        val id = take()
+        fun battery(level: Int, plugged: Int) = @Suppress("DEPRECATION") context.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, level).putExtra(BatteryManager.EXTRA_SCALE, 100).putExtra(BatteryManager.EXTRA_PLUGGED, plugged))
+        battery(60, plugged = 0)
+        phone.size(360, 800)
+        phone.start()
+        phone.press("Settings")
+        phone.waitFor("When Yomu is closed")
+        compose.onNodeWithText("When Yomu is closed").performScrollTo().performClick()
+        phone.tap("Carry on while I watch")
+        phone.waitFor("Plug your phone in. The screen stays on.")
+        fun staysOn() = phone.ask { activity -> generateSequence(listOf(activity.window.decorView)) { all -> all.flatMap { view -> (view as? android.view.ViewGroup)?.let { group -> List(group.childCount, group::getChildAt) }.orEmpty() }.ifEmpty { null } }.flatten().any { it.keepScreenOn } }
+        assertThat(staysOn()).isTrue()
+        battery(20, plugged = 0)
+        phone.waitFor("Stopped at 20% battery. 5 chapters are left.")
+        assertThat(staysOn()).isFalse()
+        battery(20, plugged = BatteryManager.BATTERY_PLUGGED_AC)
+        phone.waitFor("Plug your phone in. The screen stays on.")
+        assertThat(staysOn()).isTrue()
+        // What is on the line already would go on as slowly, so it begins again.
+        source.speed = 0
+        graph.downloads.pause(true)
+        until { graph.downloads.status.value.values.none { it.active } }
+        graph.downloads.pause(false)
+        withTimeout(30_000) { graph.library.chapters(id).first { rows -> rows.all { it.chapter.state == State.READY } } }
+        phone.waitFor("All 5 chapters are here")
+        assertThat(staysOn()).isFalse()
+        phone.tap("Tap to go back")
+        phone.waitFor("Test it")
+    }
+
+    @Test
+    fun `the hour on the dark screen is a whole step of five minutes, and doesn't move with every page`() {
+        var now = 0L
+        val done = Done { now }
+        fun minutes(count: Double) = (count * 60_000).toLong()
+        assertThat(done.at(null)).isNull()
+        assertThat(done.at(minutes(21.0))).isEqualTo(minutes(25.0))
+        now = minutes(10.0)
+        assertThat(done.at(minutes(17.0))).isEqualTo(minutes(25.0))
+        assertThat(done.at(null)).isNull()
+        assertThat(done.at(minutes(28.0))).isEqualTo(minutes(40.0))
     }
 
     @Test
     fun `a note leads to what it speaks of`() = test {
         val id = take()
-        graph.background.run {}
-        val note = note("Salt Tower is ready")
+        download()
+        val note = note("5 new chapters are here")
         phone.size(360, 800)
         phone.start()
         // Whoever opens the app has seen it.
@@ -365,5 +490,9 @@ class BackgroundTest {
         phone.back()
         phone.waitFor("5 chapters")
         assertThat(id).isGreaterThan(0)
+    }
+
+    private companion object {
+        val NAMES = listOf("First light", "High water", "The lamp", "Low tide", "The bridge")
     }
 }

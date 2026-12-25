@@ -62,6 +62,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"
             tools:targetApi="34" />
+        <!-- The test of 30 seconds, whether this phone lets a download go on. -->
+        <service
+            android:name=".background.TrialJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
         <!-- Only runs up to Android 13, and the permission that lint misses came with 14. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
@@ -71,5 +77,25 @@
         <receiver
             android:name=".background.Press"
             android:exported="false" />
+
+        <!-- Only Android itself has something to say to these two, and it can do so without "exported". -->
+        <receiver
+            android:name=".widget.ContinueWidget"
+            android:exported="false"
+            android:label="@string/widget_continue_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_continue" />
+        </receiver>
+        <receiver
+            android:name=".widget.ArrivingWidget"
+            android:exported="false"
+            android:label="@string/widget_arriving_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_arriving" />
+        </receiver>
     </application>
 </manifest>

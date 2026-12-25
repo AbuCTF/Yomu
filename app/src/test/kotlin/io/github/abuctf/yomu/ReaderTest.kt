@@ -3,11 +3,12 @@ package io.github.abuctf.yomu
 import android.graphics.Color
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,6 +56,9 @@ class ReaderTest {
         }
         phone.settle()
     }
+
+    /** All of what is below the last page. */
+    private fun toEnd() = repeat(2) { phone.key(KeyEvent.KEYCODE_SPACE) }
 
     private fun tapMiddle() {
         compose.onRoot().performTouchInput {
@@ -104,13 +108,13 @@ class ReaderTest {
     @Test
     fun `at the end the next chapter is offered, and one more pull opens it`() {
         startAt(courier, 0, 5, 0.97)
-        repeat(2) { drag(700f) }
+        toEnd()
         assertThat(phone.sees("The bridge is out")).isTrue()
         assertThat(phone.progress(courier, 0)!!.finished).isTrue()
         assertThat(phone.progress(courier, 1)).isNull()
         drag(700f)
         tapMiddle()
-        assertThat(phone.sees("The Lantern Courier, chapter 2")).isTrue()
+        assertThat(phone.sees("Chapter 2, ")).isTrue()
     }
 
     @Test
@@ -122,7 +126,7 @@ class ReaderTest {
         assertThat(phone.progress(courier, 0)!!.finished).isTrue()
         assertThat(phone.progress(courier, 1)!!.finished).isFalse()
         tapMiddle()
-        assertThat(phone.sees("The Lantern Courier, chapter 2")).isTrue()
+        assertThat(phone.sees("Chapter 2, ")).isTrue()
     }
 
     @Test
@@ -130,7 +134,7 @@ class ReaderTest {
         phone.addComics()
         phone.read(kites, 0, 0, 0.0)
         phone.start()
-        phone.tap("Read")
+        phone.tap("Read chapter 1")
         repeat(3) {
             compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.9f) }
             phone.settle()
@@ -145,13 +149,16 @@ class ReaderTest {
 
     @Test
     fun `two pages lie side by side, and the place stays when they become one again`() {
-        phone.size(800, 480)
         phone.graph.settings.change { it.copy(stayUpright = true, tapToMove = true) }
         startAt(kites, 1, 3, 0.4)
+        phone.waitFor("Page 4 of")
+        phone.size(800, 480)
+        phone.waitFor("Page 4 of")
         tapMiddle()
-        assertThat(phone.sees("Page 4 of")).isTrue()
-        phone.tap("Two pages")
+        assertThat(phone.sees("Chapter 2, page 4 of")).isTrue()
+        turnTwoPages()
         phone.waitFor("Pages 4 and 5 of")
+        assertThat(phone.sees("Chapter 2, pages 4 and 5 of")).isTrue()
         phone.shoot("two-pages-controls")
         tapMiddleAgain()
         phone.shoot("two-pages")
@@ -163,10 +170,23 @@ class ReaderTest {
         phone.leave()
         assertThat(phone.progress(kites, 1)!!.page).isEqualTo(5)
         tapMiddle()
-        phone.tap("Two pages")
+        turnTwoPages()
         phone.leave()
         assertThat(phone.progress(kites, 1)!!.page).isEqualTo(5)
         assertThat(phone.sees("Page 6 of")).isTrue()
+    }
+
+    private fun turnTwoPages() {
+        phone.press("Reading settings")
+        phone.tap("Two pages")
+        closeSheet()
+    }
+
+    /** With a tap beside it, as nearly everybody does. On a phone on its side there is only room at the left and right. */
+    private fun closeSheet() {
+        compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().performTouchInput { click(Offset(4f, 8f)) }
+        phone.settle(12)
+        assertThat(phone.sees("For every comic")).isFalse()
     }
 
     private fun tapMiddleAgain() {
@@ -184,8 +204,11 @@ class ReaderTest {
         val before = phone.progress(courier, 1)!!.part
         tapMiddle()
         // It moves for as long as there is something left, and the test would wait for that.
+        phone.press("Reading settings")
         compose.mainClock.autoAdvance = false
-        phone.tap("Auto-scroll")
+        phone.tap("Start")
+        repeat(3) { phone.settle() }
+        assertThat(phone.sees("For every comic")).isFalse()
         assertThat(phone.sees("Chapters")).isFalse()
         repeat(100) { compose.mainClock.advanceTimeByFrame() }
         phone.settle()
@@ -209,12 +232,12 @@ class ReaderTest {
     fun `changing from pages to a strip and back stays on the page`() {
         startAt(kites, 1, 4, 0.6)
         tapMiddle()
-        phone.tap("Reading")
-        phone.tap("Strip")
+        phone.press("Reading settings")
+        phone.tap("Long strip")
         phone.leave()
         assertThat(phone.series(kites).chosenShape).isEqualTo(Shape.STRIP)
         assertThat(phone.progress(kites, 1)!!.page).isEqualTo(4)
-        phone.tap("Pages")
+        phone.tap("Page by page")
         phone.leave()
         assertThat(phone.progress(kites, 1)!!.page).isEqualTo(4)
     }
@@ -273,7 +296,7 @@ class ReaderTest {
         phone.tap("The Lantern Courier")
         phone.tap("Read chapter 1")
         phone.shoot("gone")
-        assertThat(phone.sees("isn’t there any more") || phone.sees("gone")).isTrue()
+        assertThat(phone.sees("isn’t there anymore") || phone.sees("gone")).isTrue()
     }
 
     @Test
@@ -289,14 +312,14 @@ class ReaderTest {
     @Test
     fun `after Android closed the app, the reader is in the chapter that was being read`() {
         startAt(courier, 0, 5, 0.97)
+        toEnd()
         repeat(3) { drag(700f) }
-        repeat(2) { drag(700f) }
         phone.leave()
         val place = phone.progress(courier, 1)!!
         phone.restart()
         phone.leave()
         tapMiddle()
-        assertThat(phone.sees("The Lantern Courier, chapter 2")).isTrue()
+        assertThat(phone.sees("Chapter 2, ")).isTrue()
         assertThat(phone.progress(courier, 1)!!.part).isWithin(0.004).of(place.part)
     }
 
@@ -304,7 +327,8 @@ class ReaderTest {
     fun `a next chapter that can't be opened says so on an empty screen`() {
         File(phone.card, courier).listFiles()!!.first { "bridge" in it.name }.writeText("Rar!")
         startAt(courier, 0, 5, 0.97)
-        repeat(3) { drag(700f) }
+        toEnd()
+        drag(700f)
         phone.waitFor("Chapter 2 can’t be opened")
         assertThat(phone.sees("Page ")).isFalse()
         assertThat(phone.sees("Read chapter 2")).isFalse()
@@ -323,9 +347,10 @@ class ReaderTest {
         assertThat(phone.screen().sameAs(before)).isFalse()
         // One step back is the series, and the next one the library.
         phone.back()
-        phone.waitFor("on this phone")
+        phone.waitFor("More")
+        assertThat(phone.sees("Salt Tower")).isTrue()
         phone.back()
-        phone.waitFor("Kite Season")
+        phone.waitFor("Library")
     }
 
     @Test
@@ -364,7 +389,7 @@ class ReaderTest {
         phone.addComics()
         phone.read(kites, 0, 0, 0.0)
         phone.start()
-        phone.tap("Read")
+        phone.tap("Read chapter 1")
         compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.9f) }
         phone.settle()
         phone.leave()
@@ -382,7 +407,7 @@ class ReaderTest {
         kotlinx.coroutines.runBlocking { phone.graph.library.chooseShape(phone.series("Notice").id, Shape.STRIP) }
         phone.read("Notice", 0, 0, 0.0)
         phone.start()
-        phone.tap("Read")
+        phone.tap("Read chapter 1")
         phone.leave()
         assertThat(phone.progress("Notice", 0)!!.finished).isTrue()
     }
@@ -444,7 +469,8 @@ class ReaderTest {
         phone.waitFor("Continue")
         phone.tapTwice("Continue")
         phone.back()
-        assertThat(phone.sees("Kite Season")).isTrue()
+        // The Library, and not a second reader below the first.
+        assertThat(phone.sees("Library")).isTrue()
 
         val file = TestStorage.file(TestStorage.show(phone.card), "Salt Tower/" + File(phone.card, "Salt Tower").list()!!.min())
         phone.handOver(file)
@@ -492,11 +518,13 @@ class ReaderTest {
             assertThat(it.inPage).isWithin(0.004).of(place.inPage)
         }
         tapMiddle()
-        assertThat(phone.sees("Salt Tower, chapter 2")).isTrue()
+        assertThat(phone.sees("Chapter 2, ")).isTrue()
+        phone.press("Chapters")
+        assertThat(phone.sees("3 chapters")).isTrue()
     }
 
     @Test
-    fun `back from a series that isn't there any more leads to the library`() {
+    fun `back from a series that isn't there anymore leads to the library`() {
         phone.addComics()
         phone.start()
         phone.tap(courier, first = true)

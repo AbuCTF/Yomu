@@ -58,6 +58,13 @@ class ComicLightTest {
         val light = ComicLight.of(IntArray(1024) { if (it < 900) blue else yellow })
         assertThat(light.page).isWithin(12f).of(258f)
         assertThat(light.lamp).isWithin(12f).of(84f)
+        // A little color on a gray cover is its title. The page stays gray, and the color becomes the lamp.
+        val title = ComicLight.of(IntArray(1024) { if (it < 200) blue else 0xFF808080.toInt() })
+        assertThat(title.pageStrength).isEqualTo(0f)
+        assertThat(title.lamp).isWithin(12f).of(258f)
+        assertThat(title.lampStrength).isAtLeast(.125f)
+        // Yellow has to fill more than half of it.
+        assertThat(ComicLight.of(IntArray(1024) { if (it < 500) yellow else 0xFF808080.toInt() }).pageStrength).isEqualTo(0f)
         // Only one color, and none at all.
         assertThat(ComicLight.of(IntArray(1024) { blue }).lampStrength).isEqualTo(.04f)
         assertThat(ComicLight.of(IntArray(1024) { if (it % 2 == 0) -1 else 0xFF000000.toInt() })).isEqualTo(ComicLight(0f, 0f, 0f, 0f))

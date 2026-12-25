@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.library
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,10 +30,11 @@ import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.NeedsYouMark
+import io.github.abuctf.yomu.look.Shapes
+import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
-import io.github.abuctf.yomu.reader.Sheet
+import io.github.abuctf.yomu.look.light
 import kotlinx.coroutines.launch
 
 class AddActions(val folder: () -> Unit, val files: () -> Unit)
@@ -52,7 +53,13 @@ fun rememberAdd(graph: Graph, onSeries: (Long) -> Unit, onNotice: (Notice) -> Un
             Added.NoAccess -> Notice("Android didn’t give Yomu access to that. Try picking it again.")
         },
     )
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) graph.scope.launch { tell(library.addFolder(uri)) } }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) graph.scope.launch {
+            val added = library.addFolder(uri)
+            // That there was nothing in it stands in the library until somebody has read it.
+            if (added !is Added.Nothing || !added.whole || added.other > 0) tell(added)
+        }
+    }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) graph.scope.launch { tell(library.addFiles(uris)) } }
     // File managers don't agree on a type for CBZ. Some know none, so anything can be picked, and Yomu says so if it can't be read.
     return AddActions(folder = { runCatching { pickFolder.launch(null) }.onFailure { onNotice(NO_PICKER) } }, files = { runCatching { pickFiles.launch(arrayOf("*/*")) }.onFailure { onNotice(NO_PICKER) } })
@@ -66,33 +73,44 @@ private fun Added.Done.words(): String {
 }
 
 @Composable
-fun AddSheet(add: AddActions, onClose: () -> Unit) = Sheet(onClose) {
+fun AddSheet(add: AddActions, onServer: (() -> Unit)? = null, isOpen: Boolean = true, onClose: () -> Unit) = Sheet(Unit.takeIf { isOpen }, onClose) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Heading("Add comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-        IconRow(Icons.folder, "Pick a folder", "One series or a whole shelf. New chapters in it show up by themselves", ground = ink.pressed) {
+        AddRows(add, onClose)
+        if (onServer != null) IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") {
             onClose()
-            add.folder()
+            onServer()
         }
-        IconRow(Icons.file, "Pick single files", "CBZ or ZIP", ground = ink.pressed) {
-            onClose()
-            add.files()
-        }
+    }
+}
+
+/** The two ways to add comics that are on this phone. From Android 11 on it gives no app the folder where most of them are, and only says so after somebody has picked it. */
+@Composable
+fun AddRows(add: AddActions, onClose: () -> Unit) {
+    val more = if (Build.VERSION.SDK_INT >= 30) " Android doesn’t give apps the Download folder itself, so make a folder in it, or pick the files." else ""
+    IconRow(Icons.folder, "Pick a folder", "One comic or a whole shelf. New chapters show up by themselves.$more") {
+        onClose()
+        add.folder()
+    }
+    IconRow(Icons.file, "Pick single files", "CBZ or ZIP") {
+        onClose()
+        add.files()
     }
 }
 
 /** A way to somewhere, with a picture of what is there. */
 @Composable
-fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ink.raised, needsYou: Boolean = false, onClick: () -> Unit) {
+fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = light.card, needsYou: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(ground), Alignment.Center) { Icon(icon) }
+        Box(Modifier.size(48.dp).clip(Shapes.card).background(ground), Alignment.Center) { Icon(icon) }
         Column(Modifier.weight(1f)) {
             Text(title, Type.strong)
-            Text(more, Type.small, if (needsYou) ink.needsYou else ink.second)
+            Text(more, Type.small, if (needsYou) light.text else light.soft)
         }
-        if (needsYou) NeedsYouMark(description = null) else Icon(Icons.right, color = ink.third)
+        if (needsYou) NeedsYouMark(description = null) else Icon(Icons.right, color = light.soft)
     }
 }

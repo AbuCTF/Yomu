@@ -5,7 +5,10 @@ import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Shot
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.place
+import io.github.abuctf.yomu.data.shot
 import yomu.engine.Status
 import yomu.source.ChapterKey
 
@@ -19,38 +22,50 @@ class Plan(
     val chosen: Pair<Boolean, Boolean>? = null,
     /** It comes from a server at home, which mobile data doesn't reach. */
     val isLocal: Boolean = false,
+    /** Where somebody is in [chapters]. */
+    place: Int = chapters.indexOfLast { it.read } + 1,
 ) {
     /** It counts as [here] when it is on its way, and then [coming] says how far it is. */
-    class Item(val key: ChapterKey?, val number: String?, val title: String?, val bytes: Long, val pages: Int, val here: Boolean, val read: Boolean, val coming: Status? = null) {
+    class Item(val key: ChapterKey?, val number: String?, val title: String?, val bytes: Long, val pages: Int, val here: Boolean, val read: Boolean, val coming: Status? = null, val picture: Shot? = null) {
         val label: String get() = if (number != null) "Chapter $number" else title ?: "Chapter"
 
         /** Tells it from the others for as long as a list is open, wherever it stands by then. */
         val id: String get() = key?.place ?: "$number $title"
     }
 
-    private val unread = chapters.indexOfLast { it.read } + 1
+    private val unread = (place until chapters.size).filter { !chapters[it].read }
 
     /** Where the ones in [left] stand in [chapters]. */
-    val leftAt: List<Int> = (unread until chapters.size).filter { !chapters[it].here }
+    val leftAt: List<Int> = unread.filter { !chapters[it].here }
 
     /** New chapters: from where somebody is, those that are neither here nor on their way. */
     val left: List<Item> = leftAt.map(chapters::get)
 
     /** How many can be read before the first of [left]. */
-    val ready: Int = (unread until chapters.size).count { chapters[it].here && chapters[it].coming == null }
+    val ready: Int = unread.count { chapters[it].here && chapters[it].coming == null }
+
+    /** How many in a row stay ready from where somebody is, once the next [count] have come too. */
+    fun ahead(count: Int): Int {
+        val chosen = leftAt.take(count).toHashSet()
+        return unread.takeWhile { it in chosen || chapters[it].here }.size
+    }
 
     private val known = chapters.filter { it.bytes > 0 }
     private val usual = if (known.isEmpty()) 0L else known.sumOf { it.bytes } / known.size
-    private fun size(item: Item) = if (item.bytes > 0) item.bytes else if (item.pages > 0) item.pages * USUAL_PAGE else usual
+    private val usualPage = known.filter { it.pages > 0 }.run { if (isEmpty()) 0L else sumOf { it.bytes } / sumOf { it.pages } }
 
-    /** How much that is, or null if nothing about it is known. The ones that the source gives no size for count as the usual. */
+    /** What the source says, or else what is usual for this series. 0 if nothing about it is known. */
+    private fun size(item: Item) = if (item.bytes > 0) item.bytes else if (item.pages > 0 && usualPage > 0) item.pages * usualPage else usual
+
+    /** How much that is, or null if nobody knows. */
     fun bytes(items: List<Item>): Long? = items.sumOf(::size).takeIf { it > 0 }
 
     /** How many of [left] the phone has room for, with [SPARE] to go on living. */
     fun fits(free: Long): Int {
         var sum = 0L
         return left.takeWhile {
-            sum += size(it)
+            // A guess is good enough for this, and only for this.
+            sum += size(it).takeIf { known -> known > 0 } ?: (it.pages * USUAL_PAGE)
             sum == 0L || sum <= free - SPARE
         }.size
     }
@@ -80,11 +95,11 @@ class Plan(
                 val now = coming(chapter.key)
                 Item(chapter.key, name.number, name.title ?: chapter.title.takeIf { name.number == null }, chapter.bytes ?: 0, chapter.pageCount ?: 0, now != null || chapter.key in offer.here, chapter.key in offer.read, now)
             },
-            offer.series.finished == true, offer.before?.wished ?: stayAhead, offer.before?.chosen(), isLocal,
+            offer.series.finished == true, offer.before?.wished ?: stayAhead, offer.before?.chosen(), isLocal, offer.place,
         )
 
         fun of(origin: Origin, rows: List<ChapterRow>, stayAhead: Int, isLocal: Boolean = false, coming: (ChapterRow) -> Status?): Plan =
-            Plan(rows.map { row -> row.item(coming(row)) }, origin.finished == true, origin.wished ?: stayAhead, origin.chosen(), isLocal)
+            Plan(rows.map { row -> row.item(coming(row)) }, origin.finished == true, origin.wished ?: stayAhead, origin.chosen(), isLocal, rows.place())
 
         /** The one that nobody has touched is on [Keep.PICKED] without new chapters. */
         private fun Origin.chosen() = if (wished == null && keep == Keep.PICKED && !newToo) null else (keep != Keep.PICKED) to newToo
@@ -92,7 +107,7 @@ class Plan(
 }
 
 internal fun ChapterRow.item(coming: Status? = null) = chapter.run {
-    Plan.Item(download, number, title ?: fileName.takeIf { number == null }, bytes, pages, here = coming != null || state != State.AWAY || download == null, isRead, coming)
+    Plan.Item(download, number, title ?: fileName.takeIf { number == null }, bytes, pages, here = coming != null || state != State.AWAY || download == null, isRead, coming, shot())
 }
 
 /**

@@ -32,8 +32,10 @@ from the newest green run under [Actions](../../actions) and open the APK on you
 2. Choose how many chapters: the next 10, all of them, 12 to 30, or single ones.
 3. Tap the cover and read. Tap once for the bars, twice to look closer.
 
-The screens above are the real app. The comics in them don't exist, two scripts drew them:
-[the pages](scripts/DrawSamples.java) and [the covers](scripts/DrawCovers.java).
+The screens above are the real app with comics that come with it: [Pepper&Carrot](https://www.peppercarrot.com/) (CC BY 4.0)
+and [MiniFantasyTheater](https://www.peppercarrot.com/en/miniFantasyTheater/index.html) (CC BY-SA 4.0) by David Revoy, and
+[Coded Resistance](https://www.eff.org/deeplinks/2023/02/coded-resistance-comic) (CC BY) by Alexis Hancock and Chelsea Saunders,
+EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 
 ### Features
 
@@ -46,6 +48,7 @@ The screens above are the real app. The comics in them don't exist, two scripts 
 | **Background downloads** | They go on when the app is closed. If the phone stopped them, the app says so and what helps |
 | **Long strips** | A webtoon scrolls as one piece without seams, also by itself |
 | **Pages** | One by one, right to left, or two side by side |
+| **Lit by the comic** | Every screen takes its colors from the comic on it, and can be dimmed for the night |
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
 | **Search** | One search over all your sources, by any of a title's names |
 | **Storage** | Nothing is removed because it is old or read. Only you remove something, and there is Undo |
@@ -102,7 +105,7 @@ what you read stays with you. It isn't in Google's backup either.
 
 | Folder | What is in it |
 |--------|---------------|
-| `app/` | The app: library, search, downloads, reader and settings |
+| `app/` | The app: library, discover and search, downloads, reader and settings |
 | `comic/` | Reads names, ZIP files and pictures, and finds what is broken. Plain Kotlin, no Android |
 | `source-api/` | What a place to get comics from has to offer |
 | `sources/` | Those places: Komga, Kavita, OPDS and the free comics |

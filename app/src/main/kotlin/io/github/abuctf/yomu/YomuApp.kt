@@ -20,7 +20,9 @@ import io.github.abuctf.yomu.downloads.PhoneVault
 import io.github.abuctf.yomu.downloads.Sources
 import io.github.abuctf.yomu.downloads.Vault
 import io.github.abuctf.yomu.search.Finder
+import io.github.abuctf.yomu.search.ServerLists
 import io.github.abuctf.yomu.search.SourcePictures
+import io.github.abuctf.yomu.widget.Widgets
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -64,29 +66,36 @@ class Graph(
 
     val settings = Settings(context)
     private val files = ComicFiles(context)
-    val library = Library(context, db, files, Covers(context), scope)
+    val library = Library(context, db, files, Covers(context), this.scope)
     val backup = Backup(db.library(), settings)
     val http by lazy { OkHttpClient.Builder().addInterceptor(inside).build() }
 
     /** The comics that Yomu knows from the start. The first look at it reads the list, so not on the main thread. */
     val shelf by lazy { shelf(http) }
     val downloads: Downloads by lazy {
-        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, scope, hardware(http))
+        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, this.scope, hardware(http))
     }
 
-    val finder by lazy { Finder(downloads, settings, scope, lookup(http)) { this.shelf.elsewhere.value } }
-    val pictures by lazy { SourcePictures(File(context.cacheDir, "covers")) { downloads.picture(it) } }
+    val finder by lazy { Finder(downloads, settings, this.scope, lookup(http), ServerLists(File(context.filesDir, "servers"))) { this.shelf.elsewhere.value } }
+    val pictures by lazy { SourcePictures(File(context.cacheDir, "covers"), library.lights, online = { downloads.connection.map { it.online } }) { downloads.picture(it) } }
+
+    /** The pictures of the comics that Yomu knows from the start. Android empties the other folder when it needs room, and these are what is there to see without internet. */
+    val shelfPictures by lazy { SourcePictures(File(context.filesDir, "shelf-pictures"), library.lights, keepsAll = true, online = { downloads.connection.map { it.online } }) { downloads.picture(it) } }
 
     /** True as soon as there is something that the downloader has to know of. Without that it isn't even made. */
     val hasDownloads: Flow<Boolean> = db.downloads().count().map { it > 0 }.distinctUntilChanged()
 
     /** Somebody has the app open. Then nothing needs to be said outside of it. */
     val isSeen = MutableStateFlow(false)
+    val known = Known(library, db.downloads(), { this.shelf }, isSeen, this.scope)
+    val asks = Asks(db.downloads(), db.library(), settings, isSeen, this.scope)
     val background by lazy { Background(context, this) }
+    val widgets by lazy { Widgets(context, this) }
 
     init {
         files.downloads = { downloads.pages(it) }
         files.startDownloads = { downloads.start() }
+        library.listed = { origin -> this.shelf.items.value.firstOrNull { it.key.source == origin.source && it.key.series == origin.series } }
     }
 }
 

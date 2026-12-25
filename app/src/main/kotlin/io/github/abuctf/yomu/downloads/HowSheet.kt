@@ -8,6 +8,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,13 +52,20 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -65,29 +75,44 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Chip
-import io.github.abuctf.yomu.look.Divider
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.On
+import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.chosen
+import io.github.abuctf.yomu.look.counting
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.lineHeight
+import io.github.abuctf.yomu.look.now
+import io.github.abuctf.yomu.look.onChosen
+import io.github.abuctf.yomu.look.press
+import io.github.abuctf.yomu.look.rememberTouch
 import io.github.abuctf.yomu.look.upTo
 import io.github.abuctf.yomu.reader.Sheet
+import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import yomu.source.ChapterKey
 
-/** What the phone has to say about a download: how fast it is, how much room there is, and whether it would have to use mobile data. [promised] is the part of the room that is for what is on its way already. */
-class Room(val free: Long, val bytesPerSecond: Long, val waitsForWifi: Boolean = false, val promised: Long = 0) {
+/** What the phone has to say about a download: how fast it is, how much room there is, and whether it would have to use mobile data or wait for a connection. [promised] is the part of the room that is for what is on its way already. */
+class Room(val free: Long, val bytesPerSecond: Long, val waitsForWifi: Boolean = false, val promised: Long = 0, val isOffline: Boolean = false) {
     val left: Long get() = free - promised
 }
 
@@ -102,6 +127,9 @@ class HowState {
     internal var stay by mutableStateOf<Boolean?>(null)
     internal var newToo by mutableStateOf<Boolean?>(null)
     internal val picking = Picking()
+
+    /** The question about mobile data was on the screen, and the answer was yes. It isn't kept: who comes back later is on another connection, maybe. */
+    internal var saidMobile by mutableStateOf(false)
 
     internal fun save(): List<Any?> = listOf(isPicking, count, stay, newToo) + picking.save()
 
@@ -151,15 +179,23 @@ internal class Typing(text: String) {
     }
 }
 
+/** "Which chapters?" comes in place of "How many chapters?" if somebody wants that, and by itself if only chapters before their place are missing. */
+internal fun Plan?.asksWhich(state: HowState) = this != null && (state.isPicking || left.isEmpty()) && chapters.any { !it.here }
+
+/** What a sheet says as long as there is no plan, and the button for that, if there is something to do about it. */
+class Said(val words: String, val button: String? = null, val onButton: () -> Unit = {})
+
 /**
- * "How many chapters?", for every series. The number means new chapters, and nothing goes because of it.
- * [plan] is null as long as the source hasn't answered. Then [trouble] says why, once that is known. [title] is for where the screen behind it doesn't say it.
+ * "How many chapters?", for every series, or with [which] "Which chapters?". The number means new chapters, and nothing goes because of it.
+ * [plan] is null as long as the source hasn't answered, and then there is [said]. [title] is for where the screen behind it doesn't say it.
  */
 @Composable
-fun HowSheet(
-    plan: Plan?, room: Room, useMobile: Boolean, onUseMobile: (Boolean) -> Unit, onTake: (Wish) -> Unit, onStorage: () -> Unit, onClose: () -> Unit,
-    title: String? = null, trouble: Pair<String, String>? = null, onTrouble: () -> Unit = {}, state: HowState = rememberSaveable(saver = HowState.Saver) { HowState() }, more: @Composable () -> Unit = {},
+fun HowPage(
+    which: Boolean, plan: Plan?, room: Room, useMobile: Boolean, onUseMobile: (Boolean) -> Unit, onTake: (Wish) -> Unit, onStorage: () -> Unit, state: HowState,
+    title: String? = null, said: Said? = null, more: @Composable () -> Unit = {},
 ) {
+    @Suppress("NAME_SHADOWING") val plan = held(plan)
+    @Suppress("NAME_SHADOWING") val room = held(room)
     // The plan changes while the sheet is open: a chapter arrives, or somebody takes another source. What was chosen stays.
     var isPicking by state::isPicking
     var count by state::count
@@ -169,76 +205,84 @@ fun HowSheet(
     val now = (count ?: plan?.wished ?: 1).coerceIn(1, most.coerceAtLeast(1))
     val asks = room.waitsForWifi && plan?.isLocal == false
     val scroll = rememberScrollState()
-    Sheet(onClose) {
-        if (plan != null && (isPicking || plan.left.isEmpty()) && plan.chapters.any { !it.here }) {
-            val canGoBack = plan.left.isNotEmpty()
-            BackHandler(canGoBack) { isPicking = false }
-            val start = plan.leftAt.take(now).ifEmpty { listOf(plan.chapters.indexOfFirst { !it.here }) }
-            // Who hasn't seen the question about mobile data hasn't said yes to it.
-            val onMobile = asks && useMobile && canGoBack
-            WhichChapters(plan, state.picking, start.first() to start.last(), room, waits = asks && !onMobile, onBack = { isPicking = false }.takeIf { canGoBack }, onStorage, title, more) { onTake(Wish(it, null, onMobile)) }
-            return@Sheet
-        }
+    if (which && plan != null) {
+        val canGoBack = plan.left.isNotEmpty()
+        BackHandler(canGoBack) { isPicking = false }
+        val start = plan.leftAt.take(now).ifEmpty { listOf(plan.chapters.indexOfFirst { !it.here }.coerceAtLeast(0)) }
+        // Who hasn't seen the question about mobile data hasn't said yes to it.
+        val onMobile = asks && state.saidMobile && canGoBack
+        WhichChapters(plan, state.picking, start.first() to start.last(), room, waits = asks && !onMobile, onBack = { isPicking = false }.takeIf { canGoBack }, onStorage, title, more) { onTake(Wish(it, null, onMobile)) }
+    } else {
         val chosen = remember(plan, now) { plan?.left.orEmpty().take(now) }
         Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
-                if (title != null) Text(title, Type.small, ink.second, Modifier.padding(horizontal = 16.dp), lines = 2)
-                Heading("How many chapters?", Type.section, modifier = Modifier.padding(horizontal = 16.dp))
+            Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll)) {
+                if (title != null) Text(title, Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 16.dp), lines = 2, align = TextAlign.Center)
+                Heading("How many chapters?", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), align = TextAlign.Center)
                 more()
                 when {
-                    trouble != null -> Text(trouble.first, color = ink.second, modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
-                    plan == null -> Text("Asking for its chapters", color = ink.second, modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp))
-                    plan.left.isEmpty() -> Text(if (plan.chapters.any { it.coming != null }) "Every chapter is on this phone or on its way" else if (plan.chapters.size == 1) "Its only chapter is on this phone already" else "All ${plan.chapters.size} chapters are on this phone already", color = ink.second, modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp))
-                    most == 0 -> Text("Not enough space", Type.screen, ink.needsYou, Modifier.padding(horizontal = 16.dp, vertical = 24.dp))
+                    plan == null -> Said(said?.words.orEmpty())
+                    plan.left.isEmpty() -> Said(if (plan.chapters.any { it.coming != null }) "Every chapter is on this phone or on its way" else if (plan.chapters.size == 1) "Its only chapter is on this phone already" else "All ${plan.chapters.size} chapters are on this phone already")
+                    most == 0 -> BigText("Not enough space", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp), listOf(60, 46, 40), isHeading = false)
                     else -> {
-                        Number(now, most, if (plan.ready > 0) "more, ${plan.ready} unread ${if (plan.ready == 1) "is" else "are"} here" else if (now == 1) "new chapter" else "new chapters") { count = it }
+                        val news = if (plan.ready > 0) "more" else if (now == 1) "new chapter" else "new chapters"
+                        Number(now, most, if (now == most && most < plan.left.size) "$news, as many as fit" else if (plan.ready > 0) "$news, ${plan.ready} unread ${if (plan.ready == 1) "is" else "are"} here" else news) { count = it }
                         Amounts(Plan.amounts(plan.left.size).filter { it < most }, now, most, if (most == plan.left.size) "All $most" else if (most == 1) "1 fits" else "$most fit") { count = it }
                         val at = remember(plan, now) { plan.leftAt.take(now) }
                         // On a small phone the switches count for more.
                         if (LocalWindowInfo.current.containerDpSize.height >= 700.dp) {
                             val marks = remember(plan, at) { at.toHashSet().let { some -> plan.chapters.mapIndexed { i, item -> item.mark(i in some) } } }
-                            SeriesPicture(marks, remember(plan) { plan.chapters.map { it.number } }, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                            SeriesPicture(marks, remember(plan) { plan.chapters.map { it.number } }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), remember(plan) { plan.chapters.map { it.picture } })
                         }
                         Span(remember(plan, at) { spanWords(plan.chapters, at) { it.here } }) {
                             state.picking.anew(chosen.first().id to chosen.last().id)
+                            state.saidMobile = asks && useMobile
                             isPicking = true
                         }
                         if (asks) Column(Modifier.padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
-                            Option("Use mobile data", plan.bytes(chosen)?.let { "About ${sizeWords(it)}" }, Icons.download, useMobile) { onUseMobile(true) }
-                            Option("Wait for Wi-Fi", "Starts by itself on Wi-Fi", Icons.offline, !useMobile) { onUseMobile(false) }
+                            Option("Use mobile data", if (now == 1) "Only for this chapter" else "Only for these $now chapters", Icons.download, useMobile) { onUseMobile(true) }
+                            Option("Wait for Wi-Fi", "Starts by itself on Wi-Fi", Icons.wifi, !useMobile) { onUseMobile(false) }
                         } else {
                             val whole = most == plan.left.size
-                            if (now < plan.left.size) SwitchRow("Stay this far ahead", stay ?: plan.chosen?.first ?: whole, more = "Finish one and the next one downloads") { stay = it }
+                            if (now < plan.left.size) SwitchRow("Stay this far ahead", stay ?: plan.chosen?.first ?: whole, more = "Finish one and the next one downloads, so ${plan.ahead(now).let { if (it == 1) "1 stays" else "$it stay" }} ready") { stay = it }
                             if (!plan.finished) SwitchRow("Get new chapters too", newToo ?: plan.chosen?.second ?: whole, more = "When they come out") { newToo = it }
                         }
                     }
                 }
             }
-            // There is more above it than fits.
-            if (scroll.canScrollForward) Divider()
             val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
-            if (trouble != null) Button(trouble.second, end, kind = ButtonKind.QUIET, height = 56.dp, onClick = onTrouble)
-            else if (plan != null && plan.left.isNotEmpty()) {
+            if (plan == null) said?.button?.let { Button(it, end, onClick = said.onButton) }
+            else if (plan.left.isNotEmpty()) {
                 val whole = most == plan.left.size
                 Text(
                     if (most == 0) "${sizeWords(room.free)} free. ${if (room.promised > 0) "${sizeWords(room.promised)} of that is for what is on its way, and " else ""}Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
-                    else if (asks) "You’re on mobile data. Yomu remembers what you choose." else costWords(plan.bytes(chosen), room),
-                    Type.small, ink.second, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center,
+                    else costWords(plan.bytes(chosen), room, plan.takeIf { most < it.left.size }),
+                    Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center,
                 )
-                if (most == 0) Button("Open Storage", end, height = 56.dp, onClick = onStorage)
-                else Button("Download ${countWords(now, "chapter")}", end, height = 56.dp) {
+                if (most == 0) Button("Open Storage", end, onClick = onStorage)
+                else Button("Download ${countWords(now, "chapter")}", end) {
                     val keep = if (now == plan.left.size) Keep.ALL else if (stay ?: plan.chosen?.first ?: whole) Keep.NEXT else Keep.PICKED
-                    onTake(Wish(chosen.mapNotNullTo(HashSet()) { it.key }, Choice(keep, newToo ?: plan.chosen?.second ?: whole, now), asks && useMobile))
+                    // A finished series has no switch for it, and never gets any.
+                    onTake(Wish(chosen.mapNotNullTo(HashSet()) { it.key }, Choice(keep, newToo ?: plan.chosen?.second ?: (whole && !plan.finished), now), asks && useMobile))
                 }
             }
         }
     }
 }
 
-/** "About 96 MB and 4 min. 38 GB free." Nothing is said about what isn't known. */
-internal fun costWords(bytes: Long?, room: Room): String {
-    val time = if (bytes != null && room.bytesPerSecond > 0) timeWords(bytes * 1000 / room.bytesPerSecond) else null
-    return listOfNotNull(bytes?.let { "About ${sizeWords(it)}${if (time != null) " and $time" else ""}." }, "${sizeWords(room.free)} free.".takeIf { room.free < Long.MAX_VALUE }).joinToString(" ")
+/** Instead of a number, one sentence. */
+@Composable
+private fun Said(words: String) = Box(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 24.dp), Alignment.Center) { if (words.isNotEmpty()) Text(words, color = light.soft, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center) }
+
+/** "About 96 MB and 4 min. 38 GB free." Nothing is said about what isn't known. If not all of [tooMuch] fits, that is said too. Without internet nobody knows how long it takes. */
+internal fun costWords(bytes: Long?, room: Room, tooMuch: Plan? = null): String {
+    val time = if (bytes != null && room.bytesPerSecond > 0 && !room.isOffline) timeWords(bytes * 1000 / room.bytesPerSecond) else null
+    val all = tooMuch?.bytes(tooMuch.left)
+    return listOfNotNull(
+        bytes?.let { "About ${sizeWords(it)}${if (time != null) " and $time" else ""}." },
+        "Starts when you’re online.".takeIf { room.isOffline },
+        if (all != null && bytes != null) "Leaves ${sizeWords((room.left - bytes).coerceAtLeast(0))} free. All ${"%,d".format(Locale.ENGLISH, tooMuch.left.size)} need ${sizeWords(all)}."
+        else "${sizeWords(room.free)} free.".takeIf { room.free < Long.MAX_VALUE },
+    ).joinToString(" ")
 }
 
 internal fun Plan.Item.mark(isChosen: Boolean) = when {
@@ -254,18 +298,15 @@ internal fun Plan.Item.mark(isChosen: Boolean) = when {
 private fun Number(now: Int, most: Int, below: String, onChange: (Int) -> Unit) {
     val focus = LocalFocusManager.current
     val field = remember { Typing("$now") }
+    val style = (if (most > 999) Type.countSmall else Type.count).upTo(1.08f).now().counting()
     var typing by remember { mutableStateOf(false) }
     LaunchedEffect(now, typing) { if (!typing) field.show("$now") }
     LaunchedEffect(typing) { if (typing) field.settle() }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Step(minus = true, now, now > 1) { by ->
-            focus.clearFocus()
-            onChange((now - by).coerceAtLeast(1))
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val line = light.line
+    Layout(
+        {
             // As wide as its digits, so that the line below is too.
-            Column(Modifier.width(IntrinsicSize.Min).widthIn(min = 56.dp)) {
-                BasicTextField(
+            Box(Modifier.width(IntrinsicSize.Min).widthIn(min = 64.dp)) { BasicTextField(
                     field.value,
                     { new ->
                         val isOther = field.take(new.copy(new.text.filter(Char::isDigit).trimStart('0').take(5)))
@@ -276,25 +317,49 @@ private fun Number(now: Int, most: Int, below: String, onChange: (Int) -> Unit) 
                             onChange(wished.coerceAtMost(most))
                         }
                     },
-                    Modifier.fillMaxWidth().semantics {
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).semantics {
                         contentDescription = "How many new chapters"
                         stateDescription = field.value.text
                     }.onFocusChanged {
                         if (it.isFocused) field.begin()
                         typing = it.isFocused
                     },
-                    textStyle = (if (most > 999) Type.countSmall else Type.count).upTo(1.12f).copy(color = ink.ink, textAlign = TextAlign.Center), singleLine = true, cursorBrush = SolidColor(ink.ink),
+                    textStyle = style.copy(color = light.lamp, textAlign = TextAlign.Center), singleLine = true, cursorBrush = SolidColor(light.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
-                )
-                Box(Modifier.fillMaxWidth().height(2.dp).background(ink.third))
+            ) }
+            Box(Modifier.background(line))
+            Text(below, Type.small, light.soft, align = TextAlign.Center)
+            Step(minus = true, now, now > 1) { by ->
+                focus.clearFocus()
+                onChange((now - by).coerceAtLeast(1))
             }
-        }
-        Step(minus = false, now, now < most) { by ->
-            focus.clearFocus()
-            onChange((now + by).coerceAtMost(most))
+            Step(minus = false, now, now < most) { by ->
+                focus.clearFocus()
+                onChange((now + by).coerceAtMost(most))
+            }
+        },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp),
+    ) { (digits, under, words, minus, plus), limits ->
+        val loose = limits.copy(minWidth = 0, minHeight = 0)
+        val number = digits.measure(loose.copy(maxHeight = Constraints.Infinity))
+        // Everything goes by where the digits stand. A field makes room for letters of every script, and digits need less of it.
+        val size = style.fontSize.toPx()
+        val stands = (size * 0.7f).roundToInt()
+        val rule = under.measure(Constraints.fixed(number.width, 2.dp.roundToPx()))
+        val small = words.measure(loose.copy(minWidth = limits.maxWidth))
+        val steps = listOf(minus, plus).map { it.measure(loose) }
+        val ruleAt = stands + 8.dp.roundToPx()
+        val smallAt = ruleAt + rule.height + 8.dp.roundToPx()
+        layout(limits.maxWidth, smallAt + small.height) {
+            val left = (limits.maxWidth - number.width) / 2
+            number.place(left, stands - number[FirstBaseline].let { if (it == AlignmentLine.Unspecified) number.height * 3 / 4 else it })
+            rule.place(left, ruleAt)
+            small.place(0, smallAt)
+            // Level with the middle of the digits.
+            val middle = stands - size * 0.344f
+            for ((i, step) in steps.withIndex()) step.placeRelative(if (i == 0) 0 else limits.maxWidth - step.width, (middle - step.height / 2f).roundToInt())
         }
     }
-    Text(below, Type.small, ink.second, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), align = TextAlign.Center)
 }
 
 /** A tap is one step. Who holds it gets there faster and faster. */
@@ -303,15 +368,23 @@ private fun Step(minus: Boolean, now: Int, can: Boolean, onStep: (Int) -> Unit) 
     val step by rememberUpdatedState(onStep)
     val on by rememberUpdatedState(can)
     val scope = rememberCoroutineScope()
-    val touch = LocalHapticFeedback.current
+    val touch = rememberTouch()
+    val presses = remember { MutableInteractionSource() }
+    val word = if (minus) "fewer" else "more"
     Box(
-        Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(ink.pressed)
+        Modifier.size(56.dp).clip(Shapes.round).background(light.button).indication(presses, press(On.DARK))
             .semantics {
                 role = Role.Button
-                contentDescription = if (minus) "One fewer" else "One more"
+                contentDescription = "One $word"
                 // Said again after every step.
                 stateDescription = countWords(now, "chapter")
                 if (!can) disabled()
+                else customActions = listOf(10, 50).map { by ->
+                    CustomAccessibilityAction("$by $word") {
+                        step(by)
+                        true
+                    }
+                }
                 onClick {
                     if (on) step(1)
                     on
@@ -319,50 +392,54 @@ private fun Step(minus: Boolean, now: Int, can: Boolean, onStep: (Int) -> Unit) 
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown()
+                    val press = PressInteraction.Press(awaitFirstDown().position)
+                    if (on) presses.tryEmit(press)
                     var steps = 0
                     val held = scope.launch {
                         delay(400)
                         while (on) {
                             step(if (steps < 8) 1 else if (steps < 20) 5 else 10)
                             steps++
-                            touch.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                            touch.steps()
                             delay(110)
                         }
                     }
                     // Null if the finger went on to scroll the sheet.
                     val up = waitForUpOrCancellation()
                     held.cancel()
+                    presses.tryEmit(if (up != null) PressInteraction.Release(press) else PressInteraction.Cancel(press))
                     if (up != null && steps == 0 && on) {
                         up.consume()
                         step(1)
-                        touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        touch.step()
                     }
                 }
             },
         Alignment.Center,
-    ) { Icon(if (minus) Icons.minus else Icons.add, color = if (can) ink.ink else ink.third) }
+    ) { Icon(if (minus) Icons.minus else Icons.add, color = if (can) light.text else light.line) }
 }
 
 @Composable
 private fun Amounts(amounts: List<Int>, now: Int, most: Int, all: String, onChoose: (Int) -> Unit) {
     val focus = LocalFocusManager.current
+    val touch = rememberTouch()
     val one = @Composable { count: Int, label: String, modifier: Modifier ->
         val on = count == now
         Box(
-            modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (on) ink.ink else ink.pressed).selectable(on, role = Role.RadioButton) {
+            modifier.heightIn(min = 48.dp).clip(Shapes.round).chosen(on).selectable(on, null, press(if (on) On.WHITE else On.DARK), role = Role.RadioButton) {
                 focus.clearFocus()
+                if (!on) touch.step()
                 onChoose(count)
-            }.padding(horizontal = 4.dp),
+            }.semantics { contentDescription = if (label == "$count") countWords(count, "chapter") else if (label.startsWith("All")) "All $count chapters" else "${countWords(count, "chapter")}, as many as fit" }.padding(horizontal = 4.dp),
             Alignment.Center,
-        ) { Text(label, Type.strong, if (on) ink.onInk else ink.ink, lines = 1) }
+        ) { Text(label, Type.strong, onChosen(on), lines = 1) }
     }
-    val rows = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp).selectableGroup()
-    if (LocalDensity.current.fontScale < 1.3f) Row(rows, Arrangement.spacedBy(8.dp)) {
+    val rows = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp).selectableGroup()
+    if (LocalDensity.current.fontScale < 1.5f) Row(rows, Arrangement.spacedBy(6.dp)) {
         for (count in amounts) one(count, "$count", Modifier.weight(1f))
         one(most, all, Modifier.weight(if (amounts.isEmpty()) 1f else 1.7f))
-    } else Column(rows, Arrangement.spacedBy(8.dp)) {
-        if (amounts.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { for (count in amounts) one(count, "$count", Modifier.weight(1f)) }
+    } else Column(rows, Arrangement.spacedBy(6.dp)) {
+        if (amounts.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { for (count in amounts) one(count, "$count", Modifier.weight(1f)) }
         one(most, all, Modifier.fillMaxWidth())
     }
 }
@@ -371,16 +448,16 @@ private fun Amounts(amounts: List<Int>, now: Int, most: Int, all: String, onChoo
 @Composable
 private fun Span(words: String, onPick: () -> Unit) {
     val pick = @Composable { start: Dp ->
-        Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onPick).heightIn(min = 48.dp).padding(start = start), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            Text("Pick exact ones", Type.chip)
-            Icon(Icons.right, color = ink.second, size = 20.dp)
+        Row(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onPick).heightIn(min = 48.dp).padding(start = start), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Text("Pick exact ones", Type.nameSmall)
+            Icon(Icons.right, modifier = Modifier.ink(end = 7.5.dp))
         }
     }
-    if (LocalDensity.current.fontScale < 1.3f) Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(words, Type.strong, modifier = Modifier.weight(1f), lines = 2)
+    if (LocalDensity.current.fontScale < 1.3f) Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text(words, Type.name, modifier = Modifier.weight(1f), lines = 2)
         pick(8.dp)
-    } else Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp)) {
-        Text(words, Type.strong)
+    } else Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+        Text(words, Type.name)
         pick(0.dp)
     }
 }
@@ -388,18 +465,18 @@ private fun Span(words: String, onPick: () -> Unit) {
 /** One of a few ways, with a frame around the one that was chosen. */
 @Composable
 internal fun Option(label: String, more: String?, icon: ImageVector? = null, chosen: Boolean, value: String? = null, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = Shapes.card
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (chosen) ink.pressed else Color.Transparent).border(if (chosen) 2.dp else 1.dp, if (chosen) ink.ink else ink.read, shape)
-            .selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(shape).background(if (chosen) light.button else Color.Transparent).border(if (chosen) 2.dp else light.outline, if (chosen) light.text else light.line, shape)
+            .selectable(chosen, null, press(On.LINE, shape), role = Role.RadioButton, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon)
-        Column(Modifier.weight(1f)) {
-            Text(label, Type.strong)
-            if (more != null) Text(more, Type.small, ink.second)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(label, Type.name)
+            if (more != null) Text(more, Type.small, light.soft)
         }
-        if (value != null) Text(value, Type.chip, ink.second)
+        if (value != null) Text(value, Type.chip, light.soft)
     }
 }
 

@@ -1,6 +1,7 @@
 package io.github.abuctf.yomu.downloads
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,10 +45,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -63,18 +67,25 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.data.smallPictures
 import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Choice as Tabs
-import io.github.abuctf.yomu.look.Divider
+import io.github.abuctf.yomu.look.EDGE
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.On
+import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.press
+import io.github.abuctf.yomu.look.rememberTouch
+import io.github.abuctf.yomu.look.upTo
 import kotlin.math.abs
 import yomu.comic.NumberOrder
 import yomu.comic.numberLabel
@@ -115,17 +126,26 @@ internal class Picking {
  * The chapter that somebody means with the number they typed, or null.
  * Every season can have a chapter 5. Then it is the first one that isn't before [notBefore], or else the one closest to [near].
  */
-internal fun placeOf(all: List<Plan.Item>, typed: String, near: Int, notBefore: Int? = null): Int? {
+internal fun placeOf(all: List<String?>, typed: String, near: Int, notBefore: Int? = null): Int? {
     val number = numberLabel(typed.trim().replace(',', '.').trim('.').ifEmpty { return null })
-    val those = all.indices.filter { all[it].number == number }
+    val those = all.indices.filter { all[it] == number }
     val from = notBefore ?: 0
     if (notBefore != null) those.firstOrNull { it >= from }?.let { return it }
     // More than there are is the last one, of the season that somebody is in.
-    val rest = (from..all.lastIndex).filter { all[it].number != null }
-    val most = rest.maxWithOrNull { a, b -> NumberOrder.compare(all[a].number, all[b].number) }
-    val isMore = most != null && number.toBigDecimalOrNull() != null && NumberOrder.compare(number, all[most].number) > 0
-    if (isMore && (notBefore != null || those.isEmpty())) return rest.filter { all[it].number == all[most].number }.minBy { abs(it - near) }
+    val rest = (from..all.lastIndex).filter { all[it] != null }
+    val most = rest.maxWithOrNull { a, b -> NumberOrder.compare(all[a], all[b]) }
+    val isMore = most != null && number.toBigDecimalOrNull() != null && NumberOrder.compare(number, all[most]) > 0
+    if (isMore && (notBefore != null || those.isEmpty())) return rest.filter { all[it] == all[most] }.minBy { abs(it - near) }
     return those.minByOrNull { abs(it - near) }
+}
+
+/** The same, but a number that there isn't leads to the nearest one, and to the lower of two that are as near. Without any numbers the chapters are counted through. */
+internal fun nearestOf(all: List<String?>, typed: String, near: Int): Int? {
+    placeOf(all, typed, near)?.let { return it }
+    val wanted = typed.trim().replace(',', '.').trim('.').toBigDecimalOrNull() ?: return null
+    val known = all.indices.mapNotNull { i -> all[i]?.toBigDecimalOrNull()?.let { i to it } }
+    if (known.isEmpty()) return if (all.isEmpty()) null else (wanted.toInt() - 1).coerceIn(all.indices)
+    return known.minWith(compareBy({ (it.second - wanted).abs() }, { it.second }, { abs(it.first - near) })).first
 }
 
 /** "Which chapters?": from here to there, or one by one. It begins with the chapters [from] one to another. What is here can't be picked. Without a way back it is the first that somebody sees, and then the [title] and [more] are here. */
@@ -143,6 +163,7 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
     fun put(first: Int, last: Int) {
         picking.ends = all[first].id to all[last].id
     }
+    val numbers = remember(all) { all.map { it.number } }
     val ends = endsNow()
     val picked = remember(all, from, picking.byOne, picking.ends, picking.loose) { pickedNow() }
     val focus = LocalFocusManager.current
@@ -171,7 +192,7 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
     var before by remember { mutableStateOf(ends) }
     fun type(isTo: Boolean, text: String) {
         val (first, last) = before
-        val at = placeOf(all, text, near = if (isTo) last else first, notBefore = first.takeIf { isTo })
+        val at = placeOf(numbers, text, near = if (isTo) last else first, notBefore = first.takeIf { isTo })
         if (at == null) put(first, last) else if (isTo) put(minOf(first, at), at) else put(at, maxOf(at, last))
     }
     fun typed(isTo: Boolean) {
@@ -183,17 +204,17 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
     }
 
     val head = @Composable {
-        if (onBack == null && title != null) Text(title, Type.small, ink.second, Modifier.padding(horizontal = 16.dp), lines = 2)
-        Row(Modifier.padding(start = if (onBack == null) 16.dp else 4.dp, end = 16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(Icons.back, "Back", onClick = onBack)
-            Heading("Which chapters?", Type.section)
+        if (onBack == null && title != null) Text(title, Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 16.dp), lines = 2, align = TextAlign.Center)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 48.dp), Alignment.Center) {
+            if (onBack != null) IconButton(Icons.back, "Back", Modifier.align(Alignment.CenterStart), onClick = onBack)
+            Heading("Which chapters?", modifier = Modifier.padding(horizontal = 52.dp), align = TextAlign.Center)
         }
         if (onBack == null) more()
-        Tabs(listOf(Triple(false, "From and to", null), Triple(true, "One by one", null)), picking.byOne, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), ground = ink.pressed) { now ->
+        Tabs(listOf(Triple(false, "From and to", null), Triple(true, "One by one", null)), picking.byOne, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)) { now ->
             focus.clearFocus()
             picking.byOne = now
         }
-        if (!picking.byOne) Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        if (!picking.byOne) Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(6.dp)) {
             for (isTo in listOf(false, true)) End(
                 if (isTo) "To" else "From", all[if (isTo) ends.second else ends.first], picking.toIsNext == isTo, Modifier.weight(1f), onTurn = { picking.toIsNext = isTo },
                 onBegin = { before = endsNow() }, onType = { type(isTo, it) }, onDone = { typed(isTo) },
@@ -212,6 +233,7 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
             fun rowOf(i: Int) = shift + if (blocks.size == 1) i / across else (0 until i / step).sumOf { 1 + if (it in open) (blocks[it].size + across - 1) / across else 0 } + 1 + i % step / across
             // The list begins where the first chosen one is, not at chapter 1.
             val list = rememberLazyListState(if (isLow) 0 else (rowOf(ends.first) - 1).coerceAtLeast(0))
+            val pictures = smallPictures(remember(all) { if (all.size <= 400) all.map { it.picture } else emptyList() })
             // Whoever types a number wants to see it.
             LaunchedEffect(show) {
                 val row = rowOf(show ?: return@LaunchedEffect)
@@ -219,7 +241,7 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
                 show = null
             }
             val side = if (hasTiles) 16.dp else 0.dp
-            LazyColumn(Modifier.fillMaxWidth(), list, PaddingValues(bottom = 8.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().edges(list, top = true), list, PaddingValues(bottom = EDGE)) {
                 if (isLow) item(key = "head") { Column(Modifier.padding(bottom = 8.dp)) { head() } }
                 blocks.forEachIndexed { number, block ->
                     val isOpen = blocks.size == 1 || number in open
@@ -228,7 +250,7 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
                     }
                     if (isOpen) items(block.chunked(across), key = { it.first() }) { row ->
                         if (hasTiles) Row(Modifier.padding(horizontal = side, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
-                            for (i in row) Tile(all[i], i in picked, isEnd = !picking.byOne && (i == ends.first || i == ends.second), Modifier.weight(1f)) { tap(i) }
+                            for (i in row) Tile(all[i], i in picked, end = if (picking.byOne) null else if (i == ends.first) false else if (i == ends.second) true else null, does = if (picking.byOne) null else if (picking.toIsNext) "end here" else "begin here", all[i].takeIf { it.here }?.picture?.let(pictures::get), Modifier.weight(1f)) { tap(i) }
                             repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
                         } else PickLine(all[row.single()], row.single() in picked) { tap(row.single()) }
                     }
@@ -241,35 +263,47 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
         val words = when {
             chosen.isEmpty() -> "Nothing is chosen yet"
             isTooMuch -> "That is ${sizeWords(bytes)}. ${sizeWords(room.free)} are free${if (room.promised > 0) ", ${sizeWords(room.promised)} of that for what is on its way" else ""}, and Yomu leaves ${sizeWords(Plan.SPARE)} for everything else on your phone."
-            else -> listOfNotNull(countWords(chosen.size, "chapter"), bytes?.let { "about ${sizeWords(it)}" }, "waiting for Wi-Fi".takeIf { waits }).joinToString(", ")
+            else -> costWords(bytes, room) + if (waits) " Waits for Wi-Fi." else ""
         }
-        Text(words, Type.small, if (isTooMuch) ink.needsYou else ink.second, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
+        Text(words, Type.small, if (isTooMuch) light.text else light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
         val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
         when {
-            chosen.isEmpty() -> Button("Pick a chapter first", end, kind = ButtonKind.QUIET, height = 56.dp) {}
-            isTooMuch -> Button("Open Storage", end, height = 56.dp, onClick = onStorage)
-            else -> Button("Download ${countWords(chosen.size, "chapter")}", end, height = 56.dp) { onTake(chosen.mapNotNullTo(HashSet()) { it.key }) }
+            chosen.isEmpty() -> Button("Pick a chapter first", end, kind = ButtonKind.QUIET) {}
+            isTooMuch -> Button("Open Storage", end, onClick = onStorage)
+            else -> Button("Download ${countWords(chosen.size, "chapter")}", end) { onTake(chosen.mapNotNullTo(HashSet()) { it.key }) }
         }
     }
 }
 
-/** A square with its number. The two ends of a range have a second frame inside. */
+private val tile = RoundedCornerShape(14.dp)
+private val darker = ColorFilter.tint(Color.Black.copy(alpha = 0.5f), BlendMode.SrcAtop)
+
+/** A square with its number. The two ends of a range have a ring inside, and [end] is true for the last one of it. One that is here shows its [picture], if it has one. */
 @Composable
-private fun Tile(item: Plan.Item, on: Boolean, isEnd: Boolean, modifier: Modifier, onTap: () -> Unit) {
-    val state = stateWords(item, on)
-    val front = if (on) ink.onInk else if (item.here) ink.third else ink.ink
+private fun Tile(item: Plan.Item, on: Boolean, end: Boolean?, does: String?, picture: ImageBitmap?, modifier: Modifier, onTap: () -> Unit) {
+    val state = stateWords(item, on) + if (!on || end == null) "" else if (end) ", the last one" else ", the first one"
+    val touch = rememberTouch()
+    val front = if (on) light.onLamp else light.text
     Box(
-        modifier.heightIn(min = 48.dp)
-            .background(if (on) ink.ink else if (item.here) ink.pressed else Color.Transparent)
-            .then(if (on || item.here) Modifier else Modifier.border(1.dp, ink.read))
-            .then(if (isEnd) Modifier.border(3.dp, if (on) ink.ink else ink.read).padding(3.dp).border(2.dp, if (on) ink.onInk else ink.read) else Modifier)
-            .toggleable(on, enabled = !item.here, role = Role.Checkbox) { onTap() }
+        modifier.heightIn(min = 48.dp).clip(tile)
+            .background(if (on) light.lamp else if (item.here) light.button else Color.Transparent)
+            .then(if (on || item.here) Modifier else Modifier.border(light.outline, light.line, tile))
+            .toggleable(on, null, press(if (on) On.LAMP else On.LINE, tile), enabled = !item.here, role = Role.Checkbox) {
+                touch.step()
+                onTap()
+            }
             .clearAndSetSemantics {
                 contentDescription = item.label
                 stateDescription = state
+                if (does != null) onClick(does, null)
             },
         Alignment.Center,
-    ) { Text(item.number ?: item.label.take(3), Type.strong, front, lines = 1) }
+    ) {
+        // Neither of these makes the square any larger.
+        if (picture != null) Image(picture, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, colorFilter = darker)
+        if (end != null) Box(Modifier.matchParentSize().padding(4.dp).border(2.dp, if (on) light.onLamp else light.line, RoundedCornerShape(10.dp)))
+        Text(item.number ?: item.label.take(3), Type.strong, front, lines = 1)
+    }
 }
 
 private fun stateWords(item: Plan.Item, on: Boolean) = when {
@@ -290,32 +324,31 @@ private fun BlockLine(all: List<Plan.Item>, block: List<Int>, picked: Set<Int>, 
             .semantics(mergeDescendants = true) { stateDescription = if (count == 0) "Nothing chosen" else "$count chosen" },
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        Text(name, Type.title, modifier = Modifier.widthIn(min = 116.dp))
-        val (front, line) = ink.ink to ink.read
-        Canvas(Modifier.weight(1f).height(12.dp)) {
+        Text(name, Type.section.upTo(1.2f), modifier = Modifier.widthIn(min = 112.dp))
+        val light = light
+        Canvas(Modifier.weight(1f).height(12.dp).clip(Shapes.round)) {
+            drawRect(light.button)
             val wide = size.width / block.size
-            block.forEachIndexed { i, at -> if (at in picked) drawRect(front, Offset(i * wide, 0f), Size(wide + 0.5f, size.height)) }
-            drawRect(line, style = Stroke(1.dp.toPx()))
+            block.forEachIndexed { i, at -> if (at in picked) drawRect(light.lamp, Offset(i * wide, 0f), Size(wide + 0.5f, size.height)) }
         }
-        Icon(if (isOpen) Icons.up else Icons.down, color = ink.second)
+        Icon(if (isOpen) Icons.up else Icons.down)
     }
-    if (!isOpen) Divider()
 }
 
 /** For chapters that have names instead of numbers. */
 @Composable
 private fun PickLine(item: Plan.Item, on: Boolean, onTap: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(if (on) ink.pressed else Color.Transparent).toggleable(on, enabled = !item.here, role = Role.Checkbox) { onTap() }
+        Modifier.fillMaxWidth().background(if (on) light.button else Color.Transparent).toggleable(on, enabled = !item.here, role = Role.Checkbox) { onTap() }
             .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
         val shape = RoundedCornerShape(6.dp)
-        Box(Modifier.size(24.dp).then(if (on) Modifier.background(ink.ink, shape) else Modifier.border(2.dp, if (item.here) ink.line else ink.third, shape)), Alignment.Center) { if (on) Icon(Icons.check, color = ink.onInk, size = 18.dp) }
+        Box(Modifier.size(24.dp).then(if (on) Modifier.background(light.lamp, shape) else Modifier.border(2.dp, light.line, shape)), Alignment.Center) { if (on) Icon(Icons.check, color = light.onLamp, size = 18.dp) }
         Column(Modifier.weight(1f)) {
-            Text(item.title ?: item.label, Type.strong, if (item.here || item.read) ink.third else ink.ink, lines = 2)
+            Text(item.title ?: item.label, Type.name, if (item.here || item.read) light.soft else light.text, lines = 2)
             val words = if (item.here) stateWords(item, false) else "Read".takeIf { item.read }
-            if (words != null) Text(words, Type.small, ink.second)
+            if (words != null) Text(words, Type.small, light.soft)
         }
     }
 }
@@ -331,12 +364,12 @@ private fun End(label: String, item: Plan.Item, isNext: Boolean, modifier: Modif
     LaunchedEffect(now, typing) { if (!typing) field.show(now) }
     LaunchedEffect(typing) { if (typing) field.settle() }
     val ask = remember { FocusRequester() }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = Shapes.round
     val canType = item.number != null
     val turn by rememberUpdatedState(onTurn)
     Row(
         // A finger can hit the whole box. A screen reader only gets the field in it, or the box if there is nothing to type.
-        modifier.clip(shape).border(if (isNext) 2.dp else 1.dp, if (isNext) ink.ink else ink.read, shape).pointerInput(canType) {
+        modifier.clip(shape).background(light.button).then(if (isNext) Modifier.border(2.dp, light.text, shape) else Modifier).pointerInput(canType) {
             detectTapGestures {
                 turn()
                 if (canType) ask.requestFocus()
@@ -352,10 +385,10 @@ private fun End(label: String, item: Plan.Item, isNext: Boolean, modifier: Modif
                     true
                 }
             },
-        ).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        ).heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
-        Text(label, color = ink.second, modifier = Modifier.clearAndSetSemantics {})
+        Text(label, color = light.soft, modifier = Modifier.clearAndSetSemantics {})
         if (canType) BasicTextField(
             field.value,
             {
@@ -376,7 +409,7 @@ private fun End(label: String, item: Plan.Item, isNext: Boolean, modifier: Modif
                 } else if (!it.isFocused && typing && hasTyped) onDone()
                 typing = it.isFocused
             },
-            textStyle = Type.title.copy(color = ink.ink, textAlign = TextAlign.End), singleLine = true, cursorBrush = SolidColor(ink.ink),
+            textStyle = Type.section.upTo(1.2f).copy(color = light.lamp, textAlign = TextAlign.End), singleLine = true, cursorBrush = SolidColor(light.text),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
         ) else Text(now, Type.strong, modifier = Modifier.weight(1f), lines = 2, align = TextAlign.End)
     }

@@ -2,22 +2,66 @@ package io.github.abuctf.yomu
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.look.ComicLight
+import io.github.abuctf.yomu.search.AtHome
+import io.github.abuctf.yomu.search.Hit
+import io.github.abuctf.yomu.search.Part
+import io.github.abuctf.yomu.search.Way
+import io.github.abuctf.yomu.search.beginning
+import io.github.abuctf.yomu.search.dayWords
+import io.github.abuctf.yomu.search.firstOf
+import io.github.abuctf.yomu.look.inParts
 import io.github.abuctf.yomu.search.likeIt
 import io.github.abuctf.yomu.search.placesFor
 import io.github.abuctf.yomu.search.rowsOf
+import io.github.abuctf.yomu.search.settle
+import io.github.abuctf.yomu.search.usualName
+import io.github.abuctf.yomu.search.wallOf
+import io.github.abuctf.yomu.search.whyNot
+import java.io.IOException
+import java.net.ConnectException
+import java.time.Instant
+import java.time.ZoneOffset
+import javax.net.ssl.SSLHandshakeException
 import okhttp3.OkHttpClient
 import org.junit.Test
+import yomu.engine.Net
+import yomu.source.Problem
+import yomu.source.SeriesCard
+import yomu.source.SeriesKey
+import yomu.source.SourceException
+import yomu.sources.ServerKind
+import yomu.sources.SignIn
+import yomu.sources.net.OtherKind
+import yomu.sources.search.Found
+import yomu.sources.search.Place
+import yomu.sources.search.SearchState
 import yomu.sources.shelf.Inside
 import yomu.sources.shelf.Shelf
 
-/** What the search tab shows before anybody types, with the list that is really inside the app. */
+/** What Discover, the search and the servers decide, with the list that is really inside the app. */
 class DiscoverTest {
     private val offline = OkHttpClient.Builder().addInterceptor(Inside()).addInterceptor { error("asked for ${it.request().url}") }.build()
     private val shelf = Shelf(offline, live = emptyList())
+    private val items = shelf.items.value
+    private val titles = shelf.elsewhere.value
+
+    @Test
+    fun `at the top are the five that were picked, and the next one with a picture for one that has gone`() {
+        val first = listOf("peppercarrot", "bound-by-law", "minifantasytheater", "order-of-tales", "3rd-voice")
+        assertThat(firstOf(items).map { it.id }).isEqualTo(first)
+        val fewer = firstOf(items.filter { it.id != "bound-by-law" })
+        assertThat(fewer.take(4).map { it.id }).isEqualTo(first - "bound-by-law")
+        assertThat(fewer).hasSize(5)
+        assertThat(fewer.last().scene).isNotNull()
+        assertThat(fewer.last().mayCrop).isTrue()
+    }
 
     @Test
     fun `every comic is in one row, and no row is short`() {
-        val items = shelf.items.value
         val rows = rowsOf(items)
         assertThat(rows.map { it.first }).containsExactly("Finished, start to end", "Long strips", "Page by page").inOrder()
         for ((name, some) in rows) assertWithMessage(name).that(some.size).isAtLeast(3)
@@ -28,9 +72,13 @@ class DiscoverTest {
     }
 
     @Test
+    fun `no row begins with a comic that isn't for children`() {
+        for ((name, some) in rowsOf(items)) assertWithMessage(name).that(some.first().mature).isFalse()
+        assertThat(firstOf(items).first().mature).isFalse()
+    }
+
+    @Test
     fun `next to a title that can't be downloaded are up to three that can`() {
-        val items = shelf.items.value
-        val titles = shelf.elsewhere.value
         assertThat(titles.size).isAtLeast(100)
         for (title in titles) {
             val like = likeIt(title, items)
@@ -39,5 +87,122 @@ class DiscoverTest {
             if (!title.mature) assertWithMessage(title.title).that(like.none { it.mature }).isTrue()
             assertWithMessage(title.title).that(title.placesFor("en")).isNotEmpty()
         }
+    }
+
+    @Test
+    fun `the wall has every popular title once, and hardly two of the same color beside each other`() {
+        for (across in 2..4) {
+            val wall = wallOf(titles, across)
+            assertThat(wall.flatten().map { it.id }).containsExactlyElementsIn(titles.map { it.id })
+            val beside = wall.flatMap { it.zipWithNext() }.map { (one, other) -> ComicLight.posterOf(one.title) == ComicLight.posterOf(other.title) }
+            assertWithMessage("$across").that(beside.count { it }).isLessThan(beside.size / 10)
+        }
+    }
+
+    @Test
+    fun `a long word goes on in a new line only where one of its parts begins`() {
+        assertThat("MiniFantasyTheater".inParts().split('\u200B')).containsExactly("Mini", "Fantasy", "Theater").inOrder()
+        assertThat("The McCoys".inParts()).isEqualTo("The McCoys")
+    }
+
+    private fun row(id: Long, title: String) = SeriesRow(Series(id, title.lowercase(), title, addedAt = 0), 10, 0, 4, 0, 0, 0)
+    private fun served(vararg names: String) = names.map { name -> Found(name, name, emptyList(), listOf(Place("Home server", SeriesCard(SeriesKey("home", name), name, chapterCount = 5)))) }
+    private fun said(words: String, vararg found: String) = SearchState(words, served(*found), emptyList(), emptyList(), emptyList(), null, true)
+    private fun List<Hit>.names() = map { hit ->
+        when (hit) {
+            is Hit.Own -> hit.row.series.title
+            is Hit.Free -> hit.item.series.card.title
+            is Hit.Served -> hit.found.title
+            is Hit.Official -> hit.title.title
+        }
+    }
+
+    @Test
+    fun `your own comics are found from the first letter, and all that Yomu knows from the second`() {
+        val phone = AtHome(listOf(row(1, "Paper Tigers"), row(2, "Salt Tower")), emptyList(), items, titles)
+        assertThat(phone.answers("p", null).hits.names()).containsExactly("Paper Tigers")
+        assertThat(phone.answers("pe", null).hits.names()).contains("Pepper&Carrot")
+        assertThat(phone.answers("towr", null).run { hits.names().take(2) to isGuess }).isEqualTo(listOf("Salt Tower", "Tower of God") to true)
+        assertThat(phone.answers("tower", null).isGuess).isFalse()
+        // Whatever fits as it is makes a guess unnecessary.
+        assertThat(phone.answers("tigers", null).hits.names()).containsExactly("Paper Tigers")
+    }
+
+    @Test
+    fun `a comic is there once, wherever it was found, and keeps its place when it comes into the library`() {
+        val gaia = items.first { it.id == "gaia" }
+        val before = AtHome(emptyList(), emptyList(), items, titles).answers("gaia", said("gaia", "Gaia of the Sea")).hits
+        assertThat(before.names()).containsExactly("Gaia", "Gaia of the Sea").inOrder()
+        val origin = Origin(7, gaia.key.source, gaia.key.series, "Somewhere")
+        val after = AtHome(listOf(row(7, "Gaia")), listOf(origin), items, titles).answers("gaia", said("gaia", "Gaia of the Sea")).hits
+        assertThat(after.first()).isInstanceOf(Hit.Own::class.java)
+        assertThat(after.map { it.id }).isEqualTo(before.map { it.id })
+    }
+
+    @Test
+    fun `what a server found under another name counts, but not for words that were typed since`() {
+        // Without Yomu's own list, which has titles that are close to nearly everything.
+        val phone = AtHome(emptyList(), emptyList(), emptyList(), emptyList())
+        assertThat(phone.answers("jeonja", said("jeonja", "The Wanderer")).hits.names()).containsExactly("The Wanderer")
+        assertThat(phone.answers("jeonjae", said("jeonja", "The Wanderer")).hits).isEmpty()
+    }
+
+    @Test
+    fun `nothing moves in a list that somebody looks at`() {
+        fun next(shown: String, new: String, frozen: Boolean = true) = settle(shown.toList(), new.toList(), frozen) { it }.let { (rows, waiting) -> rows.joinToString("") to waiting }
+        assertThat(next("bd", "abcd", frozen = false)).isEqualTo("abcd" to 0)
+        assertThat(next("", "abcd")).isEqualTo("abcd" to 0)
+        assertThat(next("bd", "abcde")).isEqualTo("bde" to 2)
+        // Something that isn't found anymore stays as well, and nothing is lost.
+        assertThat(next("bd", "bxy")).isEqualTo("bdxy" to 0)
+        assertThat(next("bd", "xy")).isEqualTo("bd" to 2)
+    }
+
+    @Test
+    fun `a server without a name is called what it is at home, and by its address elsewhere`() {
+        assertThat(usualName("192.168.1.20:25600", emptyList())).isEqualTo("Home server")
+        assertThat(usualName("http://nas.local", listOf("Home server"))).isEqualTo("Home server 2")
+        assertThat(usualName("https://comics.example.com/komga", listOf("Home server"))).isEqualTo("comics.example.com")
+    }
+
+    @Test
+    fun `an error stands at the field that it belongs to, and says what helps`() {
+        val (wifi, mobile) = Net(online = true) to Net(online = true, metered = true, wifi = false)
+        fun why(e: Exception, address: String = "192.168.1.20:25600", net: Net = wifi, kind: ServerKind = ServerKind.KOMGA, way: SignIn = SignIn.API_KEY, hasName: Boolean = false) = whyNot(e, kind, way, address, hasName, net)
+        val signIn = SourceException(Problem.SIGN_IN, "no")
+        assertThat(why(signIn).run { at to text }).isEqualTo(Part.KEY to "Komga didn’t accept this key. Copy it again from your account settings there.")
+        assertThat(why(signIn, way = SignIn.PASSWORD, hasName = true).at).isEqualTo(Part.PASSWORD)
+        assertThat(why(signIn, kind = ServerKind.OPDS, way = SignIn.PASSWORD).at).isEqualTo(Part.USER)
+        assertThat(why(OtherKind("no")).text).isEqualTo("Something answers there, but it isn’t Komga. Is it Kavita or OPDS?")
+        assertThat(why(ConnectException()).run { at to text }).isEqualTo(Part.ADDRESS to "Nothing answers at 192.168.1.20:25600. Is the server on, and is the number after the colon right?")
+        assertThat(why(ConnectException(), net = mobile).text).isEqualTo("192.168.1.20 is a home address, and this phone is on mobile data. Connect to that Wi-Fi first.")
+        assertThat(why(ConnectException(), "comics.example.com", mobile).text).isEqualTo("Nothing answers at comics.example.com. Is the server on?")
+        // Without encryption the key could be read by everybody in between, and at home there is nobody in between.
+        assertThat(why(SSLHandshakeException("no"), "https://192.168.1.20").way).isEqualTo(Way.HTTP)
+        assertThat(why(SSLHandshakeException("no"), "https://comics.example.com").way).isNull()
+        assertThat(why(IOException(), "http://").at).isEqualTo(Part.ADDRESS)
+    }
+
+    @Test
+    fun `an old list says from when it is`() {
+        fun at(text: String) = Instant.parse(text).toEpochMilli()
+        fun words(then: String) = dayWords(at(then), at("2026-12-25T09:00:00Z"), ZoneOffset.UTC) { "8:10 AM" }
+        assertThat(words("2026-12-25T08:10:00Z")).isEqualTo("8:10 AM")
+        assertThat(words("2026-12-24T23:50:00Z")).isEqualTo("yesterday")
+        assertThat(words("2026-12-22T10:00:00Z")).isEqualTo("Tuesday")
+        assertThat(words("2026-12-18T10:00:00Z")).contains("2026")
+    }
+
+    @Test
+    fun `a download that has to wait says for what`() {
+        val (all, noInternet, nothing) = Triple(Net(online = true), Net(online = false), Net(online = false, wifi = false))
+        fun words(net: Net, waits: Boolean = false, isLocal: Boolean = false, isInside: Boolean = false) = beginning(net, waits, isLocal, isInside).trim()
+        assertThat(words(all)).isEqualTo("Downloading")
+        assertThat(words(nothing)).isEqualTo("Waiting for internet with")
+        assertThat(words(Net(online = true, metered = true, wifi = false), waits = true)).isEqualTo("Waiting for Wi-Fi with")
+        // A server at home needs no internet, and what came with the app needs nothing at all.
+        assertThat(words(noInternet, isLocal = true)).isEqualTo("Downloading")
+        assertThat(words(nothing, isLocal = true)).isEqualTo("Waiting for Wi-Fi with")
+        assertThat(words(nothing, isInside = true)).isEqualTo("Downloading")
     }
 }

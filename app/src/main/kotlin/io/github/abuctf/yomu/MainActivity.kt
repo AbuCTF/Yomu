@@ -22,53 +22,64 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import io.github.abuctf.yomu.background.KeepGoingScreen
 import io.github.abuctf.yomu.background.NightScreen
 import io.github.abuctf.yomu.background.Notes
+import io.github.abuctf.yomu.data.LocalCovers
 import io.github.abuctf.yomu.downloads.DownloadsScreen
+import io.github.abuctf.yomu.downloads.Stand
 import io.github.abuctf.yomu.downloads.StorageScreen
 import io.github.abuctf.yomu.library.LibraryScreen
+import io.github.abuctf.yomu.library.OpenFile
 import io.github.abuctf.yomu.library.OpenSheets
 import io.github.abuctf.yomu.library.SeriesScreen
-import io.github.abuctf.yomu.look.BAR
+import io.github.abuctf.yomu.look.Arriving
+import io.github.abuctf.yomu.look.FIRST
+import io.github.abuctf.yomu.look.Lights
+import io.github.abuctf.yomu.look.LocalArriving
+import io.github.abuctf.yomu.look.LocalLights
 import io.github.abuctf.yomu.look.LocalLowerEdge
-import io.github.abuctf.yomu.look.Look
+import io.github.abuctf.yomu.look.LocalScreen
+import io.github.abuctf.yomu.look.LocalToTop
+import io.github.abuctf.yomu.look.LowerEdge
 import io.github.abuctf.yomu.look.Tab
-import io.github.abuctf.yomu.look.TabFrame
-import io.github.abuctf.yomu.look.Toast
+import io.github.abuctf.yomu.look.Tabs
+import io.github.abuctf.yomu.look.WithTabs
 import io.github.abuctf.yomu.look.YomuTheme
+import io.github.abuctf.yomu.look.barHeight
 import io.github.abuctf.yomu.look.hasRail
-import io.github.abuctf.yomu.look.hasTwoSides
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
 import io.github.abuctf.yomu.search.ComicScreen
@@ -79,10 +90,13 @@ import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
 import io.github.abuctf.yomu.search.SourceScreen
 import io.github.abuctf.yomu.search.TitleScreen
+import io.github.abuctf.yomu.settings.CreditsScreen
 import io.github.abuctf.yomu.settings.SettingsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -97,6 +111,9 @@ import yomu.source.SeriesKey
 @Serializable data object ToSettings : NavKey
 @Serializable data object ToStorage : NavKey
 
+/** Whose work is in the app. */
+@Serializable data object ToCredits : NavKey
+
 /** What to do about a phone that stops downloads. */
 @Serializable data object ToKeepGoing : NavKey
 
@@ -108,7 +125,7 @@ import yomu.source.SeriesKey
 @Serializable data class ToSource(val id: String) : NavKey
 @Serializable data object ToKnown : NavKey
 @Serializable data class ToTitle(val id: String) : NavKey
-@Serializable data object ToComics : NavKey
+@Serializable data class ToComics(val mood: String? = null) : NavKey
 @Serializable data class ToComic(val source: String, val series: String) : NavKey
 
 /** A new server, or signing in to one again. */
@@ -117,6 +134,20 @@ import yomu.source.SeriesKey
 /** [handedOver] is when another app handed the file over. So the same file once more is a new reader. */
 @Serializable data class ToReader(val seriesId: Long, val chapterId: Long, val handedOver: Long = 0) : NavKey
 
+/** What a screen is called, here and in everything that keeps something for it. The library has a name of its own for it, and that one is a secret. */
+private fun nameOf(screen: NavKey): Any = screen.toString()
+
+/** Three of them have a tab, and on those that belong to one the tabs are still there. */
+private val NavKey?.hasTabs get() = tab != null
+
+/** At the side of the screen the tabs are in nobody's way. Only what is read has all of it, and what stays on all night. */
+private val NavKey?.hasRail get() = this !is ToReader && this != ToNight
+
+/** With room for the tabs on every screen that has them. A phone that is turned doesn't make another screen of it. */
+private inline fun <reified K : NavKey> EntryProviderScope<NavKey>.shows(noinline content: @Composable (K) -> Unit) = entry<K>(clazzContentKey = { nameOf(it) }) { key ->
+    WithTabs(if (hasRail()) key.hasRail else key.hasTabs) { content(key) }
+}
+
 class MainActivity : ComponentActivity() {
     private val keys = Keys()
     private val graph get() = (application as YomuApp).graph
@@ -124,12 +155,14 @@ class MainActivity : ComponentActivity() {
     private var sentTo by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
-        // Clear on every version. Android 8 and 9 would paint the lower bar white, with the white buttons of a dark screen on it.
-        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
+        val start = installSplashScreen()
+        // White signs in both bars, because every page is dark enough for them.
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        graph.settings.shade?.let { window.setBackgroundDrawable(it.page.toArgb().toDrawable()) }
         // From the recent apps Android sends the last file again, and nobody asked for that.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
+        if (savedInstanceState == null && handedOver == null && sentTo == null) hold(start, graph)
         setContent { Yomu(graph, keys, handedOver, { handedOver = null }, sentTo) { sentTo = null } }
     }
 
@@ -150,12 +183,9 @@ class MainActivity : ComponentActivity() {
         keys.press(event, graph.settings.prefs.value.volumeKeys) || super.dispatchKeyEvent(event)
 }
 
-/** A line at the bottom of the screen for a few seconds. [onGone] comes when it has left without its action. [other] is a second thing that can be done. */
-class Notice(val text: String, val action: String? = null, val onGone: () -> Unit = {}, val other: Pair<String, () -> Unit>? = null, val onAction: () -> Unit = {})
-
 private val NavKey?.tab get() = when (this) {
     ToLibrary -> Tab.LIBRARY
-    ToDiscover -> Tab.DISCOVER
+    ToDiscover, ToSearch, ToKnown, is ToComics -> Tab.DISCOVER
     ToDownloads -> Tab.DOWNLOADS
     else -> null
 }
@@ -170,30 +200,31 @@ private val Tab.key: NavKey get() = when (this) {
 @Composable
 fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentTo: Intent?, onArrived: () -> Unit) {
     var isEmpty by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(graph) { if (isEmpty == null) isEmpty = graph.library.isEmpty() }
-    val first = when (isEmpty) {
-        null -> {
-            val look = graph.settings.prefs.collectAsStateWithLifecycle().value.look
-            return YomuTheme(look) { Box(Modifier.fillMaxSize().background(ink.ground)) }
-        }
-        true -> Tab.DISCOVER
-        false -> Tab.LIBRARY
+    val context = LocalContext.current
+    LaunchedEffect(graph) {
+        if (isEmpty == null) isEmpty = graph.library.isEmpty()
+        withContext(Dispatchers.IO) { context.hasOpened() }
     }
-    Yomu(graph, keys, first, handedOver, onOpened, sentTo, onArrived)
+    val lights = remember(graph) { Lights(graph.settings.shade ?: FIRST) }
+    val look by remember(graph) { graph.settings.prefs.map { it.look } }.collectAsStateWithLifecycle(remember(graph) { graph.settings.prefs.value.look })
+    LifecycleStartEffect(lights) { onStopOrDispose { graph.settings.shade = lights.light.shade } }
+    YomuTheme(look, lights) {
+        when (isEmpty) {
+            null -> Opening()
+            else -> Yomu(graph, keys, if (isEmpty == true) Tab.DISCOVER else Tab.LIBRARY, handedOver, onOpened, sentTo, onArrived)
+        }
+    }
 }
 
 @Composable
 private fun Yomu(graph: Graph, keys: Keys, first: Tab, handedOver: Uri?, onOpened: () -> Unit, sentTo: Intent?, onArrived: () -> Unit) {
-    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val stack = rememberNavBackStack(first.key)
-    var notice by remember { mutableStateOf<Notice?>(null) }
-    fun show(new: Notice) {
-        notice?.onGone?.invoke()
-        notice = new
-    }
+    val notices = remember(graph) { Notices(graph.scope) { graph.scope.launch { if (graph.hasDownloads.first()) graph.downloads.undoIsOver() } } }
+    // It goes with the screen too, and nobody can press it any more.
+    DisposableEffect(notices) { onDispose { notices.now?.let(notices::end) } }
     // The list of free comics is read while nobody waits for it.
     LaunchedEffect(graph) { withContext(Dispatchers.IO) { graph.shelf.sources } }
-    LaunchedEffect(graph) { graph.isFull.collect { show(Notice("Your phone is full. Free some room and try again.")) } }
+    LaunchedEffect(graph) { graph.isFull.collect { notices.show(Notice("Your phone is full. Free some room and try again.")) } }
     // Each time someone comes back to the app, there may be new chapters in the folders. Not more than once in a minute.
     var lookedAt by remember { mutableLongStateOf(0L) }
     LifecycleStartEffect(graph) {
@@ -206,6 +237,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, handedOver: Uri?, onOpene
         val work = graph.scope.launch {
             graph.hasDownloads.first { it }
             graph.background.notes.clear()
+            graph.downloads.showTruth()
             launch { graph.downloads.lookForNew() }
             launch { graph.background.watch() }
             graph.downloads.work()
@@ -213,22 +245,40 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, handedOver: Uri?, onOpene
         graph.isSeen.value = true
         onStopOrDispose {
             graph.isSeen.value = false
+            graph.scope.launch { graph.widgets.follow() }
             graph.scope.launch {
                 delay(20_000)
                 work.cancel()
             }
         }
     }
-    val busy by produceState(false, graph) {
+    // How far the chapter has come that is arriving, or the first one that waits. Null while there is none.
+    val arriving by produceState<Arriving?>(null, graph) {
         graph.hasDownloads.first { it }
-        graph.downloads.status.map { all -> all.values.any { it.active } }.distinctUntilChanged().collect { value = it }
+        graph.downloads.calmStatus.map { calm -> calm?.now?.let { it.done / it.total.coerceAtLeast(1).toFloat() to (calm.going != Stand.GOING) } }
+            .distinctUntilChanged().collect { value = it?.let { (part, waits) -> Arriving(part, waits) } }
     }
-    // Asked when the first download has begun, because then it is clear what for. No is an answer, and nobody asks again.
+    val busy by remember { derivedStateOf { arriving != null } }
+    // Asked when somebody closes the reader while chapters still come, because then it is clear what for. No is an answer, and nobody asks again.
     val askForNotes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(busy) {
-        if (busy && Build.VERSION.SDK_INT >= 33 && !prefs.askedForNotes && !graph.background.notes.areAllowed) {
-            graph.settings.change { it.copy(askedForNotes = true) }
-            askForNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
+    val isReading = stack.lastOrNull() is ToReader
+    var wasReading by rememberSaveable { mutableStateOf(isReading) }
+    LaunchedEffect(isReading) {
+        val hasClosed = wasReading && !isReading
+        wasReading = isReading
+        graph.asks.isReading = isReading
+        if (hasClosed && busy && Build.VERSION.SDK_INT >= 33 && !graph.background.notes.areAllowed && graph.asks.mayAsk(Ask.NOTES)) askForNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    // Somebody who has left for the test finds what came of it, even if the phone has ended Yomu in between.
+    LaunchedEffect(graph) {
+        val trial = withContext(Dispatchers.IO) { graph.background.beat.trial }
+        if (trial.isOn.value && ToKeepGoing !in stack) stack += ToKeepGoing
+        trial.isWanted.collect { yes ->
+            if (!yes) return@collect
+            trial.shown()
+            // The sheet goes down first.
+            delay(400)
+            if (stack.last() != ToKeepGoing) stack += ToKeepGoing
         }
     }
     LaunchedEffect(sentTo) {
@@ -239,27 +289,32 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, handedOver: Uri?, onOpene
         val there = series != 0L && graph.library.seriesNow(series)?.hidden == false
         if (there || series == 0L) {
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
-            if (there) stack += ToSeries(series) else stack += ToDownloads
+            val to = if (there) ToSeries(series) else when (intent.getStringExtra(Notes.TO)) {
+                Notes.DISCOVER -> ToDiscover
+                Notes.LIBRARY -> ToLibrary
+                else -> ToDownloads
+            }
+            if (stack.last() != to) stack += to
+            if (intent.getBooleanExtra(Notes.GO_ON, false)) graph.downloads.pause(false)
             if (there && chapter != 0L) stack += ToReader(series, chapter, SystemClock.elapsedRealtime())
         }
         onArrived()
     }
-    LaunchedEffect(handedOver) {
-        val file = handedOver ?: return@LaunchedEffect
-        val chapter = graph.library.openFile(file)?.let { graph.library.chapterNow(it) }
-        if (chapter == null) show(Notice("That file can’t be opened. Yomu reads CBZ and ZIP.")) else {
-            // On top of the first tab, not of the comic that was open before.
+    // Whoever has picked a folder wants to see what is in it.
+    LaunchedEffect(graph) {
+        graph.library.picked.filterNotNull().collect {
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
-            stack += ToSeries(chapter.seriesId)
-            stack += ToReader(chapter.seriesId, chapter.id, SystemClock.elapsedRealtime())
+            if (stack.last() != ToLibrary) stack += ToLibrary
         }
-        onOpened()
     }
 
-    YomuTheme(prefs.look) {
-        SystemBarColors(prefs.look, reading = stack.lastOrNull() is ToReader || stack.lastOrNull() == ToNight)
-        Box(Modifier.fillMaxSize().background(ink.ground)) {
-            val barHeight = if (stack.lastOrNull().tab != null && !hasRail()) BAR else 0.dp
+    val lights = LocalLights.current
+    LaunchedEffect(lights) { lights.follow { stack.map(::nameOf) } }
+    val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    // What each tab looked like when somebody left it. The stack forgets a screen that is taken from it.
+    val left = rememberSaveableStateHolder()
+    CompositionLocalProvider(LocalArriving provides { arriving }, LocalCovers provides graph.library.covers, LocalLowerEdge provides remember { LowerEdge() }, LocalToTop provides toTop) {
+        Box(Modifier.fillMaxSize().page()) {
             val back = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             // A quick second tap still reaches the screen below.
             fun go(to: NavKey) {
@@ -267,126 +322,99 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, handedOver: Uri?, onOpene
             }
             // The tab that the app began with is below the other two. So "back" leads there first, and then out of the app.
             fun choose(tab: Tab) {
-                while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                if (stack.last() == tab.key) return Unit.also { toTop.tryEmit(Unit) }
+                while (stack.size > 1 && stack.last() != tab.key) stack.removeAt(stack.lastIndex)
                 go(tab.key)
             }
             val toDiscover = { choose(Tab.DISCOVER) }
-            val toSearch = { go(ToSearch) }
-            val toSeries = { id: Long -> go(ToSeries(id)) }
-            // The series that was tapped next to the library. When a tablet is turned or folded and there is room for one of the two, it is this one.
-            var beside by rememberSaveable { mutableStateOf<Long?>(null) }
-            val sheets = rememberSaveable(saver = OpenSheets.Saver) { OpenSheets() }
-            val twoSides = hasTwoSides()
-            LaunchedEffect(twoSides) {
-                val id = beside ?: sheets.open()
-                if (twoSides || id == null) return@LaunchedEffect
-                beside = null
-                val top = stack.last()
-                if (top is ToSeries) stack.removeAt(stack.lastIndex)
-                if (top is ToSeries || top == ToLibrary) stack += ToSeries(id)
+            // A new search begins empty. The one before is among the recent ones.
+            val toSearch = {
+                graph.finder.type("")
+                go(ToSearch)
             }
+            val toSeries = { id: Long -> go(ToSeries(id)) }
+            val sheets = rememberSaveable(saver = OpenSheets.Saver) { OpenSheets() }
             val toRead = { series: Long, chapter: Long -> go(ToReader(series, chapter)) }
             val toServer = { id: String? -> go(ToServer(id)) }
-            // The three tabs lie side by side and not on top of each other, so nothing moves between them.
-            val tabs = setOf(ToLibrary, ToDiscover, ToDownloads).mapTo(HashSet()) { it.toString() }
+            val toComic = { key: SeriesKey -> go(ToComic(key.source, key.series)) }
+            // The three tabs lie side by side and not on top of each other, so nothing moves between them. Everywhere else the one is gone before the other comes, because two texts on one ground can't be read.
+            val tabs = setOf(ToLibrary, ToDiscover, ToDownloads).mapTo(HashSet(), ::nameOf)
+            fun change(from: Any, to: Any) = if (from in tabs && to in tabs) EnterTransition.None togetherWith ExitTransition.None else fadeIn(tween(130, delayMillis = 70)) togetherWith fadeOut(tween(70))
             NavDisplay(
                 backStack = stack,
                 onBack = { back() },
-                transitionSpec = {
-                    if (initialState.key in tabs && targetState.key in tabs) EnterTransition.None togetherWith ExitTransition.None else fadeIn(tween(200)) togetherWith fadeOut(tween(200))
-                },
-                popTransitionSpec = {
-                    if (initialState.key in tabs && targetState.key in tabs) EnterTransition.None togetherWith ExitTransition.None else fadeIn(tween(200)) togetherWith fadeOut(tween(200))
-                },
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), remember(lights) { NavEntryDecorator(onPop = lights::forget) { entry -> CompositionLocalProvider(LocalScreen provides entry.contentKey) { entry.Content() } } }),
+                transitionSpec = { change(initialState.key, targetState.key) },
+                popTransitionSpec = { change(initialState.key, targetState.key) },
                 entryProvider = entryProvider {
-                    entry<ToLibrary> {
-                        TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, onBeside = { beside = it })
+                    shows<ToLibrary> {
+                        left.SaveableStateProvider(Tab.LIBRARY.name) {
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onDownloads = { choose(Tab.DOWNLOADS) }, onNotice = notices::show)
                         }
                     }
-                    entry<ToDiscover> {
-                        TabFrame(Tab.DISCOVER, busy, ::choose) { DiscoverScreen(graph, toSeries, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onComics = { go(ToComics) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = ::show) }
+                    shows<ToDiscover> {
+                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onComics = { go(ToComics(it)) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = notices::show) }
                     }
-                    entry<ToSearch> { SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, onComic = { go(ToComic(it.source, it.series)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
-                    entry<ToDownloads> {
-                        TabFrame(Tab.DOWNLOADS, busy, ::choose) { DownloadsScreen(graph, toSeries, toRead, toDiscover, toServer, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = ::show) }
+                    shows<ToSearch> {
+                        SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics()) }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show)
                     }
-                    entry<ToSeries> { key ->
-                        if (hasTwoSides()) TabFrame(Tab.LIBRARY, busy, ::choose) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onNotice = ::show, sheets, onStorage = { go(ToStorage) }, open = key.id, onBeside = { beside = it })
-                        } else {
-                            // Not for the page that is about to leave because a tablet was turned: another series takes its place, with what was chosen in it.
-                            LaunchedEffect(key.id) { if (stack.lastOrNull() == key) sheets.only(key.id) }
-                            SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = ::show, sheet = sheets.of(key.id))
-                        }
+                    shows<ToDownloads> {
+                        left.SaveableStateProvider(Tab.DOWNLOADS.name) { DownloadsScreen(graph, toSeries, toRead, toDiscover, onComic = { go(ToComic(it.source, it.series)) }, toServer, onStorage = { go(ToStorage) }, onSettings = { go(ToSettings) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = notices::show) }
                     }
-                    entry<ToKnown> { KnownScreen(graph, onBack = { back() }) }
-                    entry<ToTitle> { key -> TitleScreen(graph, key.id, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }) }
-                    entry<ToComics> { ComicsScreen(graph, onOpen = { go(ToComic(it.source, it.series)) }, onBack = { back() }) }
-                    entry<ToComic> { key -> ComicScreen(graph, SeriesKey(key.source, key.series), toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
-                    entry<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = ::show) }
-                    entry<ToServer> { key ->
+                    shows<ToSeries> { key ->
+                        LaunchedEffect(key.id) { sheets.only(key.id) }
+                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, toServer, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = notices::show, sheet = sheets.of(key.id), onDownloads = { choose(Tab.DOWNLOADS) })
+                    }
+                    shows<ToKnown> { KnownScreen(graph, onOpen = { go(ToTitle(it)) }, toSearch, onBack = { back() }) }
+                    shows<ToTitle> { key -> TitleScreen(graph, key.id, toComic, onBack = { back() }) }
+                    shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }) }
+                    shows<ToComic> { key ->
+                        ComicScreen(graph, SeriesKey(key.source, key.series), toRead, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })
+                    }
+                    shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToServer> { key ->
                         ServerScreen(
                             graph, key.id,
                             onDone = { id ->
                                 stack.remove(key)
                                 go(ToSource(id))
                             },
-                            onBack = { back() }, onNotice = ::show,
+                            onBack = { back() }, onNotice = notices::show,
                         )
                     }
-                    entry<ToReader> { key ->
+                    shows<ToReader> { key ->
                         // Another series takes the place of this one, so that "back" doesn't lead through all of them.
                         ReaderScreen(
                             graph, key.seriesId, key.chapterId, keys,
-                            onSeries = { id ->
-                                stack.remove(key)
-                                go(ToSeries(id))
-                            },
                             onRead = { series, chapter ->
                                 stack.remove(key)
                                 go(ToReader(series, chapter))
                             },
-                            onBack = { back() },
+                            onDiscover = toDiscover, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show,
                         )
                     }
-                    entry<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, onBack = { back() }, onNotice = ::show) }
-                    entry<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
-                    entry<ToNight> { NightScreen(graph, onBack = { back() }) }
-                    entry<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = ::show) }
+                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onCredits = { go(ToCredits) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToCredits> { CreditsScreen(graph, onBack = { back() }) }
+                    shows<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
+                    shows<ToNight> { NightScreen(graph, onBack = { back() }) }
+                    shows<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = notices::show) }
                 },
             )
-            notice?.let { now ->
-                LaunchedEffect(now) {
-                    delay(if (now.action == null) 5000 else 10_000)
-                    notice = null
-                    now.onGone()
-                }
-                Toast(
-                    now.text,
-                    listOfNotNull(now.other, now.action?.let { it to now.onAction }).map { (label, act) ->
-                        label to {
-                            notice = null
-                            act()
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = maxOf(barHeight, LocalLowerEdge.current.height)).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        }
-    }
-}
-
-/** Dark signs on a light bar and the other way round, also when the app doesn't look like the phone. The reader is always dark. */
-@Composable
-private fun SystemBarColors(look: Look, reading: Boolean) {
-    val view = LocalView.current
-    val dark = reading || if (look == Look.PHONE) isSystemInDarkTheme() else look == Look.NIGHT
-    LaunchedEffect(dark) {
-        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
-        WindowCompat.getInsetsController(window, view).run {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            if (handedOver != null) OpenFile(
+                graph, handedOver,
+                onChapter = { chapter ->
+                    // On top of the first tab, not of the comic that was open before.
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                    stack += ToSeries(chapter.seriesId)
+                    stack += ToReader(chapter.seriesId, chapter.id, SystemClock.elapsedRealtime())
+                    onOpened()
+                },
+                onStorage = { go(ToStorage) }, onEnd = onOpened,
+            )
+            val open = stack.lastOrNull()
+            val areThere = if (hasRail()) open.hasRail else open.hasTabs
+            Tabs(stack.lastOrNull { it.tab != null }.tab ?: Tab.LIBRARY, areThere, busy, ::choose)
+            NoticeHost(notices, if (areThere && !hasRail()) barHeight() else 0.dp)
         }
     }
 }

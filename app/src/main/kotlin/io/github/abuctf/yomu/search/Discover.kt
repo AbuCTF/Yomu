@@ -1,249 +1,522 @@
 package io.github.abuctf.yomu.search
 
-import androidx.compose.foundation.background
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.R
+import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.lowLabel
+import io.github.abuctf.yomu.data.next
+import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.library.AddSheet
-import io.github.abuctf.yomu.library.IconRow
-import io.github.abuctf.yomu.library.coverWidth
 import io.github.abuctf.yomu.library.rememberAdd
+import io.github.abuctf.yomu.look.BLACK_MELT
+import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
-import io.github.abuctf.yomu.look.Chip
+import io.github.abuctf.yomu.look.ComicLight
+import io.github.abuctf.yomu.look.GoesToTop
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.Lit
+import io.github.abuctf.yomu.look.LitBy
+import io.github.abuctf.yomu.look.LookAt
+import io.github.abuctf.yomu.look.Melting
+import io.github.abuctf.yomu.look.NAME_SIZES
+import io.github.abuctf.yomu.look.On
+import io.github.abuctf.yomu.look.RoundButton
+import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
-import io.github.abuctf.yomu.look.TopBar
+import io.github.abuctf.yomu.look.TopEdge
 import io.github.abuctf.yomu.look.Type
-import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.cardName
+import io.github.abuctf.yomu.look.comesIn
+import io.github.abuctf.yomu.look.edge
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.hasRail
+import io.github.abuctf.yomu.look.isLying
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.listEnd
+import io.github.abuctf.yomu.look.melt
+import io.github.abuctf.yomu.look.meltsToEnd
+import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.pictureHeight
+import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
+import java.io.IOException
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import yomu.source.Layout
+import yomu.engine.State as Stage
 import yomu.source.SeriesKey
-import yomu.sources.search.KnownTitle
+import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
+
+/** The comics to begin with, by their names in the list. Each has a large picture that may be cut, and they are as different from each other as they can be. */
+private val FIRST = listOf("peppercarrot", "bound-by-law", "minifantasytheater", "order-of-tales", "3rd-voice")
+
+/** The comics at the top. For one that has gone from the list there is the next one with a picture like that. */
+internal fun firstOf(items: List<ShelfItem>): List<ShelfItem> {
+    val fit = items.filter { it.hasScene }
+    val picked = FIRST.mapNotNull { id -> fit.firstOrNull { it.id == id } }
+    return (picked + (fit - picked.toSet()).sortedBy { it.mature }).take(FIRST.size)
+}
 
 /** The rows of comics, from top to bottom. One with fewer than three comics is left out, and no comic is in two of them. */
 internal fun rowsOf(items: List<ShelfItem>): List<Pair<String, List<ShelfItem>>> {
-    // What isn't for children is there, and isn't the first thing to see.
-    val left = items.sortedBy { it.mature }.toMutableList()
-    fun take(name: String, most: Int = Int.MAX_VALUE, which: (ShelfItem) -> Boolean): Pair<String, List<ShelfItem>>? {
-        val some = left.filter(which).take(most)
+    val top = firstOf(items).toSet()
+    val left = items.toMutableList()
+    fun take(name: String, some: List<ShelfItem>, order: (List<ShelfItem>) -> List<ShelfItem>): Pair<String, List<ShelfItem>>? {
         if (some.size < 3) return null
         left.removeAll(some)
-        return name to some
+        return name to order(some)
     }
-    val isStrip = { item: ShelfItem -> item.series.layout == Layout.VERTICAL }
+    // One chapter from start to end says little, but a whole book does.
+    val finished = left.filter { it.series.finished == true && !it.isStrip && ((it.series.card.chapterCount ?: 0) > 1 || it.hasScene) }
     return listOfNotNull(
-        // One chapter from start to end says little.
-        take("Finished, start to end", most = 5) { it.series.finished == true && !isStrip(it) && (it.series.card.chapterCount ?: 0) > 1 },
-        take("Long strips", which = isStrip),
-        take("Page by page") { !isStrip(it) },
+        take("Finished, start to end", finished.sortedWith(compareBy({ !it.hasScene }, { it.mature })).take(5), ::arranged),
+        take("Long strips", left.filter { it.isStrip }.sortedWith(compareBy({ it.mature }, { !it.hasScene })), ::sideBySide),
+        // What stands at the top was seen already.
+        take("Page by page", left.filter { !it.isStrip }.sortedWith(compareBy({ it in top }, { it.mature })), ::sideBySide),
     )
 }
 
+/** How far the colors of two pages are from each other, up to 180. Grey goes with all of them. */
+private fun apart(a: ShelfItem, b: ShelfItem): Float {
+    val (one, other) = a.known() to b.known()
+    if (one.pageStrength == 0f || other.pageStrength == 0f) return 180f
+    return abs(one.page - other.page).let { minOf(it, 360 - it) }
+}
+
+/** Its colors as the list has them. */
+private fun ShelfItem.known(): ComicLight = ComicLight.picked(title) ?: light?.takeIf { it.rule == ComicLight.RULE }?.run { ComicLight(page, pageStrength, lamp, lampStrength) } ?: ComicLight.of(title)
+
+/** Two pages with nearly the same color look like one when they touch. */
+private const val CLOSE = 40
+
+/**
+ * Three to five cards that touch each other, in the order in which [Finished] takes them. The third of five, and of three, is the wide
+ * one, which touches all others. So it is the one whose color is the furthest from theirs.
+ */
+private fun arranged(items: List<ShelfItem>): List<ShelfItem> {
+    val touching = when (items.size) {
+        5 -> listOf(0 to 1, 1 to 3, 3 to 4, 2 to 0, 2 to 1, 2 to 3, 2 to 4)
+        4 -> listOf(0 to 1, 2 to 3, 0 to 2, 1 to 3)
+        else -> listOf(0 to 1, 0 to 2, 1 to 2)
+    }
+    fun trouble(some: List<ShelfItem>) = touching.count { (a, b) -> apart(some[a], some[b]) < CLOSE } * 10 +
+        (if (some[0].mature) 1000 else 0) + (if (items.size != 4 && !some[2].hasScene) 5 else 0) + (if (items.size > 3 && some[some.size - 2].mature) 1 else 0)
+    return orders(items).minWith(compareBy({ trouble(it) }, { some -> if (some.size == 4) 0f else -(some - some[2]).minOf { apart(it, some[2]) } }))
+}
+
+private fun orders(items: List<ShelfItem>): List<List<ShelfItem>> = if (items.size < 2) listOf(items) else items.flatMap { one -> orders(items - one).map { listOf(one) + it } }
+
+/** The same for a row. Each is the first of those left that goes with the one before it. What isn't for children is there, and isn't the first thing to see. */
+private fun sideBySide(items: List<ShelfItem>): List<ShelfItem> {
+    val left = items.toMutableList()
+    val row = mutableListOf<ShelfItem>()
+    while (left.isNotEmpty()) {
+        val next = left.firstOrNull { if (row.isEmpty()) !it.mature else apart(row.last(), it) >= CLOSE } ?: left.first()
+        left -= next
+        row += next
+    }
+    return row
+}
+
+/** What somebody can be in the mood for, as far as there is something for it. */
+internal fun moodsOf(items: List<ShelfItem>): List<String> = MOODS.map { it.name }.filter { name -> items.any { name in it.moods } }
+
 /** Something to read, for somebody who isn't looking for a certain title. The search opens from here. */
 @Composable
-fun DiscoverScreen(graph: Graph, onSeries: (Long) -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onComics: () -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit) {
-    val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
-    val onPhone = remember(origins) { origins.mapTo(HashSet()) { SeriesKey(it.source, it.series) } }
+fun DiscoverScreen(
+    graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onComic: (SeriesKey) -> Unit,
+    onComics: (mood: String?) -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit,
+) {
     val free = freeComics(graph)
     val known = if (free == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
+    val onPhone = comicsOnPhone(graph)
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
-    var mood by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(graph) { graph.scope.launch { graph.shelf.refresh() } }
+    // Not before all is there. What comes later would push what is already shown out of sight.
+    if (free == null) return Box(Modifier.fillMaxSize().page())
+    val first = remember(free) { firstOf(free) }
+    val rows = remember(free) { rowsOf(free) }
+    val moods = remember(free) { moodsOf(free) }
+    val list = rememberLazyListState()
+    GoesToTop(list)
+    val swipe = rememberPagerState { first.size }
+    LitBy(first.map { key(it.key) { colorsOf(graph, it) } }) { swipe.currentPage + swipe.currentPageOffsetFraction }
     val safe = safeArea()
     val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
+    val top = safe.calculateTopPadding()
+    val (edge, gap) = edge() to gap()
+    val density = LocalDensity.current
+    // How far down the name of the first comic begins.
+    var name by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side))) {
+        LazyColumn(Modifier.fillMaxSize().edges(list), list, PaddingValues(bottom = 24.dp + listEnd())) {
+            item(key = "first") {
+                if (first.isNotEmpty()) First(graph, first, swipe, top, onName = { name = it }, onSearch, onComic, onRead, onNotice)
+                else SearchPill(onSearch, Modifier.fillMaxWidth().padding(top = top + 8.dp), onPicture = false)
+            }
+            rows.forEachIndexed { i, (name, some) ->
+                item(key = "row $name") {
+                    // The marks above it need less room than a card.
+                    Section(name, top = if (i == 0 && first.size > 1) 28.dp else 32.dp)
+                    if (i == 0 && name.startsWith("Finished")) Finished(graph, some, onPhone, onComic)
+                    else LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        items(some, key = { "${it.key.source} ${it.key.series}" }) { item ->
+                            if (item.isStrip) ComicCard(graph, item, onPhone[item.key], Modifier.size(156.dp, 340.dp), cardName(30), tall = true, onOpen = onComic)
+                            else NamedCover(graph, item, onPhone[item.key], Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)), rows = true, onOpen = onComic)
+                        }
+                    }
+                }
+            }
+            if (moods.size > 1) item(key = "moods") {
+                Section("What are you in the mood for?")
+                val across = if (isWide()) 4 else 2
+                Column(Modifier.padding(horizontal = edge), Arrangement.spacedBy(gap)) {
+                    for (row in MOODS.filter { it.name in moods }.chunked(across)) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        for (mood in row) MoodCard(mood, Modifier.weight(1f)) { onComics(mood.name) }
+                        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
+            if (known.isNotEmpty()) item(key = "known") {
+                Section("Popular, on their official sites", bottom = 4.dp)
+                Text("Yomu can’t download these. A tap shows where to read them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
+                val across = tilesAcross()
+                val wall = remember(known, across) { wallOf(known, across).take(2) }
+                Column(Modifier.padding(top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(gap)) { wall.forEachIndexed { i, row -> WallRow(row, i) { onKnown(it.id) } } }
+                Wide { Button("See all ${known.size} titles", it, kind = ButtonKind.QUIET) { onKnown(null) } }
+            }
+            item(key = "own") { Wide(Modifier.padding(top = if (known.isNotEmpty()) 8.dp else 32.dp)) { Button("Add your own comics", it, kind = ButtonKind.LINE) { adding = true } } }
+        }
+        // The clock and the signs of the phone stand on the picture. When that has gone up they need the page behind them, or nobody could read them on the cards.
+        TopEdge(top) {
+            val head = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "first" }
+            if (head == null) 1f else density.comesIn(top.value * density.density, head.offset + name.toFloat(), -head.offset.toFloat())
+        }
+    }
+    ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
+    AddSheet(add, onServer = { onServer(null) }, isOpen = adding) { adding = false }
+}
+
+/** A button as wide as the screen, and on a tablet as wide as on a phone. */
+@Composable
+private fun Wide(modifier: Modifier = Modifier, button: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = edge()), Alignment.Center) { button(Modifier.widthIn(max = 400.dp).fillMaxWidth()) }
+
+/** Where the search opens. */
+@Composable
+private fun SearchPill(onClick: () -> Unit, modifier: Modifier, onPicture: Boolean) {
+    val light = light
+    Box(modifier.padding(horizontal = 16.dp), Alignment.Center) {
         Row(
-            Modifier.widthIn(max = 720.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ink.pressed)
-                .clickable(role = Role.Button, onClick = onSearch).heightIn(min = 56.dp).padding(horizontal = 16.dp),
+            Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(Shapes.round).drawBehind { drawRect(if (onPicture) light.solid.copy(alpha = 0.88f) else light.button) }
+                .clickable(null, press(On.DARK), role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 20.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
-            Icon(Icons.search, color = ink.second)
-            Text("Search for a title", color = ink.second, lines = 1)
-        }
-        // Not before all is there. What comes later would push what is already shown out of sight.
-        if (free != null) LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
-            discover(graph, free, known, mood, onPhone, onMood = { mood = it }, onOpen = onComic, onAll = onComics, onKnown = onKnown)
-            item(key = "have") { Section("Add your own comics", first = free.isEmpty()) }
-            item(key = "files") { IconRow(Icons.folder, "Open files on this phone", "CBZ, ZIP or a folder of images") { adding = true } }
-            item(key = "server") { IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address", onClick = onServer) }
-        }
-    }
-    if (adding) AddSheet(add) { adding = false }
-}
-
-/** The rows: comics that are free to copy, by what they are like, and the names of the well-known ones. */
-@OptIn(ExperimentalLayoutApi::class)
-internal fun LazyListScope.discover(
-    graph: Graph, items: List<ShelfItem>, known: List<KnownTitle>, mood: String?, onPhone: Set<SeriesKey>,
-    onMood: (String?) -> Unit, onOpen: (SeriesKey) -> Unit, onAll: () -> Unit, onKnown: (String?) -> Unit,
-) {
-    val rows = rowsOf(items)
-    rows.forEachIndexed { i, (name, some) ->
-        item(key = "row $name") {
-            Column {
-                Section(name, first = i == 0)
-                Covers(graph, some, onPhone, onOpen)
-            }
-        }
-    }
-    val moods = items.flatMap { it.moods }.distinct().sortedBy { MOODS.indexOf(it) }
-    if (moods.size > 1) item(key = "moods") {
-        Column {
-            Section("What are you in the mood for?")
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
-                for (one in moods) Chip(one, one == mood) { onMood(one.takeIf { it != mood }) }
-            }
-            // Each mood begins at its first comic.
-            if (mood != null) key(mood) { Covers(graph, items.filter { mood in it.moods }, onPhone, onOpen, Modifier.padding(top = 12.dp)) }
-        }
-    }
-    if (items.isNotEmpty()) item(key = "all") { Button("See all ${items.size} comics", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp), kind = ButtonKind.QUIET, height = 56.dp, onClick = onAll) }
-    if (known.isNotEmpty()) item(key = "known") {
-        Column {
-            Section("Popular, on their official sites")
-            Text("Yomu can’t download these. A tap shows where to read them.", Type.small, ink.second, Modifier.padding(horizontal = 16.dp))
-            FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                for (title in known.take(8)) Button(title.title, kind = ButtonKind.QUIET) { onKnown(title.id) }
-            }
-            Button("See all ${known.size} titles", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), kind = ButtonKind.QUIET, height = 56.dp) { onKnown(null) }
+            Icon(Icons.search)
+            Text("Search for a title", lines = 1)
         }
     }
 }
 
-private val MOODS = listOf("Funny", "Quiet", "Dark", "Far away")
-
-/** Covers side by side, with the next one looking in from the edge. */
+/**
+ * One comic as large as the screen, and the others one swipe away. The picture, the name and the line about it go with the finger. The
+ * buttons stay where they are and only change their colors, so that somebody can swipe, look and tap without searching for them.
+ */
 @Composable
-private fun Covers(graph: Graph, items: List<ShelfItem>, onPhone: Set<SeriesKey>, onOpen: (SeriesKey) -> Unit, modifier: Modifier = Modifier) {
-    val wide = 142.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
-    LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(items, key = { "${it.key.source} ${it.key.series}" }) { item ->
-            Column(Modifier.width(wide).clickable(role = Role.Button) { onOpen(item.key) }) {
-                ShelfCover(graph, item, Modifier.fillMaxWidth())
-                Box(Modifier.padding(top = 8.dp)) {
-                    // Room for a title of two lines, whether one is in sight or not. Otherwise the page below jumps while the covers are swiped.
-                    Column(Modifier.clearAndSetSemantics {}) {
-                        Text("", Type.strong, lines = 2, least = 2)
-                        Text("", Type.tiny)
-                    }
-                    Column {
-                        Text(item.series.card.title, Type.strong, lines = 2)
-                        val count = item.series.card.chapterCount
-                        Text(if (item.key in onPhone) "In your library" else if (count != null) chapterWords(count, null) else item.genres.firstOrNull().orEmpty(), Type.tiny, ink.second, lines = 1)
-                    }
-                }
+private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: Dp, onName: (Int) -> Unit, onSearch: () -> Unit, onOpen: (SeriesKey) -> Unit, onRead: (Long, Long) -> Unit, onNotice: (Notice) -> Unit) {
+    val density = LocalDensity.current
+    val isWide = isWide()
+    var words by remember(density, LocalWindowInfo.current.containerDpSize) { mutableIntStateOf(0) }
+    var buttons by remember { mutableIntStateOf(with(density) { 56.dp.roundToPx() }) }
+    val gap = if (isWide) 20.dp else 16.dp
+    val foot = with(density) { buttons.toDp() } + gap
+    // With very large letters it is as high as they need, or they would stand on the search.
+    val high = maxOf(pictureHeight(610.dp, low = 480.dp, more = 700 / 610f, lying = 300.dp), top + 76.dp + with(density) { words.toDp() } + foot)
+    val marks = if (items.size > 1) gap + 6.dp else 0.dp
+    // A swipe that begins on a button never reaches a pager beside it. So what lies over the pager takes every touch, and the pager only
+    // shows the comics. If it got a touch as well, it would remember its direction and send the next slow swipe the wrong way.
+    val stretch = rememberOverscrollEffect()
+    val turn = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, reverseScrolling = false)
+    val fling = PagerDefaults.flingBehavior(swipe, snapAnimationSpec = spring(1f, 400f))
+    // Whatever fills more than half of the screen is the one that all of it is for.
+    val now = swipe.currentPage.coerceIn(items.indices)
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxWidth().height(high + marks)) {
+        HorizontalPager(swipe, Modifier.fillMaxSize().clearAndSetSemantics {}, beyondViewportPageCount = 1, userScrollEnabled = false, key = { items[it].id.ifEmpty { items[it].key.toString() } }, overscrollEffect = stretch) { i ->
+            FirstComic(graph, items[i], swipe, high, foot) {
+                if (it > words) words = it
+                if (i == swipe.currentPage) onName(with(density) { (high - foot).roundToPx() } - it)
+            }
+        }
+        Box(
+            Modifier.fillMaxSize().scrollable(swipe, Orientation.Horizontal, stretch, reverseDirection = turn, flingBehavior = fling)
+                .clickable(null, indication = null, onClickLabel = "Open", role = Role.Button) { onOpen(items[swipe.currentPage].key) }
+                .semantics {
+                    fun turnTo(label: String, to: Int) = CustomAccessibilityAction(label) {
+                        scope.launch { swipe.scrollToPage(to) }
+                        true
+                    }.takeIf { to in items.indices }
+                    customActions = listOfNotNull(turnTo("Next comic", now + 1), turnTo("Previous comic", now - 1))
+                },
+        ) {
+            // What the pager shows, for those who have it read aloud.
+            Column(Modifier.align(Alignment.Center)) {
+                Spacer(Modifier.semantics {
+                    text = AnnotatedString(items[now].title)
+                    heading()
+                })
+                if (items.size > 1) Spacer(Modifier.semantics { text = AnnotatedString("${now + 1} of ${items.size}") })
+                Spacer(Modifier.semantics { text = AnnotatedString(items[now].about()) })
+            }
+            SearchPill(onSearch, Modifier.fillMaxWidth().padding(top = top + 8.dp), onPicture = true)
+            Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(gap), Alignment.CenterHorizontally) {
+                Buttons(graph, items[now], Modifier.padding(horizontal = 24.dp).widthIn(max = 400.dp).onSizeChanged { buttons = it.height }, onRead, onNotice)
+                if (items.size > 1) Marks(swipe, items.size)
             }
         }
     }
 }
 
-/** All of them, by genre. */
+private fun ShelfItem.about() = listOfNotNull(line, if (mature) "Not for children." else null).joinToString(" ")
+
+/** The part that goes with the finger: the picture, the name and the line about it. */
 @Composable
-fun ComicsScreen(graph: Graph, onOpen: (SeriesKey) -> Unit, onBack: () -> Unit) {
-    val items = freeComics(graph).orEmpty()
+private fun FirstComic(graph: Graph, item: ShelfItem, swipe: PagerState, high: Dp, foot: Dp, onWords: (Int) -> Unit) {
+    val density = LocalDensity.current
+    val isWide = isWide()
+    val isLow = LocalWindowInfo.current.containerDpSize.height < 700.dp
+    var name by remember { mutableIntStateOf(0) }
+    var line by remember { mutableIntStateOf(0) }
+    val art = graph.shelfPictures.pictured(item.scene, wide = true)
+    val solid = maxOf(if (isWide) 130.dp else 120.dp, with(density) { line.toDp() } + foot)
+    Box(Modifier.fillMaxSize()) {
+        Melting(art?.picture, high, Modifier.seam(swipe), solid = solid, fade = if (isWide) 330.dp else 270.dp, sides = if (hasRail()) 80.dp else 0.dp, focus = art?.focus ?: LookAt()) { name }
+        Box(Modifier.fillMaxWidth().height(high), Alignment.BottomCenter) {
+            Column(Modifier.fillMaxWidth().padding(bottom = foot).onSizeChanged { onWords(it.height) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                val sizes = if (isLying()) NAME_SIZES.drop(2) else if (art == null) ALONE.drop(if (isLow) 3 else 0) else if (isWide) listOf(104, 88) + NAME_SIZES else if (isLow) listOf(60) + NAME_SIZES.drop(1) else NAME_SIZES
+                BigText(item.title, Modifier.padding(horizontal = 16.dp).onSizeChanged { name = it.height }, sizes, color = if (art == null) light.lamp else light.text)
+                Text(item.about(), Type.body, light.soft, Modifier.padding(horizontal = 24.dp).onSizeChanged { line = it.height }, align = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** While two pictures pass, each of them goes over into the page where they touch. A hard cut would run through the light that they share. */
+@Composable
+private fun Modifier.seam(swipe: PagerState): Modifier {
+    val light = light
+    return drawWithCache {
+        val wide = 48.dp.toPx()
+        val left = Brush.horizontalGradient(*BLACK_MELT, startX = 0f, endX = wide)
+        val right = Brush.horizontalGradient(*BLACK_MELT, startX = size.width, endX = size.width - wide)
+        onDrawWithContent {
+            drawContent()
+            val part = (abs(swipe.currentPageOffsetFraction) * 10).coerceAtMost(1f)
+            if (part > 0f) {
+                melt(left, light.page, Offset.Zero, Size(wide, size.height), part)
+                melt(right, light.page, Offset(size.width - wide, 0f), Size(wide, size.height), part)
+            }
+        }
+    }
+}
+
+/** For a name that stands in the place of the picture. */
+private val ALONE = listOf(136, 112, 96, 84, 72, 64, 56, 46, 36, 30)
+
+/** What to do with the comic in front: read it at once, or choose what of it should be on this phone. */
+@Composable
+private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (Long, Long) -> Unit, onNotice: (Notice) -> Unit) {
     val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
-    val onPhone = remember(origins) { origins.mapTo(HashSet()) { SeriesKey(it.source, it.series) } }
-    var genre by rememberSaveable { mutableStateOf<String?>(null) }
-    val safe = safeArea()
-    val side = LocalLayoutDirection.current
-    // As many covers side by side as in the library.
-    val across = with(LocalDensity.current) { ((minOf(LocalWindowInfo.current.containerSize.width.toDp(), 720.dp) - 24.dp) / (coverWidth() + 8.dp)).toInt().coerceAtLeast(1) }
-    Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        TopBar("All comics", onBack) {}
-        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + safe.calculateBottomPadding())) {
-            comicGrid(graph, items, genre, across, onPhone, onGenre = { genre = it }, onOpen = onOpen)
+    val nexts by remember { graph.library.nexts }.collectAsStateWithLifecycle(emptyMap())
+    val next = origins.firstOrNull { it.source == item.key.source && it.series == item.key.series }?.let { nexts[it.seriesId] }
+    var opening by remember { mutableStateOf<SeriesKey?>(null) }
+    var isSlow by remember { mutableStateOf(false) }
+    fun read() {
+        if (opening != null) return
+        opening = item.key
+        graph.scope.launch {
+            try {
+                nextOf(graph, item)?.let { (series, chapter) -> onRead(series, chapter) }
+            } catch (e: SourceException) {
+                onNotice(Notice("${item.title}: ${e.sourceWords().removeSuffix(".")}", "Try again") { read() })
+            } catch (_: IOException) {
+                onNotice(Notice("The chapters of ${item.title} didn’t come. Yomu needs the internet for them once.", "Try again") { read() })
+            } finally {
+                opening = null
+            }
         }
+    }
+    // Mostly the reader is there before anybody could read this.
+    LaunchedEffect(opening) {
+        isSlow = false
+        if (opening != null) {
+            delay(500)
+            isSlow = true
+        }
+    }
+    Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        val label = if (next == null) "Read chapter 1" else "${if (next.isStarted) "Continue" else "Read"} ${next.chapter.lowLabel()}"
+        Button(if (isSlow && opening == item.key) "Getting the chapter" else label, Modifier.weight(1f), Icons.play, onClick = ::read)
+        RoundButton(Icons.download, "Download ${item.title}", size = 56.dp) { graph.finder.choose(item.series.card, listOf(item.series.card)) }
     }
 }
 
-/** A title that only its publisher has: what it is about, where to read it, and what is like it and can be downloaded. */
+/** The chapter to read next, with its series. If the comic isn't in the library, that is its first one, and only that one comes. */
+private suspend fun nextOf(graph: Graph, item: ShelfItem): Pair<Long, Long>? {
+    val downloads = graph.downloads
+    val mine = downloads.origins.first().firstOrNull { it.source == item.key.source && it.series == item.key.series }?.seriesId
+    val rows = if (mine == null) emptyList() else graph.library.chapters(mine).first()
+    val next: ChapterRow? = rows.next() ?: rows.firstOrNull()
+    if (mine != null && next != null) {
+        val key = next.chapter.download
+        if (next.chapter.state == State.AWAY && key != null && downloads.status.value[key]?.state != Stage.WANTED) downloads.begin(mine, setOf(key), null)
+        return mine to next.chapter.id
+    }
+    val offer = downloads.look(item.series.card)
+    val begun = downloads.begin(offer, setOf(offer.list.chapters.first().key), null)
+    // Not from what has begun. That leaves out what is here already.
+    return graph.library.chaptersNow(begun.series).firstOrNull()?.let { begun.series to it.id }
+}
+
+/** Which of them it is. The long one goes along with the finger. */
 @Composable
-fun TitleScreen(graph: Graph, id: String, onComic: (SeriesKey) -> Unit, onBack: () -> Unit) {
-    val items = freeComics(graph)
-    val title = if (items == null) null else graph.shelf.elsewhere.collectAsStateWithLifecycle().value.firstOrNull { it.id == id }
-    LaunchedEffect(items, title) { if (items != null && title == null) onBack() }
-    val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(emptyList())
-    val onPhone = remember(origins) { origins.mapTo(HashSet()) { SeriesKey(it.source, it.series) } }
-    val browser = LocalUriHandler.current
-    val safe = safeArea()
-    val side = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().background(ink.ground).padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        TopBar(null, onBack) {}
-        if (title != null) Column(Modifier.widthIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp + safe.calculateBottomPadding())) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Heading(title.title, Type.screen, lines = 5)
-                val facts = listOfNotNull(title.kind?.name?.lowercase()?.replaceFirstChar(Char::uppercase), when (title.finished) { true -> "finished"; false -> "ongoing"; null -> null })
-                if (title.authors.isNotEmpty()) Text(title.authors.joinToString(", "), Type.small, ink.second, Modifier.padding(top = 8.dp), lines = 3)
-                if (facts.isNotEmpty()) Text(facts.joinToString(", "), Type.small, ink.second)
-                Column(Modifier.padding(top = 20.dp), Arrangement.spacedBy(8.dp)) {
-                    title.placesFor(LocalConfiguration.current.locales[0].language).forEachIndexed { i, place ->
-                        Button("Read on ${place.name}", Modifier.fillMaxWidth(), Icons.link, if (i == 0) ButtonKind.MAIN else ButtonKind.QUIET, 56.dp) { browser.show(place.url) }
-                    }
-                }
-                Text("Yomu can’t download it, because only its publisher may hand it out.", Type.small, ink.second, Modifier.padding(top = 12.dp))
-                if (title.mature) MatureNote(Modifier.padding(top = 16.dp))
-                (title.description ?: title.line)?.let { Text(it, modifier = Modifier.padding(top = 20.dp)) }
-                if (title.genres.isNotEmpty()) Text(title.genres.joinToString(", "), Type.small, ink.second, Modifier.padding(top = 12.dp))
-            }
-            val like = remember(items, title) { likeIt(title, items.orEmpty()) }
-            if (like.isNotEmpty()) {
-                Section("Like it, and you can download these")
-                Covers(graph, like, onPhone, onComic)
+private fun Marks(swipe: PagerState, count: Int) {
+    val light = light
+    Canvas(Modifier.size((22 + 12 * (count - 1)).dp, 6.dp)) {
+        val at = (swipe.currentPage + swipe.currentPageOffsetFraction).coerceIn(0f, count - 1f)
+        var x = 0f
+        for (i in 0 until count) {
+            val part = (1 - abs(at - i)).coerceAtLeast(0f)
+            val wide = (6 + 16 * part).dp.toPx()
+            drawRoundRect(lerp(light.text.copy(alpha = 0.5f), light.lamp, part), Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - x - wide else x, 0f), Size(wide, size.height), CornerRadius(size.height / 2))
+            x += wide + 6.dp.toPx()
+        }
+    }
+}
+
+/** Finished comics as cards that touch: two, a wide one and two, and on a tablet three, and then the wide one with one beside it. */
+@Composable
+private fun Finished(graph: Graph, items: List<ShelfItem>, onPhone: Map<SeriesKey, Boolean>, onOpen: (SeriesKey) -> Unit) = BoxWithConstraints(Modifier.padding(horizontal = edge())) {
+    val isWide = isWide()
+    val gap = gap()
+    val across = if (isWide && items.size != 4) 3 else 2
+    val small = (maxWidth - gap * (across - 1)) / across
+    val lines = when (items.size) {
+        5 -> if (isWide) listOf(listOf(0, 1, 3), listOf(2, 4)) else listOf(listOf(0, 1), listOf(2), listOf(3, 4))
+        4 -> listOf(listOf(0, 1), listOf(2, 3))
+        else -> if (isWide) listOf(listOf(0, 1, 2)) else listOf(listOf(0, 1), listOf(2))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (line in lines) Row(Modifier.height(if (isWide) 300.dp else if (line.size == 1) 216.dp else 208.dp), Arrangement.spacedBy(gap)) {
+            for (i in line) {
+                val isLarge = line.size < across
+                ComicCard(
+                    graph, items[i], onPhone[items[i].key], Modifier.width(if (isLarge && i == line.first()) small * 2 + gap else small).fillMaxHeight(),
+                    if (isLarge && i == line.first()) cardName(40) else if (isWide) cardName(34) else Type.card, wide = isLarge && i == line.first() || isWide, onOpen = onOpen,
+                )
             }
         }
     }
 }
 
-/** At most three, those with the most in common first. */
-internal fun likeIt(title: KnownTitle, items: List<ShelfItem>): List<ShelfItem> =
-    items.map { item -> item to item.genres.count { it in title.genres } }.filter { it.second > 0 && (title.mature || !it.first.mature) }.sortedByDescending { it.second }.take(3).map { it.first }
+/** [light] is that of the picture's quiet side, where the name stands. */
+private class Mood(val name: String, val light: ComicLight, @DrawableRes val picture: Int)
+
+private val MOODS = listOf(
+    Mood("Funny", ComicLight(52f, .109f, 81f, .125f), R.drawable.mood_funny),
+    Mood("Quiet", ComicLight(225f, .096f, 81f, .125f), R.drawable.mood_quiet),
+    Mood("Dark", ComicLight(26f, .047f, 81f, .125f), R.drawable.mood_dark),
+    Mood("Far away", ComicLight(287f, .097f, 81f, .125f), R.drawable.mood_far),
+)
+
+@Composable
+private fun MoodCard(mood: Mood, modifier: Modifier, onClick: () -> Unit) = Lit(mood.light) {
+    Box(modifier.height(96.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick)) {
+        Image(ImageBitmap.imageResource(mood.picture), null, Modifier.align(Alignment.CenterEnd).width(120.dp).fillMaxHeight().meltsToEnd(0.7f, atStart = true), contentScale = ContentScale.Crop)
+        Heading(mood.name, Type.card, modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp), isHeading = false)
+    }
+}

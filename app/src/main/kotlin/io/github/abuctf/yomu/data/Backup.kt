@@ -37,7 +37,7 @@ class Backup(private val dao: LibraryDao, private val settings: Settings) {
     suspend fun save(to: OutputStream) {
         val now = System.currentTimeMillis()
         val places = dao.allProgress().map { Place(it.seriesKey, it.chapterKey, it.page, it.inPage, it.part, it.finished, it.at) }
-        val chosen = settings.prefs.value.copy(searches = emptyList(), askedForNotes = false, savedAt = 0)
+        val chosen = settings.prefs.value.copy(searches = emptyList(), titles = emptyList(), askedForNotes = false, savedAt = 0)
         JSON.encodeToStream(Content(VERSION, now, places, chosen), to)
         to.flush()
         settings.change { it.copy(savedAt = now) }
@@ -59,7 +59,7 @@ class Backup(private val dao: LibraryDao, private val settings: Settings) {
         val here = dao.allProgress().associate { (it.seriesKey to it.chapterKey) to it.at }
         val newer = content.places.filter { it.at > (here[it.series to it.chapter] ?: 0) }
         newer.chunked(500).forEach { some -> dao.save(some.map { Progress(it.series, it.chapter, it.page.coerceAtLeast(0), it.inPage, it.part, it.finished, it.at) }) }
-        content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, askedForNotes = now.askedForNotes, savedAt = now.savedAt) } }
+        content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, titles = now.titles, askedForNotes = now.askedForNotes, savedAt = now.savedAt) } }
         return Result.Done(newer.size, content.places.size)
     }
 

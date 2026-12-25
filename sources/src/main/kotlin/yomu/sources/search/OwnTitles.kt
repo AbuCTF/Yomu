@@ -1,5 +1,6 @@
 package yomu.sources.search
 
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -13,16 +14,20 @@ class OwnTitles(private val service: TitleLookup?, private val patience: Long = 
     override val name = service?.name ?: "Yomu"
     override val credit = service?.credit.orEmpty()
 
-    override suspend fun find(words: String): List<KnownTitle> {
+    override suspend fun find(words: String): List<KnownTitle> = ask(words).titles
+
+    override suspend fun ask(words: String): TitleLookup.Answer {
         val typed = Title(words)
-        if (typed.words.isEmpty()) return emptyList()
+        if (typed.words.isEmpty()) return TitleLookup.Answer(emptyList())
         val own = list().map { it to it.names().minOf { name -> fit(typed, name) } }.filter { it.second != Fit.REST }.sortedBy { it.second }.map { it.first }.take(MOST)
-        if (own.isEmpty()) return service?.find(words).orEmpty()
+        if (own.isEmpty()) return TitleLookup.Answer(service?.find(words).orEmpty())
+        var trouble: Exception? = null
         val more = try {
-            withTimeoutOrNull(patience) { service?.find(words) }.orEmpty()
+            if (service == null) emptyList() else withTimeoutOrNull(patience) { service.find(words) } ?: throw IOException("No answer in time")
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            trouble = e
             emptyList()
         }
         val left = more.toMutableList()
@@ -33,7 +38,7 @@ class OwnTitles(private val service: TitleLookup?, private val patience: Long = 
             val twin = same.firstOrNull { titleKey(it.title) in keys || it.original?.let(::titleKey) in keys } ?: same.firstOrNull { other -> other.names().any { it.key in keys } }
             if (twin == null) title else title.with(twin).also { left -= twin }
         }
-        return joined + left
+        return TitleLookup.Answer(joined + left, trouble)
     }
 
     private fun KnownTitle.names() = (listOfNotNull(title, original, romanized) + otherTitles).map(::Title).filter { it.key.isNotEmpty() }

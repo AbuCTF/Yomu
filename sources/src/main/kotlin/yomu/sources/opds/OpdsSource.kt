@@ -25,6 +25,7 @@ import yomu.source.SourceCheck
 import yomu.source.SourceException
 import yomu.source.seriesKey
 import yomu.sources.marker
+import yomu.sources.net.OtherKind
 import yomu.sources.net.SourceClient
 import yomu.sources.net.sameServer
 import yomu.sources.xml.BadXml
@@ -273,7 +274,7 @@ class OpdsSource(
 
     private suspend fun feed(url: HttpUrl): Feed {
         val (address, root) = xml(url)
-        if (root.name != "feed") throw SourceException(Problem.BROKEN, NO_CATALOG)
+        if (root.name != "feed") throw OtherKind(NO_CATALOG)
         return Feed(address, root, own).also { if (url == start) catalog = it.title }
     }
 
@@ -284,7 +285,7 @@ class OpdsSource(
         }
         val head = reply.body.decodeToString(0, minOf(reply.body.size, 300)).removePrefix("\uFEFF").trimStart()
         if (head.startsWith("{")) throw SourceException(Problem.BROKEN, "This is a newer kind of catalog (OPDS 2). Use the server's OPDS 1.2 address")
-        if (Regex("^<(!doctype )?html", RegexOption.IGNORE_CASE).containsMatchIn(head)) throw SourceException(Problem.BROKEN, NO_CATALOG)
+        if (Regex("^<(!doctype )?html", RegexOption.IGNORE_CASE).containsMatchIn(head)) throw OtherKind(NO_CATALOG)
         return try {
             reply.url to parseXml(reply.body)
         } catch (e: BadXml) {
