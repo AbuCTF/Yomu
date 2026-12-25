@@ -253,8 +253,8 @@
     "Far away"
    ],
    "chapters": 7,
-   "rev": "32e86783688f",
-   "bytes": 130308442,
+   "rev": "fa866d647cc5",
+   "bytes": 129759376,
    "changed": "2026-08-21",
    "cover": {
     "file": "covers/scarlet-61d63052.webp",
@@ -3878,5 +3878,5 @@
    ]
   }
  ],
- "made": "2026-12-25T03:41:50Z"
+ "made": "2026-12-25T04:12:50Z"
 }

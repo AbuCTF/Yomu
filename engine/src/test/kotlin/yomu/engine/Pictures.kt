@@ -25,7 +25,7 @@ object Pictures {
         }
         chunk("IHDR", ByteBuffer.allocate(13).putInt(1).putInt(1).put(byteArrayOf(8, 0, 0, 0, 0)).array())
         chunk("noIs", Random(seed).nextBytes(size))
-        val packed = ByteArray(64); val n = Deflater().run { setInput(byteArrayOf(0, seed.toByte())); finish(); deflate(packed) }
+        val packed = ByteArray(64); val n = Deflater().run { setInput(byteArrayOf(0, seed.toByte())); finish(); deflate(packed).also { end() } }
         chunk("IDAT", packed.copyOf(n)); chunk("IEND", ByteArray(0))
         return out.toByteArray()
     }

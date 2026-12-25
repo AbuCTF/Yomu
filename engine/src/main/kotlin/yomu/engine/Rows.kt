@@ -150,7 +150,12 @@ data class Row(
     val bytes: Long = 0,
     val gaps: Int = 0,
     val flawed: Int = 0,
+    /** It came inside the app, or so its source said the last time. */
+    val inside: Boolean = false,
 ) {
+    /** Who has to answer for this chapter: its source, or nobody but itself if it came inside the app. Then the queue has a name for it alone, and what happens to one says nothing about the other. */
+    val from get() = if (inside) "inside\n${label.source}\n${label.series}\n${label.chapter}" else label.source
+
     /** A saved chapter with something still to fetch. */
     val busy get() = fix.isNotEmpty() || renew
     val needsWork get() = state == State.WANTED || state == State.READY && busy

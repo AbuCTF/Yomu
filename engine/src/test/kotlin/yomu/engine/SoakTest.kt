@@ -37,8 +37,13 @@ class SoakTest {
             val home = r.add("home", Limits(5.0, rnd.nextInt(1, 4), local = true)); r.add("one", Limits(2.0, 1)); r.shelf("shelf", Limits(3.0, 2)).run { ranges = rnd.nextInt(3) > 0; if (rnd.nextInt(5) == 0) { var n = 0; mark = { "v${n++ / 7}" } } }
             val all = r.sources.values.flatMap { s -> (1..4).map { s.chapter("$it", rnd.nextInt(1, 9), rnd.nextInt(100, 3000), named = rnd.nextInt(4) > 0) } }
             val versions = HashMap<String, HashSet<List<String>>>() // what each chapter has looked like at the source, now and before
-            fun remember() { for (l in all) versions.getOrPut(l.key.id) { HashSet() } += r.sources.getValue(l.source).chapters.getValue(l.chapter).map { sha256(it.bytes) } }
-            remember()
+            fun remember() { for (l in all) r.sources.getValue(l.source).run { for (v in listOfNotNull(chapters.getValue(l.chapter), inside[l.chapter])) versions.getOrPut(l.key.id) { HashSet() } += v.map { sha256(it.bytes) } } }
+            // In half of the runs some chapters come inside the app, and with each new version of it they can be others.
+            val app = Random(seed + 3); val ships = seed % 4 > 1; val oddApp = app.nextInt(3) == 0
+            val smaller = all.filter { app.nextBoolean() }.toSet()
+            fun update() { if (ships) for (l in all) if (app.nextInt(5) == 0) r.sources.getValue(l.source).run { if (inside.remove(l.chapter) == null) ship(l.chapter, anew = l in smaller) }; remember() }
+            fun inside(l: Label) = l.chapter in r.sources.getValue(l.source).inside
+            update()
             val spoilt = HashSet<String>() // files damaged on purpose, as they are now
             val standIn = Pictures.png(-1); val flying = HashMap<String, Int>()
             val sick = HashMap<String, Int>() // what is wrong with a source at the moment
@@ -61,6 +66,7 @@ class SoakTest {
                     }
                 } finally { flying.merge(g.source, -1, Int::plus) }
             }
+            r.app = { when { !trouble || !oddApp -> null; app.nextInt(12) > 0 -> null; else -> listOf(Reply.No(404), Reply.Line("cannot be read"), Reply.Body(ByteArray(app.nextInt(50))), Reply.No(listOf(429, 401, 503).random(app), HOUR)).random(app) } }
             for (s in r.sources.values) s.before = {
                 if (trouble) when (if (sick[s.id] == 1) 0 else rnd.nextInt(15)) {
                     0 -> { delay(rnd.nextLong(200_000)); throw IOException("no answer") }
@@ -73,7 +79,12 @@ class SoakTest {
 
             var e = r.engine(); val hosts = ArrayList<Job>(); val wanted = HashSet<Label>()
             fun host() { hosts += launch { while (true) { try { e.work(if (rnd.nextBoolean()) Long.MAX_VALUE else 10 * MINUTE) } catch (x: IOException) { if (!failing) throw x }; delay(MINUTE) } } }
-            val opened = HashSet<Label>()
+            val opened = HashSet<Label>(); val late = HashMap<Label, Long>()
+            /** Nothing but a pause can hold up what came inside the app, whatever the line and the sites do. */
+            fun lookInside() {
+                for (l in all) if (failing || oddApp || !trouble || hosts.none { it.isActive } || !inside(l) || e.chapters.value[l.key]?.let { (it.state == State.WANTED || it.toFix > 0) && (it.lane == Lane.OPENED || !e.paused.value) } != true) late -= l
+                else if (r.now - r.asleep - late.getOrPut(l) { r.now - r.asleep } > 10 * MINUTE) bad("is inside the app, and not here after ten minutes: ${e.chapters.value[l.key]}")
+            }
             fun look() {
                 // Once a minute is right for a server that does not answer.
                 r.fetched.takeLast(300).let { l -> if (l.size == 300 && l.distinctBy { it.source + it.what }.size == 1 && l.last().at - l.first().at < 3 * HOUR) bad("asks for the same page for ever: ${l.last().source} ${l.last().what}") }
@@ -86,12 +97,12 @@ class SoakTest {
             suspend fun user(call: suspend () -> Unit) { try { call() } catch (x: IOException) { if (!failing) throw x } }
             suspend fun die(power: Boolean) {
                 world.dead = true; for (h in hosts) h.cancelAndJoin(); hosts.clear(); flying.clear(); opened.clear()
-                world.crash(if (power) Loss.POWER else Loss.KILL); if (power) r.boot++
+                world.crash(if (power) Loss.POWER else Loss.KILL); if (power) r.boot++; late.clear(); if (app.nextInt(3) == 0) update()
                 e = r.engine(); user { e.start() }; host()
             }
             host(); user { e.start() }
             while (r.now < 2 * DAY && problem == null) {
-                delay(rnd.nextLong(1, 40 * MINUTE).let { if (rnd.nextBoolean()) it / 100 else it }); val l = all.random(rnd)
+                delay(rnd.nextLong(1, 40 * MINUTE).let { if (rnd.nextBoolean()) it / 100 else it }); val l = all.random(rnd); lookInside()
                 val op = rnd.nextInt(17)
                 user { when (op) {
                     0, 1 -> { val some = List(rnd.nextInt(1, 5)) { all.random(rnd) }.distinct(); e.add(some, rnd.nextBoolean()); wanted += some }
@@ -111,7 +122,7 @@ class SoakTest {
                     16 -> { r.clockError = rnd.nextLong(-2, 3) * DAY }
                 } }
                 if (hosts.size < 3 && rnd.nextInt(5) == 0) host()
-                look()
+                look(); lookInside()
             }
             // The trouble is over.
             trouble = false; r.clockError = 0; r.net.value = Net(true); e.pause(false); for (s in r.sources.keys) e.signedIn(s); for (l in all) e.close(l.key); if (failing) e.delete((all - wanted).map { it.key }) // the ones that failed

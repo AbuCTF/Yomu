@@ -35,6 +35,11 @@ open class FakeSource(override val id: String, private val rig: Rig, override va
     val chapters = HashMap<String, MutableList<FakePage>>()
     var asked = ArrayList<Pair<Long, String>>()
     var before: suspend (chapter: String) -> List<PageRef>? = { null }
+    /** Chapters that came inside the app. They may have other pages than the ones at the source. */
+    val inside = HashMap<String, List<FakePage>>()
+    override fun isInside(chapter: ChapterKey) = chapter.chapter in inside
+    /** Puts a chapter of the source into the app as well, as it is or [anew] as smaller pictures with other names. */
+    fun ship(name: String, anew: Boolean = false) { inside[name] = chapters.getValue(name).mapIndexed { i, p -> if (anew) FakePage("in-$name-$i", Pictures.png("inside/$id/$name/$i".hashCode(), 400)) else p } }
 
     fun chapter(name: String, pages: Int, size: Int = 1000, named: Boolean = true): Label {
         chapters[name] = MutableList(pages) { FakePage(if (named) "$name-p$it" else null, Pictures.png("$id/$name/$it".hashCode(), size)) }
@@ -43,6 +48,7 @@ open class FakeSource(override val id: String, private val rig: Rig, override va
     fun label(name: String) = Label(ChapterKey(id, "series", name), "Series", "Chapter $name")
 
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {
+        inside[chapter.chapter]?.let { return it.mapIndexed { i, p -> p.listed(PageRef("inside|$id|${chapter.chapter}|$i", p.name)) } }
         asked += rig.now to chapter.chapter
         before(chapter.chapter)?.let { return it }
         delay(50)
@@ -58,6 +64,7 @@ class FakeShelf(id: String, private val rig: Rig, limits: Limits = Limits(100.0,
     private val zips = HashMap<List<ByteArray>, ByteArray>()
 
     override suspend fun archive(chapter: ChapterKey): ArchiveRef? {
+        if (isInside(chapter)) return null
         asked += rig.now to chapter.chapter
         before(chapter.chapter); delay(50)
         if (asPages) return null
@@ -65,7 +72,7 @@ class FakeShelf(id: String, private val rig: Rig, limits: Limits = Limits(100.0,
     }
     /** It has changed its mind and hands out single pages now. */
     var asPages = false
-    override suspend fun pages(chapter: ChapterKey): List<PageRef> = if (asPages) super.pages(chapter) else throw SourceException(Problem.NOT_ALLOWED, "only to read online")
+    override suspend fun pages(chapter: ChapterKey): List<PageRef> = if (asPages || isInside(chapter)) super.pages(chapter) else throw SourceException(Problem.NOT_ALLOWED, "only to read online")
     /** Puts the file together in another order each time, with the same length. */
     var anew = false; private var turn = false
     fun zip(chapter: String): ByteArray = (if (anew) HashMap() else zips).getOrPut(chapters.getValue(chapter).map { it.bytes }) {
@@ -99,6 +106,10 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
 
     class Got(val at: Long, val source: String, val chapter: String, val page: Int, val listedAt: Long, val arrived: (Long) -> Unit = {}) { val what get() = "$chapter/$page" }
     val fetched = ArrayList<Got>()
+    /** Pages that were taken out of the app. They need no line, so nothing about them is in [fetched]. */
+    val taken = ArrayList<Got>()
+    /** Answers instead of the app, if it returns something. */
+    var app: suspend (Got) -> Reply? = { null }
     /** Answers instead of the line, if it returns something. */
     var line: suspend (Got) -> Reply? = { null }
     var canShow: (ByteArray) -> Boolean = { true }
@@ -111,6 +122,12 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
 
     val fetcher = object : Fetcher {
         override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply {
+            if (page.url.startsWith("inside|")) {
+                val (_, source, chapter, index) = page.url.split("|"); val got = Got(now, source, chapter, index.toInt(), now, arrived); taken += got
+                app(got)?.let { return it }
+                val p = sources.getValue(source).inside[chapter]?.getOrNull(got.page) ?: return Reply.No(404)
+                arrived(p.bytes.size.toLong()); return Reply.Body(p.bytes)
+            }
             val (source, chapter, index, at) = page.url.split("|")
             val got = Got(now, source, chapter, index.toInt(), at.toLong(), arrived); fetched += got
             line(got)?.let { return it }
@@ -155,7 +172,7 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
     fun wrong(e: Engine, label: Label): String? {
         val s = e.chapters.value[label.key] ?: return "no such chapter"
         if (s.state != State.READY) return "${s.state}, ${s.done} of ${s.total}, ${s.why}"
-        val truth = sources.getValue(label.source).chapters.getValue(label.chapter); val pages = e.pages(label.key)
+        val truth = sources.getValue(label.source).run { inside[label.chapter] ?: chapters.getValue(label.chapter) }; val pages = e.pages(label.key)
         if (pages.size != truth.size) return "${pages.size} pages instead of ${truth.size}"
         for ((i, p) in pages.withIndex()) if (p.path == null || !disk.read(p.path!!).contentEquals(truth[i].bytes)) return "page $i is not what the source has"
         return if (s.toFix > 0) "pages to fix" else null

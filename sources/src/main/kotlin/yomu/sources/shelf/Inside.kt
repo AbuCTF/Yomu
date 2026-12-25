@@ -39,18 +39,21 @@ class Inside internal constructor(
 
     internal fun has(path: String): Boolean = isPlain(path) && open(path)?.close() != null
 
-    /** `inside.json`: the lines of the pages, for each chapter of each "source/series". */
-    private val chapters: Map<String, Map<String, List<String>>> by lazy { read(INDEX)?.let { decode(it, INDEX_TYPE) }.orEmpty() }
+    /** The pages of each chapter of each "source/series", out of `inside.json`. The downloader asks for them often, so they are worked out once. */
+    private val chapters: Map<String, Map<String, List<PageRef>>> by lazy {
+        read(INDEX)?.let { decode(it, INDEX_TYPE) }.orEmpty().mapValues { (series, some) ->
+            some.mapNotNull { (chapter, lines) ->
+                val pages = lines.mapNotNull { Line(it).page(address("inside/$series/$chapter/"), exact = true, headers = emptyMap()) }
+                if (pages.isEmpty() || pages.size < lines.size) null else chapter to pages
+            }.toMap()
+        }
+    }
 
     /** How many chapters of this series came with the app. */
     internal fun count(series: SeriesKey): Int = chapters["${series.source}/${series.series}"]?.size ?: 0
 
     /** Null for a chapter that has to be fetched. */
-    internal fun pages(chapter: ChapterKey): List<PageRef>? {
-        val lines = chapters["${chapter.source}/${chapter.series}"]?.get(chapter.chapter) ?: return null
-        val base = address("inside/${chapter.source}/${chapter.series}/${chapter.chapter}/")
-        return lines.mapNotNull { Line(it).page(base, exact = true, headers = emptyMap()) }.takeIf { it.size == lines.size && it.isNotEmpty() }
-    }
+    internal fun pages(chapter: ChapterKey): List<PageRef>? = chapters["${chapter.source}/${chapter.series}"]?.get(chapter.chapter)
 
     internal fun address(path: String): HttpUrl = HttpUrl.Builder().scheme("https").host(HOST).addPathSegments(path).build()
 

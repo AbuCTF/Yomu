@@ -610,12 +610,31 @@ class MakeTest(unittest.TestCase):
         _, file = self.make(Site(pages), how)
         self.assertEqual([(c["title"], len(c["pages"])) for c in file["chapters"]], [("Zero", 1), ("One", 2)])
 
+    def test_links_beside_the_list_do_not_put_the_pages_in_another_order(self):
+        # "First", "Previous", and then the list. This is how it was at a real site.
+        pages = {"https://b.example/": "".join(f'<a href="/{name}/">x</a>' for name in ("tide-001", "tide-002", "tide-003", "tide-002", "tide-cover", "tide-001"))}
+        pages |= {f"https://b.example/img/tide-{n}.jpg": drawn() for n in ("cover", "001", "002", "003")}
+        how = {"recipe": "posts", "index": "https://b.example/", "post": r"https://b\.example/(?P<slug>(?P<chapter>[a-z]+)-(?:cover|\d+))/", "guess": "https://b.example/img/{slug}.jpg", "picture": "/img/"}
+        _, file = self.make(Site(pages), how)
+        self.assertNotIn("in another order now", "".join(self.report))
+        _, file = self.make(Site(pages), how | {"by_name": True})
+        self.assertEqual([re.search(r"tide-(\w+)", page)[1] for page in file["chapters"][0]["pages"]], ["cover", "001", "002", "003"])
+        self.assertIn("has its pages in another order now", "".join(self.report))
+
+    def test_a_page_that_its_creator_took_away_is_reported(self):
+        how = {"recipe": "numbered", "last": 3, "guess": "https://v.example/{n}.png"}
+        site = Site({f"https://v.example/{n}.png": drawn(kind="PNG") for n in (1, 2, 3)})
+        self.make(site, how)
+        _, file = self.make(site, how | {"without": [2]})
+        self.assertEqual(len(file["chapters"][0]["pages"]), 2)
+        self.assertIn("**1 has 1 pages less now**, such as https://v.example/2.png", "".join(self.report))
+
     def test_strips_with_a_number_are_put_together(self):
         pages = {"https://s.example/": "".join(f'<a href="/2020/01/0{n}/000{n}-x/">x</a>' for n in range(1, 6))}
         pages |= {f"https://s.example/c/{n}.jpg": drawn() for n in range(1, 6)}
         how = {"recipe": "posts", "newest_first": False, "every": 2, "index": "https://s.example/", "post": r"https://s\.example/(?P<year>\d+)/(?P<month>\d+)/(?P<day>\d+)/000(?P<number>\d)-x/", "guess": "https://s.example/c/{number}.jpg", "picture": "/c/"}
         _, file = self.make(Site(pages), how)
-        self.assertEqual([(c["title"], len(c["pages"])) for c in file["chapters"]], [("1 to 2", 2), ("3 to 4", 2), ("5 to 6", 1)])
+        self.assertEqual([(c["title"], len(c["pages"])) for c in file["chapters"]], [("1 to 2", 2), ("3 to 4", 2), ("5", 1)])
 
     def test_a_post_whose_address_says_less_is_told_by_hand_and_a_cover_comes_first(self):
         posts = {"tide-002": "2024-01-03-tide-002", "cover": "2024-01-02-cover", "tide-001": "2024-01-01-tide-001"}
@@ -653,6 +672,17 @@ class MakeTest(unittest.TestCase):
         site = Site({"https://archive.org/metadata/t": item, "https://iiif.archive.org/iiif/t/manifest.json": {"items": [body(1), body(2)]}} | {f"https://iiif.archive.org/{n}/full/{width},/0/default.jpg": drawn() for n, width in ((1, 900), (2, 1280))})
         _, file = self.make(site, {"recipe": "archive_org", "items": ["t"], "license": "by/4.0"})
         self.assertEqual(len(file["chapters"][0]["pages"]), 2)
+        # One that is smaller than the manifest says comes only as it is.
+        site.pages["https://iiif.archive.org/1/full/900,/0/default.jpg"] = 501
+        site.pages["https://iiif.archive.org/1/full/max/0/default.jpg"] = drawn(800, 1200)
+        for before in (True, False):
+            if before:
+                (self.out / "series/tide.json").unlink()
+                (self.out / "seen/tide.looks.json").unlink()
+            site.asked.clear()
+            _, file = self.make(site, {"recipe": "archive_org", "items": ["t"], "license": "by/4.0"})
+            self.assertRegex(file["chapters"][0]["pages"][0], r"^1/full/max/0/default\.jpg \d+ 800x1200$")
+            self.assertEqual("https://iiif.archive.org/1/full/900,/0/default.jpg" in site.asked, before)
 
     def test_xkcd_goes_on_past_a_strip_that_is_no_picture(self):
         pages = {"https://xkcd.com/info.0.json": {"num": 3}} | {f"https://xkcd.com/{n}/info.0.json": {"img": f"https://imgs.xkcd.com/comics/{n}.png"} for n in (1, 2, 3)}
