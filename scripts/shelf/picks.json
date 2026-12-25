@@ -1139,10 +1139,25 @@
     "Funny"
    ],
    "cover": {
-    "url": "https://imgs.xkcd.com/comics/science_valentine.png",
+    "url": "https://imgs.xkcd.com/comics/the_sky_2x.png",
+    "box": [
+     0.003,
+     0.193,
+     0.997,
+     0.997
+    ],
     "focus": [
-     1,
+     0,
      0.5
+    ]
+   },
+   "scene": {
+    "url": "https://imgs.xkcd.com/comics/the_sky_2x.png",
+    "box": [
+     0.195,
+     0.193,
+     0.997,
+     0.95
     ]
    },
    "mature": true

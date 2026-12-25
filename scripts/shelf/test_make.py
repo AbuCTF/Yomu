@@ -691,6 +691,37 @@ class MakeTest(unittest.TestCase):
         _, file = self.make(Site(pages), {"recipe": "xkcd"})
         self.assertEqual(len(file["chapters"][0]["pages"]), 2)
 
+    def test_xkcd_does_not_show_a_strip_twice_for_one_that_only_plays_in_a_browser(self):
+        pages = {"https://xkcd.com/info.0.json": {"num": 3}} | {f"https://xkcd.com/{n}/info.0.json": {"img": f"https://imgs.xkcd.com/comics/{name}.png"} for n, name in ((1, "tide"), (2, "tide"), (3, "moon"))}
+        pages |= {f"https://imgs.xkcd.com/comics/{name}.png": drawn(kind="PNG") for name in ("tide", "moon")}
+        for _ in range(2):
+            _, file = self.make(Site(pages), {"recipe": "xkcd"})
+            self.assertEqual([p.split(" ")[0] for p in file["chapters"][0]["pages"]], ["tide.png", "moon.png"])
+            self.assertIn("2/info.0.json: something to play with", self.report[0])
+
+    def test_a_server_that_does_not_say_how_big_a_page_is_gets_a_few_whole_ones_weighed(self):
+        class Silent(Site):
+            def get(self, url, headers=None, **more):
+                r = super().get(url, headers, **more)
+                if not more.get("stream"):
+                    self.weighed.append(url)
+                del r.headers["content-length"]
+                return r
+        pages = {f"https://v.example/{n:03}.jpg": drawn(600, 900 + n) for n in range(1, 101)}
+        how = {"recipe": "numbered", "last": 100, "guess": "https://v.example/{n:03}.jpg", "page": "https://v.example/?p={n}", "picture": "x"}
+        site = Silent(pages)
+        site.weighed = []
+        entry, file = self.make(site, how, cover={"url": "https://v.example/050.jpg"})
+        weighed = [u for u in site.weighed if u in pages][:-1]
+        self.assertTrue(10 <= len(weighed) <= 14, len(weighed))
+        self.assertTrue(all(p.split(" ")[1] == "-" for c in file["chapters"] for p in c["pages"]), "a page keeps saying that nobody knows")
+        whole = sum(map(len, pages.values()))
+        self.assertTrue(whole * 0.9 < entry["bytes"] < whole * 1.1, (whole, entry["bytes"]))
+        # The next run has the answer already.
+        site.weighed.clear()
+        again, _ = self.make(site, how, cover={"url": "https://v.example/050.jpg"})
+        self.assertEqual((again["bytes"], len(site.weighed)), (entry["bytes"], 1))
+
     def test_without_the_internet_only_addresses_that_follow_a_rule_are_written_down(self):
         how = {"recipe": "numbered", "last": 3, "guess": "https://v.example/{n}.png", "page": "https://v.example/?p={n}", "picture": "x"}
         entry, file = self.make(make.Blind(), how)
