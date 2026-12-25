@@ -132,7 +132,9 @@
    },
    "inside": {
     "chapters": [
-     "ep01_Potion-of-Flight"
+     "ep01_Potion-of-Flight",
+     "ep02_Rainbow-potions",
+     "ep03_The-secret-ingredients"
     ],
     "index": "https://www.peppercarrot.com/0_sources/episodes-v1.json"
    },
@@ -1766,7 +1768,7 @@
      {
       "id": "book",
       "title": "The whole book",
-      "file": "https://law.duke.edu/centers/cspd/comics/digital/boundbylaw_jpgs.zip - -"
+      "file": "https://law.duke.edu/centers/cspd/comics/digital/boundbylaw_jpgs.zip 9554441 -"
      }
     ]
    },

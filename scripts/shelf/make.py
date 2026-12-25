@@ -28,7 +28,10 @@ import json
 import math
 import pathlib
 import re
+import shutil
+import signal
 import sys
+import threading
 import time
 import zipfile
 from html.parser import HTMLParser
@@ -52,65 +55,89 @@ class Trouble(Exception):
     """This page, chapter or series can't be used. The others can."""
 
 
+class Gone(Trouble):
+    """The site has answered, and the answer isn't a page. Any other trouble can be over the next time."""
+
+
+class Stopped(Exception):
+    """Somebody wants the run to end. What was found so far is kept."""
+
+
+STOP = threading.Event()
+
+
 # Asking
+
+
+class Host:
+    """What has to be known about a site between two requests. One request at a time, whoever asks."""
+
+    def __init__(self):
+        self.lock, self.last, self.rules = threading.RLock(), -math.inf, None
 
 
 class Web:
     """One request at a time, with a pause between two to the same site: the one that its robots.txt asks for, if that is longer.
-    After `minutes`, pages that are known but for their shape are left as they are."""
+    After `minutes`, pages that are known but for their shape are left as they are. `hosts` is for several that work at the same time."""
 
-    def __init__(self, pause=1.0, minutes=math.inf):
+    def __init__(self, pause=1.0, minutes=math.inf, hosts=None):
         self.http = requests.Session()
         self.http.headers["User-Agent"] = "Yomu"
         self.pause = pause
-        self.last = {}
-        self.rules = {}
+        self.hosts = {} if hosts is None else hosts
         self.until = time.monotonic() + minutes * 60
 
     def knows(self, line):
         """Whether a page was looked at closely enough: "bytes WxH", or only "bytes" when there is no time for more."""
         return "x" in line or line != "" and time.monotonic() > self.until
 
-    def allowed(self, url):
-        """What the site's robots.txt says. A site without one allows it, and one that can't say so now doesn't."""
+    def host(self, url):
+        """The site with what its robots.txt says. One without it allows everything, and one that can't say so now isn't asked for anything else."""
         site = "{0.scheme}://{0.netloc}".format(urlsplit(url))
-        if site not in self.rules:
-            rules = RobotFileParser()
-            try:
-                r = self.http.get(site + "/robots.txt", timeout=60)
-            except requests.RequestException as e:
-                raise Trouble(f"{site}/robots.txt: {type(e).__name__}")
-            if r.status_code >= 500:
-                raise Trouble(f"{site}/robots.txt: HTTP {r.status_code}")
-            rules.parse(r.text.splitlines() if r.status_code < 400 else [])
-            self.rules[site] = rules
-        return self.rules[site].can_fetch("Yomu", url)
+        host = self.hosts.setdefault(site, Host())
+        with host.lock:
+            if host.rules is None:
+                try:
+                    lines = self.ask(host, site + "/robots.txt", self.pause).text.splitlines()
+                except Gone:
+                    lines = []
+                except Trouble as e:
+                    host.rules = e
+                if host.rules is None:
+                    host.rules = RobotFileParser()
+                    host.rules.parse(lines)
+        if isinstance(host.rules, Trouble):
+            raise Trouble(str(host.rules))
+        return host
 
     def get(self, url, **more):
-        if not self.allowed(url):
-            raise Trouble(f"{url}: the site's robots.txt says no")
-        host = urlsplit(url).hostname
-        rules = self.rules.get("{0.scheme}://{0.netloc}".format(urlsplit(url)))
-        pause = max(self.pause, rules and rules.crawl_delay("Yomu") or 0)
+        host = self.host(url)
+        if not host.rules.can_fetch("Yomu", url):
+            raise Gone(f"{url}: the site's robots.txt says no")
+        return self.ask(host, url, max(self.pause, host.rules.crawl_delay("Yomu") or 0), **more)
+
+    def ask(self, host, url, pause, **more):
         for turn in range(4):
-            wait = self.last.get(host, 0) + pause - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            try:
-                r = self.http.get(url, timeout=60, **more)
-            except requests.RequestException as e:
-                problem = Trouble(f"{url}: {type(e).__name__}")
-                r = None
-            finally:
-                self.last[host] = time.monotonic()
+            r = None
+            with host.lock:
+                wait = host.last + pause - time.monotonic()
+                if STOP.wait(max(wait, 0)):
+                    raise Stopped()
+                try:
+                    r = self.http.get(url, timeout=60, **more)
+                except requests.RequestException as e:
+                    problem = Trouble(f"{url}: {type(e).__name__}")
+                finally:
+                    host.last = time.monotonic()
             if r is not None:
                 if r.status_code < 400:
                     return r
-                problem = Trouble(f"{url}: HTTP {r.status_code}")
                 if r.status_code not in (408, 429, 500, 502, 503, 504):
-                    break
+                    raise Gone(f"{url}: HTTP {r.status_code}")
+                problem = Trouble(f"{url}: HTTP {r.status_code}")
             after = r.headers.get("Retry-After", "") if r is not None else ""
-            time.sleep(min(int(after) if after.isdigit() else self.pause * 5 * 2**turn, 120))
+            if STOP.wait(min(int(after) if after.isdigit() else self.pause * 5 * 2**turn, 120)):
+                raise Stopped()
         raise problem
 
     def text(self, url):
@@ -127,10 +154,19 @@ class Web:
 
     def look(self, url):
         """The line that the app gets for a page: address, bytes and shape."""
+        for turn in range(3):
+            try:
+                return self.measure(url)
+            except requests.RequestException as e:
+                # The answer was there, and the line broke while the picture came.
+                problem = Trouble(f"{url}: {type(e).__name__}")
+        raise problem
+
+    def measure(self, url):
         with self.get(url, headers={"Range": "bytes=0-65535"}, stream=True) as r:
             kind = r.headers.get("content-type", "")
             if kind.startswith("text/"):
-                raise Trouble(f"{url}: a web page, not a picture")
+                raise Gone(f"{url}: a web page, not a picture")
             whole = r.headers.get("content-range", "").rpartition("/")[2] if r.status_code == 206 else r.headers.get("content-length", "")
             head = b""
             for piece in r.iter_content(16384):
@@ -141,7 +177,7 @@ class Web:
         if size is None:
             size = shape(self.get(url).content)
         if size is None:
-            raise Trouble(f"{url}: not a picture that Yomu can show")
+            raise Gone(f"{url}: not a picture that Yomu can show")
         return f"{whole if whole.isdigit() else '-'} {size[0]}x{size[1]}"
 
 
@@ -162,13 +198,25 @@ class Blind(Web):
     def look(self, url):
         bytes = self.checked.get(url, "")
         if bytes and not bytes.isdigit():
-            raise Trouble(f"{url}: {bytes}")
+            raise Gone(f"{url}: {bytes}")
         return bytes
 
     def ending(self, url, endings):
         """The same page with the ending that somebody has seen."""
         same = [url] + [url.rpartition(".")[0] + "." + e for e in endings]
         return next((u for u in same if self.checked.get(u, "").isdigit()), url)
+
+
+def opened(data, name):
+    """A picture without a palette and without holes to look through."""
+    try:
+        picture = Image.open(io.BytesIO(data))
+        if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
+            picture = picture.convert("RGBA")
+            picture = Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture)
+        return picture.convert("RGB")
+    except Exception as e:  # Pillow has many: SyntaxError for a damaged PNG, for one
+        raise Trouble(f"{name}: {type(e).__name__}: {e}")
 
 
 def shape(data):
@@ -326,15 +374,27 @@ def guessed(how, m):
 
 def in_parts(how, chapters):
     """(id, title, pages) of each. With `split`, a long one is cut into parts of about as many pages, so that nobody waits for
-    two hundred pages before the first can be read. While a comic `grows`, the cuts stay where they are and only the last part
-    gets longer."""
+    two hundred pages before the first can be read. A comic that still `grows` gets full parts and a rest.
+    A cut that was published stays where it is, or pages would be missing for everybody who has the part before it already: `published`
+    has how many pages each id had the last time. Then only the last part gets longer, and a new one starts when it is too long."""
     for chapter, pages in chapters.items():
         title = how.get("titles", {}).get(chapter) or words(chapter)
         split = how.get("split", len(pages))
-        parts = math.ceil(len(pages) / split) if how.get("grows") else max(1, round(len(pages) / split))
-        cuts = [min(split * i, len(pages)) if how.get("grows") else len(pages) * i // parts for i in range(parts + 1)]
-        for part, (start, end) in enumerate(zip(cuts, cuts[1:]), 1):
-            yield (chapter if part == 1 else f"{chapter}-part-{part}"), (title if parts == 1 else f"{title}, part {part}"), pages[start:end]
+        name = lambda part: chapter if part == 1 else f"{chapter}-part-{part}"  # noqa: E731
+        starts, end = [], 0
+        while size := how.get("published", {}).get(name(len(starts) + 1)):
+            starts.append(end)
+            end += size
+        if starts and end <= len(pages):
+            while len(pages) - starts[-1] > 1.5 * split:
+                starts.append(starts[-1] + split)
+        elif how.get("grows"):
+            starts = list(range(0, len(pages), split))
+        else:
+            parts = max(1, round(len(pages) / split))
+            starts = [len(pages) * i // parts for i in range(parts)]
+        for part, (start, end) in enumerate(zip(starts, starts[1:] + [len(pages)]), 1):
+            yield name(part), (title if len(starts) == 1 else f"{title}, part {part}"), pages[start:end]
 
 
 def day_by_day(how):
@@ -461,13 +521,26 @@ def listed(web, how, seen):
 # Putting it together
 
 
-def chapters_of(web, pick, old, seen, again, report):
+def chapters_of(web, pick, old, seen, again, report, known):
     """The chapters that are whole. What was looked at before isn't asked for again."""
-    known = {}
     for chapter in [] if again else old.get("chapters", []):
         for line in chapter.get("pages", []):
             address, _, rest = line.partition(" ")
-            known[urljoin(old.get("base", ""), address)] = rest
+            known.setdefault(urljoin(old.get("base", ""), address), rest)
+    how = pick["how"] | {"published": {c["id"]: len(c["pages"]) for c in ([] if again else old.get("chapters", [])) if c.get("pages")}}
+
+    def measured(address):
+        """Looks at a page if that is still to do. One that was there before stays for as long as the site doesn't say that it's gone."""
+        if not web.knows(known.get(address, "")):
+            try:
+                known[address] = web.look(address)
+            except Gone:
+                raise
+            except Trouble as e:
+                if not known.get(address):
+                    raise
+                report.append(f"- {pick['id']}: kept as it was. {e}")
+        return known[address]
 
     def find(page):
         """A page is an address, or a function that asks for it, or a guess with the web page to look at if there is nothing."""
@@ -476,8 +549,7 @@ def chapters_of(web, pick, old, seen, again, report):
         guess, post, pattern = page
         if post not in seen and guess:
             try:
-                if not web.knows(known.get(guess, "")):
-                    known[guess] = web.look(guess)
+                measured(guess)
                 seen[post] = guess
             except Trouble:
                 pass
@@ -486,16 +558,14 @@ def chapters_of(web, pick, old, seen, again, report):
         return seen[post]
 
     found = []
-    for chapter in RECIPES[pick["how"]["recipe"]](web, pick["how"], seen):
+    for chapter in RECIPES[how["recipe"]](web, how, seen):
         lines, holes, may_miss_some = [], [], chapter.pop("holes", False)
         for page in chapter.pop("pages", []):
             try:
                 address = find(page)
                 if isinstance(web, Blind):
-                    address = web.ending(address, pick["how"].get("endings", []))
-                if not web.knows(known.get(address, "")):
-                    known[address] = web.look(address)
-                lines.append((address, known[address]))
+                    address = web.ending(address, how.get("endings", []))
+                lines.append((address, measured(address)))
             except Trouble as e:
                 holes.append(str(e))
         for hole in holes:
@@ -532,7 +602,7 @@ def art(web, source, name, out, keep_whole, room=(480, 720)):
     if inner:
         with zipfile.ZipFile(io.BytesIO(data)) as book:
             data = book.read(inner)
-    picture = Image.open(io.BytesIO(data)).convert("RGB")
+    picture = opened(data, source["url"])
     if box := source.get("box"):
         if keep_whole:
             raise Trouble(f"{name}: this license allows no cut")
@@ -625,27 +695,28 @@ def take_along(web, pick, out):
         raise Trouble(f"{pick['id']}: {pick['license']} doesn't allow a copy in every app that somebody builds")
     where = f"{pick['place']}/{pick.get('at', pick['id'])}"
     listed = json.loads((out / "series" / f"{pick['id']}.json").read_text("utf-8"))
-    taken = {}
+    taken, files = {}, {}
     for id in wanted["chapters"]:
         pages = next((c.get("pages") for c in listed["chapters"] if c["id"] == id), None)
         if not pages:
             raise Trouble(f"{pick['id']}: there is no chapter {id} to put into the app")
-        folder = out / "inside" / where / id
-        folder.mkdir(parents=True, exist_ok=True)
         lines = taken[id] = []
         for n, page in enumerate(pages, 1):
             address = urljoin(listed["base"], page.split(" ")[0])
-            data = web.get(address).content
-            picture = Image.open(io.BytesIO(data)).convert("RGB")
+            picture = opened(web.get(address).content, address)
             if picture.width > PHONE:
                 picture = picture.resize((PHONE, round(picture.height * PHONE / picture.width)), Image.Resampling.LANCZOS)
             small = io.BytesIO()
             picture.save(small, "WEBP", quality=80, method=6)
             data, size, name = small.getvalue(), picture.size, f"{n:03}.webp"
-            (folder / name).write_bytes(data)
+            files[f"{where}/{id}/{name}"] = data
             lines.append(f"{name} {len(data)} {size[0]}x{size[1]} {hashlib.sha256(data).hexdigest()}")
     if index := wanted.get("index"):
-        (out / "inside" / pick["place"] / index.rpartition("/")[2]).write_bytes(json.dumps(web.json(index), ensure_ascii=False, separators=(",", ":")).encode())
+        files[f"{pick['place']}/{index.rpartition('/')[2]}"] = json.dumps(web.json(index), ensure_ascii=False, separators=(",", ":")).encode()
+    # Only now, so that a page that doesn't come leaves everything as it was.
+    for name, data in files.items():
+        (out / "inside" / name).parent.mkdir(parents=True, exist_ok=True)
+        (out / "inside" / name).write_bytes(data)
     return {where: taken}
 
 
@@ -654,14 +725,20 @@ def make(web, pick, out, again, report, before=None):
     id = pick["id"]
     if isinstance(web, Blind) and pick["how"].get("live"):
         report.append(f"- **{pick['title']}**: the app reads the site's own list")
-        return without_notes(pick) | cover(web, pick, pick.get("cover") or {}, out)
-    file, memory = out / "series" / f"{id}.json", out / "seen" / f"{id}.json"
+        return without_notes(pick) | cover(web, pick, pick.get("cover") or {}, out, before)
+    file, memory, half = out / "series" / f"{id}.json", out / "seen" / f"{id}.json", out / "seen" / f"{id}.half.json"
     old = json.loads(file.read_text("utf-8")) if file.exists() else {}
     seen = json.loads(memory.read_text("utf-8")) if memory.exists() and not again else {}
+    known = json.loads(half.read_text("utf-8")) if half.exists() and not again else {}
+    memory.parent.mkdir(parents=True, exist_ok=True)
     try:
-        chapters = chapters_of(web, pick, old, seen, again, report)
+        chapters = chapters_of(web, pick, old, seen, again, report, known)
+        half.unlink(missing_ok=True)
+    except BaseException:
+        # A site with thousands of pages takes hours. The next run goes on from here.
+        half.write_text(json.dumps(known, indent=0), "utf-8")
+        raise
     finally:
-        memory.parent.mkdir(exist_ok=True)
         memory.write_text(json.dumps(seen, indent=0, sort_keys=True), "utf-8")
     if not chapters:
         raise Trouble(f"{id}: no chapter is whole")
@@ -677,6 +754,13 @@ def make(web, pick, out, again, report, before=None):
         else:
             entry["pages"] = [f"{a.removeprefix(base)} {rest}".rstrip() for a, rest in c["pages"]]
         listed.append(entry)
+    def firsts(base, chapters):
+        return {c["id"]: urljoin(base, c["pages"][0].split(" ")[0]) for c in chapters if c.get("pages")}
+
+    was = firsts(old.get("base", ""), old.get("chapters", []))
+    for chapter, address in firsts(base, listed).items():
+        if was.get(chapter, address) != address:
+            report.append(f"- {id}: **{chapter} starts with another page now**. Whoever has the chapter before it can miss some")
     # Whoever has looked at every page knows how it ends.
     looked = all(rest for c in chapters for _, rest in c["pages"])
     endings = {"endings": pick["how"]["endings"]} if not looked and "endings" in pick["how"] else {}
@@ -695,7 +779,11 @@ def make(web, pick, out, again, report, before=None):
     if "url" not in source:
         source = source | {"url": chapters[0].get("cover") or (chapters[0]["pages"][source.get("page", 0)][0] if chapters[0]["pages"] else None)}
     whole = "ND" in pick["license"]
-    for what, draw in {"cover": lambda: cover(web, pick, source, out).get("cover"), "scene": lambda: art(web, pick["scene"], f"{id}-scene", out, whole, SCENE) if "scene" in pick and not isinstance(web, Blind) else None}.items():
+    blind = isinstance(web, Blind)
+    draws = {"cover": lambda: cover(web, pick, source, out, before).get("cover")}
+    if "scene" in pick:
+        draws["scene"] = lambda: (before or {}).get("scene") if blind else art(web, pick["scene"], f"{id}-scene", out, whole, SCENE)
+    for what, draw in draws.items():
         try:
             made = draw()
         except (Trouble, OSError, KeyError, zipfile.BadZipFile) as e:
@@ -715,12 +803,44 @@ def without_notes(pick):
     return {k: v for k, v in pick.items() if k not in ("how", "cover", "scene", "light", "inside", "note")}
 
 
-def cover(web, pick, source, out):
+def cover(web, pick, source, out, before=None):
     if not source.get("url"):
         return {}
     if isinstance(web, Blind):
-        return {"cover": {"url": source["url"]}}
+        old = (before or {}).get("cover", {})
+        # Not a cover inside a book: nobody should fetch all of a book for its cover.
+        return {"cover": old} if "file" in old else {"cover": {"url": source["url"]}} if "#" not in source["url"] else {}
     return {"cover": art(web, source, pick["id"], out, keep_whole="ND" in pick["license"])}
+
+
+def credits(picks):
+    """Goes along with the pictures. The licenses ask for it."""
+    rows = [f"| {p['title']} | {p['credit']} | [{p['license']}]({p['licenseUrl']}) | {p['statedAt']} |" for p in picks]
+    return """# Whose pictures these are
+
+The pictures here belong to the creators of the comics and not to Yomu, and Yomu's own license doesn't cover them. Each comic has its own.
+
+What was changed: covers and large pictures are smaller than the originals and cut to shape, and only smaller where the license allows no changes (ND). The pages in `inside` are as wide as a phone. All of them were saved as WebP.
+
+| Comic | Credit | License | Stated at |
+| --- | --- | --- | --- |
+""" + "\n".join(rows) + "\n"
+
+
+def pack(out, app, picks):
+    """What goes into the app itself: the list, the chapters' addresses, and pictures only of comics that everybody may pass on.
+    The app fetches the other covers from where the newest list is."""
+    free = [p for p in picks["series"] if FREE.fullmatch(p["license"])]
+    entries = {s["id"]: s for s in json.loads((out / "list.json").read_text("utf-8"))["series"]}
+    wanted = {"list.json", "inside.json"} | {str(f.relative_to(out)) for f in (out / "inside").rglob("*") if f.is_file()}
+    wanted |= {f"series/{p['id']}.json" for p in picks["series"] if p["id"] in entries and not p["how"].get("live")}
+    wanted |= {a["file"] for p in free if (e := entries.get(p["id"])) for a in (e.get("cover"), e.get("scene")) if a and "file" in a}
+    shutil.rmtree(app, ignore_errors=True)
+    for name in sorted(wanted):
+        if (out / name).exists():
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(out / name, app / name)
+    (app / "CREDITS.md").write_text(credits([p for p in free if p["id"] in entries]), "utf-8")
 
 
 def main():
@@ -733,18 +853,22 @@ def main():
     args.add_argument("--picks", type=pathlib.Path, default=HERE / "picks.json")
     args.add_argument("--pause", type=float, default=1.0)
     args.add_argument("--minutes", type=float, default=math.inf, help="after that, no more looks at pages that only lack their shape")
+    args.add_argument("--app", type=pathlib.Path, help="only puts what may be in the app into this folder, from what is in OUT")
     args = args.parse_args()
 
     picks = json.loads(args.picks.read_text("utf-8"))
+    if args.app:
+        return pack(args.out, args.app, picks)
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / "list.json"
     old = json.loads(path.read_text("utf-8")) if path.exists() else {"series": []}
     before = {s["id"]: s for s in old["series"]}
     inside = args.out / "inside.json"
-    made, taken, reports = {}, json.loads(inside.read_text("utf-8")) if inside.exists() else {}, {}
+    made, taken, reports, hosts = {}, json.loads(inside.read_text("utf-8")) if inside.exists() else {}, {}, {}
+    signal.signal(signal.SIGTERM, lambda *_: STOP.set())
 
     def visit(place):
-        web = Blind(args.checked.read_text("utf-8") if args.checked else "") if args.blind else Web(args.pause, args.minutes)
+        web = Blind(args.checked.read_text("utf-8") if args.checked else "") if args.blind else Web(args.pause, args.minutes, hosts)
         for pick in picks["series"]:
             id = pick["id"]
             if pick["place"] != place or args.only and id not in args.only:
@@ -754,8 +878,8 @@ def main():
                 made[id] = make(web, pick, args.out, args.again, report, before.get(id))
                 if "inside" in pick and not args.blind:
                     taken.update(take_along(web, pick, args.out))
-            except (Trouble, KeyError, ValueError, TypeError, OSError, zipfile.BadZipFile) as e:
-                # A site that is down or has been rebuilt doesn't take away what was there.
+            except Exception as e:
+                # A site that is down or has been rebuilt doesn't take away what was there, and nothing from the other sites.
                 report.append(f"- {id}: **not renewed**. {type(e).__name__}: {e}")
             print("\n".join(report[-20:]), flush=True)
 
@@ -768,10 +892,17 @@ def main():
     if {k: old.get(k) for k in new} != new:
         new["made"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         path.write_text(json.dumps(new, ensure_ascii=False, indent=1), "utf-8")
-    if taken:
+    # Not what isn't wanted inside any more, or may not be there any more.
+    wanted = {f"{p['place']}/{p.get('at', p['id'])}": p["inside"]["chapters"] for p in picks["series"] if "inside" in p and FREE.fullmatch(p["license"])}
+    taken = {place: some for place, chapters in taken.items() if (some := {id: lines for id, lines in chapters.items() if id in wanted.get(place, [])})}
+    named = {f"{place}/{id}/{line.split(' ')[0]}" for place, chapters in taken.items() for id, lines in chapters.items() for line in lines}
+    named |= {f"{p['place']}/{p['inside']['index'].rpartition('/')[2]}" for p in picks["series"] if p.get("inside", {}).get("index")}
+    for file in [f for f in (args.out / "inside").rglob("*") if f.is_file()]:
+        if file.relative_to(args.out / "inside").as_posix() not in named:
+            file.unlink()
+    if taken or inside.exists():
         inside.write_text(json.dumps(taken, indent=1), "utf-8")
-        whose = [f"- {p['title']}: {p['credit']}. {p['license']}, {p['licenseUrl']}, stated at {p['statedAt']}" for p in picks["series"] if "inside" in p]
-        (args.out / "inside" / "README.md").write_text("These pages belong to their creators, not to Yomu, and Yomu's own license is not theirs. They were made as wide as a phone and turned into WebP, and nothing else was changed.\n\n" + "\n".join(whose) + "\n", "utf-8")
+    (args.out / "CREDITS.md").write_text(credits([p for p in picks["series"] if any(s["id"] == p["id"] for s in series)]), "utf-8")
     used = {a.get("file") for s in series for a in (s.get("cover"), s.get("scene")) if a}
     for file in (args.out / "covers").glob("*.webp"):
         if f"covers/{file.name}" not in used:
