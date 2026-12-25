@@ -87,7 +87,7 @@
     "David Revoy"
    ],
    "line": "A young witch, her cat, and potions that never do what they should.",
-   "about": "Pepper is the last witch of Chaosah, a school of magic that nobody takes seriously. With her cat Carrot she brews, races, fails and tries again, in a painted world of flying creatures, rival schools and three very strict godmothers.",
+   "about": "Pepper is a young witch of Chaosah, a small school of magic. With her cat Carrot she brews potions, enters contests, fails and tries again.",
    "genres": [
     "Fantasy",
     "Comedy",
@@ -139,8 +139,8 @@
    "authors": [
     "David Revoy"
    ],
-   "line": "Four pictures, one bad idea, and a dragon.",
-   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
+   "line": "Four pictures, one bad idea, and sometimes a dragon.",
+   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, witches, monsters and shopkeepers play out small funny scenes, four pictures at a time.",
    "genres": [
     "Comedy",
     "Fantasy"
@@ -191,8 +191,8 @@
     "Oliver Knörzer",
     "Puri Andini"
    ],
-   "line": "Four friends pass their exams, and somebody starts a war around them.",
-   "about": "Ilias Oter and his friends finish their training at an academy for magic and the sword. Their first task goes wrong, and they learn that someone moves kings and cities like pieces in a game. A long fantasy story in full color, told to its end.",
+   "line": "Friends pass their final exams and land in the middle of an intrigue.",
+   "about": "Ilias Oter and his friends finish their training in magic and fighting, then get caught up in a plot that could lead to war. Somebody moves kings like pieces in a game.",
    "genres": [
     "Fantasy",
     "Adventure",
@@ -249,7 +249,7 @@
     "Elli Puukangas"
    ],
    "line": "A freezing planet, and a girl who believes in a machine that makes summer.",
-   "about": "The planet Lavarel gets colder every year, and its harvests die. Scarlet Carolus, who has lost her home in a war, sets out to find an old machine deep under the ground. She is sure that it can bring the warmth back.",
+   "about": "The planet Lavarel gets colder every year, and its last crops may soon die. Scarlet Carolus sets out to find an old machine that she believes can bring the warmth back.",
    "genres": [
     "Science fiction",
     "Fantasy",
@@ -301,8 +301,8 @@
    "authors": [
     "Evan Dahm"
    ],
-   "line": "A girl of the plains is given to an empire as a tax.",
-   "about": "Vattu belongs to a small people that follows its herds across the plains. When an empire arrives and demands tribute, she is part of it. In the great city she grows up between slaves, scholars and rebels. More than a thousand pages, finished.",
+   "line": "A nomad girl is given to an empire as a tax.",
+   "about": "Vattu belongs to a small people that follows the herds across the plains, until an empire demands tribute. In the great city she lives between slaves, priestesses and rebels.",
    "genres": [
     "Fantasy",
     "Drama",
@@ -356,7 +356,7 @@
     "Evan Dahm"
    ],
    "line": "A new world by the author of Vattu, and it is still being told.",
-   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
+   "about": "Evan Dahm's newest long webcomic, in a world of its own. Nothing else has to be read first.",
    "genres": [
     "Fantasy",
     "Adventure"
@@ -407,8 +407,8 @@
    "authors": [
     "Evan Dahm"
    ],
-   "line": "The smallest person in a strange world is told that he is the chosen one.",
-   "about": "Rice Boy would like to stay at home. A machine man has been looking for the one from the prophecy for three thousand years, and thinks that this could be him. So he goes, through one of the oddest and most colorful worlds in comics.",
+   "line": "A small person in a strange world is told that he may be the chosen one.",
+   "about": "Rice Boy would like to stay at home. But a machine man, who has looked for the one from the prophecy for three thousand years, thinks that this could be him.",
    "genres": [
     "Fantasy",
     "Adventure"
@@ -460,8 +460,8 @@
    "authors": [
     "Evan Dahm"
    ],
-   "line": "The last keeper of stories looks for the one that nobody will tell him.",
-   "about": "Koark is the last of an order that collects tales. One is missing, and people have died for it. He goes to look for it with a lady in a bottle and a machine man, and somebody follows them. It plays long before Rice Boy and can be read first.",
+   "line": "The last keeper of stories looks for the one that was kept secret.",
+   "about": "Koark is the last of an order that collects tales, and one tale is missing. He goes to look for it, and on the way he meets a machine man and a lady made of glass.",
    "genres": [
     "Fantasy",
     "Adventure",
@@ -492,8 +492,8 @@
    },
    "scene": {
     "file": "covers/order-of-tales-scene-28625906.webp",
-    "x": 0.55,
-    "y": 0.55,
+    "x": 0.35,
+    "y": 0.28,
     "width": 744,
     "height": 1107
    },
@@ -514,7 +514,7 @@
     "Von Allan"
    ],
    "line": "A former police officer, her mother, and a weapon that thinks.",
-   "about": "Lauren Greene has left the police in Detroit and wants a quiet life. Then a machine that was built for war gets loose, and it ends up with her and her mother. The company that made it wants it back.",
+   "about": "Lauren Greene has left the police in Detroit and needs a job. But a machine that was built for war ends up with her and her mother, and the company that made it wants it back.",
    "genres": [
     "Science fiction",
     "Action",
@@ -569,7 +569,7 @@
     "Ben Templesmith"
    ],
    "line": "Six stories from a future that is nearly here.",
-   "about": "A girl finds out who is really behind the enemies in her favorite online game. The people who keep the internet running are the last ones left. Six short stories by Cory Doctorow, each drawn by somebody else.",
+   "about": "Six short stories by Cory Doctorow, each drawn by somebody else. In one, a girl finds out who is really behind the enemies in an online game she loves.",
    "genres": [
     "Science fiction",
     "Short stories",
@@ -615,7 +615,7 @@
     "Randall Munroe"
    ],
    "line": "Stick figures about computers, love, physics and passwords.",
-   "about": "A webcomic of romance, sarcasm, math and language, as it says about itself. It explains password strength and SQL injection better than most courses. More than three thousand strips.",
+   "about": "A webcomic of romance, sarcasm, math and language, as it says about itself. More than three thousand strips, and some of them explain passwords or databases better than most courses.",
    "genres": [
     "Comedy",
     "Technology"
@@ -712,7 +712,7 @@
     "Chelsea Saunders"
    ],
    "line": "How people hid their messages when their lives depended on it.",
-   "about": "Quilts, songs, codes and phone tricks: how Black Americans got around the people who watched them, from the time of slavery to the protests of today.",
+   "about": "Songs, light signals, code words and phone lines: how Black Americans got around the people who watched them, from the time of slavery to the protests of today.",
    "genres": [
     "Historical",
     "True stories",
@@ -762,8 +762,8 @@
     "Jim Munroe",
     "Salgood Sam"
    ],
-   "line": "The believers have gone to heaven. These are the others.",
-   "about": "It really happened: the faithful rose into the sky. Everybody else is still in Chicago, where magic has begun to work and angels patrol the streets.",
+   "line": "The believers are gone. These are the others.",
+   "about": "It really happened: the faithful rose into the sky. Everybody else is still here, and in Chicago magic begins to work and angels with machine guns hunt sinners.",
    "genres": [
     "Fantasy",
     "Drama"
@@ -901,7 +901,7 @@
     "Lindsay Pollock"
    ],
    "line": "Syrians tell how they got to Europe. All of it happened.",
-   "about": "Khalid and Mohammad left Syria in 2015. Each of them told the way to Europe himself, and it was drawn after his words.",
+   "about": "Khalid and Mohammad fled the war in Syria. Each of them told the way to Europe himself, and it was drawn after his words.",
    "genres": [
     "True stories",
     "Drama"
@@ -946,7 +946,7 @@
     "Manu Cornet"
    ],
    "line": "How a big company really works, drawn by somebody who sat in one.",
-   "about": "Two hundred cartoons about programmers, managers and the large firms that they work for. One of them, on how those firms are organized, has been around the world.",
+   "about": "Two hundred cartoons about programmers, managers, large firms and everyday life. The one on how such firms are organized has been around the world.",
    "genres": [
     "Comedy",
     "Technology"
@@ -991,8 +991,8 @@
     "James Boyle",
     "Jennifer Jenkins"
    ],
-   "line": "She only wants to make a film about her city. Every poster in it belongs to somebody.",
-   "about": "Akiko films one day in New York. Then she learns that a ringtone, a song from a passing car and a poster on a wall can all cost money. Copyright, told as a pulp horror comic.",
+   "line": "She only wants to make a film about New York. Everything in it belongs to somebody.",
+   "about": "Akiko films a day in the life of New York, and learns that a ringtone, a song on the street and a TV in the background can all cost money. Copyright, told like an old horror comic.",
    "genres": [
     "True stories",
     "Comedy"
@@ -1044,7 +1044,7 @@
     "Scott McCloud"
    ],
    "line": "A boss, five interns, and an app that once told everybody everything.",
-   "about": "Martha has to show her boss how a program can learn from people without collecting what they do. He remembers too well how it went the last time. An office comedy that explains real technology.",
+   "about": "Martha has to show five interns how a program can learn from people without collecting what they do. An office comedy that explains real technology.",
    "genres": [
     "Technology",
     "Comedy"
@@ -4040,5 +4040,5 @@
    ]
   }
  ],
- "made": "2026-12-25T08:00:12Z"
+ "made": "2026-12-25T08:59:45Z"
 }
