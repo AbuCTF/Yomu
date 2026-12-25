@@ -1,52 +1,71 @@
-# Yomu
+offline comic reader for android.
 
-**Offline comics.** Download webtoons and manga while you have a connection. Read them where you have none.
+webtoons, manga and any other comic. downloads chapters while there is a connection, opens and
+checks every page of them, and reads them where there is none.
+your own files, your own servers, and seventeen free comics from the start.
+no account, no ads, no tracking.
 
-| <img src="docs/pictures/library.png" width="250" alt="The library, with a series to go on with above the covers"> | <img src="docs/pictures/reader.png" width="250" alt="A webtoon with the reader's bars"> | <img src="docs/pictures/downloads.png" width="250" alt="The downloads, with every page of the chapter that is arriving"> |
-| :---: | :---: | :---: |
-| Go on where you stopped | One strip, no seams | Every page counted |
+![demo](docs/demo.png)
 
-- **Ready means ready.** Yomu opens every page of a chapter before it says Ready. A missing or broken one is found before you sit down to read, and named.
-- **As many chapters as you want.** The next 10, all of them, 12 to 30, or single ones. You see beforehand how much room and time they need.
-- **It can stay ahead of you.** Finish a chapter and the next one downloads, while you read or do something else.
-- **Made for bad internet.** A cut costs no page that was already here, and you can read the first pages while the rest arrives.
-- **Long strips, and pages too.** Webtoons scroll as one piece, also by themselves. Manga turns page by page, right to left, or two side by side.
-- **It keeps your place.** To the line, not to the page. It stays when you turn the phone, and when you rename or move a file.
-- **Only you remove something.** Nothing goes because it is old or read. And if it was a mistake, there is Undo.
-- **It stays on your phone.** No account, no ads, no tracking.
+### Architecture
 
-Early version. Android 8 and newer, phones and tablets, in English.
+![architecture](docs/architecture.png)
 
-## Use it
+### Install
 
-1. There is no release yet. [Build it](#build-it), or sign in to GitHub, take `yomu-debug` from the newest green run under [Actions](../../actions) and open the APK on your phone.
-2. Tap Free comics and pick one, or open your own files. One folder for each series works best, but loose files are sorted by their names.
-3. Tap a cover and read. Tap once for the bars, twice to look closer.
+```bash
+git clone https://github.com/AbuCTF/Yomu.git
+cd Yomu
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
 
-| <img src="docs/pictures/free.png" width="250" alt="Free comics in rows, before anybody has searched"> | <img src="docs/pictures/search.png" width="250" alt="A search, with what can be downloaded and where other titles are officially published"> | <img src="docs/pictures/choose.png" width="250" alt="Choosing how many chapters to download"> |
-| :---: | :---: | :---: |
-| Something to read from the start | One search for all your places | Take 10, or all of them |
+needs JDK 21 and the Android SDK with platform 37.1.
+runs on Android 8 and newer, phones and tablets, in English.
 
-![On a tablet, the library and a series side by side](docs/pictures/tablet.png)
+This is an early version and there is no release yet. To try it without building it, sign in to GitHub, take `yomu-debug`
+from the newest green run under [Actions](../../actions) and open the APK on your phone.
 
-The pictures are the real app. The comics in them don't exist, two scripts drew them: [the pages](scripts/DrawSamples.java) and [the covers](scripts/DrawCovers.java).
+### Quick start
 
-## Where the comics come from
+1. Pick one of the free comics, or open your own files. One folder for each series works best, but loose files are sorted by their names.
+2. Choose how many chapters: the next 10, all of them, 12 to 30, or single ones.
+3. Tap the cover and read. Tap once for the bars, twice to look closer.
 
-| From | |
-| --- | --- |
+The screens above are the real app. The comics in them don't exist, two scripts drew them:
+[the pages](scripts/DrawSamples.java) and [the covers](scripts/DrawCovers.java).
+
+### Features
+
+| Feature | Description |
+|---------|-------------|
+| **Ready means ready** | Every page of a chapter is opened before it says Ready. A missing or broken one is found before you sit down to read, and named |
+| **Any number of chapters** | The next 10, all, 12 to 30, or single ones, with the room and time they need shown before you start |
+| **Stay ahead** | Finish a chapter and the next one downloads, while you read or do something else |
+| **Bad internet** | A cut costs no page that was already here. The first pages can be read while the rest arrives |
+| **Background downloads** | They go on when the app is closed. If the phone stopped them, the app says so and what helps |
+| **Long strips** | A webtoon scrolls as one piece without seams, also by itself |
+| **Pages** | One by one, right to left, or two side by side |
+| **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
+| **Search** | One search over all your sources, by any of a title's names |
+| **Storage** | Nothing is removed because it is old or read. Only you remove something, and there is Undo |
+| **Backup file** | Takes your places and settings to another phone |
+
+### Sources
+
+| Source | What you get |
+|--------|--------------|
 | **Your files** | CBZ, ZIP and folders of pictures. Not CBR or PDF. New chapters in a folder show up by themselves |
 | **Your server** | Komga, Kavita, or anything else that speaks OPDS |
-| **Free comics** | Seventeen series, about 5,600 pages, there from the start. They download from their makers' own sites, without a sign-in |
-| **Everything else** | For more than a hundred well-known manhwa and manga, Yomu shows where they are officially published. It can't download those |
+| **Free comics** | Seventeen series, about 5,600 pages. They download from their makers' own sites, without a sign-in |
+| **Official links** | For more than a hundred well-known manhwa and manga, where they are officially published. Yomu can't download those |
 
-There are no sources for scan sites and no box to paste a link into, and there won't be.
+no sources for scan sites and no box to paste a link into, and there won't be.
 
-<details>
-<summary>The seventeen free comics, who made them, and their licenses</summary>
+### Free comics
 
 | Comic | By | License |
-| --- | --- | --- |
+|-------|----|---------|
 | [Pepper&amp;Carrot](https://www.peppercarrot.com/) | David Revoy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Gaia](https://www.sandraandwoo.com/gaia/) | Oliver Knörzer and Puri Andini | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) |
 | [The Adventurous Scarlet Carolus](https://www.scarletcomic.com/) | Oliver Knörzer and Elli Puukangas | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) |
@@ -65,52 +84,43 @@ There are no sources for scan sites and no box to paste a link into, and there w
 | [Bound by Law?](https://cspd.law.duke.edu/comics) | Keith Aoki, James Boyle and Jennifer Jenkins | [CC BY-NC-SA 2.5](https://creativecommons.org/licenses/by-nc-sa/2.5/) |
 | [Federated Learning](https://federated.withgoogle.com/) | Lucy Bellwood and Scott McCloud | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) |
 
-None of them is a manga or a manhwa. The list is in [scripts/shelf](scripts/shelf), and every entry names the page that gives the permission.
+none of them is a manga or a manhwa. The list is in [scripts/shelf](scripts/shelf), and every entry
+names the page that gives the permission.
 
-</details>
-
-## What leaves your phone
+### What leaves your phone
 
 | What | Where it goes |
-| --- | --- |
+|------|---------------|
 | The words you search for | To your own servers, and to [MangaBaka](https://mangabaka.org), which knows other names and official links. One switch turns MangaBaka off |
 | A look for a newer list of free comics | To GitHub, or jsDelivr's copy of it, when you open the search. Twice a day at most |
 | Requests for the covers and pages of free comics | To the comics' own sites |
 
-What you read stays with you. It isn't in Google's backup either. A backup file that you make yourself takes your places and settings to another phone.
+what you read stays with you. It isn't in Google's backup either.
 
-## How it works
-
-```
-your files -> names become series and chapters --+
-                                                 +-> every page is opened -> Ready -> strip or pages
-a source   -> pages arrive, each one checked   --+
-```
-
-Pages are cut into tiles, and only what is near the screen is in memory. So a strip of 30,000 lines scrolls like a short one. The app is Kotlin and Compose. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+### Modules
 
 | Folder | What is in it |
-| --- | --- |
+|--------|---------------|
 | `app/` | The app: library, search, downloads, reader and settings |
-| `comic/` | Reading names, ZIP files and pictures, and finding what is broken. Plain Kotlin, no Android |
+| `comic/` | Reads names, ZIP files and pictures, and finds what is broken. Plain Kotlin, no Android |
 | `source-api/` | What a place to get comics from has to offer |
 | `sources/` | Those places: Komga, Kavita, OPDS and the free comics |
 | `engine/` | Downloads chapters on a bad line and keeps them whole |
 | `samples/` | Comics for tests and pictures |
 
-## Build it
-
-JDK 21 and the Android SDK with platform 37.1:
-
-```
-./gradlew testDebugUnitTest test
-./gradlew assembleDebug
+```bash
+./gradlew testDebugUnitTest test    # no phone and no internet needed
 ```
 
-The app is in `app/build/outputs/apk/debug/`. How to work on it is in [CONTRIBUTING.md](CONTRIBUTING.md).
+See [How Yomu works](docs/ARCHITECTURE.md) for the whole way from a source to the screen,
+and [CONTRIBUTING.md](CONTRIBUTING.md) for how to work on it.
 
-## License
+### License
 
-MIT. The typeface is Archivo, under the SIL Open Font License. The libraries and their licenses are in [licences](licences/README.md).
+`MIT`
 
-Two other projects are also called Yomu, a manga reader for the iPhone and [an older app for Android](https://github.com/HugoFMiranda/yomu). This one has nothing to do with them.
+The typeface is Archivo, under the SIL Open Font License. The libraries and their licenses are in
+[licences](licences/README.md).
+
+Two other projects are also called Yomu, a manga reader for the iPhone and
+[an older app for Android](https://github.com/HugoFMiranda/yomu). This one has nothing to do with them.
