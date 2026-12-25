@@ -512,7 +512,6 @@
        "2025-04-10 081",
        "2025-04-14 082",
        "2025-04-17 083",
-       "2025-04-21 084",
        "2025-04-24 085",
        "2025-04-28 086",
        "2025-05-01 087",
@@ -645,6 +644,7 @@
     ],
     "split": 40,
     "grows": true,
+    "by_name": true,
     "titles": {
      "the-machine-of-eternal-summer": "The Machine of Eternal Summer",
      "a-sky-full-of-stars": "A Sky Full of Stars",

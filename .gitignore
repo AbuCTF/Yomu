@@ -1,1 +1,21 @@
+# The build tools of this checkout: Java, Gradle and the Android SDK
+/.tools/
+
+# Built
+build/
+.gradle/
+.kotlin/
 __pycache__/
+*.apk
+*.aab
+
+# This computer only
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys never go in the repo
+*.jks
+*.keystore
+keystore.properties

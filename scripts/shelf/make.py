@@ -361,7 +361,8 @@ def folder(web, how, seen):
 def posts(web, how, seen):
     """A blog with one post for each page: /2025/11/02/the-third-age-024-025/. The pattern `post` has the group `chapter`, and
     maybe year, month, day and `slug`. `odd` has the groups of posts whose address says less, by address. A cover comes first in
-    its chapter, whenever it was posted. With `every`, so many posts make a chapter, by the group `number` if there is one.
+    its chapter, whenever it was posted. `by_name` puts the pages in the order of their slugs, for an index with more links to them
+    than the ones in its list. With `every`, so many posts make a chapter, by the group `number` if there is one.
     `guess` is what the picture's address should be. Only if there is none, the post is read. `blind` says what was in the
     list when somebody read it."""
     if isinstance(web, Blind) and "blind" in how:
@@ -388,10 +389,17 @@ def posts(web, how, seen):
             chapter = f"{start}-to-{start + every - 1}"
         else:
             chapter = m["chapter"]
-        pages = chapters.setdefault(chapter, [])
-        pages.insert(0 if re.search(r"(^|-)cover$", m.get("slug", "")) else len(pages), (address, m))
+        chapters.setdefault(chapter, []).append((address, m))
+    for pages in chapters.values():
+        if how.get("by_name"):
+            pages.sort(key=lambda page: page[1]["slug"])
+        pages.sort(key=lambda page: not re.search(r"(^|-)cover$", page[1].get("slug", "")))
     for number, (id, title, pages) in enumerate(in_parts(how, chapters, lambda page: name_of(seen.get(page[0]) or guessed(how, page[1]) or page[0])), 1):
         first = pages[0][1]
+        if every := how.get("every"):
+            start = int(id.partition("-")[0])
+            last = max(int(m.get("number", start + n)) for n, (_, m) in enumerate(pages))
+            title = f"{start} to {last}" if last > start else str(start)
         yield {
             "id": id, "title": title, "number": str(number), "date": "{year}-{month}-{day}".format(**first) if "year" in first else None,
             "pages": [(guessed(how, m), address, how["picture"]) for address, m in pages],
@@ -568,7 +576,8 @@ def archive_org(web, how, seen):
             continue
         manifest = web.json(f"https://iiif.archive.org/iiif/{quote(item['id'])}/manifest.json")
         pages = [(c["items"][0]["items"][0]["body"]["id"], min(how.get("width", 1280), c["width"])) for c in manifest["items"]]
-        yield chapter | {"pages": [re.sub(r"/full/[^/]+/0/", f"/full/{width},/0/", address) for address, width in pages]}
+        # Some pages are smaller than the manifest says, and then the site only gives them as they are.
+        yield chapter | {"pages": [[re.sub(r"/full/[^/]+/0/", f"/full/{size}/0/", address) for size in (f"{width},", "max")] for address, width in pages]}
 
 
 @recipe
@@ -618,7 +627,16 @@ def chapters_of(web, pick, old, seen, report, known, parts):
         return known[address]
 
     def find(page):
-        """A page is an address, or a function that asks for it, or a guess with the web page to look at if there is nothing."""
+        """A page is an address, or a function that asks for it, or a guess with the web page to look at if there is nothing, or a
+        list of addresses for the same picture, the best one first."""
+        if isinstance(page, list):
+            for address in sorted(page, key=lambda address: not known.get(address)):
+                try:
+                    measured(address)
+                    return address
+                except Trouble as e:
+                    problem = e
+            raise problem
         if not isinstance(page, tuple):
             return page() if callable(page) else page
         guess, post, pattern = page
@@ -640,7 +658,7 @@ def chapters_of(web, pick, old, seen, report, known, parts):
     for chapter in RECIPES[how["recipe"]](web, how, seen):
         lines, holes, names, may_miss_some = [], [], [], chapter.pop("holes", False)
         for page in chapter.pop("pages", []):
-            names.append(name_of(page[0] or page[1] if isinstance(page, tuple) else "" if callable(page) else page))
+            names.append(name_of(page[0] or page[1] if isinstance(page, (tuple, list)) else "" if callable(page) else page))
             try:
                 address = find(page)
                 if isinstance(web, Blind):
@@ -859,13 +877,19 @@ def make(web, pick, out, again, report, before=None):
         else:
             entry["pages"] = [f"{a.removeprefix(base)} {rest}".rstrip() for a, rest in c["pages"]]
         listed.append(entry)
-    def firsts(base, chapters):
-        return {c["id"]: urljoin(base, c["pages"][0].split(" ")[0]) for c in chapters if c.get("pages")}
+    def addresses(base, chapters):
+        return {c["id"]: [urljoin(base, page.split(" ")[0]) for page in c["pages"]] for c in chapters if c.get("pages")}
 
-    was = firsts(old.get("base", ""), old.get("chapters", []))
-    for chapter, address in firsts(base, listed).items():
-        if was.get(chapter, address) != address:
+    was, now = addresses(old.get("base", ""), old.get("chapters", [])), addresses(base, listed)
+    everywhere = {address for pages in now.values() for address in pages}
+    for chapter in [c for c in was if c in now]:
+        before_that, after = was[chapter], now[chapter]
+        if after[0] != before_that[0]:
             report.append(f"- {id}: **{chapter} starts with another page now**. Whoever has the chapter before it can miss some")
+        if lost := [address for address in before_that if address not in everywhere]:
+            report.append(f"- {id}: **{chapter} has {len(lost)} pages less now**, such as {lost[0]}. Maybe their creator took them away")
+        if [a for a in after if a in before_that] != [a for a in before_that if a in after]:
+            report.append(f"- {id}: **{chapter} has its pages in another order now**")
     # Whoever has looked at every page knows how it ends.
     looked = all(rest for c in chapters for _, rest in c["pages"])
     endings = {"endings": pick["how"]["endings"]} if not looked and "endings" in pick["how"] else {}

@@ -1,0 +1,91 @@
+package yomu.source
+
+import java.math.BigDecimal
+import java.time.Instant
+
+data class SeriesKey(val source: String, val series: String) {
+    fun chapter(id: String) = ChapterKey(source, series, id)
+}
+
+val ChapterKey.seriesKey: SeriesKey get() = SeriesKey(source, series)
+
+/**
+ * A place chapters come from: one server the user added, or one open catalog.
+ * Throws the same things as [PageSource.pages].
+ */
+interface ChapterSource : PageSource {
+    /** What the user sees: "Komga at home", "Pepper&Carrot". */
+    val name: String
+
+    suspend fun series(key: SeriesKey): Series
+
+    /**
+     * All chapters, first to last, or null when nothing changed since [marker].
+     *
+     * An empty list for a series that had chapters is a fault at the source. Never delete anything because of it.
+     *
+     * @param marker from the last [ChapterList], to make the check for new chapters cheap. Empty for all chapters as they are now. Null for
+     *   somebody who sees the series for the first time: a source that has an older list may give that one when it can't ask
+     */
+    suspend fun chapters(key: SeriesKey, marker: String? = null): ChapterList?
+
+    /** Series in the source's own order. [cursor] is [Paged.next] of the page before, handed back unread. */
+    suspend fun browse(cursor: String? = null): Paged<SeriesCard>
+
+    suspend fun search(query: String, cursor: String? = null): Paged<SeriesCard>
+
+    /** Tries the address and the sign-in. Run it when the user adds the source, and show the warnings. */
+    suspend fun check(): SourceCheck = SourceCheck()
+}
+
+/** [next] is null on the last page. */
+data class Paged<out T>(val items: List<T>, val next: String? = null)
+
+data class SourceCheck(val serverName: String? = null, val version: String? = null, val warnings: List<String> = emptyList())
+
+data class ChapterList(val chapters: List<Chapter>, val marker: String? = null)
+
+/** A series as it looks in a list. [otherTitles] lets one search match the English, romanized and original name. */
+data class SeriesCard(
+    val key: SeriesKey,
+    val title: String,
+    val otherTitles: List<String> = emptyList(),
+    val cover: PageRef? = null,
+    val chapterCount: Int? = null,
+    /** Null where the source doesn't say. */
+    val finished: Boolean? = null,
+)
+
+enum class Layout { VERTICAL, LEFT_TO_RIGHT, RIGHT_TO_LEFT }
+
+data class Series(
+    val card: SeriesCard,
+    val rights: Rights,
+    val authors: List<String> = emptyList(),
+    val description: String? = null,
+    /** "en", "pt-BR", "zh-Hant". */
+    val language: String? = null,
+    /** Null when the source does not say. The reader then decides from the page shapes. */
+    val layout: Layout? = null,
+    val finished: Boolean? = null,
+    val webUrl: String? = null,
+)
+
+/**
+ * Chapters are ordered by their place in the list. [number] is only a label, and text, because
+ * 10.1 and 10.10 are two chapters but the same decimal.
+ */
+data class Chapter(
+    val key: ChapterKey,
+    val title: String,
+    val number: String? = null,
+    val volume: String? = null,
+    val published: Instant? = null,
+    /** Different when the pages are different. Null when the source cannot tell. */
+    val revision: String? = null,
+    val pageCount: Int? = null,
+    /** Known before the download starts, for "this needs 340 MB". */
+    val bytes: Long? = null,
+) {
+    val numberValue: BigDecimal? get() = number?.trim()?.toBigDecimalOrNull()
+}
