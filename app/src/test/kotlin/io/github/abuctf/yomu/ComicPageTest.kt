@@ -305,6 +305,39 @@ class ComicPageTest {
         assertThat(phone.graph.library.origin(phone.series("Salt Tower").id).first()!!.keep).isEqualTo(Keep.PICKED)
     }
 
+    /** From the tap to the last frame, with a source that lets somebody wait as long as a real one does. */
+    @Test
+    fun `a source that takes its time, as a film`() = test {
+        fun slowly(name: String, start: () -> Unit) {
+            val answer = CompletableDeferred<Unit>().also { shelf.answer = it }
+            phone.film("late-$name", listOf(0, 100, 200, 400, 700, 1_500, 9_000, 21_000), start)
+            phone.film("late-$name-here", listOf(0, 50, 100, 200, 400, 700)) {
+                shelf.answer = null
+                answer.complete(Unit)
+                Thread.sleep(400)
+            }
+        }
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Discover")
+        phone.scrollTo("See all 4 comics")
+        phone.tap("See all 4 comics")
+        phone.scrollTo("Salt Tower")
+        slowly("page") { phone.tap("Salt Tower") }
+        phone.waitFor("to download")
+        phone.back()
+        phone.back()
+        phone.search()
+        phone.type("courier")
+        phone.waitFor("Download The Lantern Courier")
+        slowly("sheet") { phone.press("Download The Lantern Courier") }
+        phone.waitFor("new chapters")
+        phone.closeSheet()
+        phone.press("Back")
+        slowly("read") { phone.tap("Read chapter 1", first = true) }
+        phone.shoot("late-read-end")
+    }
+
     @Test
     fun `a second tap takes that back`() = test {
         val answer = CompletableDeferred<Unit>().also { shelf.answer = it }

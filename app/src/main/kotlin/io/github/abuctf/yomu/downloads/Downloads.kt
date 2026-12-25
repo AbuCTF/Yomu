@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
@@ -300,13 +301,15 @@ class Downloads(
         val arrived: Collection<ChapterKey>
         val left: Collection<String>
         if (before == null) {
-            // At the start: whatever happened since the two last spoke.
+            // At the start: whatever happened since the two last spoke. One that got more pages in that moment is larger now.
             val known = dao.chapters()
-            arrived = known.filter { it.state == State.AWAY || it.state == State.GONE }.mapNotNull { it.download }.filter { it in nowWhole }
+            arrived = known.filter { row -> nowWhole[row.download]?.let { row.state == State.AWAY || row.state == State.GONE || row.bytes != it.bytes } == true }.mapNotNull { it.download }
             left = known.filter { it.state != State.AWAY && it.download !in nowHere }.map { it.place }
         } else {
-            // One that was repaired is looked at again.
-            arrived = nowWhole.keys - whole
+            // One that was repaired is looked at again. One that was only asked for more pages, and got none, is what it was.
+            val back = nowWhole.keys - whole
+            val known = back.filter { it in before }.map { it.place }.chunked(500).flatMap { dao.chaptersAt(it) }
+            arrived = back - known.filter { it.state == State.READY && it.bytes == nowWhole[it.download]?.bytes }.mapNotNullTo(HashSet()) { it.download }
             left = (before - nowHere.keys).map { it.place }
         }
         // Android takes the library to a new phone, and leaves the pages behind. Then nothing comes by itself, because all of it at once can be a lot.
@@ -448,8 +451,11 @@ class Downloads(
         )
     }
 
+    /** One after the other. So a second tap on the same button finds everything on its way already, and has begun nothing. */
+    private val beginning = Mutex()
+
     /** Puts the series into the library if it isn't there, and downloads the [picked] chapters. Without a [choice] nothing changes for the series, and a new one only gets these. */
-    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false): Begun = withContext(Dispatchers.IO) {
+    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false): Begun = beginning.withLock { withContext(Dispatchers.IO) {
         ready()
         val before = dao.origin(offer.key.source, offer.key.series)
         val home = before?.seriesId ?: findHome(offer.series.card.title, offer.sourceName).second
@@ -464,13 +470,13 @@ class Downloads(
         settle(saved)
         val begun = begin(saved.series, picked, choice, onMobile, isNew = there?.hidden != false, before)
         Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null)
-    }
+    } }
 
     /** The same for a series in the library. Nothing that is here or on its way goes because of it. */
-    suspend fun begin(seriesId: Long, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false): Begun = withContext(Dispatchers.IO) {
+    suspend fun begin(seriesId: Long, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false): Begun = beginning.withLock { withContext(Dispatchers.IO) {
         ready()
         begin(seriesId, picked, choice, onMobile, isNew = false, dao.origin(seriesId))
-    }
+    } }
 
     private suspend fun begin(id: Long, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean, isNew: Boolean, before: Origin?): Begun {
         val wanted = away(id).filter { it.download in picked && !isComing(it) }
@@ -699,6 +705,7 @@ class Downloads(
     suspend fun getBack(seriesId: Long, chapters: List<Chapter>) {
         val yes = saidYes
         for ((onMobile, some) in chapters.groupBy { it.download in yes }) get(seriesId, some, onMobile, isAnew = false)
+        growAgain(chapters)
     }
 
     /** Somebody wants them after all, before they were really gone. */
@@ -865,28 +872,36 @@ class Downloads(
 
     /**
      * Asks the sources for new chapters, each one at most every few hours unless someone wants to know [rightNow].
-     * Returns how many there are. For [only] one series it throws what its source throws.
+     * Returns how many there are. Who wants to know it of [only] one series doesn't wait until all the others were asked, and it throws what its source throws.
      */
-    suspend fun lookForNew(only: Long? = null, rightNow: Boolean = false): Int = looking.withLock {
+    suspend fun lookForNew(only: Long? = null, rightNow: Boolean = false): Int {
         ready()
+        if (only == null) return looking.withLock { lookForAll(rightNow) }
+        if (rows.series(only)?.hidden != false) return 0
+        val known = rows.chapters(only).mapTo(HashSet()) { it.id }
+        lookForNew(dao.origin(only) ?: return 0)
+        // The look at all of them can be at this one right now, and have its answer first.
+        return rows.chapterRows(only).first().count { it.chapter.id !in known && !it.isRead }
+    }
+
+    private suspend fun lookForAll(rightNow: Boolean): Int {
         var count = 0
         // Whoever doesn't answer for one series won't for the next one, and each time takes a while.
         val silent = HashSet<String>()
         for (origin in dao.origins()) {
-            if (only != null && origin.seriesId != only || !rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
+            if (!rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
             if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent) continue
             count += try {
                 lookForNew(origin)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (only != null) throw e
                 // The server is off, or the phone offline. The next time, then.
                 if (e is IOException) silent += origin.source
                 0
             }
         }
-        count
+        return count
     }
 
     private suspend fun lookForNew(origin: Origin): Int {
@@ -918,11 +933,57 @@ class Downloads(
         // One that was gone from the list for a while and is back isn't new to someone who has read it.
         val new = if (places.isEmpty()) emptyList() else rows.chapterRows(origin.seriesId).first().filter { it.chapter.place in places && !it.isRead }.map { it.chapter }
         val latest = dao.origin(origin.seriesId) ?: return 0
-        if (latest.newToo && latest.seriesId !in dao.waiting()) when (latest.keep) {
+        val isFollowed = latest.newToo && latest.seriesId !in dao.waiting()
+        getLonger(origin.seriesId, found.takeIf { isFollowed })
+        if (isFollowed) when (latest.keep) {
             Keep.ALL, Keep.PICKED -> get(origin.seriesId, new)
             Keep.NEXT -> topUp(origin.seriesId)
         }
         return new.size
+    }
+
+    /**
+     * Some comics fill up their newest chapter bit by bit, under the same name. If one that is here has more pages in the new [list] than were saved, it comes again,
+     * before the new chapters, and what is here stays until all of the longer one is. The downloader sees to it that a wrong number is only believed once, and again
+     * when this chapter is another one at its source. What happens to the others in the list says nothing about it.
+     */
+    private suspend fun getLonger(seriesId: Long, list: ChapterList?) {
+        val going = leaving.value
+        val here = rows.chapters(seriesId).filter { it.id !in going }.mapNotNull { row -> row.download?.let { engine.chapters.value[it] }?.takeIf { it.state == Stage.READY }?.let { row to it } }
+        // The library doesn't know of it yet, because the app ended in the moment in which it came.
+        val missed = here.filter { (row, now) -> now.toFix == 0 && row.bytes != now.bytes }
+        if (missed.isNotEmpty()) {
+            written { db.withTransaction { for ((row, now) in missed) dao.arrived(row.place, now.bytes) } }
+            library.check(tidy = false)
+        }
+        val offered = list?.chapters.orEmpty().associateBy { it.key }
+        val longer = here.mapNotNull { (row, now) -> offered[row.download]?.takeIf { (it.pageCount ?: 0) > now.total }?.let { row to it } }
+        if (longer.isEmpty()) return
+        val series = rows.series(seriesId) ?: return
+        makeRoom(longer.mapTo(HashSet()) { it.first.id })
+        changing.withLock {
+            for ((row, now) in longer) row.label(series)?.let { engine.grow(it, now.pageCount ?: 0, mark = now.revision ?: now.bytes?.toString()) }
+            show()
+        }
+    }
+
+    /** What those of them that are here were to get on top doesn't come. Never through [hold], because that takes chapters off the phone. Returns the ones that waited for something. */
+    private suspend fun stopGrowing(chapters: List<Chapter>): List<Chapter> {
+        fun toFix(row: Chapter) = engine.chapters.value[row.download]?.takeIf { it.state == Stage.READY }?.toFix ?: 0
+        // One that is about to go waits for nothing any more, and if somebody takes that back, it goes on as if nothing had been.
+        val going = leaving.value
+        val before = chapters.filter { it.id !in going }.associateWith(::toFix).filterValues { it > 0 }
+        if (before.isEmpty()) return emptyList()
+        engine.stay(before.keys.mapNotNull { it.download })
+        show()
+        // Damaged pages still come again.
+        return before.filter { (row, count) -> toFix(row) < count }.keys.toList()
+    }
+
+    /** Somebody didn't mean that. */
+    private suspend fun growAgain(chapters: List<Chapter>) = changing.withLock {
+        engine.growAgain(chapters.mapNotNull { it.download })
+        show()
     }
 
     // Taking away
@@ -1007,8 +1068,10 @@ class Downloads(
                 val time = now()
                 // One that somebody has downloaded again was read long ago as well. This file is written when a chapter is whole.
                 fun hasJustCome(row: ReadHere) = downloadAt(row.place)?.let { time - File(hardware.folder, "library/${it.id}/manifest.json").lastModified() in 0 until RECENT } == true
+                // Its new pages are on their way, and then it isn't read any more.
+                fun isChanging(row: ReadHere) = (downloadAt(row.place)?.let { engine.chapters.value[it]?.toFix } ?: 0) > 0
                 // The bytes are counted, because a phone says a little later what is free.
-                val going = read.filter { it.id !in wanted && it.id !in unsure && downloadAt(it.place) !in open && !isAhead(it) && sources[it.source] != null && !hasJustCome(it) }.toMakeRoom(ROOM_AGAIN - free, time)
+                val going = read.filter { it.id !in wanted && it.id !in unsure && downloadAt(it.place) !in open && !isAhead(it) && sources[it.source] != null && !hasJustCome(it) && !isChanging(it) }.toMakeRoom(ROOM_AGAIN - free, time)
                 if (going.isEmpty()) return@withLock
                 removeNow(going.map { it.id }.chunked(500).flatMap { dao.chapters(it) })
                 val made = MadeRoom(now(), going.size, going.sumOf { it.bytes })
@@ -1036,9 +1099,12 @@ class Downloads(
         scope.launch { waitForUndo() }
     }
 
-    /** The bar with "Undo" can go without a word, together with the screen it was on. The last removal counts, because those that follow each other share one bar. */
+    /** The bar with "Undo" can go without a word, together with the screen it was on. The last removal counts, because those that follow each other share one bar, and so do files from other apps. */
     @OptIn(FlowPreview::class)
-    private suspend fun waitForUndo() = parting.debounce(UNDO_MS).collect { undoIsOver() }
+    private suspend fun waitForUndo() = merge(parting, filesLeaving).debounce(UNDO_MS).collect { undoIsOver() }
+
+    /** As the library has them, whichever comics they are of. */
+    suspend fun chapters(ids: Collection<Long>): List<Chapter> = ids.chunked(500).flatMap { dao.chapters(it) }
 
     /** The bar with "Undo" is gone, and now they go too. */
     fun undoIsOver() {
@@ -1081,7 +1147,8 @@ class Downloads(
         }
     }
 
-    inner class Leaving(private val ids: List<Long>) {
+    /** So many chapters that are about to go. [ids] are without those that were so already, because whoever removed them first brings them back or lets them go. */
+    inner class Leaving(val ids: List<Long>) {
         private val isOver = AtomicBoolean()
 
         fun undo() {
@@ -1097,8 +1164,8 @@ class Downloads(
     fun removeSoon(chapters: List<Chapter>, comeBack: Set<Long> = emptySet()): Leaving {
         val ids = chapters.map { it.id }
         parting.update { it + ids.associateWith { id -> id in comeBack } }
-        _leaving.update { it + ids }
-        return Leaving(ids)
+        val before = _leaving.getAndUpdate { it + ids }
+        return Leaving(ids.filter { it !in before })
     }
 
     /**
@@ -1121,11 +1188,12 @@ class Downloads(
         }
     }
 
-    /** What is on its way of this series doesn't come. What is here stays. With [forGood] nothing more comes by itself later on. Returns what was on its way. */
+    /** What is on its way of this series doesn't come. What is here stays, also a chapter that was to get more pages. With [forGood] nothing more comes by itself later on. Returns what was on its way. */
     suspend fun stop(seriesId: Long, forGood: Boolean = false): List<Chapter> {
         ready()
         changing.withLock {
-            val waiting = rows.chapters(seriesId).filter { isComing(it) }
+            val all = rows.chapters(seriesId)
+            val waiting = all.filter { isComing(it) }
             // Or the next look for new chapters would bring them back.
             written {
                 db.withTransaction {
@@ -1137,7 +1205,7 @@ class Downloads(
                 }
             }
             hold(waiting, comeBack = false)
-            return waiting
+            return waiting + stopGrowing(all)
         }
     }
 

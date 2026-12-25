@@ -24,7 +24,7 @@ Before anybody searches, the Discover tab shows the comics that Yomu knows from 
 4. The engine gets the chapters page by page and checks each one. When the last page is here, the row is NEW, and Yomu looks at every page of it the same way as at a file. Only then it is ready.
 5. A chapter that somebody removes goes back to AWAY. It is off the screen at once, and off the phone when the line with "Undo" has left. What was read of it stays.
 
-New chapters are looked for when someone opens the app, for each series at most every six hours. A source that suddenly has none is not believed, and nothing is removed because of it.
+New chapters are looked for when someone opens the app, for each series at most every six hours. A source that suddenly has none is not believed, and nothing is removed because of it. If a saved chapter has more pages in the new list, the longer one is fetched too where new chapters come by themselves. The saved one stays until that is whole, and whoever had read all of it goes on at the first new page. That is only so if the new pages are behind the old ones, as far as their sizes tell: in any other version nobody knows where that place is, and what was read stays read. "Stop all" ends this too, and takes nothing away.
 
 The address of a server and its key are encrypted with a key that never leaves the phone's own key store. They are in no log and in no backup. Plain http is allowed, because most servers at home have nothing else.
 
@@ -65,7 +65,7 @@ Pages, for manga, use the same tiles in a pager. Two side by side are one place 
 
 ## The backup file
 
-It is JSON, with how far somebody is in every chapter, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
+It is JSON, with how far somebody is in every chapter, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It also says how many pages a chapter had for whoever has read in it, so that one that has more of them on the next phone isn't taken for read. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
 
 After the first save `Keeper` writes it again by itself when somebody leaves the app: once a day at most, only if something is different, and never while the library is empty.
 

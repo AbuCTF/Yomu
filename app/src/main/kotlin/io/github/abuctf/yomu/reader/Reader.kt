@@ -428,7 +428,7 @@ class Reader(
         val goesOn = !isContinued && (finished || time - openSince >= LOOKING)
         keep.launch {
             if (goesOn) goOnWith(series)
-            library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, finished)
+            library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, finished, now.page.chapter.notes())
             // One of somebody's own files counts as well, if the other chapters of its comic come from a source.
             if (finished && (now.chapter.download != null || library.origin(series.id).first() != null)) downloads().run {
                 readOn(series.id)

@@ -54,6 +54,9 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
     /** How many pages there are in all, as far as anybody knows. */
     val count: Int get() = maxOf(total, pages.size)
 
+    /** What is known about each of them, and nothing yet about those that are still on their way. */
+    fun notes(): List<PageNote> = pages.let { all -> List(count) { all.getOrNull(it)?.note ?: PageNote(null) } }
+
     /** What is to be seen of a page until it is read, if there is any. */
     var soft by mutableStateOf<SoftCopy?>(null)
 

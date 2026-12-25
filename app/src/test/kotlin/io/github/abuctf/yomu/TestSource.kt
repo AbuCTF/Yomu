@@ -75,6 +75,12 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     /** Other bytes than the page had, as when a server hands out a damaged file. */
     val swapped = ConcurrentHashMap<String, ByteArray>()
 
+    /** How many pages its list says a chapter has, if that isn't true. */
+    val promised = ConcurrentHashMap<String, Int>()
+
+    /** The chapters whose pages somebody wanted to know, each time. */
+    val lookedUp = CopyOnWriteArrayList<String>()
+
     /** Nothing more is sent after so many pages, until a test raises it. */
     @Volatile var most = Int.MAX_VALUE
         set(value) {
@@ -162,8 +168,9 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
         trouble?.let { throw it }
         val items = series[key.series].orEmpty()
-        val now = items.joinToString { it.id }
-        return if (now == marker) null else ChapterList(items.map { Chapter(key.chapter(it.id), it.title, it.number, pageCount = it.pages.size, bytes = it.pages.sumOf { page -> page.size.toLong() }) }, now)
+        fun count(item: Item) = promised[item.id] ?: item.pages.size
+        val now = items.joinToString { "${it.id} ${count(it)}" }
+        return if (now == marker) null else ChapterList(items.map { Chapter(key.chapter(it.id), it.title, it.number, pageCount = count(it), bytes = it.pages.sumOf { page -> page.size.toLong() }) }, now)
     }
 
     /** The titles on each page of its list, and what leads to the next. */
@@ -178,6 +185,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
 
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {
         trouble?.let { throw it }
+        lookedUp += chapter.chapter
         val item = series[chapter.series]?.firstOrNull { it.id == chapter.chapter } ?: throw SourceException(Problem.GONE, "No longer on the server")
         return item.pages.indices.map { PageRef(server.url("/pages/${item.id}/${it + 1}").toString()) }
     }

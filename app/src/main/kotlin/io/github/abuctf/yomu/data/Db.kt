@@ -470,7 +470,15 @@ interface LibraryDao {
 
     /** Only if the chapter is still waiting for this, with the same file. */
     @Query("UPDATE Chapter SET state = :state, pages = :pages, notes = :notes, tries = 0 WHERE id = :id AND place = :place AND bytes = :bytes AND state = 'NEW'")
-    suspend fun checked(id: Long, place: String, bytes: Long, state: State, pages: Int, notes: String)
+    suspend fun checked(id: Long, place: String, bytes: Long, state: State, pages: Int, notes: String): Int
+
+    /** Somebody has read in a longer version than the one that Yomu has looked at. */
+    @Query("UPDATE Chapter SET notes = :notes WHERE id = :id")
+    suspend fun notes(id: Long, notes: String)
+
+    /** Counts as one that has just come. */
+    @Query("UPDATE Chapter SET addedAt = :now WHERE id = :id")
+    suspend fun isNew(id: Long, now: Long)
 
     /** The same for a file that went away while it was looked at. */
     @Query("UPDATE Chapter SET state = 'GONE', tries = 0 WHERE id = :id AND place = :place AND bytes = :bytes AND state = 'NEW'")

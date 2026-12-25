@@ -461,7 +461,8 @@ private fun Filled(
                 Button("Stop all", Modifier.wide(), Icons.stop, ButtonKind.QUIET) {
                     graph.scope.launch {
                         val waiting = downloads.stopAll()
-                        onNotice(Notice("${countWords(waiting.sumOf { it.second.size }, "download")} stopped", "Undo") { graph.scope.launch { for ((id, some) in waiting) downloads.getBack(id, some) } })
+                        // A second tap finds nothing left to stop, and would take away the line with "Undo".
+                        if (waiting.isNotEmpty()) onNotice(Notice("${countWords(waiting.sumOf { it.second.size }, "download")} stopped", "Undo") { graph.scope.launch { for ((id, some) in waiting) downloads.getBack(id, some) } })
                     }
                 }
             }

@@ -11,9 +11,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -193,8 +195,17 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
     /** Taps on the only thing with this text, or on the [first] one of several. */
     fun tap(text: String, first: Boolean = false) {
         waitFor(text)
-        (if (first) compose.onAllNodesWithText(text, substring = true)[0] else compose.onNodeWithText(text)).performClick()
+        (if (first) compose.onAllNodesWithText(text, substring = true)[0] else compose.onNodeWithText(text)).inSight(text).performClick()
         settle()
+    }
+
+    /** Words can be there although no finger reaches them, such as those of a sheet that has left the screen. */
+    private fun SemanticsNodeInteraction.inSight(text: String) = apply {
+        if (!isDisplayed()) try {
+            compose.waitUntil(20_000) { isDisplayed() }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("“$text” is there, but nobody can see it.", e)
+        }
     }
 
     /** For a button that can go away by itself at any moment. */
@@ -244,7 +255,7 @@ class Phone(private val compose: ComposeTestRule, val card: File, vararg sources
         // A slow computer may still be drawing the screen that it is on.
         compose.waitUntil(60_000) { compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
         // What is on top comes last, such as a sheet with a button like one of the page below.
-        compose.onAllNodesWithContentDescription(description).onLast().performClick()
+        compose.onAllNodesWithContentDescription(description).onLast().inSight(description).performClick()
         settle()
     }
 

@@ -71,7 +71,7 @@ class Notice(val text: String, val action: String? = null, val onGone: () -> Uni
     /** One line for both, or null if one of them removes nothing. */
     fun with(next: Notice): Notice? {
         val (first, second) = (removed ?: return null) to (next.removed ?: return null)
-        val both = Removed(first.chapters + second.chapters, first.bytes + second.bytes, first.coming + second.coming) {
+        val both = Removed(first.chapters + second.chapters, first.bytes + second.bytes, first.coming + second.coming, if (first.what == second.what) first.what else "chapter") {
             // The later one first, because it began where the other had ended.
             second.undo()
             first.undo()
@@ -80,11 +80,11 @@ class Notice(val text: String, val action: String? = null, val onGone: () -> Uni
     }
 }
 
-/** So many chapters that were on this phone, with so many [bytes], and so many that were still [coming]. */
-class Removed(val chapters: Int, val bytes: Long, val coming: Int = 0, val undo: suspend () -> Unit) {
+/** So many chapters that were on this phone, with so many [bytes], and so many that were still [coming]. [what] they are called where they were removed. */
+class Removed(val chapters: Int, val bytes: Long, val coming: Int = 0, val what: String = "chapter", val undo: suspend () -> Unit) {
     fun words(): String = when {
         chapters == 0 -> "${countWords(coming, "chapter")} won’t come"
-        coming == 0 -> "${countWords(chapters, "chapter")} removed, ${sizeWords(bytes)}"
+        coming == 0 -> "${countWords(chapters, what)} removed, ${sizeWords(bytes)}"
         else -> "${countWords(chapters, "chapter")} removed, and $coming won’t come"
     }
 }

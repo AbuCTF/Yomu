@@ -117,6 +117,7 @@ interface Archive : AutoCloseable {
 data class Status(
     val label: Label,
     val state: State,
+    /** Pages that are here. For a saved chapter that grows, this, [total] and [bytes] say how far the longer version is, as soon as its list is known. */
     val done: Int,
     /** 0 until it is known. */
     val total: Int,
@@ -219,6 +220,31 @@ class Engine(
         return row.copy(label = label, lane = if (sooner) lane else row.lane, place = if (sooner) place else row.place, onMobile = row.onMobile || onMobile)
     }
 
+    /**
+     * The source lists this saved chapter with so many [pages] now, because some comics fill up their newest chapter bit by bit. If that is more than are here,
+     * the longer one is fetched behind all others, and the saved one stays until it is whole. A source can promise more than it has, so it is asked only once
+     * for each [mark], which is best what the list says about this chapter alone. A chapter that comes as one file does not grow: all of it would have to come again, for a number that is often wrong.
+     */
+    suspend fun grow(label: Label, pages: Int, mark: String?) = on {
+        val id = label.key.id; val promise = "$pages $mark"
+        val row = book.rows[id]?.takeIf { it.state == State.READY && it.packed == null && pages > it.pages && it.grown != promise } ?: return@on
+        val new = row.copy(label = label, grown = promise, fix = row.fix + row.pages, onMobile = false) // a yes to mobile data was for what it had then
+        book.put(id, if (row.busy) new else new.copy(lane = Lane.BULK, place = (book.rows.values.maxOfOrNull { it.place } ?: 0) + 1).again())
+        lists[id]?.stale = true // for one that is growing already, and has more again
+    }
+
+    /** What these saved chapters were to get on top isn't wanted. They stay as they are, and the same promise isn't believed again. */
+    suspend fun stay(keys: Collection<ChapterKey>) = on { for (key in keys) if (book.rows[key.id]?.grows == true) stays(key.id) }
+
+    /** Somebody takes a [stay] back. What was promised to each of them stands in its row, so this also holds after a restart. */
+    suspend fun growAgain(keys: Collection<ChapterKey>) = on {
+        for (key in keys) {
+            val row = book.rows[key.id]?.takeIf { it.state == State.READY && it.packed == null && !it.grows && (it.grown?.substringBefore(' ')?.toIntOrNull() ?: 0) > it.pages } ?: continue
+            val new = row.copy(fix = row.fix + row.pages, onMobile = false)
+            book.put(key.id, if (row.busy) new else new.copy(lane = Lane.BULK, place = (book.rows.values.maxOfOrNull { it.place } ?: 0) + 1).again())
+        }
+    }
+
     /** Somebody is looking at this chapter. If it is not whole, it goes first, and what is there can already be read. [onMobile] as in [add]. */
     suspend fun open(label: Label, onMobile: Boolean = true) = on {
         val id = label.key.id
@@ -226,7 +252,8 @@ class Engine(
         store.glance(id)
         if (book.rows[id]?.state == State.WANTED) store.attempt { check(id) }
         val row = book.rows[id]?.takeIf { it.state == State.WANTED || it.state == State.READY } ?: ask(label, Lane.OPENED, 0, onMobile)
-        book.put(id, if (row.needsWork) row.copy(lane = Lane.OPENED, place = 0, onMobile = row.onMobile || onMobile).again() else row)
+        val isWhole = row.fix == setOf(row.pages) // whoever has it open now sees the old version, so the new pages come when it is their turn, and on Wi-Fi
+        book.put(id, if (row.needsWork && !isWhole) row.copy(lane = Lane.OPENED, place = 0, onMobile = row.onMobile || onMobile && !row.grows).again() else row)
         forgetWaits(id); forgetLine(id)
         if (book.rows.getValue(id).from == label.source && book.sources[label.source]?.why == Why.LINE_TOO_BAD) book.put(label.source, SourceRow())
     }
@@ -622,9 +649,11 @@ class Engine(
             val archives = if (openArchive != null) s as? ArchiveSource else null
             launch(id, row, LIST) { archives?.archive(row.label.key) ?: s.pages(row.label.key) }; return Again
         }
-        val left = missing.filter { i -> mine.none { it.index == i } }.sortedBy { it in badPages[id].orEmpty() } // the pages that were refused the last time come last
+        // The pages that were refused the last time come last. In a saved chapter the new ones come first, because without them there is no need for the others.
+        val left = missing.filter { i -> mine.none { it.index == i } }.sortedWith(compareBy({ it in badPages[id].orEmpty() || (row.trouble[it]?.failsSince ?: 0) > 0 }, { row.grows && it < row.pages }))
         val next = left.firstOrNull { !tired(row, it) && (pageWait[id to it] ?: 0) <= now }
         if (next != null) {
+            if (row.grows) try { if (store.takeOver(id, next)) { written(id); return Hold(now) } } catch (_: IOException) { diskTrouble(id); return Hold(diskWait) }
             // A file in one go was started because all of it fits into the limit of the day. Nothing else may use that up in the meantime.
             if (counts(row) && flights.any { f -> f.id != id && f.counts && book.rows[f.id]?.let { inOneGo(f.id, it) } == true }) return Hold()
             if (next < listing.size) launch(id, row, next) { listing.fetch(next, it) } else book.put(id, row.copy(fix = row.fix - next))
@@ -710,7 +739,7 @@ class Engine(
             is SourceException -> when (reply.problem) {
                 Problem.SIGN_IN -> signIn(f.source)
                 Problem.BUSY -> busy(f.source, reply.retryAfterMs)
-                Problem.NOT_ALLOWED -> stepAside(f.id, Why.NOT_ALLOWED, rules.asideLongest)
+                Problem.NOT_ALLOWED -> { noList(f.id, row); stepAside(f.id, Why.NOT_ALLOWED, rules.asideLongest) }
                 Problem.GONE -> gone(f.id, row)
                 Problem.BROKEN -> refused(f, row)
             }
@@ -722,16 +751,23 @@ class Engine(
 
     /** The source does not have this chapter any more. If all its pages are here, it is saved at the second look. */
     private fun gone(id: String, row: Row) { when {
-        missing(row).isNotEmpty() || row.list.isEmpty() -> stepAside(id, Why.PAGES_GONE)
+        missing(row).isNotEmpty() || row.list.isEmpty() -> { noList(id, row); stepAside(id, Why.PAGES_GONE) }
         row.asideFor > 0 -> finish(id, row, null)
         else -> stepAside(id, Why.PAGES_GONE)
     } }
 
+    /** The source has no list of a longer version to give, or none that can be used. */
+    private fun noList(id: String, row: Row) { if (row.grows) book.put(id, row.copy(trouble = row.trouble + (LIST to (row.trouble[LIST] ?: Trouble()).failing(row)))) }
+
+    /** Remembers since when the server has failed to give this, if it belongs to a longer version. That alone decides when it is over, see [makeDo]. */
+    private fun Trouble.failing(row: Row) = if (row.grows && failsSince == 0L) copy(failsSince = clock.wall()) else this
+
     private fun listed(id: String, was: Row, refs: List<PageRef>) {
-        if (refs.isEmpty()) return if (missing(was).isEmpty() && was.list.isNotEmpty()) gone(id, was) else stepAside(id, Why.PAGES_GONE)
-        if (refs.size > MOST_PAGES) return stepAside(id, Why.PAGE_REFUSED, rules.asideLongest * 7) // no chapter is that long, and a row in the database can't be either
+        if (refs.isEmpty()) return gone(id, was)
+        if (refs.size > MOST_PAGES) { noList(id, was); return stepAside(id, Why.PAGE_REFUSED, rules.asideLongest * 7) } // no chapter is that long, and a row in the database can't be either
         val before = if (was.packed == null) was else { forgetFile(id); store.drop(id); was.copy(packed = null, renew = false, list = emptyList(), staged = emptyMap(), trouble = emptyMap()) } // it used to be one file
         val row = before.copy(trouble = before.trouble - LIST)
+        if (row.grows && refs.size <= row.pages) return stays(id)
         val wants = refs.map { Want(it.name, it.bytes, it.sha256?.lowercase(), it.width, it.height) }
         lists[id] = Listing(refs.size, clock.running(), looks = lists[id]?.looks ?: 0) { i, arrived -> fetcher.get(refs[i], arrived) }
         if (row.state == State.READY) {
@@ -741,13 +777,44 @@ class Engine(
                 if (same(old.map { it.name }, wants.map { it.name })) { book.put(id, row.copy(list = wants)); return }
                 store.drop(id)
                 for (sha in row.suspect.values) book.jot("repeat/$sha", ASKED + id) // it comes again with all the others, and [audit] sees whether it is still the same
-                book.put(id, row.copy(list = wants, staged = emptyMap(), renew = true, suspect = emptyMap())); return
+                val fix = if (row.grows) row.fix - row.suspect.keys else row.fix // if it is given up, a mere suspicion must not bring all of it once more
+                book.put(id, row.copy(list = wants, staged = emptyMap(), renew = true, fix = fix, suspect = emptyMap())); return
             }
         }
         val same = same(row.list.map { it.name }, wants.map { it.name })
         // Pages whose name is still in the same place are good. The files of the others go when the chapter is saved.
         fun stays(i: Int) = same || row.list.getOrNull(i)?.name.let { it != null && it == wants.getOrNull(i)?.name }
-        book.put(id, row.copy(list = wants, staged = row.staged.filterKeys(::stays), trouble = row.trouble.filterKeys(::stays)))
+        // How long a page has been failing goes by its place, because some sources give all of them new names with each one that they add.
+        val failing = row.trouble.filterValues { it.failsSince > 0 }.mapValues { (_, t) -> Trouble(failsSince = t.failsSince) }
+        book.put(id, row.copy(list = wants, staged = row.staged.filterKeys(::stays), trouble = failing + row.trouble.filterKeys(::stays)))
+    }
+
+    /** There is no longer version after all. The saved one stays as it is, and [Row.grown] remembers not to ask for the same again. */
+    private fun stays(id: String) {
+        land(id); lists -= id; forgetWaits(id); cutInARow -= id; badPages -= id; store.attempt { store.unmark(id) }; val row = book.rows.getValue(id)
+        // Untidy, because a save that failed halfway may have left files in the library.
+        book.put(id, row.copy(fix = row.fix - row.pages, renew = false, list = emptyList(), staged = emptyMap(), trouble = emptyMap(), asideUntil = 0, asideFor = 0, why = null, untidy = true))
+        store.attempt { store.drop(id) } // what the disk does not let go of now goes at the next start
+    }
+
+    /**
+     * Nobody waits longer than two days for what the server fails to give, be it a page of a longer version or its list, whatever the other pages do. And not at all for a page that is
+     * missing in the saved version too. If nothing else is left to wait for, the longer version takes the place of the saved one with a few gaps, if it is better. Otherwise the saved
+     * one stays. False if it is not over yet.
+     */
+    private fun makeDo(id: String): Boolean {
+        store.unmark(id); val row = book.rows.getValue(id); val saved = store.manifest(id)?.pages.orEmpty(); val lost = missing(row)
+        // If it is the line that cuts it now, that is no fault of the server.
+        fun isOld(i: Int) = row.trouble[i]?.let { it.failsSince > 0 && it.cutAt >= 0 && abs(clock.wall() - it.failsSince) >= rules.asideLongest * 2 } == true
+        // Only if the pages before it are the same, or else another page may stand there now.
+        fun isKnown(i: Int) = i < saved.size && (0..i).all { saved[it].file == null || saved[it].sha256 == row.staged[it]?.sha256 }
+        val given = lost.filter { isOld(it) || isKnown(it) }; val isAll = given.size == lost.size; val tooMany = given.size + row.staged.count { it.value.file == null } > rules.gaps
+        if (!isOld(LIST) && !tooMany && (!isAll || lost.isEmpty())) return false
+        land(id)
+        val isWaited = lost.any { it in row.fix && saved.getOrNull(it)?.file != null } // a page that is damaged here is asked for as long as it takes
+        if (!row.renew || !isAll || tooMany || isWaited) { stays(id); return true }
+        book.put(id, row.copy(staged = row.staged + lost.associateWith { Page(null, name = row.list[it].name, flaw = Flaw.GONE) })) // the trouble stays, in case the last look at the list brings new names
+        finish(id, book.rows.getValue(id), if (isOld(LIST)) null else lists[id]); return true
     }
 
     /** Whether [now] pages are too few to take the place of the saved ones. A chapter that was taken down is often a single picture that says so. A strip that is cut into longer pages now may have half as many. */
@@ -755,6 +822,7 @@ class Engine(
 
     /** The chapter comes as one file. The pieces of it are fetched like pages. */
     private fun archived(id: String, before: Row, ref: ArchiveRef) {
+        if (before.grows) return stays(id)
         var row = before.copy(trouble = before.trouble - LIST)
         if (row.packed == null || row.state == State.READY && !row.renew) { // for a saved chapter this means all of it again: one page cannot be had alone
             store.drop(id)
@@ -933,7 +1001,7 @@ class Engine(
                 ok(f); keep(f, format, bytes, Page(null, bytes.size, sha, name = want.name, flaw = flaw)); return
             }
             // The server works and the file is bad, so nobody else suffers. If it is the same again, the page rests until the chapter's next turn.
-            book.put(f.id, row.copy(trouble = row.trouble + (f.index to broken.copy(tries = if (first) t.tries + 1 else maxOf(rules.tries, t.tries + 1)))))
+            book.put(f.id, row.copy(trouble = row.trouble + (f.index to broken.copy(tries = if (first) t.tries + 1 else maxOf(rules.tries, t.tries + 1)).failing(row))))
             pageWait[f.id to f.index] = clock.running() + backoff(t.tries); return
         }
         ok(f)
@@ -999,7 +1067,7 @@ class Engine(
                     store.note(f.id, f.index, Page(null, name = row.list.getOrNull(f.index)?.name, flaw = Flaw.GONE))
                     val now = book.rows.getValue(f.id); val gone = now.staged.filterValues { it.flaw == Flaw.GONE }.keys
                     // More likely a source in trouble than a chapter with that many holes.
-                    if (now.state == State.WANTED || now.renew) if (gone.size > rules.gaps || gone.size == now.list.size) { book.put(f.id, now.copy(staged = now.staged - gone)); fail(f.id, Why.PAGES_GONE) }
+                    if (now.state == State.WANTED || now.renew) if (gone.size > rules.gaps || gone.size == now.list.size) { if (now.grows) return stays(f.id); book.put(f.id, now.copy(staged = now.staged - gone)); fail(f.id, Why.PAGES_GONE) }
                     return
                 }
             }
@@ -1010,7 +1078,7 @@ class Engine(
     /** The server answered with something useless. This is the only thing that uses up a try. */
     private fun refused(f: Flight, row: Row, why: Why = Why.PAGE_REFUSED) {
         val t = row.trouble[f.index] ?: Trouble()
-        book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(tries = t.tries + 1))))
+        book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(tries = t.tries + 1).failing(row))))
         pageWait[f.id to f.index] = clock.running() + backoff(t.tries)
         if (old(f)) lists[f.id]?.stale = true // not every server says it plainly when an address has expired
         val inARow = refusedInARow.getOrPut(f.source) { LinkedHashSet() }
@@ -1037,8 +1105,8 @@ class Engine(
         chapterAtFault -= from
         val was = book.sources[from]?.blockedFor ?: 0
         val pause = longer(was)
-        // Not their fault, so the next time is a first time again. But a file in one go costs too much for that, and one that has all its pages only waits for the last look.
-        for (x in listOf(last, id)) book.rows[x]?.let { if (!(why == Why.LINE_TOO_BAD && inOneGo(x, it)) && (it.list.isEmpty() || missing(it).isNotEmpty())) book.put(x, it.copy(asideFor = 0)) }
+        // Not their fault, so the next time is a first time again. But a file in one go costs too much for that, and one that has all its pages only waits for the last look. One that grows is in no hurry.
+        for (x in listOf(last, id)) book.rows[x]?.let { if (!it.grows && !(why == Why.LINE_TOO_BAD && inOneGo(x, it)) && (it.list.isEmpty() || missing(it).isNotEmpty())) book.put(x, it.copy(asideFor = 0)) }
         block(from, pause, if (why == Why.LINE_TOO_BAD) why else Why.SERVER_BUSY)
         // Nor is it the fault of one that lacked only a few pages when this began.
         val back = book.sources.getValue(from).blockedUntil
@@ -1069,7 +1137,8 @@ class Engine(
         if (kept >= rules.piece / 64) return // it gets there, if slowly
         // Every cut costs data, and with a file that comes in one go it can be a lot.
         val inOneGo = row.packed != null && arrived > rules.piece; val weight = if (inOneGo) 1 + ((arrived - f.told) / rules.cutWeighs).toInt() else 1
-        book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(cuts = t.cuts + weight, cutAt = if (t.cuts == 0 || t.cutAt == arrived) arrived else -1))))
+        val new = t.copy(cuts = t.cuts + weight, cutAt = if (t.cuts == 0 || t.cutAt == arrived) arrived else -1)
+        book.put(f.id, row.copy(trouble = row.trouble + (f.index to if (new.cutAt >= 0 && new.cuts >= rules.cuts / 4) new.failing(row) else new))) // that often at the same place is no fault of the line
         if (cutInARow.merge(f.id, weight, Int::plus)!! >= if (inOneGo) cuts(row) else if (row.asideFor > 0) rules.cuts / 2 else rules.cuts) tooManyCuts(f.id, all = true)
     }
 
@@ -1077,7 +1146,8 @@ class Engine(
 
     /** A file in one go waits longer each time, and so do pages that the server itself cuts. And perhaps the server can do pieces by now. */
     private fun tooManyCuts(id: String, all: Boolean = false) {
-        val row = book.rows.getValue(id); val atServer = !all && row.packed == null && row.trouble.values.all { it.cutAt >= 0 } // always at the same place, and only these few pages: no line does that
+        val row = book.rows.getValue(id); val atServer = (!all || row.grows) && row.packed == null && row.trouble.values.all { it.cutAt >= 0 } // always at the same place, and only these few pages: no line does that
+        if (atServer && row.grows) return stepAside(id, Why.PAGE_REFUSED) // so it is as good as refused, and another line changes nothing
         val atLeast = if (inOneGo(id, row) || atServer) (row.asideFor * 2).coerceAtMost(rules.asideLongest) else 0
         if (row.packed?.whole == true && row.staged.isEmpty() && row.packed.damaged < 2) book.put(id, row.copy(packed = row.packed.copy(changes = 0, size = -1)))
         if (all) fail(id, Why.LINE_TOO_BAD, atLeast) else stepAside(id, Why.LINE_TOO_BAD, atLeast)
@@ -1131,9 +1201,14 @@ class Engine(
 
     /** Lets the queue go on without this chapter: an hour at first, then longer each time, up to a day. For a bad line ten minutes at first, and then never more than an hour. */
     private fun stepAside(id: String, why: Why, atLeast: Long = 0, all: Boolean = false) {
+        val was = book.rows.getValue(id)
+        if (was.grows) { // what is saved is whole, so nobody has to wait for ever. But a bad line is not the fault of the source
+            if (why == Why.DISK_ERROR) { if (was.asideFor >= rules.asideLongest) return stays(id) }
+            else if (why != Why.LINE_TOO_BAD) try { if (makeDo(id)) return } catch (_: IOException) { return diskTrouble(id) }
+        }
         val row = book.rows.getValue(id)
         val pause = maxOf(atLeast, when {
-            why == Why.PAGE_REFUSED && all -> longer(row.asideFor) // every page of it, so it may well be the server
+            why == Why.PAGE_REFUSED && all && !row.grows -> longer(row.asideFor) // every page of it, so it may well be the server
             why == Why.PAGE_REFUSED && row.asideFor == 0L -> rules.pauseFirst
             why == Why.LINE_TOO_BAD -> if (row.asideFor == 0L) rules.pauseFirst * 2 else rules.asideFirst
             else -> (row.asideFor * 2).coerceIn(rules.asideFirst, rules.asideLongest)
@@ -1144,7 +1219,7 @@ class Engine(
     }
 
     /** A clean slate, except for what is known about a file that is broken at the source. */
-    private fun Row.again() = copy(asideUntil = 0, why = null, trouble = trouble.mapValues { (_, t) -> Trouble(brokenSha = t.brokenSha, brokenSince = t.brokenSince, lostSince = t.lostSince) }.filterValues { it.brokenSha != null || it.lostSince > 0 })
+    private fun Row.again() = copy(asideUntil = 0, why = null, trouble = trouble.mapValues { (_, t) -> Trouble(brokenSha = t.brokenSha, brokenSince = t.brokenSince, lostSince = t.lostSince, failsSince = if (grows) t.failsSince else 0) }.filterValues { it.brokenSha != null || it.lostSince > 0 || it.failsSince > 0 })
 
     private fun backoff(n: Int): Long = ((rules.firstWait shl n.coerceIn(0, 10)).coerceAtMost(rules.longestWait) * (0.8 + 0.4 * random.nextDouble())).toLong()
 
@@ -1160,9 +1235,9 @@ class Engine(
         val fresh = row.state == State.WANTED || row.renew
         // The page list may have changed while the pages were coming in, and then their numbers mean other pages. So look once more.
         if (listing != null && listing.landed > 0 && listing.looks < 4) { listing.looks++; listing.stale = true; return Again }
-        try { if (row.state == State.WANTED) store.save(id) else { pictures = Pictures(); store.saveRepair(id) } } catch (_: IOException) { if (row.state == State.WANTED) store.attempt { store.moved(id) }; diskTrouble(id); return Hold(diskWait) } // it may be in the library already
+        try { if (row.state == State.WANTED) store.save(id) else { pictures = Pictures(); if (!store.saveRepair(id)) { stays(id); return Again } } } catch (_: IOException) { if (row.state == State.WANTED) store.attempt { store.moved(id) }; diskTrouble(id); return Hold(diskWait) } // it may be in the library already
         lists -= id; forgetWaits(id)
-        if (fresh && row.packed == null) audit(id)
+        if (fresh && row.packed == null) audit(id, row.staged.values.mapTo(HashSet()) { it.sha256 })
         return Again
     }
 
@@ -1172,15 +1247,15 @@ class Engine(
     private class Pictures(val chapters: MutableSet<String> = HashSet(), val seen: HashMap<String, Int> = HashMap())
     private var pictures = Pictures()
 
-    /** The same picture in many places is a credits page or a "not available" stand-in. Fetching one again tells which. */
-    private fun audit(id: String) {
+    /** The same picture in many places is a credits page or a "not available" stand-in. Fetching one again tells which. [came] has the pictures that came this time. */
+    private fun audit(id: String, came: Set<String>) {
         val row = book.rows.getValue(id); val all = series(row.label).keys
         if (pictures.chapters != all - id) pictures = Pictures()
         for (c in all - pictures.chapters) { pictures.chapters += c; for (p in manifest(c)?.pages.orEmpty()) if (p.file != null) pictures.seen.merge(p.sha256, 1, Int::plus) }
         val often = manifest(id)?.pages.orEmpty().withIndex().filter { (_, p) -> p.file != null && (pictures.seen[p.sha256] ?: 0) >= rules.repeats }.distinctBy { it.value.sha256 }
         // All of the chapter was fetched again since this one came under suspicion, and it is the same as before. Without this, a list that is new each time would bring the chapter again for ever.
         val (again, suspects) = often.filter { (_, p) -> book.note("repeat/${p.sha256}").let { it == null || it.startsWith(ASKED) } }.partition { (_, p) -> book.note("repeat/${p.sha256}") == ASKED + id }
-        for ((_, p) in again) book.jot("repeat/${p.sha256}", "real")
+        for ((_, p) in again) if (p.sha256 in came) book.jot("repeat/${p.sha256}", "real") // or else it is the old page, because the source refused it, and nobody knows more than before
         if (suspects.isNotEmpty()) book.put(id, row.copy(fix = row.fix + suspects.map { it.index }, suspect = row.suspect + suspects.associate { it.index to it.value.sha256 }))
     }
 
@@ -1196,7 +1271,7 @@ class Engine(
         _chapters.value = book.rows.filterValues { it.state != State.DELETED }.entries.associate { (id, r) ->
             val w = if (hosts == 0 || id in active || !r.needsWork) null else waiting[id] ?: barrier(r)?.let { it to null } ?: r.why?.takeIf { r.asideUntil > clock.wall() }?.let { it to maxOf(r.asideUntil, book.sources[r.from]?.blockedUntil ?: 0) }
                 ?: book.sources[r.from]?.takeIf { it.why == Why.SIGN_IN || it.blockedUntil > clock.wall() }?.let { (it.why ?: Why.SERVER_BUSY) to if (it.why == Why.SIGN_IN) null else it.blockedUntil }
-            val whole = r.state == State.READY; val file = r.packed?.takeIf { !whole && !it.here }
+            val whole = r.state == State.READY && !(r.grows && r.renew && r.list.isNotEmpty()); val file = r.packed?.takeIf { !whole && !it.here }
             fun pieces(bytes: Long) = ((bytes + rules.piece - 1) / rules.piece).toInt()
             r.label.key to Status(
                 r.label, r.state,

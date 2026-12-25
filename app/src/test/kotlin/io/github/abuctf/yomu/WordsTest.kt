@@ -128,6 +128,10 @@ class WordsTest {
         assertThat(line(row(12, State.READY, "Autumn Clearout", part = 1.0, finished = true))).isEqualTo("Chapter 12, read")
         // Somebody has only jumped there.
         assertThat(line(row(13, State.READY, "The Pyjama Party", part = 1.0))).isEqualTo("Chapter 13, at its last page")
+        // 29.0 / 50 * 50 is a little less than 29, and 1.0 / 49 * 49 a little less than 1.
+        fun read(pages: Int, of: Int) = line(row(13, State.READY, "The Pyjama Party", part = pages.toDouble() / of).let { it.copy(chapter = it.chapter.copy(pages = of)) })
+        assertThat(read(29, of = 50)).isEqualTo("Chapter 13, 29 of 50 pages read")
+        assertThat(read(1, of = 49)).isEqualTo("Chapter 13, 1 of 49 pages read")
         assertThat(line(row(12, title = "Autumn Clearout", bytes = 12_000_000, part = 1.0, finished = true))).isEqualTo("Chapter 12, read, 12 MB")
         assertThat(line(row(17, title = "A Fresh Start", bytes = 12_000_000))).isEqualTo("Chapter 17, 12 MB")
         assertThat(line(row(17, title = "A Fresh Start"))).isEqualTo("Chapter 17, 12 pages")

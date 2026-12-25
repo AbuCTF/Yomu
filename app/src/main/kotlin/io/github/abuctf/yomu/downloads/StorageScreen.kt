@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,7 +49,10 @@ import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.Removed
 import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Stored
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.picture
@@ -88,21 +92,22 @@ import kotlinx.coroutines.withContext
 
 /** They are gone at once, and off the phone when the line at the bottom has left without "Undo". Those in [stopped] were still on their way and have left the queue already: "Undo" brings them back too. */
 fun removeWithUndo(graph: Graph, chapters: List<Chapter>, onNotice: (Notice) -> Unit, stopped: List<Chapter> = emptyList()) {
-    val all = chapters + stopped
-    if (all.isEmpty()) return
     val going = if (chapters.isEmpty()) null else graph.downloads.removeSoon(chapters)
-    val removed = Removed(chapters.size, chapters.sumOf { it.bytes }, stopped.size) {
+    // A second tap finds some of them gone already, and would count them twice.
+    val gone = chapters.filter { going != null && it.id in going.ids }
+    val all = gone + stopped
+    if (all.isEmpty()) return
+    val removed = Removed(gone.size, gone.sumOf { it.bytes }, stopped.size) {
         going?.undo()
         if (stopped.isNotEmpty()) graph.downloads.getBack(stopped.first().seriesId, stopped)
     }
-    val words = all.singleOrNull()?.label()?.let { if (going == null) "$it won’t come" else "$it removed, ${sizeWords(removed.bytes)}" } ?: removed.words()
+    val words = all.singleOrNull()?.label()?.let { if (gone.isEmpty()) "$it won’t come" else "$it removed, ${sizeWords(removed.bytes)}" } ?: removed.words()
     onNotice(Notice(words, "Undo", onGone = { going?.finish() }, removed = removed))
 }
 
 /** The rows only say how large they are. What is removed is looked up when somebody asks for it. */
 internal fun removeStored(graph: Graph, some: List<Stored>, onNotice: (Notice) -> Unit) = graph.scope.launch {
-    val ids = some.mapTo(HashSet()) { it.id }
-    removeWithUndo(graph, some.map { it.series.id }.distinct().flatMap { graph.library.chaptersNow(it) }.filter { it.id in ids }, onNotice)
+    removeWithUndo(graph, graph.downloads.chapters(some.map { it.id }), onNotice)
 }
 
 /** What the downloads take up, and the only place besides a comic where they are taken away. */
@@ -119,7 +124,9 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
     var showsOpened by remember { mutableStateOf(false) }
     val filesOff by filesLeaving.collectAsStateWithLifecycle()
     val all = stored?.filter { it.id !in leaving }
-    val opened by produceState<List<Opened>?>(null, shelf, filesOff) { value = openedFiles(graph) }
+    val listed by produceState<List<Opened>?>(null, shelf, filesOff) { value = openedFiles(graph) }
+    // A row goes with the tap, and not when the folder was looked through once more.
+    val opened = listed?.filter { it.file !in filesOff }
     val free by produceState<Long?>(null, all?.size, filesOff) { value = withContext(Dispatchers.IO) { graph.downloads.free() } }
 
     val safe = safeArea()
@@ -169,28 +176,37 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
             }
         }
     }
-    // The same sheet as on the page of the comic.
-    Sheet(chosen, onGone = { chosen = null }) { id ->
-        val rows by remember(id) { graph.library.chapters(id) }.collectAsStateWithLifecycle(null)
-        val origin by remember(id) { graph.library.origin(id) }.collectAsStateWithLifecycle(null)
+    // The same sheet as on the page of the comic. It comes up with everything that it says, or it would begin as an empty strip.
+    val about = chosen?.let { id -> key(id) {
+        val rows by remember { graph.library.chapters(id) }.collectAsStateWithLifecycle(null)
+        val from by remember { graph.library.origin(id).map(::listOfNotNull) }.collectAsStateWithLifecycle(null)
+        // What was removed a moment ago is gone here too.
+        rows?.let { all -> from?.let { Holds(id, all.map { row -> if (row.chapter.id in leaving) row.copy(chapter = row.chapter.copy(state = State.AWAY)) else row }, it.firstOrNull()) } }
+    } }
+    Sheet(about, onGone = { chosen = null }) { (id, all, origin) ->
         val calm by graph.downloads.calmStatus.collectAsStateWithLifecycle()
         val close = {
             chosen = null
             going = null
         }
-        rows?.let { all ->
-            val coming = all.filter { row -> row.chapter.download?.let { calm?.all?.get(it) }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
-            RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, going, onChoose = { going = it }, onClose = close, onRemove = { way ->
+        val coming = all.filter { row -> row.chapter.download?.let { calm?.all?.get(it) }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
+        RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, going, onChoose = { going = it }, onClose = close, onRemove = { way ->
+            // A second tap can come before the sheet has heard of the first one.
+            if (chosen != null) {
                 close()
                 graph.scope.launch { removeWay(graph, id, graph.library.origin(id).first(), way, onNotice) }
-            })
-        }
+            }
+        })
     }
     OpenedSheet(opened?.takeIf { showsOpened && it.isNotEmpty() }, onClose = { showsOpened = false }) { some ->
-        if (some.size == opened?.size) showsOpened = false
         removeOpened(graph, some, onNotice)
+        // Nothing is left to see in it. Open, it would come back with "Undo".
+        if (listed?.all { it.file in filesLeaving.value } != false) showsOpened = false
     }
 }
+
+/** What Yomu has of a comic on this phone, for the sheet that removes some of it. */
+private data class Holds(val series: Long, val rows: List<ChapterRow>, val origin: Origin?)
 
 /** "Yomu removed 12 chapters you’d read, 140 MB, on 3 December." */
 internal fun MadeRoom.words(now: Long = System.currentTimeMillis()): String = "Yomu removed ${countWords(count, "chapter")} you’d read, ${sizeWords(bytes)}, on ${dayWords(at, now)}."

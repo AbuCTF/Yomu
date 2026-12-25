@@ -39,7 +39,7 @@ enum class State {
 enum class Lane { OPENED, NEXT_UP, BULK }
 
 enum class Flaw {
-    /** The source no longer has this page. There is no file. */
+    /** The source no longer has this page, or has refused it for so long that the other new pages of a saved chapter came without it. There is no file. */
     GONE,
 
     /** The source gives the same broken file every time. The file is kept as it is. */
@@ -100,6 +100,11 @@ data class Trouble(
     val lostSince: Long = 0,
     /** After how many bytes it was cut, if that was the same place each time. Otherwise -1. */
     val cutAt: Long = 0,
+    /**
+     * When the source first failed to give the page in this place of a longer version, or its list, and the line was not to blame: refused, gone, broken, or cut at the same place each time.
+     * Kept until it comes, also when the chapter steps aside, the line is another one, or the source adds pages and gives all of them new names.
+     */
+    val failsSince: Long = 0,
 )
 
 /** A chapter that comes as one CBZ or ZIP file. It is fetched in pieces, or in one go if the server cannot do pieces, and then unpacked. */
@@ -140,7 +145,7 @@ data class Row(
     val list: List<Want> = emptyList(),
     /** Pages that have arrived and passed, waiting in the staging folder. */
     val staged: Map<Int, Page> = emptyMap(),
-    /** Pages of a [State.READY] chapter to fetch again. */
+    /** Pages of a [State.READY] chapter to fetch again. The number behind the last page stands for all the new ones, see [grows]. */
     val fix: Set<Int> = emptySet(),
     /** The source has changed its page list: fetch every page, then replace the saved version in one step. */
     val renew: Boolean = false,
@@ -162,12 +167,16 @@ data class Row(
     val flawed: Int = 0,
     /** It came inside the app, or so its source said the last time. */
     val inside: Boolean = false,
+    /** What its source had promised when this saved chapter was last asked to grow. The same promise isn't believed twice. */
+    val grown: String? = null,
 ) {
     /** Who has to answer for this chapter: its source, or nobody but itself if it came inside the app. Then the queue has a name for it alone, and what happens to one says nothing about the other. */
     val from get() = if (inside) "inside\n${label.source}\n${label.series}\n${label.chapter}" else label.source
 
     /** A saved chapter with something still to fetch. */
     val busy get() = fix.isNotEmpty() || renew
+    /** A saved chapter that is said to have more pages at its source by now. */
+    val grows get() = state == State.READY && pages in fix
     val needsWork get() = state == State.WANTED || state == State.READY && busy
 }
 

@@ -14,6 +14,8 @@ import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Note
+import io.github.abuctf.yomu.data.PageNotes
+import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Waiting
 import io.github.abuctf.yomu.data.lightOf
@@ -25,12 +27,20 @@ import io.github.abuctf.yomu.downloads.listing
 import io.github.abuctf.yomu.downloads.place
 import io.github.abuctf.yomu.downloads.weave
 import io.github.abuctf.yomu.look.ComicLight
+import io.github.abuctf.yomu.reader.LoadedChapter
+import io.github.abuctf.yomu.reader.Reader
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -42,12 +52,17 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import yomu.comic.Place
 import yomu.comic.Shape
+import yomu.comic.Slot
 import yomu.engine.Net
 import yomu.engine.State as Stage
 import yomu.engine.Why
 import yomu.source.Chapter as Offered
 import yomu.source.ChapterKey
+import yomu.source.ChapterList
+import yomu.source.ChapterSource
+import yomu.source.SeriesKey
 
 @RunWith(AndroidJUnit4::class)
 class DownloadsTest {
@@ -62,7 +77,7 @@ class DownloadsTest {
     private val downloads get() = graph.downloads
     private val library get() = graph.library
 
-    private fun start(name: String = "test.db", folder: String = "chapters", more: List<TestSource> = emptyList(), free: (String) -> InputStream? = { null }) {
+    private fun start(name: String = "test.db", folder: String = "chapters", more: List<ChapterSource> = emptyList(), free: (String) -> InputStream? = { null }) {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         db = Db.open(context, name)
         phone = TestHardware(temporary.root.resolve(folder).apply { mkdirs() })
@@ -939,6 +954,431 @@ class DownloadsTest {
         assertThat(rows(id).map { it.chapter.state == State.READY }).containsExactly(false, true, false).inOrder()
     }
 
+    /** The newest part of a comic of short strips. It has the same name at its source each time, and more pages. */
+    private fun fill(pages: Int) {
+        source.series["Tiny Strips"] = listOf(TestSource.Item("strips-1", "1", "1 to $pages", List(pages) { strip[it % strip.size].named("strip $it") }))
+    }
+
+    /** A comic whose only chapter is here with three pages, and was in the library for a while. */
+    private suspend fun strips(newToo: Boolean): Pair<Long, ChapterRow> {
+        fill(3)
+        val id = downloads.take(offer("tiny"), Keep.ALL, newToo)
+        val row = allReady(id).single()
+        db.openHelper.writableDatabase.execSQL("UPDATE Series SET addedAt = 1")
+        library.opened(id)
+        return id to row
+    }
+
+    private suspend fun ChapterRow.pagesHere(): List<ByteArray> = library.openWhole(chapter).use { opened -> opened.slots.map { (it as Slot.File).file.read() } }
+    private suspend fun longer(id: Long, pages: Int) = until(id) { it.single().chapter.run { this.pages == pages && state == State.READY } }.single()
+
+    @Test
+    fun `a chapter that gets more pages comes again, and whoever had read all of it goes on with the first new one`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        library.keepPlace(library.seriesNow(id)!!, before.chapter, 2, 0.6, 1.0, finished = true)
+        // They looked into it again, to see if there is more.
+        library.keepPlace(library.seriesNow(id)!!, before.chapter, 0, 0.1, 0.03, finished = false)
+        assertThat(library.shelf.first().single().let { it.read to it.fresh }).isEqualTo(1 to 0)
+        fill(5)
+        source.hold("Tiny Strips", 1, 1)
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(1)
+        // All of it stays as it was until the longer one is whole.
+        rows(id).single().let {
+            assertThat(listOf(it.isRead, it.chapter.state, it.chapter.pages)).isEqualTo(listOf(true, State.READY, 3))
+            assertThat(it.pagesHere()).hasSize(3)
+        }
+        source.letGo()
+        val after = longer(id, 5)
+        assertThat(after.isRead).isFalse()
+        assertThat(listOf(after.page, after.inPage, after.part)).isEqualTo(listOf(3, 0.0, 0.6))
+        assertThat(after.pagesHere().map { it.toList() }).isEqualTo(source.series.getValue("Tiny Strips").single().pages.map { it.toList() })
+        assertThat(library.shelf.first().single().let { it.read to it.fresh }).isEqualTo(0 to 1)
+    }
+
+    @Test
+    fun `who is in the middle of a chapter that gets more pages stays where they are`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        library.keepPlace(library.seriesNow(id)!!, before.chapter, 1, 0.5, 0.5, finished = false)
+        fill(6)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 6)
+        assertThat(listOf(after.page, after.inPage, after.part, after.isRead)).isEqualTo(listOf(1, 0.5, 0.25, false))
+    }
+
+    @Test
+    fun `a longer chapter comes only by itself if new ones do`() = test {
+        start()
+        val (id, before) = strips(newToo = false)
+        library.setRead(library.seriesNow(id)!!, listOf(before.chapter), true)
+        source.lookedUp.clear()
+        fill(5)
+        downloads.lookForNew(rightNow = true)
+        assertThat(source.lookedUp).isEmpty()
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(0)
+        val now = rows(id).single()
+        assertThat(listOf(now.isRead, now.chapter.state, now.chapter.pages)).isEqualTo(listOf(true, State.READY, 3))
+        assertThat(now.pagesHere()).hasSize(3)
+    }
+
+    @Test
+    fun `a source that says it has more pages than it has is asked once, and nothing changes`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        library.setRead(library.seriesNow(id)!!, listOf(before.chapter), true)
+        source.lookedUp.clear()
+        source.asked.clear()
+        source.promised["strips-1"] = 5
+        downloads.lookForNew(rightNow = true)
+        withTimeout(60_000) { downloads.status.first { source.lookedUp.isNotEmpty() && it.values.single().toFix == 0 } }
+        // The next time its list is the same, and once more when all of it is asked for because a chapter was removed.
+        repeat(2) {
+            downloads.lookForNew(rightNow = true)
+            assertThat(downloads.status.value.values.single().toFix).isEqualTo(0)
+            db.downloads().forgetMarker(id)
+        }
+        assertThat(source.lookedUp).hasSize(1)
+        assertThat(source.asked).isEmpty()
+        library.rest()
+        val now = until(id) { it.single().chapter.state == State.READY }.single()
+        assertThat(now.isRead to now.chapter.pages).isEqualTo(true to 3)
+    }
+
+    @Test
+    fun `whoever has a chapter open while it gets more pages keeps what they see, and has the new ones still to read`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        library.openWhole(before.chapter).use { opened ->
+            downloads.open(before.chapter, this)
+            fill(5)
+            downloads.lookForNew(rightNow = true)
+            longer(id, 5)
+            assertThat(opened.slots.map { (it as Slot.File).file.read().size }).isEqualTo(source.series.getValue("Tiny Strips").single().pages.take(3).map { it.size })
+            library.keepPlace(series, before.chapter, 1, 0.5, 0.5, finished = false)
+            assertThat(rows(id).single().run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(1, 0.5, 0.3, false))
+            library.keepPlace(series, before.chapter, 2, 1.0, 1.0, finished = true)
+            assertThat(rows(id).single().run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(3, 0.0, 0.6, false))
+        }
+        downloads.close(before.chapter, this)
+        // Opened again, it has all of them.
+        library.keepPlace(series, rows(id).single().chapter, 4, 1.0, 1.0, finished = true)
+        assertThat(rows(id).single().isRead).isTrue()
+    }
+
+    @Test
+    fun `a longer chapter that came while the app was closed in that moment is noticed at the next look`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        fill(4)
+        downloads.lookForNew(rightNow = true)
+        longer(id, 4)
+        library.rest()
+        // The downloader has it, and the library hasn't heard of it.
+        db.library().update(listOf(before.chapter))
+        library.setRead(series, listOf(before.chapter), true)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 4)
+        assertThat(after.page to after.isRead).isEqualTo(3 to false)
+    }
+
+    @Test
+    fun `a longer chapter that came while the app was closed in that moment is noticed at the next start, also without internet`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        fill(4)
+        downloads.lookForNew(rightNow = true)
+        longer(id, 4)
+        library.rest()
+        db.library().update(listOf(before.chapter))
+        library.setRead(library.seriesNow(id)!!, listOf(before.chapter), true)
+        shutDown()
+        source.trouble = IOException("offline")
+        start()
+        downloads.start()
+        val after = longer(id, 4)
+        assertThat(after.page to after.isRead).isEqualTo(3 to false)
+    }
+
+    /** A reader without a screen. All that it does happens on this thread, one after the other. It is an hour later whenever it asks, so nobody only looks into a chapter. */
+    private suspend fun withReader(id: Long, block: suspend (Reader) -> Unit) {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(currentCoroutineContext() + job)
+        var hour = 0L
+        try {
+            block(Reader(library, { downloads }, id, scope, scope, clock = { ++hour * 3_600_000 }))
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    private suspend fun Reader.opens(chapter: Chapter): LoadedChapter {
+        read(chapter.id)
+        withTimeout(60_000) { while (current?.chapter?.id != chapter.id) delay(10) }
+        return current!!
+    }
+
+    /** Reads up to here, and waits until that is written down. */
+    private suspend fun Reader.reads(chapter: LoadedChapter, page: Int, inPage: Double, part: Double, toEnd: Boolean = false) {
+        isAt(chapter, Place(page, inPage), part, toEnd, way = page * 9.0)
+        save()
+        until(home(chapter)) { all -> all.any { it.chapter.id == chapter.chapter.id && it.page == page && it.inPage == inPage } }
+    }
+
+    private suspend fun home(chapter: LoadedChapter): Long = library.chapterNow(chapter.chapter.id)!!.seriesId
+
+    @Test
+    fun `whoever reads a longer chapter before Yomu has looked at it keeps the place in it`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        fill(5)
+        downloads.lookForNew(rightNow = true)
+        longer(id, 5)
+        /** All five are here, and what the library knows is from when there were three. All of those were read. */
+        suspend fun read(page: Int, inPage: Double, part: Double, toEnd: Boolean = false): List<Any?> {
+            library.rest()
+            library.setRead(series, listOf(before.chapter), false)
+            db.library().update(listOf(before.chapter))
+            library.keepPlace(series, before.chapter, 2, 0.6, 1.0, finished = true)
+            withReader(id) { reader ->
+                val chapter = reader.opens(rows(id).single().chapter)
+                assertThat(chapter.pages).hasSize(5)
+                reader.reads(chapter, page, inPage, part, toEnd)
+            }
+            // Now it looks at them.
+            downloads.lookForNew(rightNow = true)
+            return longer(id, 5).run { listOf(this.page, this.inPage, this.part, isRead) }
+        }
+        assertWithMessage("to its end").that(read(4, 0.5, 1.0, toEnd = true)).isEqualTo(listOf(4, 0.5, 1.0, true))
+        assertWithMessage("some of the new pages").that(read(3, 0.5, 0.7)).isEqualTo(listOf(3, 0.5, 0.7, false))
+        assertWithMessage("only the old ones once more").that(read(1, 0.5, 0.3)).isEqualTo(listOf(3, 0.0, 0.6, false))
+    }
+
+    @Test
+    fun `whoever was in the middle of a chapter and goes on in the longer one before Yomu has looked at it keeps the place`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        fill(6)
+        downloads.lookForNew(rightNow = true)
+        longer(id, 6)
+        library.rest()
+        db.library().update(listOf(before.chapter))
+        library.keepPlace(library.seriesNow(id)!!, before.chapter, 1, 0.0, 0.33, finished = false)
+        withReader(id) { it.reads(it.opens(rows(id).single().chapter), 2, 0.5, 0.4) }
+        downloads.lookForNew(rightNow = true)
+        assertThat(longer(id, 6).run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(2, 0.5, 0.4, false))
+    }
+
+    @Test
+    fun `whoever had read all of a longer chapter on another phone has nothing new to read when it comes here`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        db.library().save(Progress(library.seriesNow(id)!!.key, before.chapter.key, 8, 0.7, 1.0, finished = true, at = System.currentTimeMillis()))
+        fill(9)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 9)
+        assertThat(listOf(after.page, after.part, after.isRead)).isEqualTo(listOf(8, 1.0, true))
+    }
+
+    @Test
+    fun `whoever had read a bit more of a chapter on another phone goes on behind that when it gets far longer here`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        db.library().save(Progress(library.seriesNow(id)!!.key, before.chapter.key, 3, 0.7, 1.0, finished = true, at = System.currentTimeMillis()))
+        fill(9)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 9)
+        assertThat(listOf(after.page, after.inPage, after.part, after.isRead)).isEqualTo(listOf(4, 0.0, 4 / 9.0, false))
+    }
+
+    @Test
+    fun `whoever looks into a chapter they have read while it gets more pages goes on with the first new one`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        library.keepPlace(series, before.chapter, 2, 0.6, 1.0, finished = true)
+        fill(5)
+        downloads.lookForNew(rightNow = true)
+        val five = PageNotes.read(longer(id, 5).chapter.notes)!!
+        fun ChapterRow.place() = listOf(page, inPage, part, isRead)
+        assertThat(rows(id).single().place()).isEqualTo(listOf(3, 0.0, 0.6, false))
+        // It is still open with the three that it had, and somebody is at its beginning.
+        library.keepPlace(series, before.chapter, 0, 0.4, 0.1, finished = false)
+        assertWithMessage("with the old pages").that(rows(id).single().place()).isEqualTo(listOf(3, 0.0, 0.6, false))
+        // Or it was opened when the new ones were here already, but before Yomu had looked at them.
+        library.keepPlace(series, before.chapter, 1, 0.4, 0.3, finished = false, seen = five)
+        assertWithMessage("with all of them").that(rows(id).single().place()).isEqualTo(listOf(3, 0.0, 0.6, false))
+        library.keepPlace(series, before.chapter, 3, 0.5, 0.7, finished = false, seen = five)
+        assertThat(rows(id).single().place()).isEqualTo(listOf(3, 0.5, 0.7, false))
+        // Opened again, any place is one that somebody wants.
+        library.keepPlace(series, rows(id).single().chapter, 1, 0.4, 0.3, finished = false)
+        assertThat(rows(id).single().place()).isEqualTo(listOf(1, 0.4, 0.3, false))
+    }
+
+    @Test
+    fun `new pages in the place of the last one, which said that there is more to come, are still to read`() = test {
+        start()
+        fun fillUp(pages: Int) {
+            source.series["Tiny Strips"] = listOf(TestSource.Item("strips-1", "1", "1 to $pages", List(pages) { strip[it % strip.size].named("strip $it") } + blank(300, 120).named("to be continued")))
+        }
+        fillUp(5)
+        val id = downloads.take(offer("tiny"), Keep.ALL, newToo = true)
+        library.keepPlace(library.seriesNow(id)!!, allReady(id).single().chapter, 5, 0.0, 1.0, finished = true)
+        fillUp(9)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 10)
+        assertThat(listOf(after.page, after.inPage, after.part, after.isRead)).isEqualTo(listOf(5, 0.0, 0.5, false))
+    }
+
+    @Test
+    fun `a chapter that has fewer pages after a repair can be read to its end`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        // What the library knows is still about all three.
+        library.keepPlace(library.seriesNow(id)!!, before.chapter, 1, 1.0, 1.0, finished = true, seen = PageNotes.read(before.chapter.notes)!!.take(2))
+        assertThat(rows(id).single().run { listOf(page, inPage, part, isRead) }).isEqualTo(listOf(1, 1.0, 1.0, true))
+    }
+
+    @Test
+    fun `a chapter that was read before Yomu had looked at it for the first time has its new pages still to read`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        val series = library.seriesNow(id)!!
+        fill(5)
+        downloads.lookForNew(rightNow = true)
+        longer(id, 5)
+        library.rest()
+        // It was read when it had three, and Yomu was busy with other comics until the other two came.
+        val new = before.chapter.copy(state = State.NEW, notes = "")
+        db.library().update(listOf(new))
+        library.keepPlace(series, new, 2, 0.6, 1.0, finished = true, seen = PageNotes.read(before.chapter.notes)!!)
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 5)
+        assertThat(listOf(after.page, after.inPage, after.part, after.isRead)).isEqualTo(listOf(3, 0.0, 0.6, false))
+    }
+
+    @Test
+    fun `a chapter that gets more pages still gets them when somebody has removed it and takes that back`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        fill(5)
+        source.hold("Tiny Strips", 1, 1)
+        downloads.lookForNew(rightNow = true)
+        val origin = db.downloads().origin(id)!!
+        val going = downloads.removeSoon(listOf(before.chapter))
+        val waiting = downloads.stop(id, forGood = true)
+        assertThat(waiting).isEmpty()
+        going.undo()
+        downloads.goOn(origin, waiting)
+        source.letGo()
+        assertThat(longer(id, 5).pagesHere()).hasSize(5)
+    }
+
+    @Test
+    fun `a chapter that was opened while it came, and gets more pages before it is closed, has those still to read`() = test {
+        start()
+        fill(3)
+        source.hold("Tiny Strips", 1, 1)
+        val id = downloads.take(offer("tiny"), Keep.ALL, newToo = true)
+        withTimeout(60_000) { downloads.status.first { all -> all.values.singleOrNull()?.done == 1 } }
+        withReader(id) { reader ->
+            val chapter = reader.opens(rows(id).single().chapter)
+            assertThat(chapter.isArriving).isTrue()
+            source.letGo()
+            allReady(id)
+            withTimeout(60_000) { while (chapter.isArriving) delay(10) }
+            reader.reads(chapter, 2, 0.6, 1.0, toEnd = true)
+            assertThat(rows(id).single().isRead).isTrue()
+            fill(5)
+            downloads.lookForNew(rightNow = true)
+            val grown = longer(id, 5)
+            assertThat(grown.page to grown.isRead).isEqualTo(3 to false)
+            // It writes down the last place once more.
+            reader.close()
+            val after = until(id) { it.single().readAt != grown.readAt }.single()
+            assertThat(listOf(after.page, after.inPage, after.part, after.isRead)).isEqualTo(listOf(3, 0.0, 0.6, false))
+        }
+    }
+
+    @Test
+    fun `a chapter that was read stays read if its new page isn't behind the others`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        library.keepPlace(library.seriesNow(id)!!, before.chapter, 2, 0.6, 1.0, finished = true)
+        val pages = source.series.getValue("Tiny Strips").single().pages
+        source.series["Tiny Strips"] = listOf(TestSource.Item("strips-1", "1", "1 to 3", listOf(blank(300, 500).named("cover")) + pages))
+        downloads.lookForNew(rightNow = true)
+        val after = longer(id, 4)
+        assertThat(listOf(after.page, after.part, after.isRead)).isEqualTo(listOf(2, 1.0, true))
+        assertThat(library.shelf.first().single().let { it.read to it.fresh }).isEqualTo(1 to 0)
+    }
+
+    @Test
+    fun `a chapter that was promised more pages is not asked for again because of another one, and nobody looks at it anew`() = test {
+        start()
+        val (id, _) = strips(newToo = true)
+        library.rest()
+        val before = rows(id).single().chapter
+        assertThat(before.picture).isGreaterThan(0)
+        source.lookedUp.clear()
+        source.promised["strips-1"] = 5
+        // Paused, so that everybody hears of the promise before it turns out to be wrong.
+        downloads.pause(true)
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(1)
+        delay(500)
+        downloads.pause(false)
+        withTimeout(60_000) { downloads.status.first { source.lookedUp.isNotEmpty() && it.values.single().toFix == 0 } }
+        source.series["Tiny Strips"] = source.series.getValue("Tiny Strips") + TestSource.Item("strips-2", "2", "4 to 5", List(2) { strip[it].named("next $it") })
+        downloads.lookForNew(rightNow = true)
+        allReady(id)
+        withTimeout(60_000) { downloads.status.first { all -> all.size == 2 && all.values.all { it.toFix == 0 } } }
+        library.rest()
+        assertWithMessage("how often it was asked for").that(source.lookedUp.count { it == "strips-1" }).isEqualTo(1)
+        assertWithMessage("each look makes a new picture").that(rows(id).first().chapter.picture).isEqualTo(before.picture)
+    }
+
+    @Test
+    fun `to stop everything also stops a chapter that gets more pages, what is here stays, and that can be taken back`() = test {
+        start()
+        val (id, before) = strips(newToo = true)
+        fill(5)
+        source.hold("Tiny Strips", 1, 1)
+        downloads.lookForNew(rightNow = true)
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(1)
+        val stopped = downloads.stopAll()
+        assertThat(stopped.map { (series, some) -> series to some.map { it.id } }).containsExactly(id to listOf(before.chapter.id))
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(0)
+        // Nobody takes it off the phone, neither now nor when that can't be taken back any more.
+        assertThat(downloads.leaving.value).isEmpty()
+        downloads.undoIsOver()
+        suspend fun looksAgain(what: String) {
+            db.downloads().forgetMarker(id)
+            downloads.lookForNew(rightNow = true)
+            assertWithMessage(what).that(downloads.status.value.values.single().toFix).isEqualTo(0)
+        }
+        looksAgain("the same promise")
+        downloads.getBack(id, stopped.single().second)
+        assertThat(downloads.status.value.values.single().toFix).isEqualTo(1)
+        downloads.stopAll()
+        looksAgain("the same promise, stopped twice")
+        // What was promised is still known when the app was closed meanwhile.
+        shutDown()
+        start()
+        downloads.start()
+        source.letGo()
+        rows(id).single().let {
+            assertThat(listOf(it.chapter.state, it.chapter.pages, it.chapter.dropped)).isEqualTo(listOf(State.READY, 3, false))
+            assertThat(it.pagesHere()).hasSize(3)
+        }
+        downloads.getBack(id, stopped.single().second)
+        assertThat(longer(id, 5).pagesHere()).hasSize(5)
+    }
+
     @Test
     fun `a series of the same name at another source is offered whole`() = test {
         start()
@@ -1003,6 +1443,63 @@ class DownloadsTest {
         source.trouble = yomu.source.SourceException(yomu.source.Problem.SIGN_IN, "Sign in to this server again")
         assertThat(runCatching { downloads.lookForNew(only = id, rightNow = true) }.exceptionOrNull()).hasMessageThat().isEqualTo("Sign in to this server again")
         assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0)
+    }
+
+    @Test
+    fun `whoever looks for new chapters of one comic doesn't wait for a server that holds up the look at all of them`() = test {
+        val home = TestSource("home", "Home server")
+        // Each question waits for an answer of its own.
+        val answers = CopyOnWriteArrayList<CompletableDeferred<Unit>>()
+        var isSlow = false
+        val slow = object : ChapterSource by home {
+            override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
+                if (isSlow) CompletableDeferred<Unit>().also { answers += it }.await()
+                return home.chapters(key, marker)
+            }
+        }
+        suspend fun asked(count: Int) = withTimeout(60_000) { while (answers.size < count) delay(20) }
+        try {
+            start(more = listOf(slow))
+            source.put("Salt Tower", *chapters(1))
+            home.put("The Night Porter", *chapters(1))
+            val id = downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+            val porter = downloads.take(downloads.look(home.search("porter").items.single()), Keep.PICKED, newToo = false)
+            isSlow = true
+            val all = async { downloads.lookForNew(rightNow = true) }
+            asked(1)
+            source.put("Salt Tower", *chapters(3))
+            assertThat(withTimeout(20_000) { downloads.lookForNew(only = id, rightNow = true) }).isEqualTo(2)
+            assertThat(all.isCompleted).isFalse()
+            // And of the one that is being asked right now somebody hears what is new, whoever gets the answer first.
+            home.put("The Night Porter", *chapters(2))
+            val one = async { downloads.lookForNew(only = porter, rightNow = true) }
+            asked(2)
+            answers[0].complete(Unit)
+            withTimeout(60_000) { all.await() }
+            assertThat(rows(porter)).hasSize(2)
+            answers[1].complete(Unit)
+            assertThat(withTimeout(60_000) { one.await() }).isEqualTo(1)
+            // Nobody asks for one that was taken out of the library.
+            library.remove(id)
+            source.put("Salt Tower", *chapters(4))
+            assertThat(downloads.lookForNew(only = id, rightNow = true)).isEqualTo(0)
+        } finally {
+            home.close()
+        }
+    }
+
+    @Test
+    fun `of two taps on the same chapter only the first one has begun something`() = test {
+        start()
+        for (i in 1..5) {
+            source.put("Moss $i", *chapters(3))
+            source.most = 0
+            val offer = offer("moss $i")
+            val both = List(2) { async(Dispatchers.Default) { downloads.begin(offer, setOf(offer.list.chapters[1].key), null) } }.awaitAll()
+            assertThat(both.map { it.chapters.size }).containsExactly(1, 0)
+            assertThat(both.first { it.chapters.isNotEmpty() }.isNew).isTrue()
+            assertThat(both.first { it.chapters.isEmpty() }.isNew).isFalse()
+        }
     }
 
     /** Everything that can go wrong, in an order that nobody thought of. The number in a message is what brings it back. */

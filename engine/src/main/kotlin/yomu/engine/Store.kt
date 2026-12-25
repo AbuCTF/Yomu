@@ -78,7 +78,7 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         if (!known) syncMove() // the move itself may not be safe yet
         if (known && row.busy && bringBack(id, row, m)) return
         val now = if (known) row else saved(row)
-        book.put(id, now.copy(fix = now.fix.filterTo(HashSet()) { it < m.pages.size } + bad).holding(m))
+        book.put(id, now.copy(fix = now.fix.filterTo(HashSet()) { it <= m.pages.size } + bad).holding(m)) // the number behind the last page stands for new ones
         sweep(id, m)
     }
 
@@ -122,6 +122,14 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         val m = try { manifest(id) } catch (_: IOException) { return } ?: return unreadable(id, row)
         val bad = bad(id, m, deep = false)
         if (bad.isNotEmpty()) book.put(id, row.copy(fix = row.fix + bad))
+    }
+
+    /** One read that fails is enough to mark a page. Takes the mark from those that are whole after all, or a page that is fine would make way for whatever its source has now. */
+    fun unmark(id: String) {
+        val row = book.rows.getValue(id); val pages = manifest(id)?.pages.orEmpty()
+        fun isWhole(i: Int) = pages.getOrNull(i)?.let { it.file != null && it.flaw == null && i !in row.suspect && !isDoubted(it) && good(library(id), it, deep = true) } == true
+        val whole = look("marked/$id", most = 0) { row.fix.filter { it < row.pages && isWhole(it) } }
+        if (whole.isNotEmpty()) book.put(id, row.copy(fix = row.fix - whole.toSet()))
     }
 
     /** A folder without a manifest that can be read. Only a disk that ignores flushes, or a dying one, gets here. The chapter is wanted, so fetch it again. */
@@ -181,6 +189,21 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         disk.write("${staging(id)}/$name.part", bytes); sync("${staging(id)}/$name.part") // now, so that saving the chapter is quick
         disk.rename("${staging(id)}/$name.part", "${staging(id)}/$name"); if (!again) syncDir(staging(id)) // or a power cut takes the name of the file
         note(id, index, page.copy(file = name), again)
+    }
+
+    /** Whether this picture turned up in so many places that it is perhaps only a "not available", and nobody has seen yet that it belongs there. */
+    private fun isDoubted(p: Page) = book.note("repeat/${p.sha256}").let { it != null && it != "real" }
+
+    /** Takes a page of the longer version from the saved one. False if it has to be fetched: only a page without a fault that has the same name in the same place is surely the same. */
+    fun takeOver(id: String, index: Int): Boolean {
+        val row = book.rows.getValue(id); val want = row.list[index]
+        val page = manifest(id)?.pages?.getOrNull(index)?.takeIf { it.flaw == null && index !in row.fix && it.name != null && it.name == want.name } ?: return false
+        if (isDoubted(page)) return false // what finds out about it counts on every page being fetched again
+        if (want.bytes != null && want.bytes != page.bytes.toLong() || want.sha256 != null && want.sha256 != page.sha256) return false
+        val file = page.file ?: return false
+        val bytes = look("over/$id/$index", most = 0) { try { disk.read("${library(id)}/$file") } catch (_: IOException) { failedReads++; null } } // a read that failed once does not cost a page
+        if (bytes == null || sha256(bytes) != page.sha256) return false
+        stage(id, index, file.substringAfterLast('.'), bytes, page, again = true); return true
     }
 
     /** Where the file of a [Packed] chapter is put together. */
@@ -244,15 +267,17 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         book.put(id, saved(row).holding(m))
     }
 
-    /** The marked pages of a saved chapter are in: bring them over under new names, then swap the manifest. */
-    fun saveRepair(id: String) {
-        book.release(); val row = book.rows.getValue(id); val old = manifest(id) ?: return unreadable(id, row)
+    /** The marked pages of a saved chapter are in: bring them over under new names, then swap the manifest. False if a longer version is not better than the saved one, and then nothing has changed. */
+    fun saveRepair(id: String): Boolean {
+        book.release(); val row = book.rows.getValue(id); val old = manifest(id) ?: run { unreadable(id, row); return true }
         val lib = library(id)
         // A changed page list: every page is new, and the old version stays readable until this point. An old page is better than none.
         fun was(i: Int) = if (!row.renew) old.pages.getOrNull(i) else row.list.getOrNull(i)?.name?.let { n -> old.pages.getOrNull(i)?.takeIf { it.name == n } ?: old.pages.singleOrNull { it.name == n } } // a page put in front moves the others
         val flawed = (row.list.indices + row.staged.keys).filter { i -> row.staged[i].let { it?.file == null || it.flaw != null } && (row.renew || i in row.staged) }
-        val sound = look("old/$id", most = 0) { flawed.mapNotNull(::was).filterTo(HashSet()) { good(lib, it, deep = true) } } // before anything is moved, and a read that failed once does not cost a page
+        val marked = if (row.grows) row.fix.mapNotNull(old.pages::getOrNull) else emptyList()
+        val sound = look("old/$id", most = 0) { (flawed.mapNotNull(::was) + marked).filterTo(HashSet()) { good(lib, it, deep = true) } } // before anything is moved, and a read that failed once does not cost a page
         fun kept(i: Int) = was(i)?.takeIf { row.staged[i].let { n -> n?.file == null || n.flaw != null && it.flaw == null && book.note("repeat/${it.sha256}") != STAND_IN } && it in sound }
+        if (row.grows && !isBetter(row, old.pages, sound, row.list.indices.map { i -> kept(i) ?: row.staged[i]?.takeIf { it.file != null } })) return false
         val pages = (if (row.renew) row.list.mapIndexed { i, w -> kept(i) ?: Page(null, name = w.name, flaw = Flaw.GONE) } else old.pages).toMutableList()
         for ((i, p) in row.staged) {
             if (i !in pages.indices || row.renew && pages[i].file != null) continue
@@ -273,12 +298,25 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
         disk.rename("$lib/$MANIFEST.new", "$lib/$MANIFEST") // the step that counts
         syncDir(lib)
         repaired(id, row, m)
+        return true
+    }
+
+    /**
+     * Whether the longer version has more pages than are [saved], and all of those. Each has to be in it with the same picture, or with the same name in the same place.
+     * Of any other, nobody knows what has become of it. Only one that is broken or doubtful may give way to a whole one that is new. One in [Row.fix] is no loss if its file is really damaged, and not [sound].
+     */
+    private fun isBetter(row: Row, saved: List<Page>, sound: Set<Page>, longer: List<Page?>): Boolean {
+        if (longer.count { it != null } <= saved.count { it.file != null }) return false
+        val there = longer.mapNotNullTo(HashSet()) { it?.sha256 }; val here = saved.mapTo(HashSet()) { it.sha256 }
+        fun isNamed(i: Int, p: Page) = p.name != null && p.name == row.list.getOrNull(i)?.name
+        fun isMended(i: Int, p: Page) = (p.flaw != null || isDoubted(p)) && longer.getOrNull(i)?.let { it.flaw == null && it.sha256 !in here } == true
+        return saved.withIndex().all { (i, p) -> p.file == null || i in row.fix && p !in sound || p.sha256 in there || isNamed(i, p) || isMended(i, p) }
     }
 
     private fun repaired(id: String, row: Row, m: Manifest, boot: Int = this.boot) {
         val now = book.rows.getValue(id) // a page marked in the meantime keeps its mark
         book.put(id, now.copy(untidy = true, fix = if (row.renew) emptySet() else now.fix - row.staged.keys, renew = false, packed = null, suspect = now.suspect - row.staged.keys,
-            list = emptyList(), staged = emptyMap(), trouble = now.trouble - row.staged.keys, why = null, asideUntil = 0, asideFor = 0, savedOnBoot = boot, settled = false).holding(m))
+            list = emptyList(), staged = emptyMap(), trouble = if (row.renew) emptyMap() else now.trouble - row.staged.keys, why = null, asideUntil = 0, asideFor = 0, savedOnBoot = boot, settled = false).holding(m))
         drop(id)
         sweep(id, m)
     }
@@ -311,9 +349,11 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
     fun sweep(id: String, m: Manifest? = manifest(id)) {
         if (book.rows[id]?.needsWork == false) drop(id)
         if (m == null || id in reading) return
+        val isUntidy = book.rows[id]?.untidy == true
+        if (isUntidy) syncDir(library(id)) // if that failed after the last change, a power cut could bring back the manifest that names these files
         val keep = m.pages.mapNotNullTo(HashSet()) { it.file }
         for (f in disk.list(library(id))) if (f !in keep && f != MANIFEST) disk.delete("${library(id)}/$f")
-        book.rows[id]?.let { if (it.untidy) book.put(id, it.copy(untidy = false)) }
+        if (isUntidy) book.put(id, book.rows.getValue(id).copy(untidy = false).holding(m)) // it may be the new manifest although nobody heard of it
     }
 
     fun left(id: String) = disk.exists(library(id)) || disk.exists(staging(id)) || disk.exists("trash/$id")

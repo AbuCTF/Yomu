@@ -3,8 +3,16 @@ package io.github.abuctf.yomu
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -34,6 +42,7 @@ import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.reader.LoadedChapter
 import io.github.abuctf.yomu.reader.Reader
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -79,6 +88,40 @@ class YourComicsTest {
 
     private suspend fun take(title: String): Long = graph.downloads.take(graph.downloads.look(source.search(title).items.single { it.title == title }), Keep.ALL, newToo = true)
     private suspend fun until(what: suspend (List<SeriesRow>) -> Boolean) = withTimeout(60_000) { graph.library.shelf.first { what(it) } }
+
+    /** The second tap comes when the first one is [done], and before the screen had time to change, as on a slow phone. */
+    private suspend fun pressTwice(description: String, done: () -> Boolean = { true }) {
+        phone.waitFor(description)
+        val button = compose.onAllNodesWithContentDescription(description).onLast().assertIsDisplayed().fetchSemanticsNode()
+        val action = generateSequence(button) { it.parent }.firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick) }
+        phone.ask { action.action!!.invoke() }
+        waitUntil { done() }
+        phone.ask { action.action!!.invoke() }
+        phone.settle()
+    }
+
+    /** Files that another app hands over, each with other pages, and then the storage. */
+    private suspend fun handOver(vararg names: String) {
+        phone.start()
+        val folder = phone.card.resolve("Moss").apply { mkdirs() }
+        for (name in names) {
+            folder.putCbz("$name.cbz", *numbered(samplePages("First wind").map { it.named(name) }))
+            phone.handOver(TestStorage.file(TestStorage.show(phone.card), "Moss/$name.cbz"))
+            withTimeout(60_000) { while (openedFiles(graph).none { it.name == name && it.chapter != null }) delay(20) }
+            phone.settle(12)
+            // Out of the reader, and then off the page of its comic.
+            phone.back()
+            phone.back()
+        }
+    }
+
+    private fun toStorage() {
+        phone.tap("Library")
+        phone.press("Settings")
+        compose.onNodeWithText("Storage").performScrollTo().performClick()
+    }
+
+    private fun wanted() = graph.downloads.status.value.values.count { it.state == yomu.engine.State.WANTED }
 
     private fun comic(id: Long, openedAt: Long = 0, addedAt: Long = id) = SeriesRow(Series(id = id, key = "$id", title = "Comic $id", addedAt = addedAt, openedAt = openedAt), 10, 0, 10, 0, 0, 0, 0, 0, true)
     private fun next(comic: Long, state: State) = comic to ChapterRow(Chapter(id = comic + 100, seriesId = comic, key = "1", position = 1, number = "1", title = null, fileName = "1.cbz", kind = Kind.DOWNLOAD, place = "1", bytes = 0, state = state, pages = 12, addedAt = 0), null, null, null, null, null)
@@ -145,6 +188,50 @@ class YourComicsTest {
     }
 
     @Test
+    fun `a chapter that is here and only gets more pages can't be taken off the phone as one that is on its way`() = test {
+        val bends = samplePages("The last letter").map { it.named("road") }
+        source.put("Long Road", "1. The first bend" to bends.take(2))
+        phone.size(360, 1600)
+        phone.start()
+        take("Long Road")
+        until { all -> all.any { it.series.title == "Long Road" && it.ready == 1 } }
+        source.put("Long Road", "1. The first bend" to bends.take(4))
+        phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
+        graph.downloads.lookForNew(rightNow = true)
+        take("Salt Tower")
+        phone.tap("Downloads")
+        phone.waitFor("The first bend")
+        phone.settle()
+        /** For each row of the line whether it is about the chapter that is here, and what somebody can do with it. */
+        val rows = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNodes()
+            .map { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { "The first bend" in it.text } to node.config[SemanticsActions.CustomActions].map { it.label } }
+        assertThat(rows.filter { it.first }.map { it.second }).containsExactlyElementsIn(listOf(emptyList<String>()))
+        assertThat(rows.filterNot { it.first }.map { it.second }).containsExactlyElementsIn(List(4) { listOf("Don’t download it") })
+        phone.scrollTo("Stop all")
+        phone.tap("Stop all")
+        phone.waitFor("5 downloads stopped")
+        assertThat(phone.chapters("Long Road").single().run { state to pages }).isEqualTo(State.READY to 2)
+    }
+
+    @Test
+    fun `a second tap on Stop all leaves the way back where it is`() = test {
+        source.letThrough("Salt Tower", 1, pages = 2)
+        for (title in TITLES) take(title)
+        phone.start()
+        phone.tap("Downloads")
+        phone.scrollTo("Stop all")
+        phone.tapTwice("Stop all")
+        phone.waitFor("20 downloads stopped")
+        // This one comes after both of them.
+        assertThat(graph.downloads.stopAll()).isEmpty()
+        delay(200)
+        phone.settle()
+        assertThat(phone.sees("20 downloads stopped")).isTrue()
+        phone.tap("Undo")
+        waitUntil { wanted() == 20 }
+    }
+
+    @Test
     fun `after everything was stopped, nothing looks as if it still came`() = test {
         source.letThrough("Salt Tower", 1, pages = 2)
         take("Salt Tower")
@@ -184,6 +271,189 @@ class YourComicsTest {
         compose.waitUntil(60_000) { !phone.sees("Opened from other apps") }
         phone.tap("Undo")
         phone.waitFor("Opened from other apps")
+    }
+
+    @Test
+    fun `files from other apps stay on the phone for as long as Undo is there, whatever else is removed`() = test {
+        handOver("Moonlit 04", "Night Porter 01", "Kite 02")
+        val files = openedFiles(graph).map { it.file }
+        assertThat(files).hasSize(3)
+        toStorage()
+        phone.scrollTo("Opened from other apps")
+        phone.tap("Opened from other apps")
+        phone.waitFor("Remove 3 files")
+        pressTwice("Remove Moonlit 04")
+        assertWithMessage("its row goes with the tap").that(phone.sees("Remove Moonlit 04")).isFalse()
+        phone.shoot("storage-opened")
+        assertThat(files.all { it.exists() }).isTrue()
+        phone.film("storage-opened-row", listOf(0, 20, 50, 100, 200, 400)) { compose.onNodeWithContentDescription("Remove Night Porter 01").performClick() }
+        phone.press("Remove Kite 02")
+        // With the last one the sheet goes too, and the line below it can be seen.
+        phone.waitFor("3 files removed")
+        phone.shoot("storage-opened-gone")
+        delay(300)
+        assertThat(files.all { it.exists() }).isTrue()
+        phone.tap("Undo")
+        until { all -> all.size == 3 }
+        phone.waitFor("Opened from other apps")
+        phone.settle(12)
+        assertWithMessage("the sheet doesn't come back by itself").that(phone.sees("Remove 3 files")).isFalse()
+        assertThat(files.all { it.exists() }).isTrue()
+        assertThat(filesLeaving.value).isEmpty()
+    }
+
+    @Test
+    fun `a comic leaves the library with the last of its files, also if they go one by one`() = test {
+        handOver("Moonlit 04", "Moonlit 05")
+        until { all -> all.singleOrNull()?.total == 2 }
+        suspend fun remove(name: String): Notice {
+            val line = CompletableDeferred<Notice>()
+            removeOpened(graph, openedFiles(graph).filter { it.name == name }) { line.complete(it) }
+            return withTimeout(60_000) { line.await() }
+        }
+        val first = remove("Moonlit 04")
+        assertThat(graph.library.shelf.first()).hasSize(1)
+        val both = first.with(remove("Moonlit 05"))!!
+        until { it.isEmpty() }
+        both.removed!!.undo()
+        until { it.size == 1 }
+        assertThat(openedFiles(graph)).hasSize(2)
+        // And the same if nobody can bring back the first one any more.
+        remove("Moonlit 04").onGone()
+        waitUntil { filesLeaving.value.isEmpty() }
+        assertThat(openedFiles(graph)).hasSize(1)
+        remove("Moonlit 05").onGone()
+        until { it.isEmpty() }
+        waitUntil { filesLeaving.value.isEmpty() }
+    }
+
+    @Test
+    fun `what was read is counted once, however often somebody taps`() = test {
+        phone.start()
+        for (title in TITLES) take(title)
+        until { all -> all.size == TITLES.size && all.all { it.ready == 4 } }
+        for (title in TITLES) graph.library.setRead(phone.series(title), phone.chapters(title).take(2), read = true)
+        toStorage()
+        phone.waitFor("10 chapters. You can undo this for 10 seconds.")
+        phone.tapTwice("Remove what I’ve read")
+        phone.waitFor("chapters removed")
+        delay(300)
+        phone.settle()
+        assertThat(phone.sees("10 chapters removed")).isTrue()
+        // They are gone in the sheet of their comic as well.
+        phone.tap("Salt Tower")
+        phone.waitFor("Remove 2 chapters")
+        assertThat(phone.sees("What I’ve read")).isFalse()
+        phone.tapTwice("Remove 2 chapters")
+        phone.waitFor("12 chapters removed")
+        delay(300)
+        phone.settle()
+        assertThat(phone.sees("12 chapters removed")).isTrue()
+        phone.tap("Undo")
+        phone.waitFor("10 chapters. You can undo this for 10 seconds.")
+        assertThat(graph.downloads.leaving.value).isEmpty()
+    }
+
+    @Test
+    fun `a second tap on Take out of the library leaves the chapters where they are for Undo`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        phone.tap("Library")
+        phone.tap("Salt Tower", first = true)
+        phone.press("More")
+        phone.tapTwice("Take out of the library")
+        phone.waitFor("Salt Tower is out of the library")
+        delay(300)
+        phone.settle()
+        phone.tap("Undo")
+        until { all -> all.any { it.ready == 4 } }
+        waitUntil { graph.downloads.leaving.value.isEmpty() }
+        assertThat(phone.chapters("Salt Tower").map { it.state }.toSet()).containsExactly(State.READY)
+        assertThat(phone.hardware.folder.resolve("library").listFiles()).hasLength(4)
+    }
+
+    @Test
+    fun `the sheet of a comic in the storage comes up with everything that it says`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        toStorage()
+        phone.waitFor("4 to read")
+        phone.film("storage-sheet", listOf(0, 50, 100, 150, 200, 300, 400, 600)) { compose.onNodeWithText("Salt Tower").performClick() }
+        phone.closeSheet()
+        compose.waitUntil(60_000) { !phone.sees("Remove from this phone") }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Salt Tower").performClick()
+            val sheet = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
+            var frames = 0
+            while (compose.onAllNodes(sheet).fetchSemanticsNodes().isEmpty()) {
+                assertThat(frames++).isLessThan(1000)
+                Thread.sleep(2)
+                compose.mainClock.advanceTimeByFrame()
+            }
+            assertThat(phone.sees("Remove from this phone")).isTrue()
+            assertThat(phone.sees("The comic stays in your library, and nothing new downloads")).isTrue()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun `a second tap on a chapter leaves the way back where it is`() = test {
+        phone.close()
+        phone = Phone(compose, temporary.newFolder("free", "Comics"), source, free = TestShelf(source, TestShelf.Comic("Salt Tower", listOf("Adventure"), 4), TestShelf.Comic("Orbit Club", listOf("Adventure"), 4)))
+        phone.size(360, 800)
+        phone.start()
+        // Nothing arrives, so what is on its way stays that.
+        source.most = 0
+        phone.scrollTo("See all 2 comics")
+        phone.tap("See all 2 comics")
+        phone.tap("Salt Tower")
+        phone.scrollTo("Chapter 3")
+        pressTwice("Download chapter 3") { wanted() == 1 }
+        phone.waitFor("Downloading 1 chapter")
+        val id = phone.series("Salt Tower").id
+        // This one comes after both of them.
+        graph.downloads.begin(id, emptySet(), null)
+        delay(200)
+        phone.settle()
+        phone.tap("Undo")
+        until { it.isEmpty() }
+        waitUntil { wanted() == 0 }
+
+        // The same for a comic that is in the library, where it stays.
+        phone.press("Download chapter 1")
+        waitUntil { wanted() == 1 }
+        delay(200)
+        phone.settle(12)
+        pressTwice("Download chapter 3") { wanted() == 2 }
+        delay(200)
+        phone.settle()
+        phone.tap("Undo")
+        waitUntil { wanted() == 1 }
+        assertThat(graph.library.shelf.first()).hasSize(1)
+    }
+
+    @Test
+    fun `a second tap on Look for new chapters doesn't hide what the first one has found`() = test {
+        phone.start()
+        take("Salt Tower")
+        until { all -> all.any { it.ready == 4 } }
+        phone.tap("Library")
+        phone.tap("Salt Tower", first = true)
+        phone.press("More")
+        val pages = samplePages("The last letter")
+        source.put("Salt Tower", *Array(6) { i -> "Chapter ${i + 1}" to pages.map { it.named("Salt Tower $i") } })
+        phone.tapTwice("Look for new chapters")
+        until { all -> all.any { it.total == 6 } }
+        delay(300)
+        phone.settle()
+        assertThat(phone.sees("2 new chapters")).isTrue()
+        // Once there is an answer, somebody can ask again.
+        phone.tap("Look for new chapters")
+        phone.waitFor("No new chapters")
     }
 
     @Test
@@ -379,6 +649,26 @@ class YourComicsTest {
         readLongAgo("Long Road")
         graph.downloads.makeRoom()
         assertThat(gone()).containsExactly(1, 2, 3)
+    }
+
+    @Test
+    fun `a chapter whose new pages are on their way stays on a full phone`() = test {
+        val days = road(6)
+        source.put("Long Road", *days)
+        phone.hardware.spare = 200_000_000
+        phone.start()
+        take("Long Road")
+        until { all -> all.any { it.ready == 6 } }
+        readLongAgo("Long Road")
+        phone.hardware.room = 100_000_000
+        source.put("Long Road", days[0].first to days[0].second + samplePages("The last letter")[2].named("longer"), *days.drop(1).toTypedArray())
+        graph.downloads.lookForNew(rightNow = true)
+        assertThat(graph.downloads.status.value.values.count { it.toFix > 0 }).isEqualTo(1)
+        graph.settings.change { it.copy(makesRoom = true) }
+        waitUntil { gone().size == 2 }
+        assertThat(gone()).containsExactly(2, 3)
+        phone.hardware.room = 900_000_000
+        waitUntil { phone.chapters("Long Road").first().run { pages == 3 && state == State.READY } }
     }
 
     private fun road(count: Int) = samplePages("The last letter").take(2).let { pages -> Array(count) { "${it + 1}. Day ${it + 1}" to pages.map { page -> page.named("road $it") } } }

@@ -36,10 +36,10 @@ enum class PageTrouble {
     FILE_ENDS,
 }
 
-/** What is known about one page. [size] is null if nothing on it can be shown. */
+/** What is known about one page. [size] is null if nothing on it can be shown. Without a [trouble] nobody has looked at it yet. */
 data class PageNote(val size: ImageSize?, val trouble: PageTrouble? = null)
 
-/** The notes of all pages in one short line: "800x1200 800x9000 -MISSING 800x1300!CUT". */
+/** The notes of all pages in one short line: "800x1200 800x9000 -MISSING 800x1300!CUT", and "-" for one that nobody has looked at. */
 object PageNotes {
     fun write(notes: List<PageNote>): String = notes.joinToString(" ") { note ->
         (note.size?.let { "${it.width}x${it.height}" } ?: "-") + (note.trouble?.let { (if (note.size == null) "" else "!") + it.name } ?: "")
@@ -49,7 +49,7 @@ object PageNotes {
     fun read(line: String): List<PageNote>? = runCatching {
         if (line.isEmpty()) return null
         line.split(' ').map { word ->
-            if (word.startsWith("-")) PageNote(null, PageTrouble.valueOf(word.drop(1))) else {
+            if (word.startsWith("-")) PageNote(null, word.drop(1).ifEmpty { null }?.let(PageTrouble::valueOf)) else {
                 val (size, trouble) = word.split('!', limit = 2).let { it[0] to it.getOrNull(1) }
                 val (width, height) = size.split('x').map(String::toInt)
                 PageNote(ImageSize(width, height), trouble?.let(PageTrouble::valueOf))

@@ -610,14 +610,14 @@ class Library(
             openWhole(chapter).use { opened ->
                 notes = opened.check(::canShow) { bytes, size -> careful || canDecode(bytes, size) }
                 // The cover needs the decoder too. With the result written down first, that can't end the app again and again.
-                if (careful) dao.checked(chapter.id, chapter.place, chapter.bytes, state(), notes.size, PageNotes.write(notes))
+                if (careful) checked(chapter, state(), notes)
                 learn(chapter, notes, opened)
                 if (careful) {
                     dao.pictureChanged(chapter.id, false)
                     copies.leaveOut(chapter.id)
                 } else {
                     // From here on it can be read. Its pictures are an extra, and whatever happens to them says nothing about it.
-                    dao.checked(chapter.id, chapter.place, chapter.bytes, state(), notes.size, PageNotes.write(notes))
+                    checked(chapter, state(), notes)
                     draw(chapter, notes, opened)
                 }
             }
@@ -637,8 +637,18 @@ class Library(
         }
         // Without this line the same chapter would come again and again. So whatever happens above ends here.
         if (state == State.GONE) dao.lost(chapter.id, chapter.place, chapter.bytes)
-        else dao.checked(chapter.id, chapter.place, chapter.bytes, state, notes.size, PageNotes.write(notes))
+        else checked(chapter, state, notes)
         if (chapter.kind == Kind.DOWNLOAD && state != State.READY) onBadDownload(chapter)
+    }
+
+    /** Writes down what was found. A download can have more pages than the last time, because its source fills it up. Whoever had read all of it has something to read again then. */
+    private suspend fun checked(chapter: Chapter, state: State, notes: List<PageNote>) = db.withTransaction {
+        // As they are now. Whoever has read in the longer one already has changed them since, see [keepPlace].
+        val known = if (chapter.kind == Kind.DOWNLOAD) dao.chapter(chapter.id)?.let { PageNotes.read(it.notes) }.orEmpty() else emptyList()
+        if (dao.checked(chapter.id, chapter.place, chapter.bytes, state, notes.size, PageNotes.write(notes)) == 0) return@withTransaction
+        val place = dao.series(chapter.seriesId)?.let { dao.progress(it.key, chapter.key) } ?: return@withTransaction
+        dao.save(place.inLonger(place.firstNew(known, notes) ?: return@withTransaction, notes.size))
+        if (place.finished) dao.isNew(chapter.id, now())
     }
 
     /** Pictures of its art for the lists, and a large one of the series. */
@@ -880,12 +890,39 @@ class Library(
     /** Somebody has read a page of anything. */
     suspend fun hasRead(): Boolean = dao.hasRead()
 
-    /** A chapter that was finished stays finished, also when someone looks into it again. */
-    suspend fun keepPlace(series: Series, chapter: Chapter, page: Int, inPage: Double, part: Double, finished: Boolean) {
+    /**
+     * A chapter that was finished stays finished, also when someone looks into it again.
+     *
+     * A download can get more pages at any time, and a place is always one among those that [Chapter.notes] are about. So [seen] says which pages
+     * the reader has: fewer if they have come while it was open, and more if nobody has looked at them yet.
+     */
+    suspend fun keepPlace(series: Series, chapter: Chapter, page: Int, inPage: Double, part: Double, finished: Boolean, seen: List<PageNote> = PageNotes.read(chapter.notes).orEmpty()) = db.withTransaction {
         // Its file may have been moved to another series in the meantime.
-        val key = dao.chapter(chapter.id)?.let { row -> dao.series(row.seriesId)?.let { it.key to row.key } } ?: (series.key to chapter.key)
+        val row = dao.chapter(chapter.id)
+        val key = row?.let { dao.series(it.seriesId) }?.let { it.key to row.key } ?: (series.key to chapter.key)
         val before = dao.progress(key.first, key.second)
-        dao.save(Progress(key.first, key.second, page, inPage, part, finished || before?.finished == true, now()))
+        val place = Progress(key.first, key.second, page, inPage, part, finished, now())
+        val known = if (row?.kind == Kind.DOWNLOAD) PageNotes.read(row.notes).orEmpty() else emptyList()
+        var wasFinished = before?.finished == true
+        val hasMore = if (known.isEmpty()) row?.kind == Kind.DOWNLOAD && row.state == State.NEW && seen.isNotEmpty() else known.firstNewIn(seen) != null
+        if (row != null && hasMore) {
+            val firstNew = before?.takeIf { it.finished }?.firstNew(known, seen)
+            // Who had read all that there was and only looks into it again goes on with the first new page, once Yomu has looked at those.
+            if (firstNew == null || finished || page >= firstNew) {
+                dao.notes(row.id, PageNotes.write(seen))
+                if (firstNew != null) wasFinished = false
+            }
+        }
+        // Yomu may have found more pages since this was opened. Whoever has the shorter one open doesn't see them before they open it again.
+        val hasChanged = (row?.state == State.READY || row?.state == State.FLAWED) && row.notes != chapter.notes
+        val behind = if (hasChanged) seen.firstNewIn(known) else null
+        val firstNew = behind ?: if (hasChanged) PageNotes.read(chapter.notes).orEmpty().firstNewIn(known) else null
+        dao.save(when {
+            // It was put at the first of them because all others were read. Another look at those doesn't take it back.
+            before != null && !before.finished && before.page == firstNew && before.inPage == 0.0 && !finished && page < firstNew -> before.copy(at = now())
+            behind != null -> place.inLonger(behind, known.size).copy(finished = wasFinished)
+            else -> place.copy(finished = finished || wasFinished)
+        })
     }
 
     /** Chapters that a strip went through by itself, as long as "Back to" can say that nobody has read them. Kept, because nothing may take them away until then. */
@@ -911,6 +948,28 @@ class Library(
         const val RAN_ALONE = "ran alone"
     }
 }
+
+/**
+ * The number of the first page in [longer] that isn't one of these. The last of them may have made room for it, such as a card that says that there is more to come.
+ * Null if there aren't more pages, and with another one in front, or cut in other places, because nobody knows where a place is in it then.
+ * Only their sizes say so, and in a book all of them can have the same.
+ */
+internal fun List<PageNote>.firstNewIn(longer: List<PageNote>): Int? {
+    if (size >= longer.size) return null
+    val same = zip(longer).takeWhile { (one, other) -> one.size == null || other.size == null || one.size == other.size }.size
+    return same.takeIf { it > 0 && it * 2 >= size }
+}
+
+/** The first page that somebody who had read all of it hasn't seen, if the chapter had the pages [known] and has those in [now]. Null if there is none. */
+private fun Progress.firstNew(known: List<PageNote>, now: List<PageNote>): Int? {
+    val first = known.firstNewIn(now) ?: return null
+    // One behind those pages was made where there were more of them, such as on another phone. At the end of a strip the page at the top of the screen can be a little before the last.
+    return if (page < known.size) first else (page + 1).takeIf { finished && it < now.size - 2 }
+}
+
+/** The same place, now that the chapter has [now] pages, and those from [had] on are new. Whoever had read all of it goes on with the first new one, also if they have looked into it again since. */
+internal fun Progress.inLonger(had: Int, now: Int): Progress =
+    if (finished || page >= had) copy(page = had, inPage = 0.0, part = had.toDouble() / now, finished = false) else copy(part = part * had / now)
 
 internal fun keyOf(name: ChapterName, fileName: String): String = when {
     name.number != null && name.volume != null -> "v${name.volume} ${name.number}"

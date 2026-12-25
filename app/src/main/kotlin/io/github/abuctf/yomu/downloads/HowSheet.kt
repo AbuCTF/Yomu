@@ -196,8 +196,8 @@ fun HowPage(
     title: String? = null, said: Said? = null, more: @Composable () -> Unit = {},
 ) {
     // While another source is asked it stays as high as it was. Otherwise it would go down and come up again.
-    val least = if (plan == null && said?.button == null) with(LocalDensity.current) { state.high.toDp() } else 0.dp
-    Box(Modifier.fillMaxWidth().onSizeChanged { if (plan != null) state.high = it.height }.heightIn(min = least)) {
+    val least = if (plan == null) with(LocalDensity.current) { state.high.toDp() } else 0.dp
+    Box(Modifier.fillMaxWidth().onSizeChanged { if (plan != null) state.high = it.height }.heightIn(min = least), propagateMinConstraints = true) {
         HowOrWhich(which, plan, room, useMobile, onUseMobile, onTake, onStorage, state, title, said, more)
     }
 }
@@ -235,7 +235,8 @@ private fun HowOrWhich(
                 Type.small, light.soft, place.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center,
             )
         }
-        Column(Modifier.fillMaxWidth()) {
+        // What can be done stands where the button to download was.
+        Column(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll)) {
                 if (title != null) Text(title, Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 16.dp), lines = 2, align = TextAlign.Center)
                 Heading("How many chapters?", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), align = TextAlign.Center)

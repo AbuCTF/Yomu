@@ -857,6 +857,12 @@ class NewScreensTest {
         phone.film("sheet-other", listOf(0, 100, 200, 300, 390, 600)) { phone.tap("My server") }
         compose.onNodeWithText("Asking My server for the chapters").assertIsDisplayed()
         phone.shoot("sheet-other-asked")
+        compose.mainClock.advanceTimeBy(30_000)
+        phone.waitFor("Try again")
+        phone.shoot("sheet-other-long")
+        phone.tap("Try again")
+        phone.waitFor("Asking My server for the chapters")
+        assertThat(phone.sees("Try again")).isFalse()
         home.answer = null
         answer.complete(Unit)
         phone.waitFor("All 22")

@@ -583,6 +583,8 @@ class LibraryTest {
     fun `page notes survive being written down`() {
         val line = "800x1200 -MISSING 800x1300!CUT -FILE_ENDS"
         assertThat(PageNotes.write(PageNotes.read(line)!!)).isEqualTo(line)
+        val unseen = "800x1200 - -"
+        assertThat(PageNotes.write(PageNotes.read(unseen)!!)).isEqualTo(unseen)
         assertThat(PageNotes.read("")).isNull()
         assertThat(PageNotes.read("800x -WHAT")).isNull()
     }

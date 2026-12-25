@@ -208,6 +208,26 @@ class BackupTest {
     }
 
     @Test
+    fun `a chapter that was read on the old phone and has more pages by now has those still to read on the new one`() = test {
+        fun put(pages: Int) = source.put("Salt Tower", *List(2) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(pages).map { it.named("Salt Tower $i") } }.toTypedArray())
+        put(2)
+        val old = other("old")
+        old.take("Salt Tower", Keep.ALL)
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 2 } }
+        old.read("Salt Tower", 0, 1, finished = true)
+
+        put(3)
+        val new = other("new")
+        new.backup.bringBack(old.file().inputStream())
+        val id = new.series("Salt Tower").id
+        assertThat(new.place("Salt Tower", 0)!!.finished).isTrue()
+        new.downloads.get(id, new.library.chaptersNow(id))
+        withTimeout(60_000) { new.library.shelf.first { shelf -> shelf.single().unchecked == 0 && shelf.single().here == 2 } }
+        assertThat(new.place("Salt Tower", 0)!!.let { it.page to it.finished }).isEqualTo(2 to false)
+        assertThat(new.place("Salt Tower", 1)).isNull()
+    }
+
+    @Test
     fun `a comic from a phone whose clock was ahead comes back with a time that has come`() = test {
         val ahead = System.currentTimeMillis() + 40 * DAY
         val phone = other("new")

@@ -45,8 +45,9 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
         val chapters: List<Item> = emptyList(),
     )
 
+    /** [pages] are how many it had for whoever has read in it. By the time it comes again, there can be more. */
     @Serializable
-    private class Item(val id: String, val key: String, val name: String, val title: String? = null, val volume: String? = null, val number: String? = null)
+    private class Item(val id: String, val key: String, val name: String, val title: String? = null, val volume: String? = null, val number: String? = null, val pages: Int? = null)
 
     sealed interface Result {
         /** [newer] places were further than what this phone knew, out of [all]. And these [comics] are in the library again, by the ids of their series. */
@@ -61,14 +62,17 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
     suspend fun make(now: Long = System.currentTimeMillis()): Made = withContext(Dispatchers.IO) {
         val places = dao.allProgress().map { Place(it.seriesKey, it.chapterKey, it.page, it.inPage, it.part, it.finished, it.at) }
         val chosen = settings.prefs.value.copy(searches = emptyList(), titles = emptyList(), askedForNotes = false, savedAt = 0)
-        val library = downloads.origins().filter { isForEverybody(it.source) }.sortedBy { it.seriesId }.mapNotNull { comic(it) }
+        val read = places.groupBy({ it.series }, { it.chapter }).mapValues { it.value.toHashSet() }
+        val library = downloads.origins().filter { isForEverybody(it.source) }.sortedBy { it.seriesId }.mapNotNull { comic(it, read) }
         fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library)).encodeToByteArray()
         Made(file(now), file(0).contentHashCode())
     }
 
-    private suspend fun comic(origin: Origin): Comic? {
+    /** [read] are the chapters of each series that somebody has a place in. */
+    private suspend fun comic(origin: Origin, read: Map<String, Set<String>>): Comic? {
         val series = dao.series(origin.seriesId) ?: return null
-        val chapters = dao.chapters(series.id).mapNotNull { row -> row.download?.let { Item(it.chapter, row.key, row.fileName, row.title, row.volume, row.number) } }
+        fun pages(row: Chapter) = if (read[series.key]?.contains(row.key) == true) PageNotes.read(row.notes)?.size else null
+        val chapters = dao.chapters(series.id).mapNotNull { row -> row.download?.let { Item(it.chapter, row.key, row.fileName, row.title, row.volume, row.number, pages(row)) } }
         return Comic(
             origin.source, origin.series, series.key, series.title, origin.sourceName, origin.authors, origin.licenseUrl, origin.credit, origin.finished,
             origin.keep, origin.ahead, origin.newToo, origin.wished, series.chosenShape, series.rightToLeft, series.addedAt, series.openedAt, chapters,
@@ -132,6 +136,8 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
                 Chapter(
                     seriesId = id, key = one.key, position = files.size + i, volume = one.volume, number = one.number, title = one.title, fileName = one.name,
                     kind = Kind.DOWNLOAD, place = ChapterKey(comic.source, comic.id, one.id).place, state = State.AWAY, addedAt = addedAt,
+                    // As for one that was taken off this phone: its place is among so many pages, and nothing else is known about them.
+                    notes = PageNotes.write(List((one.pages ?: 0).coerceIn(0, MOST_PAGES)) { PageNote(null) }),
                 )
             })
             id
@@ -143,6 +149,9 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
 
     private companion object {
         const val VERSION = 1
+
+        /** No chapter is that long. Somebody may have changed the file. */
+        const val MOST_PAGES = 10_000
 
         /** So many bytes are enough to know one, whoever has written it. */
         const val FIRST = 200

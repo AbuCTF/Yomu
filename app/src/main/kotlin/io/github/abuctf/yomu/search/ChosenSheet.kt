@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -76,6 +77,8 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
         val waits = !wish.onMobile && downloads.waitsForWifi.first()
         val isOffline = !isLocal && downloads.isOffline.first()
         val begun = start(wish)
+        // A second tap on the same button has begun nothing, and would take away the line with "Undo".
+        if (begun.chapters.isEmpty() && !begun.isNew && wish.choice == null) return@launch
         val open = onSeries?.takeIf { begun.isNew }?.let { to -> "Open" to { to(begun.series) } }
         // Who chose to wait in the sheet has just said so.
         val hurry = if (waits && !isLocal && wish.choice == null) "Use mobile data" to { graph.scope.launch { downloads.useMobile(begun.series, begun.chapters) }; Unit } else null
@@ -129,9 +132,13 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     }
     val name = graph.downloads.sources[now.card.key.source]?.name ?: "Its site"
     // Most answers are there before anybody misses them. A sheet that comes and goes again would only flicker.
-    val wait = waitWords(remember(now.card.key, now is Finder.Chosen.Asking) { SystemClock.elapsedRealtime() })
+    var tries by remember(now.card.key, isOpen) { mutableIntStateOf(0) }
+    val wait = waitWords(remember(now.card.key, now is Finder.Chosen.Asking, tries) { SystemClock.elapsedRealtime() })
     val said = when {
-        why == null -> Said(if (wait == Wait.QUIET) "" else if (wait == Wait.ASKING) "Asking $name for the chapters" else "$name is slow to answer.")
+        why == null -> Said(if (wait == Wait.QUIET) "" else if (wait == Wait.ASKING) "Asking $name for the chapters" else "$name is slow to answer.", "Try again".takeIf { wait == Wait.LONG }) {
+            tries++
+            finder.choose(now.card, now.cards)
+        }
         signIn -> Said("${why.sourceWords()}.", "Sign in again") {
             finder.drop()
             onServer(now.card.key.source)
@@ -141,8 +148,9 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
     val isQuiet = now is Finder.Chosen.Asking && wait == Wait.QUIET
     val isThere = how.isThere(isOpen && atOnce == null && !hasAll, isQuiet)
     val seen = how.held(plan, isQuiet)
-    Sheet(seen.asksWhich(state).takeIf { isThere }, finder::drop, page = { it }) { which -> HowPage(
-        which, seen, room, prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, onTake = take,
+    // It grows when the answer comes, and what it said until then fades out as it was.
+    Sheet(Asks(seen.asksWhich(state), seen).takeIf { isThere }, finder::drop, page = { it.which to (it.plan == null) }) { (which, plan) -> HowPage(
+        which, plan, room, prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, onTake = take,
         onStorage = {
             finder.drop()
             onStorage()
@@ -156,6 +164,9 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
         }
     } }
 }
+
+/** What the sheet is about: which chapters or how many, and of which. Without a [plan] nobody has answered yet. */
+private data class Asks(val which: Boolean, val plan: Plan?)
 
 /** What somebody has chosen in the sheet of the last comic, until it is on its way. */
 @Stable

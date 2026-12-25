@@ -47,8 +47,8 @@ class NoticesTest {
     private val edge = LowerEdge()
     private var isFocused by mutableStateOf(true)
 
-    private fun removal(name: String, chapters: Int, coming: Int = 0): Notice {
-        val removed = Removed(chapters, chapters * 10_000_000L, coming) { undone += name }
+    private fun removal(name: String, chapters: Int, coming: Int = 0, what: String = "chapter"): Notice {
+        val removed = Removed(chapters, chapters * 10_000_000L, coming, what) { undone += name }
         return Notice(removed.words(), "Undo", onGone = { gone += name }, removed = removed)
     }
 
@@ -91,6 +91,19 @@ class NoticesTest {
         assertThat(gone).isEmpty()
         assertThat(over).isEqualTo(0)
         assertThat(sees("chapters")).isFalse()
+    }
+
+    @Test
+    fun `files are called files, until chapters go with them`() {
+        begin()
+        notices.show(removal("a", 1, what = "file"))
+        notices.show(removal("b", 1, what = "file"))
+        pass(500)
+        assertThat(sees("2 files removed, 20 MB")).isTrue()
+        assertThat(gone).isEmpty()
+        notices.show(removal("c", 3))
+        pass(500)
+        assertThat(sees("5 chapters removed, 50 MB")).isTrue()
     }
 
     @Test

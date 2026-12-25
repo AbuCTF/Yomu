@@ -80,6 +80,7 @@ import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.even
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
@@ -206,6 +207,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     DisposableEffect(sheet) { onDispose { if (!sheet.isOpen) sheet.how = HowState() } }
     var looking by remember { mutableStateOf<Looking?>(null) }
     fun look() {
+        // A second tap would only ask the same once more. After a long while it is the way out.
+        if (looking?.let { it.answer == null && SystemClock.elapsedRealtime() - it.since < Wait.LONG.from } == true) return
         val now = Looking(SystemClock.elapsedRealtime())
         looking = now
         graph.scope.launch { lookNow(graph, id, origin?.sourceName.orEmpty(), isOffline).let { if (looking === now) looking = Looking(now.since, it) } }
@@ -419,9 +422,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     }
                 },
                 onTakeOut = {
-                    close()
-                    takeOut(graph, now, rows.filter { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state != State.AWAY }.map { it.chapter }, origin, onNotice)
-                    onBack()
+                    // A second tap would take away the line with "Undo", and the chapters with it.
+                    if (ask == More.MORE) {
+                        close()
+                        takeOut(graph, now, rows.filter { it.chapter.kind == Kind.DOWNLOAD && it.chapter.state != State.AWAY }.map { it.chapter }, origin, onNotice)
+                        onBack()
+                    }
                 },
             )
             More.KEEP -> origin?.let { before ->
@@ -450,8 +456,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 },
             )
             More.REMOVE -> RemovePage(rows, coming, staysAhead = origin != null && (origin.keep != Keep.PICKED || origin.newToo), sheet.going, onChoose = { sheet.going = it }, onClose = close, onRemove = { way ->
-                close()
-                graph.scope.launch { removeWay(graph, id, origin, way, onNotice) }
+                // A second tap can come before the sheet has heard of the first one.
+                if (ask == More.REMOVE) {
+                    close()
+                    graph.scope.launch { removeWay(graph, id, origin, way, onNotice) }
+                }
             })
             More.DOWNLOAD -> HowPage(
                 page.which, plan, roomNow(graph), prefs.useMobile, onUseMobile = { on -> graph.settings.change { it.copy(useMobile = on) } }, state = sheet.how,
