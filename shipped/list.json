@@ -1,4 +1,5 @@
 {
+ "format": 1,
  "places": [
   {
    "id": "peppercarrot",
@@ -21,8 +22,8 @@
   {
    "id": "rice-boy",
    "name": "Rice Boy",
-   "perSecond": 0.5,
-   "atOnce": 1
+   "perSecond": 1.5,
+   "atOnce": 2
   },
   {
    "id": "archive",
@@ -31,28 +32,16 @@
    "atOnce": 2
   },
   {
-   "id": "xkcd",
-   "name": "xkcd",
+   "id": "eff",
+   "name": "EFF",
    "perSecond": 2,
    "atOnce": 2
   },
   {
-   "id": "turnoff",
-   "name": "turnoff.us",
-   "perSecond": 1,
-   "atOnce": 1
-  },
-  {
-   "id": "eff",
-   "name": "EFF",
-   "perSecond": 0.5,
-   "atOnce": 1
-  },
-  {
    "id": "duke",
    "name": "Duke Law",
-   "perSecond": 0.5,
-   "atOnce": 1
+   "perSecond": 1,
+   "atOnce": 2
   },
   {
    "id": "positivenegatives",
@@ -101,109 +90,12 @@
    "credit": "Pepper&Carrot by David Revoy, CC BY 4.0",
    "statedAt": "https://www.peppercarrot.com/en/license/index.html",
    "web": "https://www.peppercarrot.com/",
-   "cover": {
-    "url": "https://www.peppercarrot.com/0_sources/0ther/artworks/low-res/2020-03-04_Dawn_by-David-Revoy.jpg",
-    "focus": [
-     0.82,
-     0.5
-    ]
-   },
-   "how": {
-    "recipe": "pepper_and_carrot",
-    "language": "en",
-    "live": true
-   },
    "moods": [
     "Funny",
     "Far away"
    ],
-   "scene": {
-    "url": "https://www.peppercarrot.com/0_sources/0ther/artworks/hi-res/2015-01-20_first_cover-_by-David-Revoy.jpg",
-    "spot": [
-     0.55,
-     0.3
-    ],
-    "box": [
-     0.11,
-     0.04,
-     0.455,
-     0.96
-    ]
-   },
-   "inside": {
-    "chapters": [
-     "ep01_Potion-of-Flight"
-    ],
-    "index": "https://www.peppercarrot.com/0_sources/episodes-v1.json"
-   },
-   "light": [
-    243,
-    0.121,
-    81,
-    0.151
-   ]
-  },
-  {
-   "id": "minifantasytheater",
-   "title": "MiniFantasyTheater",
-   "place": "minifantasytheater",
-   "also": [],
-   "authors": [
-    "David Revoy"
-   ],
-   "line": "Four pictures, one bad idea, and a dragon.",
-   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
-   "genres": [
-    "Comedy",
-    "Fantasy"
-   ],
-   "language": "en",
-   "layout": "strip",
-   "finished": false,
-   "permission": "license",
-   "license": "CC BY-SA 4.0",
-   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
-   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
-   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
-   "how": {
-    "recipe": "folder",
-    "blind": [
-     "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_{n:03}{part}_miniFantasyTheater.jpg",
-     "abcd",
-     84
-    ],
-    "index": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/",
-    "file": "en_(?P<strip>\\d{3})[a-z]_miniFantasyTheater\\.jpg",
-    "together": 10
-   },
-   "moods": [
-    "Funny"
-   ],
    "cover": {
-    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_024c_miniFantasyTheater.jpg",
-    "focus": [
-     0.37,
-     0.5
-    ]
-   },
-   "scene": {
-    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_011a_miniFantasyTheater.jpg",
-    "box": [
-     0.04,
-     0,
-     0.707,
-     1
-    ],
-    "spot": [
-     0.65,
-     0.4
-    ]
-   },
-   "inside": {
-    "chapters": [
-     "1"
-    ]
+    "url": "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01.jpg"
    }
   },
   {
@@ -231,111 +123,14 @@
    "credit": "Gaia by Oliver Knörzer and Puri Andini, www.sandraandwoo.com/gaia, CC BY-NC-ND 3.0",
    "statedAt": "https://www.sandraandwoo.com/gaia/about/",
    "web": "https://www.sandraandwoo.com/gaia/",
-   "cover": {
-    "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
-   },
-   "how": {
-    "recipe": "posts",
-    "index": "https://www.sandraandwoo.com/gaia/archive/",
-    "post": "https?://(?:www\\.)?sandraandwoo\\.com/gaia/(?P<year>\\d{4})/(?P<month>\\d\\d)/(?P<day>\\d\\d)/(?P<slug>(?P<chapter>[a-z-]+?)-(?:cover|\\d{3}(?:-\\d{3})?))(?:-2)?/",
-    "guess": "https://www.sandraandwoo.com/gaia/comics/{year}-{month}-{day}-{slug}.jpg",
-    "picture": "/gaia/comics/",
-    "split": 45,
-    "endings": [
-     "png"
-    ],
-    "blind": [
-     {
-      "slug": "the-red-hall",
-      "from": "2023-04-02",
-      "first": 1,
-      "last": 48,
-      "until": "2023-05-20"
-     },
-     {
-      "slug": "shadowdancers",
-      "from": "2023-05-20",
-      "last": 92,
-      "until": "2023-08-21"
-     },
-     {
-      "slug": "the-tower-in-the-sky",
-      "from": "2023-08-21",
-      "last": 51,
-      "until": "2023-10-12"
-     },
-     {
-      "slug": "the-letter-of-jael-bara",
-      "from": "2023-10-12",
-      "last": 81,
-      "until": "2024-01-02"
-     },
-     {
-      "slug": "breaking-all-barriers",
-      "from": "2024-01-02",
-      "last": 162,
-      "until": "2024-06-13"
-     },
-     {
-      "slug": "monster",
-      "from": "2024-06-13",
-      "last": 86,
-      "until": "2024-09-08"
-     },
-     {
-      "slug": "the-way-back-home",
-      "from": "2024-09-08",
-      "last": 203,
-      "until": "2025-03-31"
-     },
-     {
-      "slug": "the-last-queen-of-gaia",
-      "from": "2025-03-31",
-      "last": 72,
-      "until": "2025-06-12"
-     },
-     {
-      "slug": "the-door",
-      "from": "2025-06-12",
-      "last": 62,
-      "until": "2025-08-14"
-     },
-     {
-      "slug": "the-bipartite-mind",
-      "from": "2025-08-14",
-      "last": 56,
-      "until": "2025-10-09",
-      "odd": {
-       "43": "043-044"
-      }
-     },
-     {
-      "slug": "the-third-age",
-      "from": "2025-10-09",
-      "last": 25,
-      "until": "2025-11-03",
-      "odd": {
-       "24": "024-025"
-      }
-     }
-    ],
-    "titles": {
-     "the-red-hall": "The Red Hall",
-     "the-tower-in-the-sky": "The Tower in the Sky",
-     "the-letter-of-jael-bara": "The Letter of Jael Bara",
-     "breaking-all-barriers": "Breaking All Barriers",
-     "the-way-back-home": "The Way Back Home",
-     "the-last-queen-of-gaia": "The Last Queen of Gaia",
-     "the-door": "The Door",
-     "the-bipartite-mind": "The Bipartite Mind",
-     "the-third-age": "The Third Age"
-    }
-   },
    "moods": [
     "Far away"
    ],
-   "mature": true,
-   "scene": {
+   "chapters": 22,
+   "rev": "77157f2a60a7",
+   "bytes": 333264446,
+   "changed": "2025-10-09",
+   "cover": {
     "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
    }
   },
@@ -366,300 +161,15 @@
    "credit": "The Adventurous Scarlet Carolus by Oliver Knörzer and Elli Puukangas, www.scarletcomic.com, CC BY-NC-ND 4.0",
    "statedAt": "https://www.sandraandwoo.com/scarlet/about/",
    "web": "https://www.scarletcomic.com/",
-   "cover": {
-    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/01/2024-02-05-cover.jpg"
-   },
-   "how": {
-    "recipe": "posts",
-    "index": "https://www.sandraandwoo.com/scarlet/?comics_paged={n}",
-    "post": "https?://(?:www\\.)?sandraandwoo\\.com/scarlet/comic/(?P<slug>(?P<chapter>[a-z-]+?)-(?:cover|\\d{3}(?:-\\d+)*))/",
-    "picture": "/scarlet/wp-content/uploads/\\d{4}/\\d\\d/\\d{4}-\\d\\d-\\d\\d-[a-z-]*(?:cover|\\d{3}(?:-\\d{3})?)\\.(?:jpg|png)$",
-    "guess": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/{year}/{month}/{year}-{month}-{day}-{slug}.jpg",
-    "endings": [
-     "png"
-    ],
-    "blind": [
-     {
-      "slug": "the-machine-of-eternal-summer",
-      "days": [
-       "2024-02-05 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/01/2024-02-05-cover.jpg",
-       "2024-01-29 001",
-       "2024-02-01 002",
-       "2024-02-08 003",
-       "2024-02-12 004",
-       "2024-02-19 005",
-       "2024-02-22 006",
-       "2024-02-26 007",
-       "2024-03-04 008",
-       "2024-03-07 009",
-       "2024-03-11 010",
-       "2024-03-18 011",
-       "2024-03-21 012",
-       "2024-03-25 013",
-       "2024-03-28 014",
-       "2024-04-01 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/03/2024-04-01-the-machine-of-eternal-summer-015.jpg",
-       "2024-04-04 016",
-       "2024-04-08 017",
-       "2024-04-11 018",
-       "2024-04-15 019",
-       "2024-04-18 020",
-       "2024-04-22 021",
-       "2024-04-25 022",
-       "2024-04-29 023",
-       "2024-05-02 024",
-       "2024-05-06 025",
-       "2024-05-09 026",
-       "2024-05-13 027",
-       "2024-05-16 028",
-       "2024-05-23 029",
-       "2024-05-27 030",
-       "2024-05-30 031",
-       "2024-06-03 032",
-       "2024-06-06 033",
-       "2024-06-10 034",
-       "2024-06-13 035",
-       "2024-06-17 036",
-       "2024-06-20 037",
-       "2024-06-24 038"
-      ]
-     },
-     {
-      "slug": "a-sky-full-of-stars",
-      "days": [
-       "2024-06-27 cover",
-       "2024-07-01 001",
-       "2024-07-04 002",
-       "2024-07-08 003",
-       "2024-07-11 004",
-       "2024-07-15 005",
-       "2024-07-18 006",
-       "2024-07-22 007",
-       "2024-07-25 008",
-       "2024-07-29 009",
-       "2024-08-01 010",
-       "2024-08-05 011",
-       "2024-08-08 012",
-       "2024-08-12 013",
-       "2024-08-15 014",
-       "2024-08-19 015",
-       "2024-08-22 016",
-       "2024-08-26 017",
-       "2024-08-29 018",
-       "2024-09-02 019",
-       "2024-09-05 020",
-       "2024-09-09 021",
-       "2024-09-12 022",
-       "2024-09-16 023",
-       "2024-09-19 024",
-       "2024-09-23 025",
-       "2024-09-26 026",
-       "2024-09-30 027",
-       "2024-10-03 028",
-       "2024-10-07 029",
-       "2024-10-10 030",
-       "2024-10-14 031",
-       "2024-10-17 032",
-       "2024-10-21 033",
-       "2024-10-24 034",
-       "2024-10-28 035",
-       "2024-10-31 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/11/2024-10-31-a-sky-full-of-stars-036.jpg",
-       "2024-11-04 037",
-       "2024-11-07 038",
-       "2024-11-11 039",
-       "2024-11-14 040",
-       "2024-11-18 041",
-       "2024-11-21 042",
-       "2024-11-25 043",
-       "2024-11-28 044",
-       "2024-12-02 045",
-       "2024-12-05 046",
-       "2024-12-09 047",
-       "2024-12-12 048",
-       "2024-12-16 049",
-       "2024-12-19 050",
-       "2024-12-23 051",
-       "2024-12-26 052",
-       "2025-01-02 053",
-       "2025-01-06 054",
-       "2025-01-09 055",
-       "2025-01-13 056",
-       "2025-01-16 057",
-       "2025-01-20 058",
-       "2025-01-23 059",
-       "2025-01-27 060",
-       "2025-01-30 061",
-       "2025-02-03 062",
-       "2025-02-06 063",
-       "2025-02-10 064",
-       "2025-02-13 065",
-       "2025-02-17 066",
-       "2025-02-20 067",
-       "2025-02-24 068",
-       "2025-02-27 069",
-       "2025-03-03 070",
-       "2025-03-06 071",
-       "2025-03-10 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2025/03/2025-03-11-a-sky-full-of-stars-072.jpg",
-       "2025-03-13 073",
-       "2025-03-17 074",
-       "2025-03-20 075",
-       "2025-03-24 076",
-       "2025-03-27 077",
-       "2025-03-31 078",
-       "2025-04-03 079",
-       "2025-04-07 080",
-       "2025-04-10 081",
-       "2025-04-14 082",
-       "2025-04-17 083",
-       "2025-04-21 084",
-       "2025-04-24 085",
-       "2025-04-28 086",
-       "2025-05-01 087",
-       "2025-05-05 088",
-       "2025-05-08 089",
-       "2025-05-12 090",
-       "2025-05-15 091",
-       "2025-05-19 092",
-       "2025-05-22 093",
-       "2025-05-26 094",
-       "2025-05-29 095",
-       "2025-06-05 096",
-       "2025-06-09 097",
-       "2025-06-12 098",
-       "2025-06-16 099",
-       "2025-06-19 100",
-       "2025-06-23 101",
-       "2025-06-26 102",
-       "2025-06-30 103",
-       "2025-07-03 104",
-       "2025-07-07 105"
-      ]
-     },
-     {
-      "slug": "machine-girl",
-      "days": [
-       "2025-07-10 cover",
-       "2025-07-14 001",
-       "2025-07-17 002",
-       "2025-07-21 003",
-       "2025-07-24 004",
-       "2025-07-28 005",
-       "2025-07-31 006",
-       "2025-08-04 007",
-       "2025-08-07 008",
-       "2025-08-11 009",
-       "2025-08-14 010",
-       "2025-08-18 011",
-       "2025-08-21 012",
-       "2025-08-25 013",
-       "2025-08-28 014",
-       "2025-09-01 015",
-       "2025-09-04 016",
-       "2025-09-08 017",
-       "2025-09-11 018",
-       "2025-09-15 019",
-       "2025-09-18 020",
-       "2025-09-22 021",
-       "2025-10-08 022",
-       "2025-10-13 023",
-       "2025-10-16 024",
-       "2025-10-20 025",
-       "2025-10-23 026",
-       "2025-10-27 027",
-       "2025-10-30 028",
-       "2025-11-10 029",
-       "2025-11-13 030",
-       "2025-11-17 031",
-       "2025-11-20 032",
-       "2025-11-24 033",
-       "2025-11-27 034",
-       "2025-12-02 035",
-       "2025-12-05 036",
-       "2025-12-09 037",
-       "2025-12-11 038",
-       "2025-12-15 039",
-       "2025-12-18 040",
-       "2025-12-23 041",
-       "2025-12-28 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2025/12/2025-12-29-machine-girl-042.jpg",
-       "2026-01-01 043",
-       "2026-01-06 044",
-       "2026-01-09 045",
-       "2026-01-13 046",
-       "2026-01-16 047",
-       "2026-01-20 048",
-       "2026-01-22 049",
-       "2026-01-27 050",
-       "2026-02-02 051",
-       "2026-02-07 052",
-       "2026-02-11 053",
-       "2026-02-15 054",
-       "2026-02-20 055",
-       "2026-02-25 056",
-       "2026-03-02 057",
-       "2026-03-09 058",
-       "2026-03-18 059",
-       "2026-03-23 060",
-       "2026-03-30 061",
-       "2026-04-09 062",
-       "2026-04-17 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2026/04/2026-04-18-machine-girl-063.jpg",
-       "2026-04-29 064",
-       "2026-05-07 065",
-       "2026-05-16 066",
-       "2026-05-25 067",
-       "2026-05-29 068",
-       "2026-06-03 069",
-       "2026-06-12 070",
-       "2026-06-21 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2026/06/2026-06-22-machine-girl-071.jpg",
-       "2026-06-25 072",
-       "2026-07-01 073",
-       "2026-07-12 074",
-       "2026-07-20 075",
-       "2026-07-29 076",
-       "2026-08-08 077"
-      ]
-     },
-     {
-      "slug": "wunderkind",
-      "days": [
-       "2026-08-21 cover",
-       "2026-08-31 001",
-       "2026-09-09 002",
-       "2026-09-14 003",
-       "2026-09-26 004",
-       "2026-10-02 005",
-       "2026-10-14 006",
-       "2026-10-19 007",
-       "2026-10-23 008",
-       "2026-10-29 https://www.sandraandwoo.com/scarlet/wp-content/uploads/2026/10/2026-10-26-wunderkind-009.jpg",
-       "2026-11-02 010",
-       "2026-11-07 011",
-       "2026-11-13 012",
-       "2026-11-24 013",
-       "2026-12-02 014",
-       "2026-12-08 015",
-       "2026-12-14 016",
-       "2026-12-21 017"
-      ]
-     }
-    ],
-    "split": 40,
-    "grows": true,
-    "titles": {
-     "the-machine-of-eternal-summer": "The Machine of Eternal Summer",
-     "a-sky-full-of-stars": "A Sky Full of Stars",
-     "machine-girl": "Machine Girl"
-    },
-    "odd": {
-     "https://www.sandraandwoo.com/scarlet/comic/cover/": {
-      "slug": "cover",
-      "chapter": "the-machine-of-eternal-summer"
-     }
-    }
-   },
    "moods": [
     "Far away"
    ],
-   "scene": {
-    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/01/2024-02-05-cover.jpg"
+   "chapters": 7,
+   "rev": "32e86783688f",
+   "bytes": 130308442,
+   "changed": "2026-08-21",
+   "cover": {
+    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/06/2024-06-27-a-sky-full-of-stars-cover.jpg"
    }
   },
   {
@@ -686,148 +196,15 @@
    "credit": "Vattu by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/vattu/",
-   "how": {
-    "recipe": "numbered",
-    "last": 1279,
-    "guess": "https://www.rice-boy.com/vattu/{n:03}.png",
-    "page": "https://www.rice-boy.com/vattu/index.php?c={n:03}",
-    "picture": "/vattu/\\d+\\w*\\.(?:png|jpg|gif)$",
-    "chapters": [
-     [
-      1,
-      "The Name & the Mark"
-     ],
-     [
-      271,
-      "The Sword & the Sacrament"
-     ],
-     [
-      573,
-      "The Tower & the Shadow"
-     ],
-     [
-      959,
-      "The River"
-     ]
-    ],
-    "split": 45
-   },
    "moods": [
     "Quiet",
     "Far away"
    ],
+   "chapters": 30,
+   "rev": "f2db286bbec9",
+   "bytes": 933074744,
    "cover": {
-    "url": "https://www.rice-boy.com/site/menu.v.emph.png",
-    "box": [
-     0,
-     0,
-     1,
-     0.97
-    ],
-    "focus": [
-     0.45,
-     0.5
-    ]
-   },
-   "mature": true,
-   "scene": {
-    "url": "https://www.rice-boy.com/vattu/271.png",
-    "box": [
-     0.04,
-     0.03,
-     0.96,
-     0.94
-    ],
-    "spot": [
-     0.5,
-     0.35
-    ]
-   }
-  },
-  {
-   "id": "3rd-voice",
-   "title": "3rd Voice",
-   "place": "rice-boy",
-   "also": [],
-   "authors": [
-    "Evan Dahm"
-   ],
-   "line": "A new world by the author of Vattu, and it is still being told.",
-   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
-   "genres": [
-    "Fantasy",
-    "Adventure"
-   ],
-   "language": "en",
-   "layout": "left to right",
-   "finished": false,
-   "permission": "license",
-   "license": "CC BY-NC-SA 3.0 US",
-   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
-   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
-   "statedAt": "https://rice-boy.com/about.php",
-   "web": "https://www.rice-boy.com/3rdvoice/",
-   "how": {
-    "recipe": "numbered",
-    "index": "https://www.rice-boy.com/3rdvoice/index.php",
-    "number": "[?&]c=(\\d+)",
-    "blind_last": 998,
-    "chapters": [
-     [
-      1,
-      "1st Passage"
-     ],
-     [
-      379,
-      "2nd Passage"
-     ],
-     [
-      815,
-      "Argument"
-     ],
-     [
-      823,
-      "3rd Passage"
-     ]
-    ],
-    "guess": "https://www.rice-boy.com/3rdvoice/{n:03}.png",
-    "page": "https://www.rice-boy.com/3rdvoice/index.php?c={n:03}",
-    "picture": "/3rdvoice/\\d+\\w*\\.(?:png|jpg|gif)$",
-    "split": 45
-   },
-   "moods": [
-    "Far away"
-   ],
-   "cover": {
-    "url": "https://www.rice-boy.com/site/menu.3v.emph.png",
-    "box": [
-     0,
-     0,
-     0.97,
-     0.97
-    ],
-    "focus": [
-     0.7,
-     0.5
-    ]
-   },
-   "mature": true,
-   "scene": {
-    "url": "https://www.rice-boy.com/3rdvoice/819.png",
-    "box": [
-     0.03,
-     0.025,
-     0.965,
-     0.56
-    ],
-    "focus": [
-     1,
-     0.5
-    ],
-    "spot": [
-     0.65,
-     0.4
-    ]
+    "url": "https://www.rice-boy.com/vattu/001.png"
    }
   },
   {
@@ -853,70 +230,15 @@
    "credit": "Rice Boy by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/rb/",
-   "cover": {
-    "url": "https://www.rice-boy.com/site/menu.rb.emph.png",
-    "box": [
-     0,
-     0,
-     1,
-     0.97
-    ],
-    "focus": [
-     0.4,
-     0.5
-    ]
-   },
-   "how": {
-    "recipe": "numbered",
-    "last": 439,
-    "chapters": [
-     [
-      1,
-      "The First Book"
-     ],
-     [
-      85,
-      "The Second Book"
-     ],
-     [
-      171,
-      "The Third Book"
-     ],
-     [
-      258,
-      "The Fourth Book"
-     ],
-     [
-      355,
-      "The Fifth Book"
-     ]
-    ],
-    "guess": "https://www.rice-boy.com/rb/{n:03}.png",
-    "page": "https://www.rice-boy.com/rb/index.php?c={n:03}",
-    "picture": "/rb/\\d+\\w*\\.(?:png|jpg|gif)$",
-    "split": 45
-   },
    "moods": [
     "Quiet",
     "Far away"
    ],
-   "mature": true,
-   "scene": {
-    "url": "https://www.rice-boy.com/rb/125.png",
-    "box": [
-     0.055,
-     0.035,
-     0.945,
-     0.725
-    ],
-    "focus": [
-     0,
-     0.5
-    ],
-    "spot": [
-     0.35,
-     0.4
-    ]
+   "chapters": 11,
+   "rev": "b355373ea3c5",
+   "bytes": 213874649,
+   "cover": {
+    "url": "https://www.rice-boy.com/rb/site/index.rb1.png"
    }
   },
   {
@@ -943,115 +265,49 @@
    "credit": "Order of Tales by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://rice-boy.com/about.php",
    "web": "https://www.rice-boy.com/oot/",
-   "how": {
-    "recipe": "numbered",
-    "last": 744,
-    "chapters": [
-     [
-      1,
-      "The City of Shells"
-     ],
-     [
-      205,
-      "The Hand of Stone"
-     ],
-     [
-      466,
-      "The Tower of Smoke"
-     ]
-    ],
-    "guess": "https://www.rice-boy.com/oot/{n:03}.png",
-    "page": "https://www.rice-boy.com/oot/index.php?c={n:03}",
-    "picture": "/oot/\\d+\\w*\\.(?:png|jpg|gif)$",
-    "split": 45
-   },
    "moods": [
     "Quiet",
     "Far away"
    ],
+   "chapters": 18,
+   "rev": "4d23beeea90f",
+   "bytes": 368098593,
    "cover": {
-    "url": "https://www.rice-boy.com/site/menu.oot.emph.png",
-    "box": [
-     0.03,
-     0,
-     1,
-     0.97
-    ],
-    "focus": [
-     0.4,
-     0.5
-    ]
-   },
-   "scene": {
-    "url": "https://www.rice-boy.com/oot/744.png",
-    "box": [
-     0.035,
-     0.025,
-     0.965,
-     0.955
-    ],
-    "spot": [
-     0.55,
-     0.55
-    ]
+    "url": "https://www.rice-boy.com/oot/001.png"
    }
   },
   {
-   "id": "wolfs-head",
-   "title": "Wolf's Head",
-   "place": "archive",
+   "id": "3rd-voice",
+   "title": "3rd Voice",
+   "place": "rice-boy",
    "also": [],
    "authors": [
-    "Von Allan"
+    "Evan Dahm"
    ],
-   "line": "A former police officer, her mother, and a weapon that thinks.",
-   "about": "Lauren Greene has left the police in Detroit and wants a quiet life. Then a machine that was built for war gets loose, and it ends up with her and her mother. The company that made it wants it back.",
+   "line": "A new world by the author of Vattu, and it is still being told.",
+   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
    "genres": [
-    "Science fiction",
-    "Action",
-    "Drama"
+    "Fantasy",
+    "Adventure"
    ],
    "language": "en",
    "layout": "left to right",
+   "finished": false,
    "permission": "license",
-   "license": "CC BY-NC-ND 4.0",
-   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
-   "credit": "Wolf's Head by Von Allan, vonallan.com, CC BY-NC-ND 4.0",
-   "statedAt": "https://www.vonallan.com/p/pirate-von.html",
-   "web": "https://wolfs-head.vonallan.com/",
-   "how": {
-    "recipe": "archive_org",
-    "license": "by-nc-nd/4.0",
-    "items": [
-     "wolfs-head-issue-001-by-von-allan_202411",
-     "wolfs-head-002-by-von-allan",
-     "wolfs-head-003-by-von-allan",
-     "wolfs-head-004-by-von-allan",
-     "wolfs-head-005-by-von-allan",
-     "wolfs-head-006-by-von-allan",
-     "wolfs-head-007-by-von-allan",
-     "wolfs-head-008-by-von-allan",
-     "wolfs-head-009-by-von-allan",
-     "wolfs-head-010-by-von-allan",
-     "wolfs-head-011-by-von-allan",
-     "wolfs-head-012-by-von-allan",
-     "wolfs-head-013-by-von-allan",
-     "wolfs-head-014-by-von-allan",
-     "wolfs-head-015-by-von-allan",
-     "wolfs-head-016-by-von-allan",
-     "wolfs-head-017-by-von-allan",
-     "wolfs-head-018-by-von-allan",
-     "wolfs-head-019-by-Von-Allan",
-     "wolfs-head-020-by-von-allan"
-    ]
-   },
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/3rdvoice/",
+   "moods": [
+    "Far away"
+   ],
+   "chapters": 24,
+   "rev": "c28b989de7e4",
+   "bytes": 760210688,
    "cover": {
-    "url": "https://iiif.archive.org/image/iiif/3/wolfs-head-issue-001-by-von-allan_202411%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20001%20by%20Von%20Allan_0000.jp2/full/720,/0/default.jpg"
-   },
-   "scene": {
-    "url": "https://iiif.archive.org/image/iiif/3/wolfs-head-issue-001-by-von-allan_202411%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20001%20by%20Von%20Allan_0000.jp2/full/1080,/0/default.jpg"
-   },
-   "mature": true
+    "url": "https://www.rice-boy.com/3rdvoice/001.png"
+   }
   },
   {
    "id": "futuristic-tales",
@@ -1082,108 +338,47 @@
    "credit": "Futuristic Tales of the Here and Now by Cory Doctorow and others, craphound.com, CC BY-NC-SA 3.0 US",
    "statedAt": "https://craphound.com/futuristictales/2008/06/09/cory-doctorows-futuristic-tales-of-the-here-and-now",
    "web": "https://craphound.com/futuristictales/",
-   "cover": {
-    "url": "https://archive.org/download/CoryDoctorowsFuturisticTalesOfTheHereAndNow/Cory_Doctorows_Futuristic_Tales_of_the_Here_and_Now_CBZ.cbz#Cory Doctorow's Futuristic Tales of the Here and Now/a-fc.jpg",
-    "focus": [
-     0.5,
-     0.3
-    ]
-   },
-   "how": {
-    "recipe": "archive_org",
-    "license": "by-nc-sa/3.0",
-    "items": [
-     {
-      "id": "CoryDoctorowsFuturisticTalesOfTheHereAndNow",
-      "title": "All six stories",
-      "cbz": "Cory_Doctorows_Futuristic_Tales_of_the_Here_and_Now_CBZ.cbz",
-      "bytes": 30981367,
-      "pages": "-"
-     }
-    ]
-   },
    "moods": [
     "Dark"
    ],
-   "mature": true
+   "chapters": 1,
+   "rev": "1100be01070d",
+   "bytes": 30981367,
+   "cover": {
+    "url": "https://archive.org/services/img/CoryDoctorowsFuturisticTalesOfTheHereAndNow/full/pct:300/0/default.jpg"
+   }
   },
   {
-   "id": "xkcd",
-   "title": "xkcd",
-   "place": "xkcd",
+   "id": "minifantasytheater",
+   "title": "MiniFantasyTheater",
+   "place": "minifantasytheater",
    "also": [],
    "authors": [
-    "Randall Munroe"
+    "David Revoy"
    ],
-   "line": "Stick figures about computers, love, physics and passwords.",
-   "about": "A webcomic of romance, sarcasm, math and language, as it says about itself. It explains password strength and SQL injection better than most courses. More than three thousand strips.",
+   "line": "Four pictures, one bad idea, and a dragon.",
+   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
    "genres": [
     "Comedy",
-    "Technology"
+    "Fantasy"
    ],
    "language": "en",
-   "layout": "left to right",
+   "layout": "strip",
    "finished": false,
    "permission": "license",
-   "license": "CC BY-NC 2.5",
-   "licenseUrl": "https://creativecommons.org/licenses/by-nc/2.5/",
-   "credit": "xkcd by Randall Munroe, xkcd.com, CC BY-NC 2.5",
-   "statedAt": "https://xkcd.com/license.html",
-   "web": "https://xkcd.com/",
-   "how": {
-    "recipe": "xkcd"
-   },
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
+   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
    "moods": [
     "Funny"
    ],
+   "chapters": 9,
+   "rev": "f537d365e32c",
+   "bytes": 104778249,
    "cover": {
-    "url": "https://imgs.xkcd.com/comics/science_valentine.png",
-    "focus": [
-     1,
-     0.5
-    ]
-   },
-   "mature": true
-  },
-  {
-   "id": "turnoff-us",
-   "title": "turnoff.us",
-   "place": "turnoff",
-   "also": [],
-   "authors": [
-    "Daniel Stori"
-   ],
-   "line": "What Linux processes say to each other when nobody looks.",
-   "about": "Processes, daemons and programming languages have a life of their own here. Single strips about Linux, git and work with computers.",
-   "genres": [
-    "Comedy",
-    "Technology"
-   ],
-   "language": "en",
-   "layout": "left to right",
-   "finished": false,
-   "permission": "license",
-   "license": "CC BY-NC-SA 4.0",
-   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
-   "credit": "turnoff.us by Daniel Stori, turnoff.us, CC BY-NC-SA 4.0",
-   "statedAt": "https://turnoff.us/",
-   "web": "https://turnoff.us/",
-   "how": {
-    "recipe": "posts",
-    "index": "https://turnoff.us/all",
-    "post": "https?://turnoff\\.us/geek/(?P<slug>[a-z0-9-]+)/",
-    "picture": "/image/en/",
-    "every": 25
-   },
-   "moods": [
-    "Funny"
-   ],
-   "cover": {
-    "url": "https://turnoff.us/image/en/wanted-monolith.png",
-    "focus": [
-     0.5,
-     0.5
-    ]
+    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_001a_miniFantasyTheater.jpg"
    }
   },
   {
@@ -1211,48 +406,12 @@
    "credit": "Coded Resistance by Alexis Hancock and Chelsea Saunders, EFF and The Nib, CC BY",
    "statedAt": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
    "web": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
-   "how": {
-    "recipe": "numbered",
-    "last": 32,
-    "guess": "https://www.eff.org/files/2023/02/27/effcomic_p{n}.jpg",
-    "front": [
-     "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg"
-    ],
-    "odd": {
-     "17": "https://www.eff.org/files/2023/03/21/effcomic_p17_1.jpg"
-    },
-    "chapters": [
-     [
-      1,
-      "Coded Resistance"
-     ]
-    ]
-   },
+   "chapters": 1,
+   "rev": "34b2d0318815",
+   "bytes": 14069672,
    "cover": {
-    "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg",
-    "focus": [
-     1,
-     0.5
-    ]
-   },
-   "scene": {
-    "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg",
-    "box": [
-     0.31,
-     0.215,
-     0.99,
-     0.89
-    ],
-    "focus": [
-     0.6,
-     0.5
-    ],
-    "spot": [
-     0.5,
-     0.3
-    ]
-   },
-   "mature": true
+    "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg"
+   }
   },
   {
    "id": "therefore-repent",
@@ -1279,29 +438,15 @@
    "credit": "Therefore Repent! by Jim Munroe and Salgood Sam, nomediakings.org, CC BY-NC-SA 3.0",
    "statedAt": "https://archive.org/details/ThereforeRepent",
    "web": "https://jimmunroe.net/",
-   "cover": {
-    "url": "https://archive.org/download/ThereforeRepent/thereforerepent.cbz#page_001.jpg",
-    "focus": [
-     0.8,
-     0.5
-    ]
-   },
-   "how": {
-    "recipe": "archive_org",
-    "license": "by-nc-sa/3.0",
-    "items": [
-     {
-      "id": "ThereforeRepent",
-      "title": "The whole book",
-      "cbz": "thereforerepent.cbz",
-      "bytes": 40408002,
-      "pages": 163
-     }
-    ]
-   },
    "moods": [
     "Dark"
-   ]
+   ],
+   "chapters": 1,
+   "rev": "1c39336de608",
+   "bytes": 40408002,
+   "cover": {
+    "url": "https://archive.org/services/img/ThereforeRepent/full/pct:300/0/default.jpg"
+   }
   },
   {
    "id": "theft",
@@ -1329,28 +474,14 @@
    "credit": "Theft! A History of Music by James Boyle, Jennifer Jenkins and Keith Aoki, Duke Center for the Study of the Public Domain, CC BY-NC-SA 3.0 US",
    "statedAt": "https://cspd.law.duke.edu/musiccomic/download/",
    "web": "https://cspd.law.duke.edu/musiccomic",
-   "how": {
-    "recipe": "numbered",
-    "last": 259,
-    "guess": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_{n:03}.jpg",
-    "front": [
-     "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg",
-     "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_000.jpg"
-    ],
-    "back": [
-     "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_back.jpg"
-    ],
-    "split": 44
-   },
    "moods": [
     "Funny"
    ],
+   "chapters": 6,
+   "rev": "e5da3caec9b7",
+   "bytes": 65581982,
    "cover": {
-    "url": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg",
-    "focus": [
-     1,
-     0.5
-    ]
+    "url": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg"
    }
   },
   {
@@ -1377,22 +508,14 @@
    "credit": "Fleeing into the Unknown by PositiveNegatives, positivenegatives.org, CC BY-NC-ND 4.0",
    "statedAt": "https://positivenegatives.org/story/fleeing-into-the-unknown/comic/",
    "web": "https://positivenegatives.org/story/fleeing-into-the-unknown/",
-   "how": {
-    "recipe": "numbered",
-    "last": 26,
-    "guess": "https://positivenegatives.org/wp-content/uploads/2016/02/{n:02}.jpg",
-    "chapters": [
-     [
-      1,
-      "Fleeing into the Unknown"
-     ]
-    ]
-   },
    "moods": [
     "Dark"
    ],
+   "chapters": 1,
+   "rev": "c4ab23180025",
+   "bytes": 7312381,
    "cover": {
-    "url": "https://positivenegatives.org/wp-content/uploads/2016/02/02.jpg"
+    "url": "https://positivenegatives.org/wp-content/uploads/2016/02/01.jpg"
    }
   },
   {
@@ -1420,28 +543,14 @@
    "credit": "A Perilous Journey by PositiveNegatives and Lindsay Pollock, positivenegatives.org, CC BY-NC-ND 4.0",
    "statedAt": "https://positivenegatives.org/story/a-perilous-journey/a-perilous-journey-comics/mohammad/",
    "web": "https://positivenegatives.org/story/a-perilous-journey/",
-   "how": {
-    "recipe": "listed",
-    "chapters": [
-     {
-      "id": "khalid",
-      "title": "Khalid",
-      "guess": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_{n:02}.jpg",
-      "last": 6
-     },
-     {
-      "id": "mohammad",
-      "title": "Mohammad",
-      "guess": "https://positivenegatives.org/wp-content/uploads/2015/11/Mohammad_{n}.jpg",
-      "last": 5
-     }
-    ]
-   },
    "moods": [
     "Dark"
    ],
+   "chapters": 2,
+   "rev": "c46ba5e40531",
+   "bytes": 11503559,
    "cover": {
-    "url": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_04.jpg"
+    "url": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_01.jpg"
    }
   },
   {
@@ -1466,260 +575,15 @@
    "credit": "Bonkers World by Manu Cornet, bonkersworld.net, CC BY-NC-ND 3.0",
    "statedAt": "https://bonkersworld.net/about.html",
    "web": "https://bonkersworld.net/",
-   "cover": {
-    "url": "https://bonkersworld.net/img/2011-12-30_iphone_killer.png"
-   },
-   "how": {
-    "recipe": "listed",
-    "base": "https://bonkersworld.net/img/",
-    "chapters": [
-     {
-      "id": "2010",
-      "title": "2007 to 2010",
-      "pages": [
-       "2007-02-08_hotmail_doesnt_work_with_linux_firefox_2_0.jpg",
-       "2008-01-25_you_used_perl_to_write_what.jpg",
-       "2008-01-30_amazon_patents_customized_404_pages.jpg",
-       "2008-03-15_what_you_dont_know_about_living_in_space.jpg",
-       "2008-03-27_must_a_cd_cost_15_99.jpg",
-       "2009-09-25_welcome.png",
-       "2010-07-06_new_interview_practices.png",
-       "2010-08-11_programmers_only_shaving_who.png",
-       "2010-08-22_the_ground_zero_mosque.png",
-       "2010-08-22_where_to_build_new_mosques.png",
-       "2010-08-24_julian_assange.png",
-       "2010-08-27_what_will_steve_jobs_announce.png",
-       "2010-09-02_about_yoghurts.png",
-       "2010-09-02_theres_an_app_for_that.png",
-       "2010-09-15_how_to_influence_and_convince.png",
-       "2010-10-11_user_friendliness.png",
-       "2010-11-05_clock_time.png"
-      ]
-     },
-     {
-      "id": "2011",
-      "title": "2011, part 1",
-      "pages": [
-       "2011-01-04_lessons_learned.png",
-       "2011-01-12_middle_east.png",
-       "2011-02-03_copying.png",
-       "2011-02-07_revolution.png",
-       "2011-02-16_tools_and_apis.png",
-       "2011-03-08_big_toy.png",
-       "2011-03-24_eating_fruit.png",
-       "2011-04-29_patents_office.png",
-       "2011-05-06_tailgator.png",
-       "2011-06-01_cost_of_motorola.png",
-       "2011-06-27_organizational_charts.png",
-       "2011-07-06_spoken_languages.png",
-       "2011-07-07_open_entry.png",
-       "2011-07-12_roles_in_the_it_world.png",
-       "2011-07-21_another_revolution.png",
-       "2011-07-26_who_sues_who.png",
-       "2011-08-03_taking_pictures.png",
-       "2011-08-30_customer_retention.png",
-       "2011-09-02_strange_new_animal.png",
-       "2011-09-06_marketing_styles.png",
-       "2011-09-07_object_world.png",
-       "2011-09-12_obvious_similarities.png",
-       "2011-09-14_careful_listening.png",
-       "2011-09-15_espionage_tv_series.png",
-       "2011-09-15_mobile_paradigms.png",
-       "2011-09-16_first_to_file.png",
-       "2011-09-18_code_reviews.png",
-       "2011-09-19_hitchhikers_guide_silicon_valley.png",
-       "2011-09-22_unexpected_guests.png",
-       "2011-09-23_well_timed_book_release.png",
-       "2011-09-26_adequate_response.png",
-       "2011-09-26_middle_eastern_pastry.png",
-       "2011-09-29_size_matters.png"
-      ]
-     },
-     {
-      "id": "2011b",
-      "title": "2011, part 2",
-      "pages": [
-       "2011-10-04_like.png",
-       "2011-10-05_laundry_day.png",
-       "2011-10-05_theatrical.png",
-       "2011-10-10_greek_austerity.png",
-       "2011-10-10_organizational_charts_update.png",
-       "2011-10-11_apple_product_presentation_school.png",
-       "2011-10-11_posthistory.png",
-       "2011-10-17_banker_and_trader.png",
-       "2011-10-17_pre_roll.png",
-       "2011-10-18_rotflmao.png",
-       "2011-10-24_card_game.png",
-       "2011-10-25_the_lord_of_the_euros.png",
-       "2011-10-26_ceos_and_articles.png",
-       "2011-10-28_social_concern.png",
-       "2011-10-31_ad_blindness.png",
-       "2011-11-01_casting.png",
-       "2011-11-02_flying_gourmet.png",
-       "2011-11-02_new_samsung_tablet.png",
-       "2011-11-07_usefulness.png",
-       "2011-11-08_referendum_how_to.png",
-       "2011-11-14_the_boat.png",
-       "2011-11-15_building_software.png",
-       "2011-11-18_imf_choices.png",
-       "2011-11-22_the_stream.png",
-       "2011-11-23_new_technology.png",
-       "2011-11-28_dangerous_items.png",
-       "2011-11-28_keynote_demos.png",
-       "2011-11-29_starry_chicken.png",
-       "2011-12-02_bucket_o_followers.png",
-       "2011-12-05_hardware_guidance.png",
-       "2011-12-07_invisible_hand.png",
-       "2011-12-09_backwards_compatibility.png",
-       "2011-12-12_more_botox.png",
-       "2011-12-14_priorities.png",
-       "2011-12-16_means_of_communication.png",
-       "2011-12-19_modern_cuisine.png",
-       "2011-12-21_addiction.png",
-       "2011-12-28_inspired_legacy.png",
-       "2011-12-30_iphone_killer.png"
-      ]
-     },
-     {
-      "id": "2012",
-      "title": "2012",
-      "pages": [
-       "2012-01-06_hotel_checkout.png",
-       "2012-01-09_coupled.png",
-       "2012-01-17_apologizing.png",
-       "2012-01-20_sopipa.png",
-       "2012-01-30_agreement.png",
-       "2012-02-01_device_production.png",
-       "2012-02-10_legacy_code.png",
-       "2012-02-21_meeting_accelerator.png",
-       "2012-02-22_the_new_game.png",
-       "2012-02-23_american_geography.png",
-       "2012-02-27_augmented.png",
-       "2012-03-01_millionnaire.png",
-       "2012-03-06_tracked.png",
-       "2012-03-09_new_ipad.png",
-       "2012-03-20_printing_press.png",
-       "2012-03-30_product_impressions.png",
-       "2012-04-01_fools_consequences.png",
-       "2012-04-06_choose_your_own_movie.png",
-       "2012-04-11_world_exploration.png",
-       "2012-04-13_the_solution_to_oversleeping.png",
-       "2012-04-17_only_possible_explanation.png",
-       "2012-04-19_growth_maker.png",
-       "2012-04-24_hugs.png",
-       "2012-05-02_seo.png",
-       "2012-05-25_five_minutes_of_tv.png",
-       "2012-05-30_the_power_of_default_settings.png",
-       "2012-05-31_clicking.png",
-       "2012-06-04_privacy_breach.png",
-       "2012-06-13_anticonformism.png",
-       "2012-06-18_best_social_network_ever.png",
-       "2012-07-07_sexiness.png",
-       "2012-07-12_great_artists_steal.png",
-       "2012-08-02_reading_standards.png",
-       "2012-08-15_all_engineers_are_the_same.png",
-       "2012-08-17_us_customs_form.png",
-       "2012-09-10_really_worth_it.png",
-       "2012-09-12_above_the_ceo.png",
-       "2012-09-12_playback_time.png",
-       "2012-09-14_stores_in_the_cloud.png",
-       "2012-09-26_chinese_guidance.png",
-       "2012-10-09_reasonable_price.png",
-       "2012-10-11_last_directions.png",
-       "2012-10-15_top_donors.png",
-       "2012-11-08_ipad_mini_strengths.png",
-       "2012-11-26_mobile_relationship.png",
-       "2012-12-07_puppet_show.png",
-       "2012-12-12_unsubscribing.png",
-       "2012-12-14_vacuum.png"
-      ]
-     },
-     {
-      "id": "2015",
-      "title": "2013 to 2015",
-      "pages": [
-       "2013-01-23_brain_transfer.png",
-       "2013-02-22_google_reads_your_email.png",
-       "2013-02-28_missing_out.png",
-       "2013-03-12_one_last_time.png",
-       "2013-03-14_usual_suspects.png",
-       "2013-05-21_long_absence.png",
-       "2013-11-19_pre_meal_ritual.png",
-       "2014-01-09_great_wall_visibility.png",
-       "2014-01-15_reading.png",
-       "2014-03-18_american_contrast.png",
-       "2014-04-29_baby_care.png",
-       "2014-05-08_app_updates.png",
-       "2014-05-21_forgetting.png",
-       "2014-06-26_keynote_comparison.png",
-       "2014-07-24_dependence.png",
-       "2014-11-11_german_scrabble.png",
-       "2015-11-14_usa_grocery_shopping.png"
-      ]
-     },
-     {
-      "id": "2019",
-      "title": "2016 to 2019",
-      "pages": [
-       "2016-01-12_asian_mom.png",
-       "2016-05-16_one_van_to_screw_them_all.png",
-       "2016-05-18_confusement.png",
-       "2016-06-29_robot_evolution.png",
-       "2016-09-05_adapters.png",
-       "2016-11-12_president_choice.png",
-       "2017-03-13_shortages.png",
-       "2017-03-15_uberscratch.png",
-       "2017-05-25_the_right_castle.png",
-       "2017-05-30_apparent_complexity.png",
-       "2017-05-31_dragged_out.png",
-       "2017-06-01_revised.png",
-       "2017-06-06_i_am_still_alive.png",
-       "2017-07-06_watches.png",
-       "2018-01-09_naming_dartboard.png",
-       "2018-01-19_boiling_ads.png",
-       "2018-07-25_outrageous_attack.png",
-       "2018-09-25_more_users.png",
-       "2018-10-26_smarts.png",
-       "2018-12-21_same_sex_and_children.png",
-       "2019-04-01_look_this_way.png",
-       "2019-06-20_open_space.png",
-       "2019-08-05_cash_on_hand.png",
-       "2019-08-22_cbp.png",
-       "2019-12-02_hammer.png"
-      ]
-     },
-     {
-      "id": "2020",
-      "title": "Since 2020",
-      "pages": [
-       "2020-04-13_guns_and_roses.png",
-       "2020-06-01_black_lives_matter.png",
-       "2020-06-03_presidential_knee.png",
-       "2020-08-14_handover.png",
-       "2020-09-15_change_of_plans.png",
-       "2020-09-16_requirements.png",
-       "2020-09-21_based.png",
-       "2020-09-28_expanding_cut.png",
-       "2020-10-09_domination.png",
-       "2020-11-23_fraud.png",
-       "2024-02-07_different.png",
-       "2024-02-18_northern_mystery.png",
-       "2025-02-05_hardcore_sam.png",
-       "2025-03-03_trumping_peace.png",
-       "2025-05-19_neo_deportation.png",
-       "2025-05-26_surviving_in_gaza.png",
-       "2026-01-11_clear_sight.png",
-       "2026-01-14_golden_marking.png",
-       "2026-01-16_inside_out.png",
-       "2026-01-27_safer_streets.png",
-       "2026-01-29_backfiring_reassignment.png"
-      ]
-     }
-    ]
-   },
    "moods": [
     "Funny"
-   ]
+   ],
+   "chapters": 7,
+   "rev": "272142db6348",
+   "bytes": 75351958,
+   "cover": {
+    "url": "https://bonkersworld.net/img/2011-06-27_organizational_charts.png"
+   }
   },
   {
    "id": "bound-by-law",
@@ -1746,38 +610,14 @@
    "credit": "Bound by Law? by Keith Aoki, James Boyle and Jennifer Jenkins, Duke Center for the Study of the Public Domain, CC BY-NC-SA 2.5",
    "statedAt": "https://law.duke.edu/cspd/comics/digital/",
    "web": "https://cspd.law.duke.edu/comics",
-   "cover": {
-    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg",
-    "focus": [
-     0.85,
-     0.5
-    ]
-   },
-   "how": {
-    "recipe": "listed",
-    "chapters": [
-     {
-      "id": "book",
-      "title": "The whole book",
-      "file": "https://law.duke.edu/centers/cspd/comics/digital/boundbylaw_jpgs.zip - -"
-     }
-    ]
-   },
    "moods": [
     "Funny"
    ],
-   "scene": {
-    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg",
-    "box": [
-     0.17,
-     0.375,
-     0.82,
-     0.855
-    ],
-    "spot": [
-     0.45,
-     0.35
-    ]
+   "chapters": 1,
+   "rev": "0b2bea48d64a",
+   "bytes": 9554441,
+   "cover": {
+    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg"
    }
   },
   {
@@ -1804,22 +644,14 @@
    "credit": "Federated Learning by Lucy Bellwood and Scott McCloud for Google AI, CC BY-NC-ND 3.0",
    "statedAt": "https://federated.withgoogle.com/",
    "web": "https://federated.withgoogle.com/",
-   "how": {
-    "recipe": "numbered",
-    "last": 65,
-    "guess": "https://federated.withgoogle.com/assets/comic/panel{n:03}.png",
-    "chapters": [
-     [
-      1,
-      "Federated Learning"
-     ]
-    ]
-   },
    "moods": [
     "Funny"
    ],
+   "chapters": 1,
+   "rev": "7ee7a3d48343",
+   "bytes": 5681499,
    "cover": {
-    "url": "https://federated.withgoogle.com/assets/comic/panel058.png"
+    "url": "https://federated.withgoogle.com/assets/comic/panel001.png"
    }
   }
  ],
@@ -4782,5 +3614,6 @@
     }
    ]
   }
- ]
+ ],
+ "made": "2026-12-24T22:33:33Z"
 }
