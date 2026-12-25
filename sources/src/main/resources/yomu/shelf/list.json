@@ -268,7 +268,7 @@
     "Far away"
    ],
    "chapters": 7,
-   "rev": "fa866d647cc5",
+   "rev": "01acaf98ce48",
    "bytes": 129759376,
    "changed": "2026-08-21",
    "cover": {
@@ -323,7 +323,7 @@
    ],
    "mature": true,
    "chapters": 30,
-   "rev": "8663299c0a04",
+   "rev": "606f5014199d",
    "bytes": 933074744,
    "cover": {
     "file": "covers/vattu-8a7d1b36.webp",
@@ -375,7 +375,7 @@
    ],
    "mature": true,
    "chapters": 24,
-   "rev": "c28b989de7e4",
+   "rev": "5a3207ba6a6e",
    "bytes": 760210688,
    "cover": {
     "file": "covers/3rd-voice-46ab60f7.webp",
@@ -685,7 +685,7 @@
     "Funny"
    ],
    "chapters": 13,
-   "rev": "0cbe15d2d3e9",
+   "rev": "8ff4c800e419",
    "bytes": 200893129,
    "cover": {
     "file": "covers/turnoff-us-f71ab68c.webp",
@@ -4040,5 +4040,5 @@
    ]
   }
  ],
- "made": "2026-12-25T08:59:45Z"
+ "made": "2026-12-25T10:10:07Z"
 }
