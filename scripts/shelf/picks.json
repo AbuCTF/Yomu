@@ -283,7 +283,7 @@
     "recipe": "posts",
     "index": "https://www.sandraandwoo.com/scarlet/?comics_paged={n}",
     "post": "https?://(?:www\\.)?sandraandwoo\\.com/scarlet/comic/(?P<slug>(?P<chapter>[a-z-]+?)-(?:cover|\\d{3}(?:-\\d+)*))/",
-    "picture": "/scarlet/(?:wp-content/uploads|comics)/(?!.*logo)",
+    "picture": "/scarlet/wp-content/uploads/\\d{4}/\\d\\d/\\d{4}-\\d\\d-\\d\\d-[a-z-]*(?:cover|\\d{3}(?:-\\d{3})?)\\.(?:jpg|png)$",
     "guess": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/{year}/{month}/{year}-{month}-{day}-{slug}.jpg",
     "endings": [
      "png"
@@ -557,6 +557,12 @@
      "the-machine-of-eternal-summer": "The Machine of Eternal Summer",
      "a-sky-full-of-stars": "A Sky Full of Stars",
      "machine-girl": "Machine Girl"
+    },
+    "odd": {
+     "https://www.sandraandwoo.com/scarlet/comic/cover/": {
+      "slug": "cover",
+      "chapter": "the-machine-of-eternal-summer"
+     }
     }
    },
    "moods": [
@@ -1624,7 +1630,79 @@
     "post": "https?://(?:www\\.)?sandraandwoo\\.com/(?P<year>\\d{4})/(?P<month>\\d\\d)/(?P<day>\\d\\d)/(?P<slug>(?P<number>\\d{4})-[^/]+)/",
     "guess": "https://www.sandraandwoo.com/comics/{year}-{month}-{day}-{slug}.png",
     "picture": "sandraandwoo\\.com/comics/",
-    "every": 50
+    "every": 50,
+    "odd": {
+     "https://www.sandraandwoo.com/2008/10/19/a-sly-raccoon/": {
+      "year": "2008",
+      "month": "10",
+      "day": "19",
+      "slug": "0001-a-sly-raccoon",
+      "number": "0001"
+     },
+     "https://www.sandraandwoo.com/2008/10/27/homesickness/": {
+      "year": "2008",
+      "month": "10",
+      "day": "27",
+      "slug": "0002-homesickness",
+      "number": "0002"
+     },
+     "https://www.sandraandwoo.com/2008/10/30/a-lesson-for-life/": {
+      "year": "2008",
+      "month": "10",
+      "day": "30",
+      "slug": "0003-a-lesson-for-life",
+      "number": "0003"
+     },
+     "https://www.sandraandwoo.com/2008/11/03/nomenclature/": {
+      "year": "2008",
+      "month": "11",
+      "day": "03",
+      "slug": "0004-nomenclature",
+      "number": "0004"
+     },
+     "https://www.sandraandwoo.com/2008/11/06/woo/": {
+      "year": "2008",
+      "month": "11",
+      "day": "06",
+      "slug": "0005-woo",
+      "number": "0005"
+     },
+     "https://www.sandraandwoo.com/2008/11/10/diet/": {
+      "year": "2008",
+      "month": "11",
+      "day": "10",
+      "slug": "0006-diet",
+      "number": "0006"
+     },
+     "https://www.sandraandwoo.com/2008/11/13/beginners-mistakes/": {
+      "year": "2008",
+      "month": "11",
+      "day": "13",
+      "slug": "0007-beginners-mistakes",
+      "number": "0007"
+     },
+     "https://www.sandraandwoo.com/2008/11/17/negotiating-methods/": {
+      "year": "2008",
+      "month": "11",
+      "day": "17",
+      "slug": "0008-negotiating-methods",
+      "number": "0008"
+     },
+     "https://www.sandraandwoo.com/2008/11/20/the-moment-of-dawning-comprehension/": {
+      "year": "2008",
+      "month": "11",
+      "day": "20",
+      "slug": "0009-the-moment-of-dawning-comprehension",
+      "number": "0009"
+     },
+     "https://www.sandraandwoo.com/2008/11/24/video-game-addiction/": {
+      "year": "2008",
+      "month": "11",
+      "day": "24",
+      "slug": "0010-video-game-addiction",
+      "number": "0010"
+     }
+    }
    },
    "moods": [
     "Funny"

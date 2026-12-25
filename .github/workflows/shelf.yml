@@ -4,6 +4,7 @@ name: shelf
 on:
   push:
     branches: [shelf]
+    paths: ["scripts/**", ".github/workflows/shelf.yml"]
 
 permissions:
   contents: write # for the list and the covers, on this branch
@@ -13,17 +14,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  look:
+  list:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m venv ~/env && ~/env/bin/pip install pillow==13.0.0 requests==2.34.2
-      - run: timeout 80m ~/env/bin/python look.py
-      - if: always()
+      - run: timeout 220m ~/env/bin/python scripts/shelf/make.py draft --minutes 60
+      - if: always() # what was found up to a stop isn't asked for again the next time
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add look
-          git commit -qm "Look at the comics' sites"
+          git add draft
+          git commit -qm "What the comics' sites have"
+          git pull -q --rebase origin shelf
           git push origin HEAD:shelf

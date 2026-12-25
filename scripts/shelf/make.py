@@ -275,16 +275,20 @@ def folder(web, how, seen):
 @recipe
 def posts(web, how, seen):
     """A blog with one post for each page: /2025/11/02/the-third-age-024-025/. The pattern `post` has the group `chapter`, and
-    maybe year, month, day and `slug`. With `every`, so many posts make a chapter, by the group `number` if there is one.
+    maybe year, month, day and `slug`. `odd` has the groups of posts whose address says less, by address. A cover comes first in
+    its chapter, whenever it was posted. With `every`, so many posts make a chapter, by the group `number` if there is one.
     `guess` is what the picture's address should be. Only if there is none, the post is read. `blind` says what was in the
     list when somebody read it."""
     if isinstance(web, Blind) and "blind" in how:
         yield from day_by_day(how)
         return
+    def groups(address):
+        m = re.fullmatch(how["post"], address)
+        return how.get("odd", {}).get(address) or m and m.groupdict()
     found, n = {}, 1
     while True:
         index = how["index"].format(n=n)
-        here = {a: m for a, _ in links(web.text(index), index) if (m := re.fullmatch(how["post"], a))}
+        here = {a: m for a, _ in links(web.text(index), index) if (m := groups(a))}
         new = here.keys() - found.keys()
         found |= here
         if "{n}" not in how["index"] or not new:
@@ -294,11 +298,12 @@ def posts(web, how, seen):
     chapters = {}
     for count, (address, m) in enumerate(in_order, 1):
         if every := how.get("every"):
-            start = (int(m.groupdict().get("number", count)) - 1) // every * every + 1
+            start = (int(m.get("number", count)) - 1) // every * every + 1
             chapter = f"{start}-to-{start + every - 1}"
         else:
             chapter = m["chapter"]
-        chapters.setdefault(chapter, []).append((address, m.groupdict()))
+        pages = chapters.setdefault(chapter, [])
+        pages.insert(0 if re.search(r"(^|-)cover$", m.get("slug", "")) else len(pages), (address, m))
     for number, (id, title, pages) in enumerate(in_parts(how, chapters), 1):
         first = pages[0][1]
         yield {
@@ -358,16 +363,19 @@ def day_by_day(how):
 
 @recipe
 def twokinds(web, how, seen):
-    """The archive has a heading for each chapter and a link for each page. The picture's address stands only on the page."""
+    """The archive has a heading for each chapter, "Chapter 6, Part 2 (Jan 2005 – Jun 2005)", and a link for each page. The
+    picture's address stands only on the page."""
     index = how["index"]
     chapters, title = {}, None
     for tag, attrs, text in Tags(web.text(index)).all:
         if tag in ("h2", "h3", "h4") and text.strip():
-            title = text.strip()
+            title = re.sub(r"\s*\([^()]*\d{4}[^()]*\)$", "", text.strip())
         if tag == "a" and title and (m := re.search(r"/comic/(\d+)/?$", attrs.get("href") or "")):
             chapters.setdefault(title, []).append(urljoin(index, f"/comic/{m[1]}/"))
-    for number, (title, pages) in enumerate(chapters.items()):
-        yield {"id": pages[0].rstrip("/").rpartition("/")[2], "title": title, "number": str(number), "pages": [(None, a, how["picture"]) for a in dict.fromkeys(pages)]}
+    for title, pages in chapters.items():
+        m = re.fullmatch(r"Chapter (\d+)(?:, Part (\d+))?", title)
+        number = "0" if title == "Prologue" else m and (m[1] if m[2] in (None, "1") else f"{m[1]}.{m[2]}")
+        yield {"id": pages[0].rstrip("/").rpartition("/")[2], "title": title, "number": number, "pages": [(None, a, how["picture"]) for a in dict.fromkeys(pages)]}
 
 
 @recipe
@@ -420,7 +428,10 @@ def archive_org(web, how, seen):
         data = web.json(f"https://archive.org/metadata/{item['id']}")
         license = data.get("metadata", {}).get("licenseurl", "")
         if how["license"] not in license:
-            raise Trouble(f"{item['id']}: the license is {license or 'missing'}, not {how['license']}")
+            def stop(id=item["id"], why=license or "missing"):
+                raise Trouble(f"{id}: the license is {why}, not {how['license']}")
+            yield {"id": item["id"], "title": item.get("title") or f"Issue {number}", "pages": [stop]}
+            continue
         cbz = [f for f in data.get("files", []) if f["name"].lower().endswith(".cbz") and f.get("source") == "original" and f["name"] == item.get("cbz", f["name"])]
         chapter = {"id": item["id"], "title": item.get("title") or f"Issue {number}", "number": item.get("number", str(number)), "date": data["metadata"].get("date", "")[:10]}
         if cbz and int(cbz[0]["size"]) < how.get("largest", 80_000_000):
@@ -492,7 +503,8 @@ def chapters_of(web, pick, old, seen, again, report):
             address, bytes, count = chapter["file"].split(" ")
             chapter["file"] = f"{address} {web.look(address) or bytes} {count}"
         if lines or "file" in chapter:
-            found.append(chapter | {"pages": lines})
+            days = [m[1] for a, _ in lines if (m := re.search(r"/(\d{4}-\d\d-\d\d)[-_]", a))]
+            found.append(chapter | {"pages": lines} | ({"date": min(days)} if days and not chapter.get("date") else {}))
     return found
 
 
