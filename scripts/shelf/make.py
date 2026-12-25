@@ -30,6 +30,7 @@ import pathlib
 import re
 import sys
 import time
+import zipfile
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -519,8 +520,14 @@ def common(addresses):
 
 
 def art(web, source, name, out, keep_whole, room=(480, 720)):
-    """A small cover, 2:3, or a scene as wide as it comes. The whole picture if the license allows no changes: a smaller size is not a change."""
-    picture = Image.open(io.BytesIO(web.get(source["url"]).content)).convert("RGB")
+    """A small cover, 2:3, or a scene as wide as it comes. The whole picture if the license allows no changes: a smaller size is not a change.
+    A picture in a book that comes as one file has its name there after a "#"."""
+    address, _, inner = source["url"].partition("#")
+    data = web.get(address).content
+    if inner:
+        with zipfile.ZipFile(io.BytesIO(data)) as book:
+            data = book.read(inner)
+    picture = Image.open(io.BytesIO(data)).convert("RGB")
     if box := source.get("box"):
         if keep_whole:
             raise Trouble(f"{name}: this license allows no cut")
@@ -603,8 +610,8 @@ def take_along(web, pick, out):
     return {where: taken}
 
 
-def make(web, pick, out, again, report):
-    """One series: its file, its cover, and its entry for the list."""
+def make(web, pick, out, again, report, before=None):
+    """One series: its file, its cover, and its entry for the list. `before` is the entry of the last run."""
     id = pick["id"]
     if isinstance(web, Blind) and pick["how"].get("live"):
         report.append(f"- **{pick['title']}**: the app reads the site's own list")
@@ -648,9 +655,16 @@ def make(web, pick, out, again, report):
     source = pick.get("cover") or {}
     if "url" not in source:
         source = source | {"url": chapters[0].get("cover") or (chapters[0]["pages"][source.get("page", 0)][0] if chapters[0]["pages"] else None)}
-    entry |= cover(web, pick, source, out)
-    if "scene" in pick and not isinstance(web, Blind):
-        entry["scene"] = art(web, pick["scene"], f"{id}-scene", out, "ND" in pick["license"], (1600, 1600))
+    whole = "ND" in pick["license"]
+    for what, draw in {"cover": lambda: cover(web, pick, source, out).get("cover"), "scene": lambda: art(web, pick["scene"], f"{id}-scene", out, whole, (1600, 1600)) if "scene" in pick and not isinstance(web, Blind) else None}.items():
+        try:
+            made = draw()
+        except (Trouble, OSError, KeyError, zipfile.BadZipFile) as e:
+            # The chapters are good without it, and a picture from the last time is still the right one.
+            report.append(f"- {id}: no new {what}. {type(e).__name__}: {e}")
+            made = (before or {}).get(what)
+        if made:
+            entry[what] = made
     pages = sum(len(c["pages"]) for c in chapters)
     report.append(f"- **{pick['title']}**: {len(chapters)} chapters, {pages} pages, {sum(sizes) / 1e6:.0f} MB")
     return entry
@@ -696,10 +710,10 @@ def main():
                 continue
             report = reports[id] = []
             try:
-                made[id] = make(web, pick, args.out, args.again, report)
+                made[id] = make(web, pick, args.out, args.again, report, before.get(id))
                 if "inside" in pick and not args.blind:
                     taken.update(take_along(web, pick, args.out))
-            except (Trouble, KeyError, ValueError, TypeError, OSError) as e:
+            except (Trouble, KeyError, ValueError, TypeError, OSError, zipfile.BadZipFile) as e:
                 # A site that is down or has been rebuilt doesn't take away what was there.
                 report.append(f"- {id}: **not renewed**. {type(e).__name__}: {e}")
             print("\n".join(report[-20:]), flush=True)
