@@ -70,7 +70,7 @@ class ShelfTest {
         val shelf = shelf()
         assertEquals(listOf("harbour", "archive"), shelf.sources.map { it.id })
         shelf.sources.forEach { checkContract(it) }
-        assertEquals(emptyList(), server.requests, "all of it is in the app")
+        assertEquals(emptyList(), server.paths.filter { "list.json" !in it }, "all of it is in the app, and only a newer list is asked for")
     }
 
     @Test
@@ -408,6 +408,20 @@ class ShelfTest {
         val again = shelf()
         assertEquals(3, again.source("harbour").chapters(aurora)?.chapters?.size)
         assertEquals(1, server.paths.count { "aurora" in it }, "and kept on the phone")
+    }
+
+    @Test
+    fun `a look for new chapters looks for a newer list first, also if nobody opens the shelf`() = runBlocking {
+        val source = shelf().source("harbour")
+        server.json("GET /one/list.json", list(made = "2026-12-25").replace("\"rev\": \"r1\"", "\"rev\": \"r2\""))
+        server.json("GET /one/series/aurora.json", AURORA.replace("\"r1\"", "\"r2\"").replace("\"chapters\": [", """"chapters": [{"id": "0", "title": "Before", "pages": ["0/01.jpg"]}, """))
+        val before = assertNotNull(source.chapters(aurora))
+        assertEquals(0, server.requests.size, "to show a comic nobody has to wait for that")
+        val after = assertNotNull(source.chapters(aurora, before.marker))
+        assertEquals(listOf("0", "1", "2"), after.chapters.map { it.key.chapter })
+        val asked = server.requests.size
+        assertNull(source.chapters(aurora, after.marker))
+        assertEquals(asked, server.requests.size)
     }
 
     @Test

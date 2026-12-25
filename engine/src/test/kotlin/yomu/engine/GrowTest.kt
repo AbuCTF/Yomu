@@ -146,12 +146,12 @@ class GrowTest {
     @Test fun `a source that refuses everything is not asked for ever`() {
         for ((count, isList, restarts) in listOf(Triple(1, true, 0), Triple(1, false, 3), Triple(2, true, 3), Triple(2, false, 0))) rig { r -> // two of them fail in turn
             var e = r.engine(); val all = (1..count).map { r.saved(e, "$it", 5) }; val before = all.map { e.pages(it.key) }; val what = "$count, $isList, $restarts"
-            if (isList) r.source.before = { throw SourceException(Problem.BROKEN, "no list") } else { for (c in all) r.fill(c.chapter, 10); r.line = { if (it.page >= 5) Reply.No(500) else null } }
-            for (c in all) e.grow(c, 15, "v2"); var h = host(e)
+            if (isList) r.source.before = { throw SourceException(Problem.BROKEN, "no list") } else { for (c in all) r.fill(c.chapter, 60); r.line = { if (it.page >= 5) Reply.No(500) else null } }
+            for (c in all) e.grow(c, 65, "v2"); var h = host(e)
             repeat(restarts) { delay(5 * HOUR); h.cancelAndJoin(); e = r.engine(); e.start(); h = host(e) }
             assertTrue(all.all { e.now(it).toFix == 1 }, what); r.until(every = MINUTE) { all.all { e.now(it).toFix == 0 } }
             assertEquals(before, all.map { e.pages(it.key) }, what); val n = r.fetched.size + r.source.asked.size
-            for (c in all) e.grow(c, 15, "v2"); delay(3 * DAY); assertEquals(n, r.fetched.size + r.source.asked.size, what)
+            for (c in all) e.grow(c, 65, "v2"); delay(3 * DAY); assertEquals(n, r.fetched.size + r.source.asked.size, what)
         }
     }
 
@@ -242,7 +242,7 @@ class GrowTest {
 
     @Test fun `a list that was refused at the last look says nothing about the next longer version`() = rig { r ->
         val e = r.engine(); val c = r.saved(e, "1", 5); r.fill("1", 2); host(e); var n = 0; r.source.before = { if (n++ > 0) throw SourceException(Problem.BROKEN, "no list") else null }
-        e.grow(c, 7, "v2"); r.until(DAY) { r.wrong(e, c) == null }; assertTrue(n > 6); delay(3 * DAY)
+        e.grow(c, 7, "v2"); delay(50 * MINUTE); assertEquals(5, e.pages(c.key).size); r.until(DAY) { r.wrong(e, c) == null }; assertTrue(n > 6); delay(3 * DAY)
         n = 0; r.source.before = { if (n++ < 6) throw SourceException(Problem.BROKEN, "no list") else null }; r.fill("1", 1); e.grow(c, 8, "v3"); r.until(DAY) { r.wrong(e, c) == null }
     }
 
@@ -254,8 +254,19 @@ class GrowTest {
         }
         rig { r -> // no answer at all, while other chapters get theirs
             val e = r.engine(); val c = r.saved(e, "1", 5); r.fill("1", 2); host(e); var n = 0; r.line = { if (it.page != 5) null else if (n++ == 0) Reply.No(500) else Reply.Line("nothing") }
+            r.source.before = { if (it == "1" && n > 0) throw IOException("no route") else null } // not even its list, so it may still be the line
             e.grow(c, 7, "v2"); repeat(60) { delay(2 * HOUR); e.add(listOf(r.source.chapter("n$it", 3))) }
-            assertEquals(5 to 1, e.pages(c.key).size to e.now(c).toFix); r.line = { null }; r.until { r.wrong(e, c) == null }
+            assertEquals(5 to 1, e.pages(c.key).size to e.now(c).toFix); r.line = { null }; r.source.before = { null }; r.until { r.wrong(e, c) == null }
+        }
+    }
+
+    @Test fun `a page that never gets any answer is not asked for for ever, and holds nobody up`() {
+        for (isAlone in listOf(true, false)) rig { r ->
+            val e = r.engine(); val c = r.saved(e, "1", 5); r.fill("1", 3); r.line = { if (it.page == 6 && it.chapter == "1") Reply.Line("nothing") else null }
+            if (!isAlone) backgroundScope.launch { var n = 0; while (true) { delay(5 * HOUR); e.add(listOf(r.source.chapter("n${n++}", 3))) } }
+            r.fetched.clear(); e.grow(c, 8, "v2"); host(e); r.until(every = MINUTE) { e.now(c).toFix == 0 }; assertEquals(8 to listOf(6), e.now(c).total to e.missing(c))
+            fun asked() = r.fetched.count { it.chapter == "1" }
+            val n = asked(); assertTrue(n < 250, "$n"); delay(3 * DAY); assertEquals(n, asked())
         }
     }
 
@@ -268,6 +279,21 @@ class GrowTest {
             if (cut.count() > 3) assertEquals(5, e.pages(c.key).size, what) else assertEquals(count to cut.toList(), e.now(c).total to e.missing(c), what)
             val n = r.fetched.size + s.asked.size; assertTrue(n < 250, "$what: $n"); delay(3 * DAY); assertEquals(n, r.fetched.size + s.asked.size, what)
         }
+    }
+
+    @Test fun `a broken page that is the same each time is taken as it is, also with new names every day`() {
+        for (isRenamed in listOf(false, true)) rig { r ->
+            val e = r.engine(); val c = r.source.chapter("1", 5); val page = r.source.chapters.getValue("1")[3]; page.bytes = page.bytes.copyOf(500)
+            e.add(listOf(c)); e.work(3 * DAY); assertEquals(State.READY to 1, e.now(c).run { state to flawed }); host(e)
+            for ((day, wait) in listOf(1 to 20, 2 to 24, 3 to 6)) { r.fill("1", 1); if (isRenamed) r.rename("1", "v$day"); e.grow(c, 5 + day, "$day"); delay(wait * HOUR) }
+            r.until(3 * DAY) { e.now(c).toFix == 0 }; assertEquals(Triple(8, 1, emptyList<Int>()), e.now(c).run { Triple(total, flawed, e.missing(c)) })
+        }
+    }
+
+    @Test fun `a picture under suspicion is not called real if another of its places has a new one`() = rig { r ->
+        val e = r.engine(); val none = Pictures.png(404); val c = r.suspected(e, none); r.source.chapters.getValue("1")[2].bytes = Pictures.png(702)
+        r.fill("1", 3); e.grow(c, 9, "v2"); e.work(DAY); assertEquals(9, e.now(c).total); assertNotEquals("real", r.world.ledger.all()["n/repeat/${sha256(none)}"])
+        r.source.chapters.getValue("1")[4].bytes = Pictures.png(704); r.fill("1", 1); e.grow(c, 10, "v3"); e.work(DAY); assertNull(r.wrong(e, c))
     }
 
     @Test fun `a picture under suspicion is not called real if its page could not be fetched again`() = rig { r ->

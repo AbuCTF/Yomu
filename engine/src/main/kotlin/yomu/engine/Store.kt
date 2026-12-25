@@ -128,7 +128,7 @@ class Store(private val disk: Disk, private val book: Book, private val boot: In
     fun unmark(id: String) {
         val row = book.rows.getValue(id); val pages = manifest(id)?.pages.orEmpty()
         fun isWhole(i: Int) = pages.getOrNull(i)?.let { it.file != null && it.flaw == null && i !in row.suspect && !isDoubted(it) && good(library(id), it, deep = true) } == true
-        val whole = look("marked/$id", most = 0) { row.fix.filter { it < row.pages && isWhole(it) } }
+        val whole = look("marked/$id", most = 0) { row.fix.filter(::isWhole) }
         if (whole.isNotEmpty()) book.put(id, row.copy(fix = row.fix - whole.toSet()))
     }
 

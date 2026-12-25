@@ -39,7 +39,7 @@ enum class State {
 enum class Lane { OPENED, NEXT_UP, BULK }
 
 enum class Flaw {
-    /** The source no longer has this page, or has refused it for so long that the other new pages of a saved chapter came without it. There is no file. */
+    /** The source no longer has this page, or has failed to give it for so long that the other new pages of a saved chapter came without it. There is no file. */
     GONE,
 
     /** The source gives the same broken file every time. The file is kept as it is. */

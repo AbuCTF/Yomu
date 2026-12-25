@@ -44,6 +44,8 @@ internal class ShelfSource(private val shelf: Shelf, place: Place) : ChapterSour
     override suspend fun series(key: SeriesKey): Series = items.firstOrNull { it.key == key }?.series ?: throw gone()
 
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
+        // Somebody who has a comic already may never open the shelf again, and is told of new chapters all the same.
+        if (marker != null) shelf.refresh()
         val list = read(key)
         val chapters = list.chapters.map { it.chapter(key) }
         // Not only the list's own mark: chapters inside the app can come and go with a new version of the app.

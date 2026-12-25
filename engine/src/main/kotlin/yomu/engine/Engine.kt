@@ -422,6 +422,9 @@ class Engine(
     /** Chapters that got no answer several times, passed over to see whether another one does. */
     private val skipped = LinkedHashSet<String>()
     private val skippedAt = HashMap<String, Long>()
+    /** Growing chapters with a page that never gets any answer. If their list still comes when it is asked for once more, they are [probed], and then it is the page and not the line. */
+    private val probing = HashSet<String>()
+    private val probed = HashSet<String>()
     /** Chapters that were silent while another one got an answer. The second time, it is the chapter and not the line. */
     private val doubted = HashSet<String>()
     /** Chapters that got nothing but refusals or cuts the last time. The others of their source go first until one of their own pages arrives. */
@@ -489,7 +492,7 @@ class Engine(
     }
 
     /** Everybody gets one try at once. What is known about chapters that never answer stays, because some lines change every few minutes. */
-    private fun newLine() { lineWait.clear(); skipped.clear() }
+    private fun newLine() { lineWait.clear(); skipped.clear(); probing.clear(); probed.clear() }
 
     /** Whether the chapter came inside the app. Null if its source is not there, or cannot say. */
     private fun isInside(key: ChapterKey) = try { source(key.source)?.isInside(key) } catch (_: Exception) { null }
@@ -518,7 +521,7 @@ class Engine(
     private fun land(f: Flight) { if (flights.remove(f)) { f.job.cancel(); if (f.counts) addMobile(f.untold); spent(f) } }
     private fun land(id: String) { for (f in flights.filter { it.id == id }) land(f) }
     private fun forgetWaits(id: String) { pageWait.keys.removeAll { it.first == id }; hurried.removeAll { it.first == id } }
-    private fun forgetLine(id: String) { skipped -= id; silent -= id; doubted -= id; book.rows[id]?.let { lineWait -= it.from } }
+    private fun forgetLine(id: String) { skipped -= id; silent -= id; doubted -= id; probing -= id; probed -= id; book.rows[id]?.let { lineWait -= it.from } }
 
     /** Something of it has arrived. */
     private fun began(f: Flight) {
@@ -784,8 +787,9 @@ class Engine(
         val same = same(row.list.map { it.name }, wants.map { it.name })
         // Pages whose name is still in the same place are good. The files of the others go when the chapter is saved.
         fun stays(i: Int) = same || row.list.getOrNull(i)?.name.let { it != null && it == wants.getOrNull(i)?.name }
-        // How long a page has been failing goes by its place, because some sources give all of them new names with each one that they add.
-        val failing = row.trouble.filterValues { it.failsSince > 0 }.mapValues { (_, t) -> Trouble(failsSince = t.failsSince) }
+        if (probing.remove(id)) probed += id
+        // How long a page has been failing goes by its place, because some sources give all of them new names with each one that they add. So does the broken file that came for it, which counts only if it comes again.
+        val failing = row.trouble.filterValues { it.failsSince > 0 }.mapValues { (_, t) -> Trouble(brokenSha = t.brokenSha, brokenSince = t.brokenSince, failsSince = t.failsSince) }
         book.put(id, row.copy(list = wants, staged = row.staged.filterKeys(::stays), trouble = failing + row.trouble.filterKeys(::stays)))
     }
 
@@ -1133,7 +1137,14 @@ class Engine(
         measure(kept); if (kept > 0) lastGood = clock.running()
         val t = row.trouble[f.index] ?: Trouble()
         lineWait[f.source] = clock.running() + backoff(if (arrived > 0) t.cuts / 4 else n - 1)
-        if (arrived == 0L) { if (silent.merge(f.id, if (late(f)) rules.silences / 2 + 1 else 1, Int::plus)!! >= rules.silences) { skipped += f.id; skippedAt[f.source] = clock.running() }; return }
+        if (arrived == 0L) {
+            if (silent.merge(f.id, if (late(f)) rules.silences / 2 + 1 else 1, Int::plus)!! < rules.silences) return
+            if (row.grows && f.index != LIST) {
+                if (probed.remove(f.id)) { silent -= f.id; book.put(f.id, row.copy(trouble = row.trouble + (f.index to t.copy(tries = rules.tries).failing(row)))); return }
+                lists[f.id]?.let { it.stale = true; probing += f.id }
+            }
+            skipped += f.id; skippedAt[f.source] = clock.running(); return
+        }
         if (kept >= rules.piece / 64) return // it gets there, if slowly
         // Every cut costs data, and with a file that comes in one go it can be a lot.
         val inOneGo = row.packed != null && arrived > rules.piece; val weight = if (inOneGo) 1 + ((arrived - f.told) / rules.cutWeighs).toInt() else 1
@@ -1184,7 +1195,7 @@ class Engine(
 
     /** A good page. A page list does not count: a source can hand out fine lists and no pages. */
     private fun ok(f: Flight) {
-        refusedInARow -= f.source; chapterAtFault -= f.source; ownInARow -= f.source; cutInARow -= f.id; blamed -= f.id; own -= f.id; badPages[f.id]?.let { badPages[f.id] = it - f.index }
+        probed -= f.id; refusedInARow -= f.source; chapterAtFault -= f.source; ownInARow -= f.source; cutInARow -= f.id; blamed -= f.id; own -= f.id; badPages[f.id]?.let { badPages[f.id] = it - f.index }
         own += blamed.keys.filter { book.rows[it]?.from == f.source }
         book.rows[f.id]?.let { if (it.asideFor > 0) book.put(f.id, it.copy(asideFor = 0)) }
         val began = clock.wall() - (clock.running() - f.since) // a page asked for before the pause says nothing about it
@@ -1235,9 +1246,11 @@ class Engine(
         val fresh = row.state == State.WANTED || row.renew
         // The page list may have changed while the pages were coming in, and then their numbers mean other pages. So look once more.
         if (listing != null && listing.landed > 0 && listing.looks < 4) { listing.looks++; listing.stale = true; return Again }
+        // A picture whose place has another one now was not what belongs there. Where it came again it is still doubtful.
+        val replaced = if (!row.renew) emptySet() else manifest(id)?.pages.orEmpty().withIndex().filter { (i, p) -> row.staged[i].let { it?.file != null && it.sha256 != p.sha256 } }.mapTo(HashSet()) { it.value.sha256 }
         try { if (row.state == State.WANTED) store.save(id) else { pictures = Pictures(); if (!store.saveRepair(id)) { stays(id); return Again } } } catch (_: IOException) { if (row.state == State.WANTED) store.attempt { store.moved(id) }; diskTrouble(id); return Hold(diskWait) } // it may be in the library already
         lists -= id; forgetWaits(id)
-        if (fresh && row.packed == null) audit(id, row.staged.values.mapTo(HashSet()) { it.sha256 })
+        if (fresh && row.packed == null) audit(id, row.staged.values.mapTo(HashSet()) { it.sha256 } - replaced)
         return Again
     }
 
@@ -1247,7 +1260,7 @@ class Engine(
     private class Pictures(val chapters: MutableSet<String> = HashSet(), val seen: HashMap<String, Int> = HashMap())
     private var pictures = Pictures()
 
-    /** The same picture in many places is a credits page or a "not available" stand-in. Fetching one again tells which. [came] has the pictures that came this time. */
+    /** The same picture in many places is a credits page or a "not available" stand-in. Fetching one again tells which. [came] has the pictures that came this time, and in every place where they were. */
     private fun audit(id: String, came: Set<String>) {
         val row = book.rows.getValue(id); val all = series(row.label).keys
         if (pictures.chapters != all - id) pictures = Pictures()

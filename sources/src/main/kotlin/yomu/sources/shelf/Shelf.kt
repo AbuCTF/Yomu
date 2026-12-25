@@ -81,7 +81,8 @@ class Shelf(
 
     /**
      * Looks for a newer list, at most twice a day, and returns whether there was one. Call it when somebody opens the
-     * shelf. Without a connection nothing happens, what is there stays, and the next look is a little later.
+     * shelf. A look for new chapters does so by itself. Without a connection nothing happens, what is there stays, and
+     * the next look is a little later.
      */
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         refreshing.withLock {

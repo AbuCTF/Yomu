@@ -978,8 +978,8 @@ class NewScreensTest {
         phone.tap("Use mobile data")
         phone.shoot("sheet-mobile-yes")
         phone.tap("Download 10 chapters")
-        phone.shoot("sheet-mobile-taken")
         phone.waitFor("Downloading 10 chapters of The Lantern Courier")
+        phone.shoot("sheet-mobile-taken")
         ready("The Lantern Courier", 10)
         assertThat(phone.graph.settings.prefs.value.onlyWifi).isTrue()
         // The next one waits, and one tap is enough for it.
