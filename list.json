@@ -531,6 +531,7 @@
    "mature": true,
    "chapters": 20,
    "rev": "9caa0b287cdc",
+   "bytes": 368288928,
    "changed": "2026-09-21",
    "cover": {
     "file": "covers/wolfs-head-81eecdca.webp",
@@ -636,18 +637,25 @@
    "rev": "58badd091179",
    "bytes": 172084829,
    "cover": {
-    "file": "covers/xkcd-b155fd0a.webp",
+    "file": "covers/xkcd-74707e9e.webp",
     "x": 0.5,
     "y": 0.5,
-    "width": 149,
-    "height": 223
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/xkcd-scene-714f838b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 1039,
+    "height": 1059
    },
    "light": {
     "rule": 1,
-    "page": 0,
-    "pageStrength": 0,
-    "lamp": 61,
-    "lampStrength": 0.155
+    "page": 55,
+    "pageStrength": 0.099,
+    "lamp": 235,
+    "lampStrength": 0.125
    }
   },
   {
@@ -4032,5 +4040,5 @@
    ]
   }
  ],
- "made": "2026-12-25T07:55:20Z"
+ "made": "2026-12-25T08:00:12Z"
 }

@@ -22,8 +22,8 @@
   {
    "id": "rice-boy",
    "name": "Rice Boy",
-   "perSecond": 1.5,
-   "atOnce": 2
+   "perSecond": 0.5,
+   "atOnce": 1
   },
   {
    "id": "archive",
@@ -32,16 +32,28 @@
    "atOnce": 2
   },
   {
-   "id": "eff",
-   "name": "EFF",
+   "id": "xkcd",
+   "name": "xkcd",
    "perSecond": 2,
    "atOnce": 2
   },
   {
+   "id": "turnoff",
+   "name": "turnoff.us",
+   "perSecond": 1,
+   "atOnce": 1
+  },
+  {
+   "id": "eff",
+   "name": "EFF",
+   "perSecond": 0.5,
+   "atOnce": 1
+  },
+  {
    "id": "duke",
    "name": "Duke Law",
-   "perSecond": 1,
-   "atOnce": 2
+   "perSecond": 0.5,
+   "atOnce": 1
   },
   {
    "id": "positivenegatives",
@@ -94,6 +106,9 @@
     "Funny",
     "Far away"
    ],
+   "chapters": 39,
+   "rev": "24e2ec25ef00",
+   "bytes": 190910800,
    "cover": {
     "file": "covers/peppercarrot-68d84e47.webp",
     "x": 0.5,
@@ -143,7 +158,7 @@
     "Funny"
    ],
    "chapters": 9,
-   "rev": "f537d365e32c",
+   "rev": "5fe82dfd9d47",
    "bytes": 104778249,
    "cover": {
     "file": "covers/minifantasytheater-49a73d23.webp",
@@ -197,7 +212,7 @@
    ],
    "mature": true,
    "chapters": 22,
-   "rev": "77157f2a60a7",
+   "rev": "8fde549d0bf7",
    "bytes": 333264446,
    "changed": "2025-10-09",
    "cover": {
@@ -308,7 +323,7 @@
    ],
    "mature": true,
    "chapters": 30,
-   "rev": "f2db286bbec9",
+   "rev": "8663299c0a04",
    "bytes": 933074744,
    "cover": {
     "file": "covers/vattu-8a7d1b36.webp",
@@ -491,6 +506,56 @@
    }
   },
   {
+   "id": "wolfs-head",
+   "title": "Wolf's Head",
+   "place": "archive",
+   "also": [],
+   "authors": [
+    "Von Allan"
+   ],
+   "line": "A former police officer, her mother, and a weapon that thinks.",
+   "about": "Lauren Greene has left the police in Detroit and wants a quiet life. Then a machine that was built for war gets loose, and it ends up with her and her mother. The company that made it wants it back.",
+   "genres": [
+    "Science fiction",
+    "Action",
+    "Drama"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "permission": "license",
+   "license": "CC BY-NC-ND 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "credit": "Wolf's Head by Von Allan, vonallan.com, CC BY-NC-ND 4.0",
+   "statedAt": "https://www.vonallan.com/p/pirate-von.html",
+   "web": "https://wolfs-head.vonallan.com/",
+   "mature": true,
+   "chapters": 20,
+   "rev": "9caa0b287cdc",
+   "bytes": 368288928,
+   "changed": "2026-09-21",
+   "cover": {
+    "file": "covers/wolfs-head-81eecdca.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 471,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/wolfs-head-scene-c652a59b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 1060,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 19,
+    "pageStrength": 0.125,
+    "lamp": 19,
+    "lampStrength": 0.04
+   }
+  },
+  {
    "id": "futuristic-tales",
    "title": "Futuristic Tales of the Here and Now",
    "place": "archive",
@@ -524,7 +589,7 @@
    ],
    "mature": true,
    "chapters": 1,
-   "rev": "1100be01070d",
+   "rev": "2f729d021bb4",
    "bytes": 30981367,
    "cover": {
     "file": "covers/futuristic-tales-f114a98c.webp",
@@ -539,6 +604,102 @@
     "pageStrength": 0.108,
     "lamp": 68,
     "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "xkcd",
+   "title": "xkcd",
+   "place": "xkcd",
+   "also": [],
+   "authors": [
+    "Randall Munroe"
+   ],
+   "line": "Stick figures about computers, love, physics and passwords.",
+   "about": "A webcomic of romance, sarcasm, math and language, as it says about itself. It explains password strength and SQL injection better than most courses. More than three thousand strips.",
+   "genres": [
+    "Comedy",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC 2.5",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc/2.5/",
+   "credit": "xkcd by Randall Munroe, xkcd.com, CC BY-NC 2.5",
+   "statedAt": "https://xkcd.com/license.html",
+   "web": "https://xkcd.com/",
+   "moods": [
+    "Funny"
+   ],
+   "mature": true,
+   "chapters": 34,
+   "rev": "58badd091179",
+   "bytes": 172084829,
+   "cover": {
+    "file": "covers/xkcd-74707e9e.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/xkcd-scene-714f838b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 1039,
+    "height": 1059
+   },
+   "light": {
+    "rule": 1,
+    "page": 55,
+    "pageStrength": 0.099,
+    "lamp": 235,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "turnoff-us",
+   "title": "turnoff.us",
+   "place": "turnoff",
+   "also": [],
+   "authors": [
+    "Daniel Stori"
+   ],
+   "line": "What Linux processes say to each other when nobody looks.",
+   "about": "Processes, daemons and programming languages have a life of their own here. Single strips about Linux, git and work with computers.",
+   "genres": [
+    "Comedy",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+   "credit": "turnoff.us by Daniel Stori, turnoff.us, CC BY-NC-SA 4.0",
+   "statedAt": "https://turnoff.us/",
+   "web": "https://turnoff.us/",
+   "moods": [
+    "Funny"
+   ],
+   "chapters": 13,
+   "rev": "0cbe15d2d3e9",
+   "bytes": 200893129,
+   "cover": {
+    "file": "covers/turnoff-us-f71ab68c.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "light": {
+    "rule": 1,
+    "page": 66,
+    "pageStrength": 0.125,
+    "lamp": 66,
+    "lampStrength": 0.04
    }
   },
   {
@@ -568,7 +729,7 @@
    "web": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
    "mature": true,
    "chapters": 1,
-   "rev": "34b2d0318815",
+   "rev": "1cd2d34bda2e",
    "bytes": 14069672,
    "cover": {
     "file": "covers/coded-resistance-f3789782.webp",
@@ -668,7 +829,7 @@
     "Funny"
    ],
    "chapters": 6,
-   "rev": "e5da3caec9b7",
+   "rev": "154c9899c861",
    "bytes": 65581982,
    "cover": {
     "file": "covers/theft-18b67b7a.webp",
@@ -713,7 +874,7 @@
     "Dark"
    ],
    "chapters": 1,
-   "rev": "c4ab23180025",
+   "rev": "25c9ac3bd1a4",
    "bytes": 7312381,
    "cover": {
     "file": "covers/fleeing-into-the-unknown-ccbb29eb.webp",
@@ -759,7 +920,7 @@
     "Dark"
    ],
    "chapters": 2,
-   "rev": "c46ba5e40531",
+   "rev": "6b67ef108050",
    "bytes": 11503559,
    "cover": {
     "file": "covers/perilous-journey-191c3c41.webp",
@@ -802,10 +963,11 @@
     "Funny"
    ],
    "chapters": 7,
-   "rev": "272142db6348",
+   "rev": "cdb6600372aa",
    "bytes": 75351958,
+   "changed": "2020-04-13",
    "cover": {
-    "file": "covers/bonkers-world-3aec47fc.webp",
+    "file": "covers/bonkers-world-4da46970.webp",
     "x": 0.5,
     "y": 0.5,
     "width": 480,
@@ -900,7 +1062,7 @@
     "Funny"
    ],
    "chapters": 1,
-   "rev": "7ee7a3d48343",
+   "rev": "4b3c475f256e",
    "bytes": 5681499,
    "cover": {
     "file": "covers/federated-learning-022350d1.webp",
@@ -3878,5 +4040,5 @@
    ]
   }
  ],
- "made": "2026-12-25T04:12:50Z"
+ "made": "2026-12-25T08:00:12Z"
 }
