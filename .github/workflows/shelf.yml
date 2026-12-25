@@ -19,8 +19,10 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: shelf # and not the push that started this: a run that had to wait goes on from what the one before it found
       - run: python3 -m venv ~/env && ~/env/bin/pip install pillow==13.0.0 requests==2.34.2
-      - run: timeout 220m ~/env/bin/python scripts/shelf/make.py draft --minutes 60
+      - run: timeout 220m ~/env/bin/python scripts/shelf/make.py draft --minutes 150
       - if: always() # what was found up to a stop isn't asked for again the next time
         run: |
           git config user.name "github-actions[bot]"

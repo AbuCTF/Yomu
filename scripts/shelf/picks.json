@@ -118,12 +118,30 @@
     "Far away"
    ],
    "scene": {
-    "url": "https://www.peppercarrot.com/0_sources/0ther/artworks/low-res/2024-11-11_Light-in-the-Darkness_by-David-Revoy.jpg",
-    "focus": [
-     0.95,
-     0.5
+    "url": "https://www.peppercarrot.com/0_sources/0ther/artworks/hi-res/2015-01-20_first_cover-_by-David-Revoy.jpg",
+    "spot": [
+     0.55,
+     0.3
+    ],
+    "box": [
+     0.11,
+     0.04,
+     0.455,
+     0.96
     ]
-   }
+   },
+   "inside": {
+    "chapters": [
+     "ep01_Potion-of-Flight"
+    ],
+    "index": "https://www.peppercarrot.com/0_sources/episodes-v1.json"
+   },
+   "light": [
+    243,
+    0.121,
+    81,
+    0.151
+   ]
   },
   {
    "id": "minifantasytheater",
@@ -170,10 +188,21 @@
     ]
    },
    "scene": {
-    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_080c_miniFantasyTheater.jpg",
-    "focus": [
-     0.5,
-     0.82
+    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_011a_miniFantasyTheater.jpg",
+    "box": [
+     0.04,
+     0,
+     0.707,
+     1
+    ],
+    "spot": [
+     0.65,
+     0.4
+    ]
+   },
+   "inside": {
+    "chapters": [
+     "1"
     ]
    }
   },
@@ -305,7 +334,10 @@
    "moods": [
     "Far away"
    ],
-   "mature": true
+   "mature": true,
+   "scene": {
+    "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
+   }
   },
   {
    "id": "scarlet",
@@ -335,7 +367,7 @@
    "statedAt": "https://www.sandraandwoo.com/scarlet/about/",
    "web": "https://www.scarletcomic.com/",
    "cover": {
-    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/06/2024-06-27-a-sky-full-of-stars-cover.jpg"
+    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/01/2024-02-05-cover.jpg"
    },
    "how": {
     "recipe": "posts",
@@ -625,7 +657,10 @@
    },
    "moods": [
     "Far away"
-   ]
+   ],
+   "scene": {
+    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/01/2024-02-05-cover.jpg"
+   }
   },
   {
    "id": "vattu",
@@ -694,7 +729,20 @@
      0.5
     ]
    },
-   "mature": true
+   "mature": true,
+   "scene": {
+    "url": "https://www.rice-boy.com/vattu/271.png",
+    "box": [
+     0.04,
+     0.03,
+     0.96,
+     0.94
+    ],
+    "spot": [
+     0.5,
+     0.35
+    ]
+   }
   },
   {
    "id": "3rd-voice",
@@ -763,7 +811,24 @@
      0.5
     ]
    },
-   "mature": true
+   "mature": true,
+   "scene": {
+    "url": "https://www.rice-boy.com/3rdvoice/819.png",
+    "box": [
+     0.03,
+     0.025,
+     0.965,
+     0.56
+    ],
+    "focus": [
+     1,
+     0.5
+    ],
+    "spot": [
+     0.65,
+     0.4
+    ]
+   }
   },
   {
    "id": "rice-boy",
@@ -835,7 +900,24 @@
     "Quiet",
     "Far away"
    ],
-   "mature": true
+   "mature": true,
+   "scene": {
+    "url": "https://www.rice-boy.com/rb/125.png",
+    "box": [
+     0.055,
+     0.035,
+     0.945,
+     0.725
+    ],
+    "focus": [
+     0,
+     0.5
+    ],
+    "spot": [
+     0.35,
+     0.4
+    ]
+   }
   },
   {
    "id": "order-of-tales",
@@ -899,6 +981,19 @@
      0.4,
      0.5
     ]
+   },
+   "scene": {
+    "url": "https://www.rice-boy.com/oot/744.png",
+    "box": [
+     0.035,
+     0.025,
+     0.965,
+     0.955
+    ],
+    "spot": [
+     0.55,
+     0.55
+    ]
    }
   },
   {
@@ -946,10 +1041,17 @@
      "wolfs-head-016-by-von-allan",
      "wolfs-head-017-by-von-allan",
      "wolfs-head-018-by-von-allan",
-     "wolfs-head-019-by-von-allan",
+     "wolfs-head-019-by-Von-Allan",
      "wolfs-head-020-by-von-allan"
     ]
-   }
+   },
+   "cover": {
+    "url": "https://iiif.archive.org/image/iiif/3/wolfs-head-issue-001-by-von-allan_202411%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20001%20by%20Von%20Allan_0000.jp2/full/720,/0/default.jpg"
+   },
+   "scene": {
+    "url": "https://iiif.archive.org/image/iiif/3/wolfs-head-issue-001-by-von-allan_202411%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20001%20by%20Von%20Allan_0000.jp2/full/1080,/0/default.jpg"
+   },
+   "mature": true
   },
   {
    "id": "futuristic-tales",
@@ -1128,19 +1230,36 @@
    },
    "cover": {
     "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg",
-    "focus": [
-     1,
-     0.5
+    "box": [
+     0.375,
+     0.215,
+     0.825,
+     0.89
     ]
    },
    "scene": {
     "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg",
+    "box": [
+     0.31,
+     0.215,
+     0.99,
+     0.89
+    ],
     "focus": [
+     0.6,
+     0.5
+    ],
+    "spot": [
      0.5,
-     0.62
+     0.3
     ]
    },
-   "mature": true
+   "mature": true,
+   "inside": {
+    "chapters": [
+     "1"
+    ]
+   }
   },
   {
    "id": "therefore-repent",
@@ -1653,7 +1772,20 @@
    },
    "moods": [
     "Funny"
-   ]
+   ],
+   "scene": {
+    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg",
+    "box": [
+     0.17,
+     0.375,
+     0.82,
+     0.855
+    ],
+    "spot": [
+     0.45,
+     0.35
+    ]
+   }
   },
   {
    "id": "federated-learning",

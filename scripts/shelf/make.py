@@ -14,7 +14,7 @@ whether it is a picture, and leaves out a chapter that has a hole. It writes int
     list.json              all series, for the app's shelf
     series/<id>.json       the chapters of one series, with the address, size and shape of every page
     covers/<id>-<x>.webp   small covers
-    inside.json, inside/   the chapters that picks.json wants inside the app, as their creators made them
+    inside.json, inside/   the chapters that picks.json wants inside the app
     seen/<id>.json         what was found on which page, so that the next run asks only for what is new
     report.md              what was found, and what went wrong
 """
@@ -40,7 +40,10 @@ from PIL import Image, ImageFile
 
 HERE = pathlib.Path(__file__).parent
 FORMAT = 1
+# As wide as a phone. The app shows it behind the name of a comic, from the top edge of the screen.
+SCENE = (1080, 1620)
 KINDS = {"JPEG", "PNG", "GIF", "WEBP"}
+PHONE = 1080
 # Whoever builds or sells an app with these inside may do that. Not so with NC and ND.
 FREE = re.compile(r"CC0\b.*|Public domain|CC[ -]BY(-SA)?([ -]\d.*)?")
 
@@ -520,7 +523,9 @@ def common(addresses):
 
 
 def art(web, source, name, out, keep_whole, room=(480, 720)):
-    """A small cover, 2:3, or a scene as wide as it comes. The whole picture if the license allows no changes: a smaller size is not a change.
+    """A small cover, 2:3, or a scene: a large picture as wide as a phone, and a little higher than wide up to 2:3. The whole picture
+    if the license allows no changes: a smaller size is not a change. "box" is the part to use, "focus" which end of it to keep where
+    the shape doesn't fit, and "spot" what must stay in sight when the app cuts a scene once more. All of them go from 0 to 1.
     A picture in a book that comes as one file has its name there after a "#"."""
     address, _, inner = source["url"].partition("#")
     data = web.get(address).content
@@ -533,54 +538,88 @@ def art(web, source, name, out, keep_whole, room=(480, 720)):
             raise Trouble(f"{name}: this license allows no cut")
         w, h = picture.size
         picture = picture.crop((int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)))
-    x, y = source.get("focus", [0.5, 0.5])
-    if room[0] < room[1] and not keep_whole:
+    if not keep_whole:
         w, h = picture.size
-        cut = (min(w, h * 2 / 3), min(h, w * 3 / 2))
+        flattest = 1.02 if room == SCENE else 1.5
+        x, y = source.get("focus", [0.5, 0.5])
+        cut = (min(w, h / flattest), min(h, w * 1.5))
         left, top = (w - cut[0]) * x, (h - cut[1]) * y
         picture = picture.crop((round(left), round(top), round(left + cut[0]), round(top + cut[1])))
-        x = y = 0.5
     picture.thumbnail(room, Image.Resampling.LANCZOS)
     data = io.BytesIO()
     picture.save(data, "WEBP", quality=80, method=6)
     path = f"covers/{name}-{hashlib.sha256(data.getvalue()).hexdigest()[:8]}.webp"
     (out / "covers").mkdir(exist_ok=True)
     (out / path).write_bytes(data.getvalue())
-    hue, strength = color(picture)
-    return {"file": path, "hue": hue, "strength": strength, "x": x, "y": y, "width": picture.width, "height": picture.height}
+    x, y = source.get("spot", [0.5, 0.5])
+    return {"file": path, "x": x, "y": y, "width": picture.width, "height": picture.height}
 
 
-def color(picture):
-    """A comic's own color as the app has it: hue in degrees and strength, both in OKLCH. (0, 0) is black and white.
-    The same rule as colorOf in the app: of 24 hues, the one with the most color in it."""
-    def light(v):
-        v /= 255
-        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
-    bins, colored = {}, 0
-    pixels = list(zip(*[iter(picture.convert("RGB").resize((32, 32)).tobytes())] * 3))
-    for r, g, b in pixels:
-        r, g, b = light(r), light(g), light(b)
-        l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
-        m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
-        s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
-        lightness = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
-        east = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
-        north = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
-        chroma = math.hypot(east, north)
-        if not 0.15 <= lightness <= 0.95 or chroma < 0.04:
-            continue
-        colored += 1
-        kept = bins.setdefault(int(math.degrees(math.atan2(north, east)) % 360 // 15), [0, 0, 0, 0])
-        for i, v in enumerate((chroma, east, north, 1)):
-            kept[i] += v
-    if colored < len(pixels) * 0.05:
-        return 0, 0
-    weight, east, north, seen = max(bins.values())
-    return round(math.degrees(math.atan2(north, east)) % 360, 1), round(min(max(weight / seen, 0.04), 0.11), 3)
+# The number of the rule in light(). The app has the same rule and the same number, in ComicLight.kt, and works a light out again
+# when the number is not its own.
+RULE = 1
+
+
+def light(picture):
+    """The light of a comic, worked out from its cover: hue and strength of the page, then hue and strength of the lamp on it."""
+    pixels = [oklch(*rgb) for rgb in zip(*[iter(picture.convert("RGB").resize((32, 32)).tobytes())] * 3)]
+    # A yellow page looks muddy, so yellow has to fill nearly everything to win.
+    page, chroma, seen = strongest(pixels, lambda l, c, h: 0.15 < l < 0.97 and c > 0.012, lambda l, c, h: math.sqrt(c) * (0.22 if 56 < h < 124 else 1))
+    if seen < len(pixels) * 0.05:
+        return [0, 0, 0, 0]
+    lamp, glow, lit = strongest(pixels, lambda l, c, h: l > 0.5 and c > 0.05 and apart(h, page) > 45, lambda l, c, h: c * c * l * (2.2 if 40 < h < 112 else 1))
+    # Cyan is dull at the lightness of a page, so it moves toward blue.
+    hue = whole(page + (236 - page) * 0.75 if 190 < page < 236 else page)
+    strength = thousandth(min(max(chroma * 1.45, 0.045), 0.125))
+    if lit < len(pixels) * 0.01:
+        return [hue, strength, hue, 0.04]
+    # A light red is pink, so red and orange lamps move toward gold.
+    turned = lamp - 360 if lamp > 340 else lamp
+    return [hue, strength, whole(78 - (78 - turned) * 0.35 if turned < 78 else lamp), thousandth(min(max(glow * 1.25, 0.125), 0.155))]
+
+
+def strongest(pixels, keep, worth):
+    """Hue and chroma of the strongest of 24 slices of the color wheel, and how many pixels count. Each slice also has half of its two neighbors."""
+    slices, seen = [[0, 0, 0, 0] for _ in range(24)], 0
+    for l, c, h, east, north in pixels:
+        if keep(l, c, h):
+            seen += 1
+            kept = slices[min(int(h / 15), 23)]
+            for i, v in enumerate((worth(l, c, h), east, north, 1)):
+                kept[i] += v
+    if not seen:
+        return 0, 0, 0
+    best = max((n for n in range(24) if slices[n][3]), key=lambda n: slices[n][0] + 0.5 * (slices[n - 1][0] + slices[(n + 1) % 24][0]))
+    _, east, north, count = slices[best]
+    return math.degrees(math.atan2(north, east)) % 360, math.hypot(east, north) / count, seen
+
+
+def oklch(r, g, b):
+    """Lightness, chroma and hue, and the chroma toward the east and the north."""
+    r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (r / 255, g / 255, b / 255))
+    l = math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    m = math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    s = math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    east = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+    north = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, math.hypot(east, north), math.degrees(math.atan2(north, east)) % 360, east, north
+
+
+def apart(a, b):
+    return min(abs(a - b), 360 - abs(a - b))
+
+
+def whole(hue):
+    return math.floor(hue + 0.5)
+
+
+def thousandth(strength):
+    return math.floor(strength * 1000 + 0.5) / 1000
 
 
 def take_along(web, pick, out):
-    """The chapters that go into the app: {"place/series": {chapter: lines}}. The files stay as they are, so the lines have their checksums."""
+    """The chapters that go into the app: {"place/series": {chapter: lines}}, with checksums. Everybody who gets the app downloads
+    them, so they are as wide as a phone and WebP, and otherwise as they were published. The licenses allow that."""
     wanted = pick["inside"]
     if not FREE.fullmatch(pick["license"]):
         raise Trouble(f"{pick['id']}: {pick['license']} doesn't allow a copy in every app that somebody builds")
@@ -597,12 +636,12 @@ def take_along(web, pick, out):
         for n, page in enumerate(pages, 1):
             address = urljoin(listed["base"], page.split(" ")[0])
             data = web.get(address).content
-            with Image.open(io.BytesIO(data)) as picture:
-                picture.load()
-                size, kind = picture.size, picture.format
-            if kind not in KINDS:
-                raise Trouble(f"{address}: not a picture that Yomu can show")
-            name = f"{n:03}.{'jpg' if kind == 'JPEG' else kind.lower()}"
+            picture = Image.open(io.BytesIO(data)).convert("RGB")
+            if picture.width > PHONE:
+                picture = picture.resize((PHONE, round(picture.height * PHONE / picture.width)), Image.Resampling.LANCZOS)
+            small = io.BytesIO()
+            picture.save(small, "WEBP", quality=80, method=6)
+            data, size, name = small.getvalue(), picture.size, f"{n:03}.webp"
             (folder / name).write_bytes(data)
             lines.append(f"{name} {len(data)} {size[0]}x{size[1]} {hashlib.sha256(data).hexdigest()}")
     if index := wanted.get("index"):
@@ -656,7 +695,7 @@ def make(web, pick, out, again, report, before=None):
     if "url" not in source:
         source = source | {"url": chapters[0].get("cover") or (chapters[0]["pages"][source.get("page", 0)][0] if chapters[0]["pages"] else None)}
     whole = "ND" in pick["license"]
-    for what, draw in {"cover": lambda: cover(web, pick, source, out).get("cover"), "scene": lambda: art(web, pick["scene"], f"{id}-scene", out, whole, (1600, 1600)) if "scene" in pick and not isinstance(web, Blind) else None}.items():
+    for what, draw in {"cover": lambda: cover(web, pick, source, out).get("cover"), "scene": lambda: art(web, pick["scene"], f"{id}-scene", out, whole, SCENE) if "scene" in pick and not isinstance(web, Blind) else None}.items():
         try:
             made = draw()
         except (Trouble, OSError, KeyError, zipfile.BadZipFile) as e:
@@ -665,13 +704,15 @@ def make(web, pick, out, again, report, before=None):
             made = (before or {}).get(what)
         if made:
             entry[what] = made
+    if lamps := pick.get("light") or "file" in entry.get("cover", {}) and light(Image.open(out / entry["cover"]["file"])):
+        entry["light"] = {"rule": RULE} | dict(zip(("page", "pageStrength", "lamp", "lampStrength"), lamps))
     pages = sum(len(c["pages"]) for c in chapters)
     report.append(f"- **{pick['title']}**: {len(chapters)} chapters, {pages} pages, {sum(sizes) / 1e6:.0f} MB")
     return entry
 
 
 def without_notes(pick):
-    return {k: v for k, v in pick.items() if k not in ("how", "cover", "scene", "inside", "note")}
+    return {k: v for k, v in pick.items() if k not in ("how", "cover", "scene", "light", "inside", "note")}
 
 
 def cover(web, pick, source, out):
@@ -730,7 +771,7 @@ def main():
     if taken:
         inside.write_text(json.dumps(taken, indent=1), "utf-8")
         whose = [f"- {p['title']}: {p['credit']}. {p['license']}, {p['licenseUrl']}, stated at {p['statedAt']}" for p in picks["series"] if "inside" in p]
-        (args.out / "inside" / "README.md").write_text("These pages belong to their creators, not to Yomu, and Yomu's own license is not theirs. They are as they were published.\n\n" + "\n".join(whose) + "\n", "utf-8")
+        (args.out / "inside" / "README.md").write_text("These pages belong to their creators, not to Yomu, and Yomu's own license is not theirs. They were made as wide as a phone and turned into WebP, and nothing else was changed.\n\n" + "\n".join(whose) + "\n", "utf-8")
     used = {a.get("file") for s in series for a in (s.get("cover"), s.get("scene")) if a}
     for file in (args.out / "covers").glob("*.webp"):
         if f"covers/{file.name}" not in used:
