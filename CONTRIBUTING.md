@@ -32,3 +32,9 @@ v0.1.12
 ```
 
 No other lines after them, and no AI as author or coauthor. `python scripts/check_commits.py` checks that.
+
+## Releases
+
+`scripts/release.sh` builds the newest commit once its tests are green, checks who signed it, and puts it on GitHub as a draft. Publishing it is a step of its own.
+
+The key is in `signing/`, which git ignores, and GitHub never gets it. Android takes an update only from the same key, so keep a second copy of that folder. Without it `./gradlew assembleRelease` makes an app that nobody has signed.

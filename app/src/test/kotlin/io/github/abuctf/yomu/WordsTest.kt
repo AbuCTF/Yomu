@@ -68,6 +68,8 @@ class WordsTest {
         assertThat(factWords(some(39, 1..3, 8..9), null, null)).isEqualTo("39 chapters. 5 are ready to read.")
         assertThat(factWords(some(8, 1..8), null, "Home")).isEqualTo("8 chapters, from Home. All are ready to read.")
         assertThat(factWords(some(1, 1..1), true, null)).isEqualTo("1 chapter, finished.")
+        // One that misses a page or is still looked at says something else in its own line.
+        assertThat(factWords(some(6, 1..4) + row(7, State.FLAWED) + row(8, State.NEW), null, null)).isEqualTo("8 chapters. 1 to 4 are ready to read.")
         assertThat(factWords(listOf(row(1, State.READY, kind = Kind.ZIP), row(2, State.READY, kind = Kind.ZIP)), null, null)).isEqualTo("2 chapters.")
     }
 

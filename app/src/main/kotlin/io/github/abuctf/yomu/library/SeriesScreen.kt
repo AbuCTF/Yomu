@@ -123,12 +123,11 @@ internal class Seed(val row: SeriesRow, val next: ChapterRow?, val origin: Origi
     /** The same as [factWords] as far as that goes, and always as many sentences, so that nothing below them moves. */
     fun facts(from: String?): String {
         val count = listOfNotNull(countWords(row.total, "chapter"), "finished".takeIf { origin?.finished == true }, from?.let { "from $it" }).joinToString(", ")
-        val ready = row.ready + row.flawed + row.unchecked
         return when {
             origin == null -> "$count."
-            ready < 2 -> if (origin.finished == true || from != null) "$count." else "$count. New ones now and then."
-            ready == row.total -> "$count. All are ready to read."
-            else -> "$count. $ready are ready to read."
+            row.ready < 2 -> if (origin.finished == true || from != null) "$count." else "$count. New ones now and then."
+            row.ready == row.total -> "$count. All are ready to read."
+            else -> "$count. ${row.ready} are ready to read."
         }
     }
 

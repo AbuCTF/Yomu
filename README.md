@@ -52,7 +52,7 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
 | **Search** | One search over all your sources, by any of a title's names |
 | **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
-| **Backup file** | Takes your places, settings and comics to another phone, and stays up to date by itself after the first save |
+| **Backup file** | Takes your places, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 
 ### Sources
 

@@ -23,9 +23,10 @@ import yomu.sources.net.SourceClient
 /**
  * Titles, official links and charts from MangaBaka (https://mangabaka.org). No account.
  *
- * Free for non-commercial and small open source apps that show the credit. It allows 30 searches a minute from one
- * connection and forbids collecting its catalog, so answers stay in memory only, for a day at most. It also forbids
- * building a "competing service" and does not say what that is, so ask before the first public release.
+ * Its own data is under CC BY-NC-SA 4.0. Open source apps that earn nothing may use it if they show the credit, and nobody
+ * may collect the catalog, so answers stay in memory only, for a day at most (about/data-license and
+ * about/data-license-noncommercial there, read on 2026-12-26). Its about/acceptable-use also forbids a "competing service" or
+ * a mirror and doesn't say what the first one is. It allowed 30 searches a minute from one connection.
  *
  * @param adult also return titles it rates pornographic. It returns them to everybody unless told otherwise
  */

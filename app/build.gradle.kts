@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -9,8 +10,11 @@ plugins {
 }
 
 // The only place with the version. The code is the same three numbers: 0.1.31 is 100031.
-val version = "0.1.32"
+val version = "0.1.33"
 val code = version.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000_000 + b * 100_000 + c * 1 }
+
+// The key of the releases is never in the repo. Without it a release is built all the same, and nobody has signed it.
+val signing = rootProject.file("signing/keystore.properties")
 
 android {
     namespace = "io.github.abuctf.yomu"
@@ -27,11 +31,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (signing.exists()) create("release") {
+            val key = Properties().apply { signing.reader().use(::load) }
+            storeFile = signing.resolveSibling(key.getProperty("file"))
+            storePassword = key.getProperty("password")
+            keyAlias = key.getProperty("alias")
+            keyPassword = key.getProperty("password")
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -44,6 +59,9 @@ android {
             matchingFallbacks += "release"
         }
     }
+
+    // Android puts these beside a release, so they have another name there.
+    sourceSets.named("trial") { res.directories.add("src/debug/res") }
 
     buildFeatures {
         compose = true

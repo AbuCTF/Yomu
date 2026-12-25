@@ -16,10 +16,10 @@ import io.github.abuctf.yomu.downloads.words
 import yomu.comic.NumberOrder
 import yomu.engine.Status
 
-/** "39 chapters, finished. 13 to 20 are ready to read." Only what nobody has read yet counts for that. */
+/** "39 chapters, finished. 13 to 20 are ready to read." What somebody has read doesn't count for that, and neither does a chapter that is still looked at or that misses a page. */
 internal fun factWords(rows: List<ChapterRow>, finished: Boolean?, from: String?): String {
     val count = listOfNotNull(countWords(rows.size, "chapter"), "finished".takeIf { finished == true }, from?.let { "from $it" }).joinToString(", ")
-    val ready = rows.filter { !it.isRead && it.chapter.state != State.AWAY && it.chapter.state != State.GONE && it.chapter.state != State.BROKEN }.map { it.chapter }
+    val ready = rows.filter { !it.isRead && it.chapter.state == State.READY }.map { it.chapter }
     // Nothing else can be meant with somebody's own files.
     val isOwn = rows.all { it.chapter.kind != Kind.DOWNLOAD }
     return when {

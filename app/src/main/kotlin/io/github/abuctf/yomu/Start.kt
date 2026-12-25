@@ -68,7 +68,7 @@ fun Opening() {
         isSlow = true
     }
     Box(Modifier.fillMaxSize().page().padding(32.dp), Alignment.Center) {
-        if (isSlow) Text(if (remember { context.isUpdated() }) "Getting your library ready after the update" else "Getting your library ready", modifier = Modifier.widthIn(max = 296.dp), align = TextAlign.Center)
+        if (isSlow) Text(if (remember { context.isUpdated() && context.start().contains("version") }) "Getting your library ready after the update" else "Getting your library ready", modifier = Modifier.widthIn(max = 296.dp), align = TextAlign.Center)
     }
 }
 

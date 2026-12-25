@@ -16,6 +16,8 @@ local.properties
 .DS_Store
 
 # Signing keys never go in the repo
+/signing/
+*.p12
 *.jks
 *.keystore
 keystore.properties

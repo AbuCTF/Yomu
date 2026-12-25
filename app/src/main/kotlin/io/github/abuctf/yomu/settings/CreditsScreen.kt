@@ -86,7 +86,7 @@ fun CreditsScreen(graph: Graph, onBack: () -> Unit) {
                             Credit("AndroidX and Jetpack Compose", "The Android Open Source Project. Apache License 2.0")
                             Credit("Kotlin, coroutines and serialization", "JetBrains. Apache License 2.0")
                             Credit("OkHttp and Okio", "Square. Apache License 2.0")
-                            Credit("MangaBaka", "The titles and official links in the search come from mangabaka.org")
+                            Credit("MangaBaka", "Titles and official links in the search, from mangabaka.org and its data providers. MangaBaka’s own data is under this license:", "https://creativecommons.org/licenses/by-nc-sa/4.0/")
                         }
                         Text("Yomu ${BuildConfig.VERSION_NAME}. Its code is free to use under the MIT License.", Type.small, light.soft, Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 296.dp).padding(top = 24.dp), align = TextAlign.Center)
                     }
@@ -116,9 +116,7 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
                 Text(series.card.title, Type.name)
                 if (series.authors.isNotEmpty()) Text(series.authors.joinToString(", "), Type.small, light.soft, Modifier.padding(top = 1.dp))
                 val url = series.rights.licenseUrl
-                if (url == null) Spacer(Modifier.height(16.dp)) else Box(Modifier.higher(12.dp).clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.padding(top = 12.dp, bottom = 16.dp)) {
-                    Text(licenseName(url), Type.small.copy(textDecoration = TextDecoration.Underline), light.soft)
-                }
+                if (url == null) Spacer(Modifier.height(16.dp)) else License(url)
             }
             if (series.webUrl != null) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.link) }
         }
@@ -126,7 +124,17 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
 }
 
 @Composable
-private fun Credit(name: String, more: String) = Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
+private fun License(url: String) {
+    val browser = LocalUriHandler.current
+    Box(Modifier.higher(12.dp).clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.padding(top = 12.dp, bottom = 16.dp)) {
+        Text(licenseName(url), Type.small.copy(textDecoration = TextDecoration.Underline), light.soft)
+    }
+}
+
+/** @param license only of what somebody can look up in the app. That of a library is in its words */
+@Composable
+private fun Credit(name: String, more: String, license: String? = null) = Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = if (license == null) 10.dp else 0.dp)) {
     Text(name, Type.name)
     Text(more, Type.small, light.soft, Modifier.padding(top = 2.dp))
+    if (license != null) License(license)
 }
