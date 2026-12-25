@@ -720,21 +720,32 @@ RULE = 1
 
 
 def light(picture):
-    """The light of a comic, worked out from its cover: hue and strength of the page, then hue and strength of the lamp on it."""
-    pixels = [oklch(*rgb) for rgb in zip(*[iter(picture.convert("RGB").resize((32, 32)).tobytes())] * 3)]
+    """The light of a comic, worked out from its large picture or its cover: hue and strength of the page, then hue and strength of the lamp on it."""
+    pixels = [oklch(*rgb) for rgb in zip(*[iter(picture.convert("RGB").resize((32, 32), Image.Resampling.BOX).tobytes())] * 3)]
     # A yellow page looks muddy, so yellow has to fill nearly everything to win.
     page, chroma, seen = strongest(pixels, lambda l, c, h: 0.15 < l < 0.97 and c > 0.012, lambda l, c, h: math.sqrt(c) * (0.22 if 56 < h < 124 else 1))
     if seen < len(pixels) * 0.05:
         return [0, 0, 0, 0]
+    # A little color on a gray cover is its title, not its page. The page stays gray, and that color becomes the lamp.
+    if seen < len(pixels) * 0.25 or 56 < page < 124 and seen < len(pixels) * 0.6:
+        return [0, 0, whole(lamp_hue(page)), held(chroma)]
     lamp, glow, lit = strongest(pixels, lambda l, c, h: l > 0.5 and c > 0.05 and apart(h, page) > 45, lambda l, c, h: c * c * l * (2.2 if 40 < h < 112 else 1))
     # Cyan is dull at the lightness of a page, so it moves toward blue.
     hue = whole(page + (236 - page) * 0.75 if 190 < page < 236 else page)
     strength = thousandth(min(max(chroma * 1.45, 0.045), 0.125))
     if lit < len(pixels) * 0.01:
         return [hue, strength, hue, 0.04]
-    # A light red is pink, so red and orange lamps move toward gold.
-    turned = lamp - 360 if lamp > 340 else lamp
-    return [hue, strength, whole(78 - (78 - turned) * 0.35 if turned < 78 else lamp), thousandth(min(max(glow * 1.25, 0.125), 0.155))]
+    return [hue, strength, whole(lamp_hue(lamp)), held(glow)]
+
+
+def lamp_hue(hue):
+    """A light red is pink, so red and orange lamps move toward gold."""
+    turned = hue - 360 if hue > 340 else hue
+    return 78 - (78 - turned) * 0.35 if turned < 78 else hue
+
+
+def held(chroma):
+    return thousandth(min(max(chroma * 1.25, 0.125), 0.155))
 
 
 def strongest(pixels, keep, worth):
@@ -886,7 +897,9 @@ def make(web, pick, out, again, report, before=None):
             made = (before or {}).get(what)
         if made:
             entry[what] = made
-    if lamps := pick.get("light") or "file" in entry.get("cover", {}) and light(Image.open(out / entry["cover"]["file"])):
+    # The scene melts into the page, so the page has its color.
+    shown = next((entry[what]["file"] for what in ("scene", "cover") if "file" in entry.get(what, {})), None)
+    if lamps := pick.get("light") or shown and light(Image.open(out / shown)):
         entry["light"] = {"rule": RULE} | dict(zip(("page", "pageStrength", "lamp", "lampStrength"), lamps))
     pages = sum(len(c["pages"]) for c in chapters)
     report.append(f"- **{pick['title']}**: {len(chapters)} chapters, {pages} pages, {sum(sizes) / 1e6:.0f} MB")
