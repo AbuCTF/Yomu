@@ -21,7 +21,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add first
-          git commit -qm "Pictures, lights and first chapters"
+          git add look
+          git commit -qm "Pictures to choose from"
           git pull -q --rebase origin shelf
           git push origin HEAD:shelf
