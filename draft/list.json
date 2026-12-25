@@ -22,8 +22,8 @@
   {
    "id": "rice-boy",
    "name": "Rice Boy",
-   "perSecond": 1.5,
-   "atOnce": 2
+   "perSecond": 0.5,
+   "atOnce": 1
   },
   {
    "id": "archive",
@@ -32,16 +32,28 @@
    "atOnce": 2
   },
   {
-   "id": "eff",
-   "name": "EFF",
+   "id": "xkcd",
+   "name": "xkcd",
    "perSecond": 2,
    "atOnce": 2
   },
   {
+   "id": "turnoff",
+   "name": "turnoff.us",
+   "perSecond": 1,
+   "atOnce": 1
+  },
+  {
+   "id": "eff",
+   "name": "EFF",
+   "perSecond": 0.5,
+   "atOnce": 1
+  },
+  {
    "id": "duke",
    "name": "Duke Law",
-   "perSecond": 1,
-   "atOnce": 2
+   "perSecond": 0.5,
+   "atOnce": 1
   },
   {
    "id": "positivenegatives",
@@ -94,8 +106,74 @@
     "Funny",
     "Far away"
    ],
+   "chapters": 39,
+   "rev": "24e2ec25ef00",
+   "bytes": 190910800,
    "cover": {
-    "url": "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01.jpg"
+    "file": "covers/peppercarrot-68d84e47.webp",
+    "hue": 20.0,
+    "strength": 0.061,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/peppercarrot-scene-5ec2b257.webp",
+    "hue": 173.3,
+    "strength": 0.055,
+    "x": 0.95,
+    "y": 0.5,
+    "width": 1600,
+    "height": 663
+   }
+  },
+  {
+   "id": "minifantasytheater",
+   "title": "MiniFantasyTheater",
+   "place": "minifantasytheater",
+   "also": [],
+   "authors": [
+    "David Revoy"
+   ],
+   "line": "Four pictures, one bad idea, and a dragon.",
+   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
+   "genres": [
+    "Comedy",
+    "Fantasy"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
+   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "moods": [
+    "Funny"
+   ],
+   "chapters": 9,
+   "rev": "5fe82dfd9d47",
+   "bytes": 104778249,
+   "cover": {
+    "file": "covers/minifantasytheater-49a73d23.webp",
+    "hue": 67.0,
+    "strength": 0.055,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/minifantasytheater-scene-7ad40bac.webp",
+    "hue": 24.2,
+    "strength": 0.11,
+    "x": 0.5,
+    "y": 0.82,
+    "width": 1280,
+    "height": 1280
    }
   },
   {
@@ -126,12 +204,19 @@
    "moods": [
     "Far away"
    ],
+   "mature": true,
    "chapters": 22,
-   "rev": "77157f2a60a7",
+   "rev": "8fde549d0bf7",
    "bytes": 333264446,
    "changed": "2025-10-09",
    "cover": {
-    "url": "https://www.sandraandwoo.com/gaia/comics/2023-04-01-cover.jpg"
+    "file": "covers/gaia-c3474507.webp",
+    "hue": 128.2,
+    "strength": 0.11,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 467,
+    "height": 720
    }
   },
   {
@@ -165,11 +250,17 @@
     "Far away"
    ],
    "chapters": 7,
-   "rev": "32e86783688f",
-   "bytes": 130308442,
+   "rev": "e5ee89c5db6f",
+   "bytes": 129759376,
    "changed": "2026-08-21",
    "cover": {
-    "url": "https://www.sandraandwoo.com/scarlet/wp-content/uploads/2024/06/2024-06-27-a-sky-full-of-stars-cover.jpg"
+    "file": "covers/scarlet-5ea9815b.webp",
+    "hue": 264.4,
+    "strength": 0.047,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 653
    }
   },
   {
@@ -200,11 +291,58 @@
     "Quiet",
     "Far away"
    ],
+   "mature": true,
    "chapters": 30,
-   "rev": "f2db286bbec9",
+   "rev": "41d8512dc45b",
    "bytes": 933074744,
    "cover": {
-    "url": "https://www.rice-boy.com/vattu/001.png"
+    "file": "covers/vattu-8a7d1b36.webp",
+    "hue": 84.2,
+    "strength": 0.07,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
+   }
+  },
+  {
+   "id": "3rd-voice",
+   "title": "3rd Voice",
+   "place": "rice-boy",
+   "also": [],
+   "authors": [
+    "Evan Dahm"
+   ],
+   "line": "A new world by the author of Vattu, and it is still being told.",
+   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
+   "genres": [
+    "Fantasy",
+    "Adventure"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-SA 3.0 US",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
+   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
+   "statedAt": "https://rice-boy.com/about.php",
+   "web": "https://www.rice-boy.com/3rdvoice/",
+   "moods": [
+    "Far away"
+   ],
+   "mature": true,
+   "chapters": 24,
+   "rev": "c28b989de7e4",
+   "bytes": 760210688,
+   "cover": {
+    "file": "covers/3rd-voice-46ab60f7.webp",
+    "hue": 271.6,
+    "strength": 0.11,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
    }
   },
   {
@@ -234,11 +372,18 @@
     "Quiet",
     "Far away"
    ],
+   "mature": true,
    "chapters": 11,
    "rev": "b355373ea3c5",
    "bytes": 213874649,
    "cover": {
-    "url": "https://www.rice-boy.com/rb/site/index.rb1.png"
+    "file": "covers/rice-boy-9c00d511.webp",
+    "hue": 335.7,
+    "strength": 0.107,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
    }
   },
   {
@@ -273,40 +418,49 @@
    "rev": "4d23beeea90f",
    "bytes": 368098593,
    "cover": {
-    "url": "https://www.rice-boy.com/oot/001.png"
+    "file": "covers/order-of-tales-a0037dea.webp",
+    "hue": 139.1,
+    "strength": 0.078,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 142,
+    "height": 213
    }
   },
   {
-   "id": "3rd-voice",
-   "title": "3rd Voice",
-   "place": "rice-boy",
+   "id": "wolfs-head",
+   "title": "Wolf's Head",
+   "place": "archive",
    "also": [],
    "authors": [
-    "Evan Dahm"
+    "Von Allan"
    ],
-   "line": "A new world by the author of Vattu, and it is still being told.",
-   "about": "Evan Dahm's newest long story, in a world of its own. Nothing else has to be read first.",
+   "line": "A former police officer, her mother, and a weapon that thinks.",
+   "about": "Lauren Greene has left the police in Detroit and wants a quiet life. Then a machine that was built for war gets loose, and it ends up with her and her mother. The company that made it wants it back.",
    "genres": [
-    "Fantasy",
-    "Adventure"
+    "Science fiction",
+    "Action",
+    "Drama"
    ],
    "language": "en",
    "layout": "left to right",
-   "finished": false,
    "permission": "license",
-   "license": "CC BY-NC-SA 3.0 US",
-   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/us/",
-   "credit": "3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US",
-   "statedAt": "https://rice-boy.com/about.php",
-   "web": "https://www.rice-boy.com/3rdvoice/",
-   "moods": [
-    "Far away"
-   ],
-   "chapters": 24,
-   "rev": "c28b989de7e4",
-   "bytes": 760210688,
+   "license": "CC BY-NC-ND 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+   "credit": "Wolf's Head by Von Allan, vonallan.com, CC BY-NC-ND 4.0",
+   "statedAt": "https://www.vonallan.com/p/pirate-von.html",
+   "web": "https://wolfs-head.vonallan.com/",
+   "chapters": 18,
+   "rev": "56b955b1de4f",
+   "changed": "2026-03-20",
    "cover": {
-    "url": "https://www.rice-boy.com/3rdvoice/001.png"
+    "file": "covers/wolfs-head-1a7042a0.webp",
+    "hue": 10.5,
+    "strength": 0.11,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 471,
+    "height": 720
    }
   },
   {
@@ -341,44 +495,97 @@
    "moods": [
     "Dark"
    ],
+   "mature": true,
    "chapters": 1,
-   "rev": "1100be01070d",
+   "rev": "2f729d021bb4",
    "bytes": 30981367,
    "cover": {
-    "url": "https://archive.org/services/img/CoryDoctorowsFuturisticTalesOfTheHereAndNow/full/pct:300/0/default.jpg"
+    "file": "covers/futuristic-tales-f114a98c.webp",
+    "hue": 96.0,
+    "strength": 0.075,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
    }
   },
   {
-   "id": "minifantasytheater",
-   "title": "MiniFantasyTheater",
-   "place": "minifantasytheater",
+   "id": "xkcd",
+   "title": "xkcd",
+   "place": "xkcd",
    "also": [],
    "authors": [
-    "David Revoy"
+    "Randall Munroe"
    ],
-   "line": "Four pictures, one bad idea, and a dragon.",
-   "about": "Short strips from the creator of Pepper&Carrot, one every week. Heroes, monsters and shopkeepers of a fantasy world have an ordinary day, and it goes wrong within four pictures.",
+   "line": "Stick figures about computers, love, physics and passwords.",
+   "about": "A webcomic of romance, sarcasm, math and language, as it says about itself. It explains password strength and SQL injection better than most courses. More than three thousand strips.",
    "genres": [
     "Comedy",
-    "Fantasy"
+    "Technology"
    ],
    "language": "en",
-   "layout": "strip",
+   "layout": "left to right",
    "finished": false,
    "permission": "license",
-   "license": "CC BY-SA 4.0",
-   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-   "credit": "MiniFantasyTheater by David Revoy, CC BY-SA 4.0",
-   "statedAt": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
-   "web": "https://www.peppercarrot.com/en/miniFantasyTheater/index.html",
+   "license": "CC BY-NC 2.5",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc/2.5/",
+   "credit": "xkcd by Randall Munroe, xkcd.com, CC BY-NC 2.5",
+   "statedAt": "https://xkcd.com/license.html",
+   "web": "https://xkcd.com/",
    "moods": [
     "Funny"
    ],
-   "chapters": 9,
-   "rev": "f537d365e32c",
-   "bytes": 104778249,
+   "mature": true,
+   "chapters": 34,
+   "rev": "a371e7e52917",
+   "bytes": 172166065,
    "cover": {
-    "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/panels/en_001a_miniFantasyTheater.jpg"
+    "file": "covers/xkcd-b155fd0a.webp",
+    "hue": 28.6,
+    "strength": 0.11,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 149,
+    "height": 223
+   }
+  },
+  {
+   "id": "turnoff-us",
+   "title": "turnoff.us",
+   "place": "turnoff",
+   "also": [],
+   "authors": [
+    "Daniel Stori"
+   ],
+   "line": "What Linux processes say to each other when nobody looks.",
+   "about": "Processes, daemons and programming languages have a life of their own here. Single strips about Linux, git and work with computers.",
+   "genres": [
+    "Comedy",
+    "Technology"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "license",
+   "license": "CC BY-NC-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+   "credit": "turnoff.us by Daniel Stori, turnoff.us, CC BY-NC-SA 4.0",
+   "statedAt": "https://turnoff.us/",
+   "web": "https://turnoff.us/",
+   "moods": [
+    "Funny"
+   ],
+   "chapters": 13,
+   "rev": "0cbe15d2d3e9",
+   "bytes": 200893129,
+   "cover": {
+    "file": "covers/turnoff-us-f71ab68c.webp",
+    "hue": 65.8,
+    "strength": 0.088,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
    }
   },
   {
@@ -406,11 +613,27 @@
    "credit": "Coded Resistance by Alexis Hancock and Chelsea Saunders, EFF and The Nib, CC BY",
    "statedAt": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
    "web": "https://www.eff.org/deeplinks/2023/02/coded-resistance-comic",
+   "mature": true,
    "chapters": 1,
-   "rev": "34b2d0318815",
+   "rev": "1cd2d34bda2e",
    "bytes": 14069672,
    "cover": {
-    "url": "https://www.eff.org/files/2023/02/27/effcomic_titlepanel_square.jpg"
+    "file": "covers/coded-resistance-e289f85b.webp",
+    "hue": 7.0,
+    "strength": 0.067,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/coded-resistance-scene-8c0d2466.webp",
+    "hue": 7.0,
+    "strength": 0.067,
+    "x": 0.5,
+    "y": 0.62,
+    "width": 1600,
+    "height": 1600
    }
   },
   {
@@ -445,7 +668,13 @@
    "rev": "1c39336de608",
    "bytes": 40408002,
    "cover": {
-    "url": "https://archive.org/services/img/ThereforeRepent/full/pct:300/0/default.jpg"
+    "file": "covers/therefore-repent-a4d9972c.webp",
+    "hue": 22.6,
+    "strength": 0.065,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
    }
   },
   {
@@ -478,10 +707,16 @@
     "Funny"
    ],
    "chapters": 6,
-   "rev": "e5da3caec9b7",
+   "rev": "154c9899c861",
    "bytes": 65581982,
    "cover": {
-    "url": "https://law.duke.edu/centers/cspd/musiccomic/2017/pages/medium/Theft_front.jpg"
+    "file": "covers/theft-18b67b7a.webp",
+    "hue": 111.5,
+    "strength": 0.104,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 432,
+    "height": 648
    }
   },
   {
@@ -512,10 +747,16 @@
     "Dark"
    ],
    "chapters": 1,
-   "rev": "c4ab23180025",
+   "rev": "25c9ac3bd1a4",
    "bytes": 7312381,
    "cover": {
-    "url": "https://positivenegatives.org/wp-content/uploads/2016/02/01.jpg"
+    "file": "covers/fleeing-into-the-unknown-ccbb29eb.webp",
+    "hue": 0,
+    "strength": 0,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 339
    }
   },
   {
@@ -547,10 +788,16 @@
     "Dark"
    ],
    "chapters": 2,
-   "rev": "c46ba5e40531",
+   "rev": "6b67ef108050",
    "bytes": 11503559,
    "cover": {
-    "url": "https://positivenegatives.org/wp-content/uploads/2015/11/Khalid_01.jpg"
+    "file": "covers/perilous-journey-191c3c41.webp",
+    "hue": 109.9,
+    "strength": 0.048,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 340
    }
   },
   {
@@ -579,10 +826,17 @@
     "Funny"
    ],
    "chapters": 7,
-   "rev": "272142db6348",
+   "rev": "cdb6600372aa",
    "bytes": 75351958,
+   "changed": "2020-04-13",
    "cover": {
-    "url": "https://bonkersworld.net/img/2011-06-27_organizational_charts.png"
+    "file": "covers/bonkers-world-3aec47fc.webp",
+    "hue": 19.1,
+    "strength": 0.068,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 676
    }
   },
   {
@@ -614,10 +868,15 @@
     "Funny"
    ],
    "chapters": 1,
-   "rev": "0b2bea48d64a",
-   "bytes": 9554441,
+   "rev": "f651a0123068",
    "cover": {
-    "url": "https://law.duke.edu/centers/cspd/comics/boundbylaw_hi-res_small.jpg"
+    "file": "covers/bound-by-law-6fae7965.webp",
+    "hue": 79.0,
+    "strength": 0.11,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
    }
   },
   {
@@ -648,10 +907,16 @@
     "Funny"
    ],
    "chapters": 1,
-   "rev": "7ee7a3d48343",
+   "rev": "4b3c475f256e",
    "bytes": 5681499,
    "cover": {
-    "url": "https://federated.withgoogle.com/assets/comic/panel001.png"
+    "file": "covers/federated-learning-022350d1.webp",
+    "hue": 72.6,
+    "strength": 0.09,
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 480
    }
   }
  ],
@@ -3615,5 +3880,5 @@
    ]
   }
  ],
- "made": "2026-12-24T22:33:33Z"
+ "made": "2026-12-25T04:01:21Z"
 }

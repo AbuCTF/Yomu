@@ -1,0 +1,26 @@
+- **Pepper&Carrot**: 39 chapters, 363 pages, 191 MB
+- **MiniFantasyTheater**: 9 chapters, 336 pages, 105 MB
+- **Gaia**: 22 chapters, 946 pages, 333 MB
+- **The Adventurous Scarlet Carolus**: 7 chapters, 240 pages, 130 MB
+- **Vattu**: 30 chapters, 1279 pages, 933 MB
+- **3rd Voice**: 24 chapters, 998 pages, 760 MB
+- **Rice Boy**: 11 chapters, 439 pages, 214 MB
+- **Order of Tales**: 18 chapters, 744 pages, 368 MB
+- wolfs-head, Issue 19: wolfs-head-019-by-von-allan: the license is missing, not by-nc-nd/4.0
+- wolfs-head, Issue 19: left out, 1 of 1 pages are missing
+- wolfs-head, Issue 20: https://iiif.archive.org/image/iiif/3/wolfs-head-020-by-von-allan%2FWolf%27s%20Head%20020_jp2.zip%2FWolf%27s%20Head%20020_jp2%2FWolf%27s%20Head%20020_0000.jp2/full/1280,/0/default.jpg: HTTP 501
+- wolfs-head, Issue 20: left out, 1 of 32 pages are missing
+- **Wolf's Head**: 18 chapters, 575 pages, 0 MB
+- **Futuristic Tales of the Here and Now**: 1 chapters, 0 pages, 31 MB
+- xkcd, 1601 to 1700: https://xkcd.com/1608/info.0.json: something to play with, not a picture
+- xkcd, 1601 to 1700: https://xkcd.com/1663/info.0.json: something to play with, not a picture
+- **xkcd**: 34 chapters, 3338 pages, 172 MB
+- **turnoff.us**: 13 chapters, 306 pages, 201 MB
+- **Coded Resistance**: 1 chapters, 33 pages, 14 MB
+- **Therefore Repent!**: 1 chapters, 0 pages, 40 MB
+- **Theft! A History of Music**: 6 chapters, 262 pages, 66 MB
+- **Fleeing into the Unknown**: 1 chapters, 26 pages, 7 MB
+- **A Perilous Journey**: 2 chapters, 11 pages, 12 MB
+- **Bonkers World**: 7 chapters, 200 pages, 75 MB
+- **Bound by Law?**: 1 chapters, 0 pages, 0 MB
+- **Federated Learning**: 1 chapters, 65 pages, 6 MB
