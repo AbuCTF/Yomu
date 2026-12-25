@@ -22,7 +22,7 @@ jobs:
         with:
           ref: shelf # and not the push that started this: a run that had to wait goes on from what the one before it found
       - run: python3 -m venv ~/env && ~/env/bin/pip install pillow==13.0.0 requests==2.34.2
-      - run: cp shipped/series/scarlet.json draft/series/ # its parts were cut anew by an earlier run, and must not be
+      - run: cp shipped/series/{gaia,scarlet}.json draft/series/ # their parts were cut anew by an earlier run, and must not be
       - run: timeout 220m ~/env/bin/python scripts/shelf/make.py draft --minutes 150
       - if: always() # what was found up to a stop isn't asked for again the next time
         run: |

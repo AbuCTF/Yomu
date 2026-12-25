@@ -15,7 +15,7 @@ whether it is a picture, and leaves out a chapter that has a hole. It writes int
     series/<id>.json       the chapters of one series, with the address, size and shape of every page
     covers/<id>-<x>.webp   small covers
     inside.json, inside/   the chapters that picks.json wants inside the app
-    seen/<id>.json         what was found on which page, so that the next run asks only for what is new
+    seen/                  what was found on which page, so that the next run asks only for what is new
     report.md              what was found, and what went wrong
 """
 
@@ -36,7 +36,6 @@ import time
 import zipfile
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
 
 import requests
 from PIL import Image, ImageFile
@@ -59,6 +58,10 @@ class Gone(Trouble):
     """The site has answered, and the answer isn't a page. Any other trouble can be over the next time."""
 
 
+class Refused(Gone):
+    """Its license isn't the one that was checked. Then an older look at it doesn't count either."""
+
+
 class Stopped(Exception):
     """Somebody wants the run to end. What was found so far is kept."""
 
@@ -67,6 +70,39 @@ STOP = threading.Event()
 
 
 # Asking
+
+
+class Rules:
+    """A site's robots.txt, read as RFC 9309 says. Python's own reader knows no * and no $ in older versions, and no pause of 2.5 seconds."""
+
+    def __init__(self, text=""):
+        groups, names, ended = {}, [], True
+        for line in text.splitlines():
+            key, colon, value = line.partition("#")[0].partition(":")
+            key, value = key.strip().lower(), value.strip()
+            if not colon:
+                continue
+            if key == "user-agent":
+                names = [value.lower()] if ended else names + [value.lower()]
+                ended = False
+            elif key in ("allow", "disallow", "crawl-delay"):
+                ended = True
+                for name in names:
+                    groups.setdefault(name, []).append((key, value))
+        mine = next((some for name, some in groups.items() if name.split("/")[0].strip() == "yomu"), groups.get("*", []))
+        self.lines = [(len(value), key == "allow", self.pattern(value)) for key, value in mine if key in ("allow", "disallow") and value]
+        self.pause = max((float(value) for key, value in mine if key == "crawl-delay" and re.fullmatch(r"\d+(\.\d+)?", value)), default=0)
+
+    @staticmethod
+    def pattern(value):
+        value, end = (value[:-1], "$") if value.endswith("$") else (value, "")
+        return re.compile(".*".join(re.escape(unquote(part)) for part in value.split("*")) + end)
+
+    def allow(self, url):
+        parts = urlsplit(url)
+        path = unquote(parts.path or "/") + (f"?{unquote(parts.query)}" if parts.query else "")
+        # The longest line that fits wins, and of two that are as long the one that allows it.
+        return max(((length, yes) for length, yes, pattern in self.lines if pattern.match(path)), default=(0, True))[1]
 
 
 class Host:
@@ -98,23 +134,20 @@ class Web:
         with host.lock:
             if host.rules is None:
                 try:
-                    lines = self.ask(host, site + "/robots.txt", self.pause).text.splitlines()
+                    host.rules = Rules(self.ask(host, site + "/robots.txt", self.pause).content.decode("utf-8-sig", "replace"))
                 except Gone:
-                    lines = []
+                    host.rules = Rules()
                 except Trouble as e:
                     host.rules = e
-                if host.rules is None:
-                    host.rules = RobotFileParser()
-                    host.rules.parse(lines)
         if isinstance(host.rules, Trouble):
             raise Trouble(str(host.rules))
         return host
 
     def get(self, url, **more):
         host = self.host(url)
-        if not host.rules.can_fetch("Yomu", url):
+        if not host.rules.allow(url):
             raise Gone(f"{url}: the site's robots.txt says no")
-        return self.ask(host, url, max(self.pause, host.rules.crawl_delay("Yomu") or 0), **more)
+        return self.ask(host, url, max(self.pause, host.rules.pause), **more)
 
     def ask(self, host, url, pause, **more):
         for turn in range(4):
@@ -132,7 +165,7 @@ class Web:
             if r is not None:
                 if r.status_code < 400:
                     return r
-                if r.status_code not in (408, 429, 500, 502, 503, 504):
+                if r.status_code < 500 and r.status_code not in (408, 425, 429):
                     raise Gone(f"{url}: HTTP {r.status_code}")
                 problem = Trouble(f"{url}: HTTP {r.status_code}")
             after = r.headers.get("Retry-After", "") if r is not None else ""
@@ -334,6 +367,7 @@ def posts(web, how, seen):
     if isinstance(web, Blind) and "blind" in how:
         yield from day_by_day(how)
         return
+
     def groups(address):
         m = re.fullmatch(how["post"], address)
         return how.get("odd", {}).get(address) or m and m.groupdict()
@@ -356,7 +390,7 @@ def posts(web, how, seen):
             chapter = m["chapter"]
         pages = chapters.setdefault(chapter, [])
         pages.insert(0 if re.search(r"(^|-)cover$", m.get("slug", "")) else len(pages), (address, m))
-    for number, (id, title, pages) in enumerate(in_parts(how, chapters), 1):
+    for number, (id, title, pages) in enumerate(in_parts(how, chapters, lambda page: name_of(seen.get(page[0]) or guessed(how, page[1]) or page[0])), 1):
         first = pages[0][1]
         yield {
             "id": id, "title": title, "number": str(number), "date": "{year}-{month}-{day}".format(**first) if "year" in first else None,
@@ -372,29 +406,59 @@ def guessed(how, m):
         return None
 
 
-def in_parts(how, chapters):
+def stem(address):
+    """The address of a picture without its ending. A page that is there as PNG and not as JPEG is still the same page."""
+    return re.sub(r"\.\w{3,4}$", "", address or "")
+
+
+def name_of(address):
+    """What a web page and its picture have in common: high-water-01, for /2026/01/03/high-water-01/ and /comics/2026-01-03-high-water-01.jpg."""
+    return re.sub(r"^\d{4}-\d\d-\d\d[-_]", "", stem(address).rstrip("/").rpartition("/")[2])
+
+
+def in_parts(how, chapters, name_of_page):
     """(id, title, pages) of each. With `split`, a long one is cut into parts of about as many pages, so that nobody waits for
     two hundred pages before the first can be read. A comic that still `grows` gets full parts and a rest.
     A cut that was published stays where it is, or pages would be missing for everybody who has the part before it already: `published`
-    has how many pages each id had the last time. Then only the last part gets longer, and a new one starts when it is too long."""
+    has the names of the pages of each id. Then only the last part gets longer, and a new one starts when it is too long."""
     for chapter, pages in chapters.items():
         title = how.get("titles", {}).get(chapter) or words(chapter)
         split = how.get("split", len(pages))
         name = lambda part: chapter if part == 1 else f"{chapter}-part-{part}"  # noqa: E731
-        starts, end = [], 0
-        while size := how.get("published", {}).get(name(len(starts) + 1)):
-            starts.append(end)
-            end += size
-        if starts and end <= len(pages):
-            while len(pages) - starts[-1] > 1.5 * split:
-                starts.append(starts[-1] + split)
-        elif how.get("grows"):
-            starts = list(range(0, len(pages), split))
-        else:
+        starts = {}
+        if "split" in how:
+            starts = cuts({part: how["published"][name(part)] for part in range(1, 1000) if name(part) in how.get("published", {})}, [name_of_page(p) for p in pages], split)
+        if not starts and how.get("grows"):
+            starts = dict(enumerate(range(0, len(pages), split), 1))
+        elif not starts:
             parts = max(1, round(len(pages) / split))
-            starts = [len(pages) * i // parts for i in range(parts)]
-        for part, (start, end) in enumerate(zip(starts, starts[1:] + [len(pages)]), 1):
+            starts = {i + 1: len(pages) * i // parts for i in range(parts)}
+        for (part, start), end in zip(starts.items(), list(starts.values())[1:] + [len(pages)]):
             yield name(part), (title if len(starts) == 1 else f"{title}, part {part}"), pages[start:end]
+
+
+def cuts(published, pages, split):
+    """{number of the part: where it starts}, or nothing for a chapter that is new. Both sides are names of pages."""
+    place = {page: i for i, page in enumerate(pages) if page}
+    everywhere = {name for names in published.values() for name in names}
+    starts, end = {}, 0
+    for part, names in published.items():
+        here = [(place[name], lost) for lost, name in enumerate(names) if name in place]
+        if not here:
+            continue
+        start, lost = here[0]
+        # The first ones of it have another name now, or they are gone.
+        while lost and start > end and pages[start - 1] not in everywhere:
+            start, lost = start - 1, lost - 1
+        if starts and start <= max(starts.values()):
+            continue
+        if part - 1 not in published and starts and end < start:
+            starts[part - 1] = end  # Nobody knows any more what it had, but this is what is left for it.
+        starts[part] = start if starts else 0
+        end = max(end, here[-1][0] + 1)
+    while starts and end < len(pages) and len(pages) - (start := max(starts.values())) > 1.5 * split:
+        end = starts[max(starts) + 1] = max(start + split, end)
+    return starts
 
 
 def day_by_day(how):
@@ -421,7 +485,7 @@ def day_by_day(how):
             day += datetime.timedelta(1)
         if day.isoformat() != story["until"]:
             raise Trouble(f"{story['slug']}: the next story starts on {story['until']}, not on {day}")
-    for number, (id, title, pages) in enumerate(in_parts(how, chapters), 1):
+    for number, (id, title, pages) in enumerate(in_parts(how, chapters, lambda page: name_of(page[1])), 1):
         yield {"id": id, "title": title, "number": str(number), "date": min(day for day, _ in pages).isoformat(), "pages": [a for _, a in pages]}
 
 
@@ -493,7 +557,7 @@ def archive_org(web, how, seen):
         license = data.get("metadata", {}).get("licenseurl", "")
         if how["license"] not in license:
             def stop(id=item["id"], why=license or "missing"):
-                raise Trouble(f"{id}: the license is {why}, not {how['license']}")
+                raise Refused(f"{id}: the license is {why}, not {how['license']}")
             yield {"id": item["id"], "title": item.get("title") or f"Issue {number}", "pages": [stop]}
             continue
         cbz = [f for f in data.get("files", []) if f["name"].lower().endswith(".cbz") and f.get("source") == "original" and f["name"] == item.get("cbz", f["name"])]
@@ -521,13 +585,19 @@ def listed(web, how, seen):
 # Putting it together
 
 
-def chapters_of(web, pick, old, seen, again, report, known):
-    """The chapters that are whole. What was looked at before isn't asked for again."""
-    for chapter in [] if again else old.get("chapters", []):
+def chapters_of(web, pick, old, seen, report, known, parts):
+    """The chapters that are whole. What was looked at before isn't asked for again: `known` has the line of every page, `seen` the picture
+    of every web page, and `parts` the names of the pages of every chapter that there ever was. All three are kept up to date."""
+    before = {}
+    for chapter in old.get("chapters", []):
         for line in chapter.get("pages", []):
             address, _, rest = line.partition(" ")
-            known.setdefault(urljoin(old.get("base", ""), address), rest)
-    how = pick["how"] | {"published": {c["id"]: len(c["pages"]) for c in ([] if again else old.get("chapters", [])) if c.get("pages")}}
+            address = urljoin(old.get("base", ""), address)
+            before.setdefault(chapter["id"], chapter | {"pages": []})["pages"].append(address)
+            if not known.get(address) or "x" in rest and "x" not in known[address]:
+                known[address] = rest
+    parts |= {id: [name_of(address) for address in chapter["pages"]] for id, chapter in before.items()}
+    how, same, gone = pick["how"] | {"published": dict(parts)}, {stem(address): address for address, line in known.items() if line}, set()
 
     def measured(address):
         """Looks at a page if that is still to do. One that was there before stays for as long as the site doesn't say that it's gone."""
@@ -535,6 +605,11 @@ def chapters_of(web, pick, old, seen, again, report, known):
             try:
                 known[address] = web.look(address)
             except Gone:
+                # And nobody has to believe any more that this is where a page's picture is.
+                gone.add(address)
+                known.pop(address, None)
+                for post in [p for p, a in seen.items() if a == address]:
+                    del seen[post]
                 raise
             except Trouble as e:
                 if not known.get(address):
@@ -547,31 +622,45 @@ def chapters_of(web, pick, old, seen, again, report, known):
         if not isinstance(page, tuple):
             return page() if callable(page) else page
         guess, post, pattern = page
-        if post not in seen and guess:
-            try:
-                measured(guess)
-                seen[post] = guess
-            except Trouble:
-                pass
-        if post not in seen:
-            seen[post] = one_picture(web, post, pattern).replace("http://", "https://", 1)
-        return seen[post]
+        for address in dict.fromkeys((seen.get(post), guess and same.get(stem(guess)), guess)):
+            if address:
+                try:
+                    measured(address)
+                except Gone:
+                    continue
+                break
+        else:
+            address = one_picture(web, post, pattern).replace("http://", "https://", 1)
+            measured(address)
+        if not isinstance(web, Blind):
+            seen[post] = address
+        return address
 
     found = []
     for chapter in RECIPES[how["recipe"]](web, how, seen):
-        lines, holes, may_miss_some = [], [], chapter.pop("holes", False)
+        lines, holes, names, may_miss_some = [], [], [], chapter.pop("holes", False)
         for page in chapter.pop("pages", []):
+            names.append(name_of(page[0] or page[1] if isinstance(page, tuple) else "" if callable(page) else page))
             try:
                 address = find(page)
                 if isinstance(web, Blind):
                     address = web.ending(address, how.get("endings", []))
                 lines.append((address, measured(address)))
+                names[-1] = name_of(address)
             except Trouble as e:
-                holes.append(str(e))
+                holes.append(e)
+        parts[chapter["id"]] = [name for name in names if name]
         for hole in holes:
             report.append(f"- {pick['id']}, {chapter['title']}: {hole}")
         if holes and not may_miss_some:
-            report.append(f"- {pick['id']}, {chapter['title']}: left out, {len(holes)} of {len(holes) + len(lines)} pages are missing")
+            missing = f"{len(holes)} of {len(holes) + len(lines)} pages are missing"
+            was = before.get(chapter["id"])
+            if was is None or gone & set(was["pages"]) or any(isinstance(hole, Refused) for hole in holes):
+                report.append(f"- {pick['id']}, {chapter['title']}: left out, {missing}")
+            else:
+                # The new pages can wait, and the ones that were there are fine.
+                report.append(f"- {pick['id']}, {chapter['title']}: kept as it was, {missing}")
+                found.append(was | {"pages": [(address, known[address]) for address in was["pages"]]})
             continue
         if isinstance(web, Blind) and "file" in chapter:
             address, bytes, count = chapter["file"].split(" ")
@@ -726,24 +815,29 @@ def make(web, pick, out, again, report, before=None):
     if isinstance(web, Blind) and pick["how"].get("live"):
         report.append(f"- **{pick['title']}**: the app reads the site's own list")
         return without_notes(pick) | cover(web, pick, pick.get("cover") or {}, out, before)
-    file, memory, half = out / "series" / f"{id}.json", out / "seen" / f"{id}.json", out / "seen" / f"{id}.half.json"
-    old = json.loads(file.read_text("utf-8")) if file.exists() else {}
-    seen = json.loads(memory.read_text("utf-8")) if memory.exists() and not again else {}
-    known = json.loads(half.read_text("utf-8")) if half.exists() and not again else {}
-    memory.parent.mkdir(parents=True, exist_ok=True)
+    file, memory, looks = out / "series" / f"{id}.json", out / "seen" / f"{id}.json", out / "seen" / f"{id}.looks.json"
+    old, seen, looked = (json.loads(f.read_text("utf-8")) if f.exists() and not again else {} for f in (file, memory, looks))
+    known, parts, there = looked.get("known", {}), looked.get("parts", {}), len(json.loads(file.read_text("utf-8"))["chapters"]) if file.exists() else 0
+
+    def remember(parts):
+        """Everything that was looked at, also in chapters that are left out. A site with thousands of pages takes hours."""
+        if not isinstance(web, Blind):
+            memory.parent.mkdir(parents=True, exist_ok=True)
+            memory.write_text(json.dumps(seen, indent=0, sort_keys=True), "utf-8")
+            looks.write_text(json.dumps({"parts": parts, "known": known}, ensure_ascii=False, indent=0, sort_keys=True), "utf-8")
+
+    now = dict(parts)
     try:
-        chapters = chapters_of(web, pick, old, seen, again, report, known)
-        half.unlink(missing_ok=True)
+        chapters = chapters_of(web, pick, old, seen, report, known, now)
+        if not chapters:
+            raise Trouble(f"{id}: no chapter is whole")
+        if len(chapters) < there * 0.9:
+            raise Trouble(f"{id}: only {len(chapters)} chapters, there were {there}. Look at the site before believing that")
     except BaseException:
-        # A site with thousands of pages takes hours. The next run goes on from here.
-        half.write_text(json.dumps(known, indent=0), "utf-8")
+        # Where the parts start is only believed when all of it is.
+        remember(parts)
         raise
-    finally:
-        memory.write_text(json.dumps(seen, indent=0, sort_keys=True), "utf-8")
-    if not chapters:
-        raise Trouble(f"{id}: no chapter is whole")
-    if len(chapters) < len(old.get("chapters", [])) * 0.9:
-        raise Trouble(f"{id}: only {len(chapters)} chapters, there were {len(old['chapters'])}. Look at the site before believing that")
+    remember(now)
 
     base = common([a for c in chapters for a, _ in c["pages"]] + [c["file"].split(" ")[0] for c in chapters if "file" in c])
     listed = []
@@ -766,7 +860,7 @@ def make(web, pick, out, again, report, before=None):
     endings = {"endings": pick["how"]["endings"]} if not looked and "endings" in pick["how"] else {}
     body = {"id": id, "base": base, "exact": bool(pick["how"].get("exact"))} | endings | {"chapters": listed}
     rev = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
-    file.parent.mkdir(exist_ok=True)
+    file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps({"rev": rev} | body, ensure_ascii=False, separators=(",", ":")), "utf-8")
 
     entry = without_notes(pick)
@@ -827,20 +921,42 @@ What was changed: covers and large pictures are smaller than the originals and c
 """ + "\n".join(rows) + "\n"
 
 
+def for_the_app(picks, taken):
+    """What is in inside.json and still wanted there, and the names of its files."""
+    free = [p for p in picks["series"] if "inside" in p and FREE.fullmatch(p["license"])]
+    wanted = {f"{p['place']}/{p.get('at', p['id'])}": p["inside"]["chapters"] for p in free}
+    taken = {place: some for place, chapters in taken.items() if (some := {id: lines for id, lines in chapters.items() if id in wanted.get(place, [])})}
+    names = {f"{place}/{id}/{line.split(' ')[0]}" for place, chapters in taken.items() for id, lines in chapters.items() for line in lines}
+    return taken, names | {f"{p['place']}/{p['inside']['index'].rpartition('/')[2]}" for p in free if p["inside"].get("index")}
+
+
 def pack(out, app, picks):
     """What goes into the app itself: the list, the chapters' addresses, and pictures only of comics that everybody may pass on.
     The app fetches the other covers from where the newest list is."""
+    out, app = out.resolve(), app.resolve()
+    if out == app or out in app.parents or app in out.parents:
+        return f"{app} is emptied first, so it can't be {out} or have to do with it"
+    if app.exists() and any(app.iterdir()) and not (app / "list.json").exists():
+        return f"{app} is emptied first, and there is something else in it"
     free = [p for p in picks["series"] if FREE.fullmatch(p["license"])]
     entries = {s["id"]: s for s in json.loads((out / "list.json").read_text("utf-8"))["series"]}
-    wanted = {"list.json", "inside.json"} | {str(f.relative_to(out)) for f in (out / "inside").rglob("*") if f.is_file()}
+    # What the list wants inside and OUT doesn't have is a chapter to download, like all the others.
+    taken, names = for_the_app(picks, json.loads((out / "inside.json").read_text("utf-8")) if (out / "inside.json").exists() else {})
+    wanted = {"list.json"} | {f"inside/{name}" for name in names}
     wanted |= {f"series/{p['id']}.json" for p in picks["series"] if p["id"] in entries and not p["how"].get("live")}
     wanted |= {a["file"] for p in free if (e := entries.get(p["id"])) for a in (e.get("cover"), e.get("scene")) if a and "file" in a}
-    shutil.rmtree(app, ignore_errors=True)
+    if lost := sorted(name for name in wanted if not (out / name).exists()):
+        return f"{out} doesn't have {', '.join(lost[:5])}" + (f" and {len(lost) - 5} more" if len(lost) > 5 else "")
+    fresh = app.with_name(app.name + ".new")
+    shutil.rmtree(fresh, ignore_errors=True)
     for name in sorted(wanted):
-        if (out / name).exists():
-            (app / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(out / name, app / name)
-    (app / "CREDITS.md").write_text(credits([p for p in free if p["id"] in entries]), "utf-8")
+        (fresh / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out / name, fresh / name)
+    (fresh / "inside.json").write_text(json.dumps(taken, indent=1), "utf-8")
+    (fresh / "CREDITS.md").write_text(credits([p for p in free if p["id"] in entries]), "utf-8")
+    if app.exists():
+        shutil.rmtree(app)
+    fresh.rename(app)
 
 
 def main():
@@ -893,10 +1009,7 @@ def main():
         new["made"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         path.write_text(json.dumps(new, ensure_ascii=False, indent=1), "utf-8")
     # Not what isn't wanted inside any more, or may not be there any more.
-    wanted = {f"{p['place']}/{p.get('at', p['id'])}": p["inside"]["chapters"] for p in picks["series"] if "inside" in p and FREE.fullmatch(p["license"])}
-    taken = {place: some for place, chapters in taken.items() if (some := {id: lines for id, lines in chapters.items() if id in wanted.get(place, [])})}
-    named = {f"{place}/{id}/{line.split(' ')[0]}" for place, chapters in taken.items() for id, lines in chapters.items() for line in lines}
-    named |= {f"{p['place']}/{p['inside']['index'].rpartition('/')[2]}" for p in picks["series"] if p.get("inside", {}).get("index")}
+    taken, named = for_the_app(picks, taken)
     for file in [f for f in (args.out / "inside").rglob("*") if f.is_file()]:
         if file.relative_to(args.out / "inside").as_posix() not in named:
             file.unlink()
