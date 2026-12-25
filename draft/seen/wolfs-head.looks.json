@@ -1320,5 +1320,19 @@
 "default",
 "default"
 ]
+},
+"weighed": {
+"https://iiif.archive.org/image/iiif/3/wolfs-head-003-by-von-allan%2FWolf%27s%20Head%20003%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20003%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20003%20by%20Von%20Allan_0009.jp2/full/1280,/0/default.jpg": 494495,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-005-by-von-allan%2FWolf%27s%20Head%20005%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20005%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20005%20by%20Von%20Allan_0002.jp2/full/1280,/0/default.jpg": 441699,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-006-by-von-allan%2FWolf%27s%20Head%20006%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20006%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20006%20by%20Von%20Allan_0023.jp2/full/1280,/0/default.jpg": 739050,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-008-by-von-allan%2FWolf%27s%20Head%20008%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20008%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20008%20by%20Von%20Allan_0008.jp2/full/1280,/0/default.jpg": 597068,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-010-by-von-allan%2FWolf%27s%20Head%20010%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20010%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20010%20by%20Von%20Allan_0002.jp2/full/1280,/0/default.jpg": 912207,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-011-by-von-allan%2FWolf%27s%20Head%20011%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20011%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20011%20by%20Von%20Allan_0017.jp2/full/1280,/0/default.jpg": 729596,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-013-by-von-allan%2FWolf%27s%20Head%20013_jp2.zip%2FWolf%27s%20Head%20013_jp2%2FWolf%27s%20Head%20013_0012.jp2/full/1280,/0/default.jpg": 774246,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-015-by-von-allan%2FWolf%27s%20Head%20015%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20015%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20015%20by%20Von%20Allan_0003.jp2/full/1280,/0/default.jpg": 651548,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-016-by-von-allan%2FWolf%27s%20Head%20016%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20016%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20016%20by%20Von%20Allan_0026.jp2/full/1280,/0/default.jpg": 390193,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-018-by-von-allan%2FWolf%27s%20Head%20018%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20018%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20018%20by%20Von%20Allan_0013.jp2/full/1280,/0/default.jpg": 713726,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-020-by-von-allan%2FWolf%27s%20Head%20020_jp2.zip%2FWolf%27s%20Head%20020_jp2%2FWolf%27s%20Head%20020_0002.jp2/full/1280,/0/default.jpg": 798077,
+"https://iiif.archive.org/image/iiif/3/wolfs-head-issue-001-by-von-allan_202411%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2.zip%2FWolf%27s%20Head%20001%20by%20Von%20Allan_jp2%2FWolf%27s%20Head%20001%20by%20Von%20Allan_0026.jp2/full/1280,/0/default.jpg": 558750
 }
 }

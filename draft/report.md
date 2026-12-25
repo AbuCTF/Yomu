@@ -1,17 +1,18 @@
 - **Pepper&Carrot**: 39 chapters, 363 pages, 191 MB
 - **MiniFantasyTheater**: 9 chapters, 336 pages, 105 MB
 - **Gaia**: 22 chapters, 946 pages, 333 MB
-- scarlet: **a-sky-full-of-stars-part-3 has 1 pages less now**, such as https://www.sandraandwoo.com/scarlet/wp-content/uploads/2025/04/2025-04-21-a-sky-full-of-stars-084.jpg. Maybe their creator took them away
 - **The Adventurous Scarlet Carolus**: 7 chapters, 240 pages, 130 MB
 - **Vattu**: 30 chapters, 1279 pages, 933 MB
 - **3rd Voice**: 24 chapters, 998 pages, 760 MB
 - **Rice Boy**: 11 chapters, 439 pages, 214 MB
 - **Order of Tales**: 18 chapters, 744 pages, 368 MB
-- **Wolf's Head**: 20 chapters, 639 pages, 0 MB
+- **Wolf's Head**: 20 chapters, 639 pages, 415 MB
 - **Futuristic Tales of the Here and Now**: 1 chapters, 0 pages, 31 MB
+- xkcd, 1001 to 1100: https://xkcd.com/1037/info.0.json: something to play with, not a picture
+- xkcd, 1301 to 1400: https://xkcd.com/1350/info.0.json: something to play with, not a picture
 - xkcd, 1601 to 1700: https://xkcd.com/1608/info.0.json: something to play with, not a picture
 - xkcd, 1601 to 1700: https://xkcd.com/1663/info.0.json: something to play with, not a picture
-- **xkcd**: 34 chapters, 3338 pages, 172 MB
+- **xkcd**: 34 chapters, 3336 pages, 172 MB
 - **turnoff.us**: 13 chapters, 306 pages, 201 MB
 - **Coded Resistance**: 1 chapters, 33 pages, 14 MB
 - **Therefore Repent!**: 1 chapters, 0 pages, 40 MB
