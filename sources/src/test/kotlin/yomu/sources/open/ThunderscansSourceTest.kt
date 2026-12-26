@@ -34,6 +34,7 @@ class ThunderscansSourceTest {
         server.on("GET /chaebol-chapter-token/") { FakeServer.answer(chapterPage(listOf("$base/pages/0001_c.jpg"), token = "abc")) }
         server.on("GET /chaebol-chapter-broken/") { FakeServer.answer("<html><body>no reader here</body></html>") }
         server.on("GET /chaebol-chapter-bad/") { FakeServer.answer(chapterPage(listOf("not a url"))) }
+        server.on("GET /chaebol-chapter-relative/") { FakeServer.answer(chapterPage(listOf("/pages/0001_a.jpg", "../pages/0002_b.jpg"))) }
     }
 
     @AfterTest
@@ -78,6 +79,22 @@ class ThunderscansSourceTest {
         assertEquals(listOf("$base/pages/0002_b.jpg", "$base/pages/0001_a.jpg"), pages.map { it.url })
         assertEquals(listOf("0002_b.jpg", "0001_a.jpg"), pages.map { it.name })
         assertTrue(pages.all { it.headers["User-Agent"] == "Yomu" })
+    }
+
+    @Test
+    fun `page addresses that are not whole are read against the chapter page`() = runBlocking {
+        val pages = source.pages(key.chapter("chaebol-chapter-relative"))
+        assertEquals(listOf("$base/pages/0001_a.jpg", "$base/pages/0002_b.jpg"), pages.map { it.url })
+    }
+
+    @Test
+    fun `a new chapter changes the marker and brings the new list`() = runBlocking {
+        val first = assertNotNull(source.chapters(key))
+        assertEquals(listOf("1", "2"), first.chapters.map { it.number })
+        server.on("GET /comics/chaebol/") { FakeServer.answer(seriesPage(extra = true)) }
+        val after = assertNotNull(source.chapters(key, first.marker))
+        assertEquals(listOf("1", "2", "3"), after.chapters.map { it.number })
+        assertEquals("Chapter 3", after.chapters.last().title)
     }
 
     @Test
@@ -153,7 +170,7 @@ class ThunderscansSourceTest {
         </body></html>
     """.trimIndent()
 
-    private fun seriesPage() = """
+    private fun seriesPage(extra: Boolean = false) = """
         <html><body>
         <h1 class="entry-title" itemprop="name">The Chaebol Family’s Genius Monster</h1>
         <div class="alternative"><div class="desktop-titles">재벌집 천재 괴물 / The chaebol genius monster</div></div>
@@ -171,6 +188,16 @@ class ThunderscansSourceTest {
         <div class="imptdt"><h1> Artist </h1> <i>Nakdong Duck</i></div>
         <div class="imptdt"><h1> Serialization </h1> <i>Naver Webtoon</i></div>
         <ul>
+        ${if (extra) """
+        <li data-num="3">
+          <a href="$base/chaebol-chapter-3/" >
+            <div class="chbox"><div class="eph-num">
+              <span class="chapternum">Chapter 3</span>
+              <span class="chapterdate">June 10, 2026</span>
+            </div></div>
+          </a>
+        </li>
+        """ else ""}
         <li data-num="2">
           <a href="$base/chaebol-chapter-2/" >
             <div class="chbox"><div class="eph-num">

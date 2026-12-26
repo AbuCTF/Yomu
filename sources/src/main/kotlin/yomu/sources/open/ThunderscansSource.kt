@@ -145,7 +145,8 @@ class ThunderscansSource(
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {
         val slug = chapter.chapter.trim()
         if (slug.isEmpty() || '/' in slug || '\\' in slug) throw SourceException(Problem.BROKEN, "This chapter has no address on Thunderscans")
-        val config = readerConfig(page(chapterUrl(slug)))
+        val chapterPage = chapterUrl(slug)
+        val config = readerConfig(page(chapterPage))
         if (config.isProtected || !config.unlockToken.isNullOrBlank()) {
             throw SourceException(Problem.NOT_ALLOWED, "This chapter is locked on Thunderscans")
         }
@@ -155,7 +156,7 @@ class ThunderscansSource(
         if (images.isEmpty()) throw SourceException(Problem.BROKEN, "This chapter has no pages on Thunderscans")
 
         val urls = images.map { raw ->
-            raw.toHttpUrlOrNull() ?: throw SourceException(Problem.BROKEN, "The chapter lists a page Yomu cannot read")
+            raw.toHttpUrlOrNull() ?: chapterPage.resolve(raw) ?: throw SourceException(Problem.BROKEN, "The chapter lists a page Yomu cannot read")
         }
         val bases = urls.mapIndexed { index, url -> url.pathSegments.lastOrNull { it.isNotBlank() }?.takeIf { it.length <= 120 } ?: "${index + 1}.jpg" }
         val counts = bases.groupingBy { it }.eachCount()
