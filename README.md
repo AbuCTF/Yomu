@@ -13,6 +13,13 @@ no account, no ads, no tracking.
 
 ### Install
 
+Take the APK from the [newest release](../../releases/latest) and open it on your phone. Android asks once whether your browser may
+install apps. Later releases install over it and keep everything.
+
+runs on Android 8 and newer, phones and tablets, in English.
+
+or build it:
+
 ```bash
 git clone https://github.com/AbuCTF/Yomu.git
 cd Yomu
@@ -21,10 +28,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 needs JDK 21 and the Android SDK with platform 37.1.
-runs on Android 8 and newer, phones and tablets, in English.
 
-This is an early version and there is no release yet. To try it without building it, sign in to GitHub, take `yomu-debug`
-from the newest green run under [Actions](../../actions) and open the APK on your phone.
+A build of your own is called Yomu Trial and has its own library. Android puts it beside a release, not over it.
 
 ### Quick start
 
