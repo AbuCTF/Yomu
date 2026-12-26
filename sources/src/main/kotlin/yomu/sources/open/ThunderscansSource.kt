@@ -59,7 +59,30 @@ class ThunderscansSource(
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         val words = query.trim()
         if (words.isEmpty()) return Paged(emptyList())
+        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).card)) }
         return Paged(cards(page(base.newBuilder().addQueryParameter("s", words).build())))
+    }
+
+    /** A pasted link to the site, or to one of its chapters, becomes the series that it leads to. */
+    private suspend fun seriesFromLink(text: String): SeriesKey? {
+        val raw = LINK.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '>') ?: return null
+        val url = raw.toHttpUrlOrNull() ?: return null
+        if (!sameHost(url)) return null
+        val parts = url.pathSegments.filter { it.isNotBlank() }
+        val at = parts.indexOf("comics")
+        if (at >= 0 && at + 1 < parts.size) return SeriesKey(id, parts[at + 1])
+        if (at >= 0 || parts.isEmpty()) return null
+        // A chapter page has a link back to its series.
+        val html = page(url)
+        for (match in SERIES_LINK.findAll(html)) {
+            val href = unescape(match.groupValues[2])
+            val link = href.toHttpUrlOrNull() ?: base.resolve(href) ?: continue
+            if (!sameHost(link)) continue
+            val path = link.pathSegments.filter { it.isNotBlank() }
+            val series = path.indexOf("comics")
+            if (series >= 0 && series + 1 < path.size) return SeriesKey(id, path[series + 1])
+        }
+        return null
     }
 
     override suspend fun series(key: SeriesKey): Series {
@@ -169,7 +192,7 @@ class ThunderscansSource(
         val href = unescape(match.groupValues[2])
         val inner = match.groupValues[3]
         val link = href.toHttpUrlOrNull() ?: base.resolve(href) ?: return@mapNotNull null
-        if (link.host != base.host) return@mapNotNull null
+        if (!sameHost(link)) return@mapNotNull null
         val slug = link.pathSegments.lastOrNull { it.isNotBlank() } ?: return@mapNotNull null
         val title = plainText(field(CHAPTER_TITLE, inner).orEmpty()).ifEmpty { "Chapter $number" }
         val published = date(plainText(field(CHAPTER_DATE, inner).orEmpty()))
@@ -184,7 +207,7 @@ class ThunderscansSource(
             val href = unescape(match.groupValues[2])
             val inner = match.groupValues[3]
             val url = href.toHttpUrlOrNull() ?: base.resolve(href) ?: continue
-            if (url.host != base.host) continue
+            if (!sameHost(url)) continue
             val parts = url.pathSegments
             val at = parts.indexOf("comics")
             if (at < 0 || at + 1 >= parts.size) continue
@@ -217,6 +240,8 @@ class ThunderscansSource(
     }
 
     private fun imageSource(tag: String): String? = field(IMG_SRC, tag) ?: field(IMG_DATA_SRC, tag)
+
+    private fun sameHost(url: HttpUrl): Boolean = url.host.removePrefix("www.") == base.host.removePrefix("www.")
 
     private fun info(html: String): Map<String, String> = INFO.findAll(html).mapNotNull { match ->
         val key = plainText(match.groupValues[1]).lowercase(Locale.ROOT)
@@ -314,6 +339,8 @@ class ThunderscansSource(
         val P = Regex("""</p>""", RegexOption.IGNORE_CASE)
         val SPACES = Regex("""\s+""")
         val ENTITY = Regex("""&(#x[0-9a-fA-F]{1,6}|#\d{1,7}|\w+);""")
+
+        val LINK = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 
         val DATE_FORMATS = listOf(
             DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH),

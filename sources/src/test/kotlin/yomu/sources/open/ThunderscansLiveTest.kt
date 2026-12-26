@@ -44,5 +44,7 @@ class ThunderscansLiveTest {
 
         assertTrue(source.browse(null).items.isNotEmpty())
         assertTrue(source.search("chaebol", null).items.any { it.key == key })
+        assertTrue(source.search("https://en-thunderscans.com/comics/the-chaebol-familys-genius-monster/", null).items.any { it.key == key })
+        assertTrue(source.search("https://en-thunderscans.com/the-chaebol-familys-genius-monster-chapter-1/", null).items.any { it.key == key })
     }
 }

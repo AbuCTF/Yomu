@@ -108,6 +108,32 @@ class ThunderscansSourceTest {
         assertTrue(source.search("   ", null).items.isEmpty())
     }
 
+    @Test
+    fun `a pasted link to a series opens that series`() = runBlocking {
+        val found = source.search("$base/comics/chaebol/", null).items
+        assertEquals(listOf("chaebol"), found.map { it.key.series })
+        assertEquals("The Chaebol Family’s Genius Monster", found.single().title)
+    }
+
+    @Test
+    fun `a pasted link to a chapter finds the series that it belongs to`() = runBlocking {
+        val found = source.search("$base/chaebol-chapter-1/", null).items
+        assertEquals(listOf("chaebol"), found.map { it.key.series })
+        assertEquals("The Chaebol Family’s Genius Monster", found.single().title)
+    }
+
+    @Test
+    fun `a link with www in its address is the same site`() = runBlocking {
+        val link = "http://www.${server.url().host}:${server.url().port}/comics/chaebol/"
+        assertEquals(listOf("chaebol"), source.search(link, null).items.map { it.key.series })
+    }
+
+    @Test
+    fun `a link from another site is searched for as words`() = runBlocking {
+        source.search("https://example.com/comics/chaebol/", null)
+        assertEquals("https://example.com/comics/chaebol/", server.requests.last().url.queryParameter("s"))
+    }
+
     private fun homePage() = """
         <html><body>
         <div class="bs">
@@ -170,6 +196,7 @@ class ThunderscansSourceTest {
         val unlock = if (token == null) "null" else "\"$token\""
         return """
             <html><body>
+            <a href="$base/comics/chaebol/">The Chaebol Family’s Genius Monster</a>
             <div id="readerarea"></div>
             <script>ts_reader.run({"post_id":205971,"prevUrl":"","nextUrl":"$base/chaebol-chapter-2/","mode":"full","sources":[{"source":"Server 1","images":[$list]}],"lazyload":false,"defaultSource":"Server 1","protected":$isProtected,"is_novel":false,"unlock_token":$unlock});</script>
             </body></html>
