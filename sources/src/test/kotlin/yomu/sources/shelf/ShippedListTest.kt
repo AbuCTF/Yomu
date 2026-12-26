@@ -10,14 +10,17 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import yomu.source.ArchiveSource
+import yomu.source.Permission
 import yomu.sources.net.SourceClient
 import yomu.sources.open.PepperCarrotSource
+import yomu.sources.open.ThunderscansSource
 
 /** The list that is really inside the app. Nothing is asked for on the internet: whatever would be, fails. */
 class ShippedListTest {
     private val offline = OkHttpClient.Builder().addInterceptor(Inside()).addInterceptor { error("asked for ${it.request().url}") }.build()
     private val peppercarrot = PepperCarrotSource(offline)
-    private val shelf = Shelf(offline, live = listOf(peppercarrot))
+    private val thunderscans = ThunderscansSource(offline)
+    private val shelf = Shelf(offline, live = listOf(peppercarrot, thunderscans))
     private val file = SourceClient.lenient.decodeFromString(ListFile.serializer(), Inside().read("list.json")!!.decodeToString())
 
     @Test
@@ -45,7 +48,7 @@ class ShippedListTest {
 
     @Test
     fun `every chapter has pages with safe addresses, each of them once`() = runBlocking {
-        for (source in shelf.sources.filter { it !== peppercarrot }) {
+        for (source in shelf.sources.filter { it !== peppercarrot && it !== thunderscans }) {
             for (item in shelf.items.value.filter { it.key.source == source.id }) {
                 val title = item.series.card.title
                 val chapters = source.chapters(item.key)!!.chapters
@@ -112,18 +115,19 @@ class ShippedListTest {
     @Test
     fun `the credits name every comic whose pictures are in the app`() {
         val credits = Inside().read("CREDITS.md")!!.decodeToString()
-        val free = shelf.items.value.filter { FREE.matches(it.series.rights.license!!) }
+        val free = shelf.items.value.filter { FREE.matches(it.series.rights.license!!) || it.series.rights.permission == Permission.CREATOR_SAYS_YES }
         assertTrue(free.isNotEmpty())
         for (item in free) with(item.series) {
             for (word in listOf(card.title, rights.credit, rights.license, rights.licenseUrl)) assertTrue(assertNotNull(word) in credits, "$word is missing")
         }
     }
 
-    /** Width and height as the file itself has them, which has to be what the list says. Only what everybody may pass on is in the app. */
+    /** Width and height as the file itself has them, which has to be what the list says. Only what everybody may pass on, or whose maker said yes, is in the app. */
     private fun shape(picture: Picture, item: ShelfItem): Pair<Int, Int> {
         val said = picture.page.width!! to picture.page.height!!
         val bytes = Inside().read(picture.page.url.toHttpUrl().pathSegments.joinToString("/"))
-        if (!FREE.matches(item.series.rights.license!!)) {
+        val shipped = FREE.matches(item.series.rights.license!!) || item.series.rights.permission == Permission.CREATOR_SAYS_YES
+        if (!shipped) {
             assertEquals(null, bytes, "${picture.page.url} may not be in the app")
             assertTrue(picture.page.url.startsWith("${Shelf.ADDRESSES[0]}covers/"), picture.page.url)
             return said

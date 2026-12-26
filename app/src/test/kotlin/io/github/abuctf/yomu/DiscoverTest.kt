@@ -13,6 +13,9 @@ import io.github.abuctf.yomu.search.Way
 import io.github.abuctf.yomu.search.beginning
 import io.github.abuctf.yomu.search.dayWords
 import io.github.abuctf.yomu.search.firstOf
+import io.github.abuctf.yomu.search.hasScene
+import io.github.abuctf.yomu.search.isStrip
+import io.github.abuctf.yomu.search.title
 import io.github.abuctf.yomu.look.inParts
 import io.github.abuctf.yomu.search.likeIt
 import io.github.abuctf.yomu.search.placesFor
@@ -29,6 +32,7 @@ import javax.net.ssl.SSLHandshakeException
 import okhttp3.OkHttpClient
 import org.junit.Test
 import yomu.engine.Net
+import yomu.source.Permission
 import yomu.source.Problem
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
@@ -192,6 +196,21 @@ class DiscoverTest {
         assertThat(why(SSLHandshakeException("no"), "https://192.168.1.20").way).isEqualTo(Way.HTTP)
         assertThat(why(SSLHandshakeException("no"), "https://comics.example.com").way).isNull()
         assertThat(why(IOException(), "http://").at).isEqualTo(Part.ADDRESS)
+    }
+
+    @Test
+    fun `the partner comic is in the list with its credit, its scene and as a strip`() {
+        val item = items.first { it.id == "thunderscans-chaebol" }
+        assertThat(item.title).isEqualTo("The Chaebol Family’s Genius Monster")
+        assertThat(item.series.rights.permission).isEqualTo(Permission.CREATOR_SAYS_YES)
+        assertThat(item.series.rights.credit).contains("Thunderscans")
+        assertThat(item.series.authors).containsExactly("Nakdong Duck")
+        assertThat(item.isStrip).isTrue()
+        assertThat(item.mature).isFalse()
+        assertThat(item.hasScene).isTrue()
+        assertThat(item.cover).isNotNull()
+        assertThat(item.light).isNotNull()
+        assertThat(item.series.webUrl).isEqualTo("https://en-thunderscans.com/comics/the-chaebol-familys-genius-monster/")
     }
 
     @Test

@@ -45,6 +45,7 @@ import yomu.engine.Clock
 import yomu.engine.FileDisk
 import yomu.engine.HttpFetcher
 import yomu.sources.open.PepperCarrotSource
+import yomu.sources.open.ThunderscansSource
 import yomu.sources.search.MangaBakaLookup
 import yomu.sources.search.TitleLookup
 import yomu.sources.shelf.Inside
@@ -62,7 +63,7 @@ class Graph(
     vault: Vault = PhoneVault(),
     /** What is inside the app, and comes without a connection. */
     inside: Inside = Inside(),
-    shelf: (OkHttpClient) -> Shelf = { http -> File(context.filesDir, "shelf").let { Shelf(http, it, live = listOf(PepperCarrotSource(http, inside = inside, folder = it)), inside = inside) } },
+    shelf: (OkHttpClient) -> Shelf = { http -> File(context.filesDir, "shelf").let { Shelf(http, it, live = listOf(PepperCarrotSource(http, inside = inside, folder = it), ThunderscansSource(http)), inside = inside) } },
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
 ) {
     /** Something couldn't be written, because the phone is full. Whoever started it doesn't have to think of that. */

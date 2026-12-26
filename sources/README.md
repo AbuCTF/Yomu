@@ -6,7 +6,7 @@ The places Yomu can download chapters from. Plain Kotlin on the JVM, version 17,
 | --- | --- |
 | `yomu.sources` | `SavedServer.open()` makes a source from what the user typed |
 | `yomu.sources.shelf` | The comics that are there from the first start, with genres, covers and texts |
-| `yomu.sources.open` | Pepper&Carrot, CC BY 4.0, no account |
+| `yomu.sources.open` | Pepper&Carrot, CC BY 4.0, and Thunderscans EN, used with permission, no account |
 | `yomu.sources.komga`, `.kavita`, `.opds` | A server the user signs in to |
 | `yomu.sources.cbz` | Opens CBZ and ZIP files and folders of pictures, damaged and hostile ones included |
 | `yomu.sources.search` | One title search over all sources, with official links for what none of them has |

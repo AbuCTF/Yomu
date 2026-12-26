@@ -72,6 +72,12 @@
    "name": "Google AI",
    "perSecond": 2,
    "atOnce": 2
+  },
+  {
+   "id": "thunderscans",
+   "name": "Thunderscans EN",
+   "perSecond": 1.0,
+   "atOnce": 2
   }
  ],
  "series": [
@@ -1076,6 +1082,63 @@
     "page": 0,
     "pageStrength": 0,
     "lamp": 76,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-chaebol",
+   "title": "The Chaebol Family’s Genius Monster",
+   "place": "thunderscans",
+   "at": "the-chaebol-familys-genius-monster",
+   "also": [
+    "재벌집 천재 괴물",
+    "The chaebol genius monster"
+   ],
+   "authors": [
+    "Nakdong Duck"
+   ],
+   "line": "A murdered chaebol heir wakes in another man’s body with every memory intact.",
+   "about": "1993 began again with his memories intact. The murdered chaebol heir Jo Jinhu awakens in the body of securities firm employee Cha Daewoo. Armed with perfect memory and the truth behind everything, he goes after the people who killed him and stole the company from him. This time, he will take everything back.",
+   "genres": [
+    "Drama",
+    "Revenge"
+   ],
+   "moods": [
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "The Chaebol Family’s Genius Monster © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/the-chaebol-familys-genius-monster/",
+   "web": "https://en-thunderscans.com/comics/the-chaebol-familys-genius-monster/",
+   "chapters": 35,
+   "bytes": 594076769,
+   "changed": "2026-12-02",
+   "mature": false,
+   "rev": "thunderscans-chaebol-2026-12-26",
+   "cover": {
+    "file": "covers/thunderscans-chaebol-8f1d68ad.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-chaebol-scene-dc6db1f3.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 277,
+    "pageStrength": 0.045,
+    "lamp": 58,
     "lampStrength": 0.125
    }
   }
@@ -4040,5 +4103,5 @@
    ]
   }
  ],
- "made": "2026-12-25T10:10:07Z"
+ "made": "2026-12-26T08:00:00Z"
 }

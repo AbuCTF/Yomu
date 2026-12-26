@@ -107,9 +107,9 @@ class DiscoverShotsTest {
     @Test
     fun `the lists behind it`() {
         phone.start()
-        phone.scrollTo("See all 20 comics")
-        phone.tap("See all 20 comics")
-        phone.waitFor("All 20 comics")
+        phone.scrollTo("See all 21 comics")
+        phone.tap("See all 21 comics")
+        phone.waitFor("All 21 comics")
         everywhere("comics-all")
         phone.tap("Dark")
         phone.shoot("comics-dark")
@@ -139,9 +139,9 @@ class DiscoverShotsTest {
         phone.waitFor("Solo Leveling")
         phone.shoot("popular-all-dimmed")
         phone.back()
-        phone.scrollTo("See all 20 comics")
-        phone.tap("See all 20 comics")
-        phone.waitFor("All 20 comics")
+        phone.scrollTo("See all 21 comics")
+        phone.tap("See all 21 comics")
+        phone.waitFor("All 21 comics")
         phone.shoot("comics-all-dimmed")
     }
 
@@ -179,6 +179,16 @@ class DiscoverShotsTest {
         phone.press("Clear")
         phone.waitFor("Recent")
         everywhere("search-recent")
+    }
+
+    @Test
+    fun `the partner comic opens with its card, its credit and its chapters`() {
+        phone.start()
+        phone.waitFor("Pepper&Carrot")
+        phone.scrollTo("The Chaebol Family’s Genius Monster")
+        phone.tap("The Chaebol Family’s Genius Monster")
+        phone.waitFor("35 chapters. New ones now and then.")
+        everywhere("comic-thunderscans")
     }
 
     /** On a screen that is as high as all of it. */

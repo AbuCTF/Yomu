@@ -1,0 +1,323 @@
+package yomu.sources.open
+
+import java.math.BigDecimal
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import yomu.source.Chapter
+import yomu.source.ChapterKey
+import yomu.source.ChapterList
+import yomu.source.ChapterSource
+import yomu.source.Layout
+import yomu.source.Limits
+import yomu.source.PageRef
+import yomu.source.Paged
+import yomu.source.Permission
+import yomu.source.Problem
+import yomu.source.Rights
+import yomu.source.Series
+import yomu.source.SeriesCard
+import yomu.source.SeriesKey
+import yomu.source.SourceException
+import yomu.sources.net.SourceClient
+
+/**
+ * Thunderscans EN, https://en-thunderscans.com.
+ *
+ * A WordPress site with the mangareader theme. The series page has the details and the chapter list as plain HTML;
+ * a chapter page has its pages in one `ts_reader.run({...})` JSON block. The pages are kept in the order that block
+ * lists them, because the numbers in their file names are not always that order.
+ *
+ * @param site the address of the site, so that tests can point it at a fake one
+ * @param limits the site is asked slowly and by one or two at a time, as its rules say
+ */
+class ThunderscansSource(
+    client: OkHttpClient,
+    site: HttpUrl = "https://en-thunderscans.com/".toHttpUrl(),
+    override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 2),
+    userAgent: String = "Yomu",
+) : ChapterSource {
+    override val id = "thunderscans"
+    override val name = "Thunderscans EN"
+
+    private val base = site.newBuilder().build()
+    private val client = SourceClient(client, base, limits = limits, userAgent = userAgent)
+
+    override suspend fun browse(cursor: String?): Paged<SeriesCard> = Paged(cards(page(base)))
+
+    override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
+        val words = query.trim()
+        if (words.isEmpty()) return Paged(emptyList())
+        return Paged(cards(page(base.newBuilder().addQueryParameter("s", words).build())))
+    }
+
+    override suspend fun series(key: SeriesKey): Series {
+        val url = seriesUrl(key.series)
+        val html = page(url)
+        val title = plainText(field(TITLE, html).orEmpty())
+        if (title.isEmpty()) throw SourceException(Problem.GONE, "This series is no longer on Thunderscans")
+
+        val info = info(html)
+        val status = info["status"] ?: plainText(field(STATUS, html).orEmpty())
+        val finished = when {
+            status.contains("ongoing", ignoreCase = true) -> false
+            status.contains("complete", ignoreCase = true) || status.contains("finished", ignoreCase = true) -> true
+            else -> null
+        }
+        val authors = listOfNotNull(info["author"], info["artist"])
+            .flatMap { it.split(',').map(String::trim) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val cover = cover(html)
+        val alt = field(ALT, html)?.let { plainText(it) }?.split(" / ")?.map(String::trim)?.filter { it.isNotEmpty() && it != title }?.distinct().orEmpty()
+        val description = field(ABOUT, html)?.let { plainText(it) }?.takeIf { it.isNotEmpty() }
+
+        return Series(
+            card = SeriesCard(key, title, alt, cover, chapterCount = null, finished = finished),
+            rights = Rights(
+                Permission.CREATOR_SAYS_YES,
+                license = "Used with permission",
+                licenseUrl = "https://en-thunderscans.com/",
+                credit = "$title © Thunderscans EN",
+                statedAt = url.toString(),
+            ),
+            authors = authors,
+            description = description,
+            language = "en",
+            layout = Layout.VERTICAL,
+            finished = finished,
+            webUrl = url.toString(),
+        )
+    }
+
+    override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
+        val html = page(seriesUrl(key.series))
+        val chapters = chapterEntries(html).map { entry ->
+            Chapter(
+                key = key.chapter(entry.slug),
+                title = entry.title,
+                number = entry.number,
+                published = entry.published,
+                revision = null,
+                pageCount = null,
+                bytes = null,
+            )
+        }.distinctBy { it.key }
+            .sortedWith(compareBy({ it.number?.toBigDecimalOrNull() ?: BigDecimal(-1) }, { it.key.chapter }))
+        val now = fingerprint(chapters.map { "${it.key.chapter} ${it.title} ${it.number}" })
+        return if (now == marker) null else ChapterList(chapters, now)
+    }
+
+    override suspend fun pages(chapter: ChapterKey): List<PageRef> {
+        val slug = chapter.chapter.trim()
+        if (slug.isEmpty() || '/' in slug || '\\' in slug) throw SourceException(Problem.BROKEN, "This chapter has no address on Thunderscans")
+        val config = readerConfig(page(chapterUrl(slug)))
+        if (config.isProtected || !config.unlockToken.isNullOrBlank()) {
+            throw SourceException(Problem.NOT_ALLOWED, "This chapter is locked on Thunderscans")
+        }
+        val chosen = config.sources.firstOrNull { it.source == config.defaultSource && it.images.isNotEmpty() }
+            ?: config.sources.firstOrNull { it.images.isNotEmpty() }
+        val images = chosen?.images.orEmpty()
+        if (images.isEmpty()) throw SourceException(Problem.BROKEN, "This chapter has no pages on Thunderscans")
+
+        val urls = images.map { raw ->
+            raw.toHttpUrlOrNull() ?: throw SourceException(Problem.BROKEN, "The chapter lists a page Yomu cannot read")
+        }
+        val bases = urls.mapIndexed { index, url -> url.pathSegments.lastOrNull { it.isNotBlank() }?.takeIf { it.length <= 120 } ?: "${index + 1}.jpg" }
+        val counts = bases.groupingBy { it }.eachCount()
+        return urls.mapIndexed { index, url ->
+            val name = if (counts[bases[index]] == 1) bases[index] else "${index + 1}-${bases[index]}"
+            client.image(url).copy(name = name)
+        }.distinctBy { it.url }
+    }
+
+    private suspend fun page(url: HttpUrl): String = client.send(url, accept = "text/html,application/xhtml+xml").text
+
+    private fun seriesUrl(slug: String): HttpUrl = base.newBuilder().addPathSegment("comics").addPathSegment(slug).addPathSegment("").build()
+
+    private fun chapterUrl(slug: String): HttpUrl = base.newBuilder().addPathSegment(slug).addPathSegment("").build()
+
+    private fun readerConfig(html: String): ReaderConfig {
+        val at = html.indexOf(READER)
+        val end = if (at < 0) -1 else html.indexOf("</script>", at)
+        if (at < 0 || end < 0) throw SourceException(Problem.BROKEN, "The chapter page has no list of pages")
+        val json = html.substring(at + READER.length, end).trim()
+            .removeSuffix(";").trim()
+            .removeSuffix(")").trim()
+        return try {
+            LENIENT.decodeFromString(ReaderConfig.serializer(), json)
+        } catch (e: SerializationException) {
+            throw SourceException(Problem.BROKEN, "Could not read the list of pages", cause = e)
+        }
+    }
+
+    private class Entry(val slug: String, val number: String, val title: String, val published: Instant?)
+
+    private fun chapterEntries(html: String): List<Entry> = CHAPTER_ITEM.findAll(html).mapNotNull { match ->
+        val number = plainText(match.groupValues[1])
+        val href = unescape(match.groupValues[2])
+        val inner = match.groupValues[3]
+        val link = href.toHttpUrlOrNull() ?: base.resolve(href) ?: return@mapNotNull null
+        if (link.host != base.host) return@mapNotNull null
+        val slug = link.pathSegments.lastOrNull { it.isNotBlank() } ?: return@mapNotNull null
+        val title = plainText(field(CHAPTER_TITLE, inner).orEmpty()).ifEmpty { "Chapter $number" }
+        val published = date(plainText(field(CHAPTER_DATE, inner).orEmpty()))
+        Entry(slug, number, title, published)
+    }.toList()
+
+    private fun cards(html: String): List<SeriesCard> {
+        val out = ArrayList<SeriesCard>()
+        val seen = HashSet<String>()
+        for (match in SERIES_LINK.findAll(html)) {
+            val open = match.groupValues[1]
+            val href = unescape(match.groupValues[2])
+            val inner = match.groupValues[3]
+            val url = href.toHttpUrlOrNull() ?: base.resolve(href) ?: continue
+            if (url.host != base.host) continue
+            val parts = url.pathSegments
+            val at = parts.indexOf("comics")
+            if (at < 0 || at + 1 >= parts.size) continue
+            val slug = parts[at + 1].takeIf { it.isNotBlank() } ?: continue
+            if (!seen.add(slug)) continue
+            val title = plainText(field(TITLE_ATTR, open).orEmpty()).ifEmpty { plainText(field(CARD_TITLE, inner).orEmpty()) }
+            if (title.isEmpty()) continue
+            val cover = IMG.find(inner)?.value?.let(::imageSource)?.let(::unescape)?.let { source ->
+                (source.toHttpUrlOrNull() ?: base.resolve(source))?.let(client::image)
+            }
+            val status = plainText(field(CARD_STATUS, inner).orEmpty())
+            val finished = when {
+                status.contains("ongoing", ignoreCase = true) -> false
+                status.contains("complete", ignoreCase = true) || status.contains("finished", ignoreCase = true) -> true
+                else -> null
+            }
+            out += SeriesCard(SeriesKey(id, slug), title, cover = cover, chapterCount = null, finished = finished)
+        }
+        return out
+    }
+
+    private fun cover(html: String): PageRef? {
+        val tag = field(COVER, html) ?: return null
+        val source = imageSource(tag)?.let(::unescape) ?: return null
+        val url = source.toHttpUrlOrNull() ?: base.resolve(source) ?: return null
+        return client.image(url).copy(
+            width = field(WIDTH, tag)?.toIntOrNull(),
+            height = field(HEIGHT, tag)?.toIntOrNull(),
+        )
+    }
+
+    private fun imageSource(tag: String): String? = field(IMG_SRC, tag) ?: field(IMG_DATA_SRC, tag)
+
+    private fun info(html: String): Map<String, String> = INFO.findAll(html).mapNotNull { match ->
+        val key = plainText(match.groupValues[1]).lowercase(Locale.ROOT)
+        val value = plainText(match.groupValues[2])
+        if (key.isEmpty() || value.isEmpty()) null else key to value
+    }.toMap()
+
+    private fun date(text: String): Instant? {
+        if (text.isEmpty()) return null
+        for (format in DATE_FORMATS) {
+            runCatching { LocalDate.parse(text, format) }.getOrNull()?.let { return it.atStartOfDay(ZoneOffset.UTC).toInstant() }
+        }
+        runCatching { Instant.parse(text) }.getOrNull()?.let { return it }
+        return null
+    }
+
+    private fun field(pattern: Regex, text: String): String? = pattern.find(text)?.groupValues?.get(1)
+
+    private fun plainText(html: String): String = unescape(html.replace(BR, " ").replace(P, " ").replace(TAG, " ")).replace(SPACES, " ").trim()
+
+    private fun unescape(text: String): String = ENTITY.replace(text) { match ->
+        val name = match.groupValues[1]
+        when {
+            name.startsWith("#x", ignoreCase = true) -> name.drop(2).toIntOrNull(16)?.let(::char) ?: match.value
+            name.startsWith("#") -> name.drop(1).toIntOrNull()?.let(::char) ?: match.value
+            else -> when (name) {
+                "amp" -> "&"
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                "apos" -> "'"
+                "nbsp" -> " "
+                "hellip" -> "…"
+                "mdash" -> "—"
+                "ndash" -> "–"
+                "rsquo" -> "’"
+                "lsquo" -> "‘"
+                "ldquo" -> "“"
+                "rdquo" -> "”"
+                "copy" -> "©"
+                else -> match.value
+            }
+        }
+    }
+
+    private fun char(code: Int): String = if (Character.isValidCodePoint(code)) String(Character.toChars(code)) else ""
+
+    private fun fingerprint(lines: List<String>): String =
+        MessageDigest.getInstance("SHA-256").digest(lines.joinToString("\n").encodeToByteArray()).take(9).joinToString("") { "%02x".format(it) }
+
+    @Serializable
+    private class ReaderConfig(
+        val sources: List<ReaderSource> = emptyList(),
+        val defaultSource: String? = null,
+        @SerialName("protected") val isProtected: Boolean = false,
+        @SerialName("unlock_token") val unlockToken: String? = null,
+    )
+
+    @Serializable
+    private class ReaderSource(val source: String = "", val images: List<String> = emptyList())
+
+    private companion object {
+        const val READER = "ts_reader.run("
+
+        val LENIENT = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+            explicitNulls = false
+            isLenient = true
+        }
+
+        val TITLE = Regex("""<h1[^>]*entry-title[^>]*>(.*?)</h1>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val ALT = Regex("""<div[^>]*class="[^"]*desktop-titles[^"]*"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val ABOUT = Regex("""<div[^>]*class="[^"]*entry-content[^"]*"[^>]*>(.*?)</div>\s*<div[^>]*class="[^"]*see-more""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val STATUS = Regex("""<span[^>]*class="[^"]*status-dot[^"]*"[^>]*></span>\s*<i[^>]*>(.*?)</i>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val INFO = Regex("""<div[^>]*class="[^"]*imptdt[^"]*"[^>]*>\s*<h1[^>]*>(.*?)</h1>\s*<i[^>]*>(.*?)</i>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val COVER = Regex("""<div[^>]*class="thumb"[^>]*>.*?(<img[^>]*>)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val IMG = Regex("""<img[^>]*>""", RegexOption.IGNORE_CASE)
+        val IMG_SRC = Regex("\\bsrc=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+        val IMG_DATA_SRC = Regex("\\bdata-src=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+        val WIDTH = Regex("\\bwidth=\"(\\d+)\"", RegexOption.IGNORE_CASE)
+        val HEIGHT = Regex("\\bheight=\"(\\d+)\"", RegexOption.IGNORE_CASE)
+
+        val CHAPTER_ITEM = Regex("""<li[^>]*data-num="([^"]+)"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val CHAPTER_TITLE = Regex("""<span[^>]*class="[^"]*chapternum[^"]*"[^>]*>(.*?)</span>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val CHAPTER_DATE = Regex("""<span[^>]*class="[^"]*chapterdate[^"]*"[^>]*>(.*?)</span>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+        val SERIES_LINK = Regex("""(<a[^>]*href="([^"]*?/comics/[^"/?#]+/)"[^>]*>)(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val TITLE_ATTR = Regex("\\btitle=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+        val CARD_TITLE = Regex("""<div[^>]*class="[^"]*tt[^"]*"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val CARD_STATUS = Regex("""<div[^>]*class="[^"]*status[^"]*"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+        val TAG = Regex("""<[^>]+>""")
+        val BR = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
+        val P = Regex("""</p>""", RegexOption.IGNORE_CASE)
+        val SPACES = Regex("""\s+""")
+        val ENTITY = Regex("""&(#x[0-9a-fA-F]{1,6}|#\d{1,7}|\w+);""")
+
+        val DATE_FORMATS = listOf(
+            DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH),
+            DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH),
+        )
+    }
+}

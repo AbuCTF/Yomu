@@ -54,6 +54,7 @@ import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.open.PepperCarrotSource
+import yomu.sources.open.ThunderscansSource
 import yomu.sources.search.KnownTitle
 import yomu.sources.search.TitleLookup
 import yomu.sources.shelf.Inside
@@ -275,7 +276,7 @@ fun insideGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: Coro
     phone.http = phone.http.alone()
     return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { http ->
         val alone = http.alone()
-        Shelf(alone, live = listOf(PepperCarrotSource(alone, inside = inside, folder = File(phone.folder, "lists"))), inside = inside, addresses = emptyList())
+        Shelf(alone, live = listOf(PepperCarrotSource(alone, inside = inside, folder = File(phone.folder, "lists")), ThunderscansSource(alone)), inside = inside, addresses = emptyList())
     }, lookup = { TestLookup() })
 }
 
