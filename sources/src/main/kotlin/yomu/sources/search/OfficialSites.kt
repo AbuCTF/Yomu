@@ -3,9 +3,9 @@ package yomu.sources.search
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * The only sites the app ever sends anyone to. Lookup services also list scan sites, some of them labelled as such and
- * some not, so a link needs both the right kind and a site on this list. Add a site only when its owner publishes
- * the comics or sells them for the publisher. Hosts are written out in full, only "www." and "m." are left off, because
+ * The only sites the app ever sends anyone to. Lookup services also list sites that are not the publisher's, some
+ * labelled and some not, so a link needs both the right kind and a site on this list. Add a site only when its owner
+ * publishes the comics or sells them for the publisher. Hosts are written out in full, only "www." and "m." are left off, because
  * the same names also carry forums and blogs where anybody can put up a page.
  */
 private val SITES = mapOf(

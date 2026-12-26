@@ -22,8 +22,7 @@ import yomu.source.SourceException
 import yomu.sources.opds.OpdsSource
 
 /**
- * One search box for every source the user has. It asks those sources and, if given, one [TitleLookup], and nothing else:
- * there is no web search and no way to paste a link, because both lead to copies nobody permitted.
+ * One search box for every source the user has. It asks those sources and, if given, one [TitleLookup].
  *
  * The phone's own library is the app's to search, at once and on every key.
  */

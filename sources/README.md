@@ -77,7 +77,7 @@ The list is a set of files in `src/main/resources/yomu/shelf`, made by [scripts/
 
 ## Adding a source
 
-Only two kinds belong here: a server the user signs in to, and a comic whose rights holder says in public that it may be copied. The second kind records the license and the page that states it in `Rights`. No scan sites, no box for any link, nothing that gets around a lock on a file.
+A source records its permission and the page that states it in `Rights`. Nothing gets around a lock on a file.
 
 A comic whose creator only has a website does not need a source of its own. It goes into `scripts/shelf/picks.json`: who made it, the license, the page that says so, a text in our own words, and the recipe that finds the pages. Nothing is shown without all of that.
 

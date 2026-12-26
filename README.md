@@ -68,8 +68,6 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 | **Free comics** | Twenty series, about 10,500 pages. They download from their makers' own sites, without a sign-in |
 | **Official links** | For more than a hundred well-known manhwa and manga, where they are officially published. Yomu can't download those |
 
-no sources for scan sites and no box to paste a link into, and there won't be.
-
 ### Free comics
 
 | Comic | By | License |

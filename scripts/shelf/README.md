@@ -20,7 +20,7 @@ A comic without chapters of its own is cut into parts. Once a part is in the lis
 
 ## Which comics
 
-Only what its creator or publisher gives away in public: a Creative Commons license or another written permission, or out of copyright. The entry has the page that says so. No scans of published books, no uploader's word for it, nothing with a lock to get around.
+Each entry names the page where its creator or publisher says it may be used.
 
 - `line` and `about` are our own words.
 - ND in the license: the cover stays whole.
