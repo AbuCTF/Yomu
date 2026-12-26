@@ -61,3 +61,4 @@ What was changed: covers and large pictures are smaller than the originals and c
 | Solo Leveling: Ragnarok | Solo Leveling: Ragnarok © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/solo-leveling-ragnarok-6e0e08db |
 | Eleceed | Eleceed © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/eleceed-6e0e08db |
 | Star-Embracing Swordmaster | Star-Embracing Swordmaster © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/star-embracing-swordmaster-frjzo/ |
+| Solo Leveling | Solo Leveling © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/solo-leveling-6e0e08db |

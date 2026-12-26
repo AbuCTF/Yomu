@@ -3375,6 +3375,72 @@
     "lamp": 267,
     "lampStrength": 0.04
    }
+  },
+  {
+   "id": "asura-solo-leveling",
+   "title": "Solo Leveling",
+   "place": "asurascans",
+   "at": "solo-leveling-6e0e08db",
+   "also": [
+    "Tek başına seviye atlama",
+    "Ore dake Level Up na Ken",
+    "俺だけレベルアップな件",
+    "Solo adtritio",
+    "Upando sozinho",
+    "სოლო ლეველინგი"
+   ],
+   "authors": [
+    "추공 (Chugong)"
+   ],
+   "artist": "REDICE STUDIO",
+   "publisher": "Asura Scans",
+   "status": "Completed",
+   "line": "The weakest hunter of all mankind rises from a stone coffin and starts to level up alone.",
+   "about": "10 years ago, after “the Gate” that connected the real world with the monster world opened, some of the ordinary, everyday people received the power to hunt monsters within the Gate. They are known as \"Hunters\". However, not all Hunters are powerful. My name is Sung Jin-Woo, an E-rank Hunter. I'm someone who has to risk his life in the lowliest of dungeons, the \"World's Weakest\". Having no skills whatsoever to display, I barely earned the required money by fighting in low-leveled dungeons… at least until I found a hidden dungeon with the hardest difficulty within the D-rank dungeons! In the.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Shounen"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": true,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Solo Leveling © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/solo-leveling-6e0e08db",
+   "web": "https://asurascans.com/comics/solo-leveling-6e0e08db",
+   "chapters": 201,
+   "bytes": 636289419,
+   "mature": false,
+   "rev": "e20a0a2a9e18",
+   "cover": {
+    "file": "covers/asura-solo-leveling-6c9bc0c3.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-solo-leveling-scene-3a06591b.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 249,
+    "pageStrength": 0.125,
+    "lamp": 70,
+    "lampStrength": 0.125
+   }
   }
  ],
  "elsewhere": [
@@ -6337,5 +6403,5 @@
    ]
   }
  ],
- "made": "2026-12-26T16:00:00Z"
+ "made": "2026-12-26T17:00:00Z"
 }
