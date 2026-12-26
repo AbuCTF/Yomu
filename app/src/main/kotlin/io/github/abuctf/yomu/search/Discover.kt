@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -300,7 +301,7 @@ fun DiscoverScreen(
                     if (i == 0 && name.startsWith("Finished")) Finished(graph, some, onPhone, onComic)
                     else LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         items(some, key = { "${it.key.source} ${it.key.series}" }) { item ->
-                            if (item.isStrip) ComicCard(graph, item, onPhone[item.key], Modifier.size(156.dp, 340.dp), cardName(30), tall = true, onOpen = onComic)
+                            if (item.isStrip) ComicCard(graph, item, onPhone[item.key], Modifier.size(156.dp, 340.dp), tallName(item.title), tall = true, onOpen = onComic)
                             else NamedCover(graph, item, onPhone[item.key], coverWidth(), rows = true, onOpen = onComic)
                         }
                     }
@@ -347,6 +348,13 @@ fun DiscoverScreen(
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
     AddSheet(add, onServer = { onServer(null) }, isOpen = adding) { adding = false }
 }
+
+/** A tall card has less room for a name than a cover has. A long word gets a smaller size so that it isn't cut in the middle. */
+private fun tallName(title: String): TextStyle = cardName(when (title.split(' ', '\u00A0').maxOfOrNull { it.length } ?: 0) {
+    in 12..Int.MAX_VALUE -> 20
+    in 10..11 -> 24
+    else -> 30
+})
 
 /** Of a cover in a row. Its name below it needs more room when the text is large. */
 @Composable
@@ -434,10 +442,11 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
 private fun ShelfItem.about() = listOfNotNull(line, if (mature) "Not for children." else null).joinToString(" ")
 
 /** Who made it, and the license it is here under. Shown with the comic, as the license asks. */
-private fun ShelfItem.byline(): String = listOfNotNull(
-    series.authors.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(" & ")?.let { "By $it" },
-    series.rights.credit?.takeIf { it.isNotBlank() },
-).joinToString(" · ")
+private fun ShelfItem.byline(): String {
+    val names = series.authors.filter { it.isNotBlank() }.joinToString(" & ")
+    val by = names.takeIf { it.isNotEmpty() && !it.equals(series.publisher, ignoreCase = true) }?.let { "By $it" }
+    return listOfNotNull(by, series.rights.credit?.takeIf { it.isNotBlank() }).joinToString(" · ")
+}
 
 /** The part that goes with the finger: the picture, the name and the line about it. */
 @Composable

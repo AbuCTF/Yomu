@@ -105,6 +105,7 @@ import kotlinx.coroutines.withContext
 import yomu.engine.Status
 import yomu.engine.Why
 import yomu.source.ChapterKey
+import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
 
@@ -188,6 +189,14 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val now = series
     // Only the comics that Yomu knows from the start have a few words about them, and a picture that somebody has chosen.
     val known = freeComics(graph)?.firstOrNull { it.key.source == from?.origin?.source && it.key.series == from?.origin?.series }
+    // One from a source keeps its author, artist, publisher, status and genres on its page, also after it joins the library.
+    val isOnline = graph.downloads.connection.collectAsStateWithLifecycle().value.online
+    val live by produceState<yomu.source.Series?>(null, origin?.source, origin?.series, isOnline) {
+        val from = origin ?: return@produceState
+        if (known != null || !isOnline) return@produceState
+        val source = graph.downloads.sources[from.source] ?: return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { source.series(SeriesKey(from.source, from.series)) }.getOrNull() }
+    }
     LitBy(known?.let { shelfLight(graph, it) } ?: now?.light)
     if (now == null || from == null || loaded == null && (seed == null || !wasAtTop)) return Box(Modifier.fillMaxSize().page())
     val early = seed?.takeIf { loaded == null }
@@ -240,15 +249,16 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         else -> chosenArt ?: Art(Art.Kind.NONE)
     }
     val license = origin?.licenseUrl ?: known?.series?.rights?.licenseUrl
+    val meta = known?.series ?: live
     val about = About(
         now.title, origin?.authors?.takeIf { it.isNotEmpty() } ?: known?.series?.authors?.joinToString(", ").orEmpty(),
         remember(rows, early, origin, license) { origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) } },
-        license, known?.let { it.series.description ?: it.line }, known?.mature == true,
-        artist = known?.series?.artist,
-        publisher = known?.series?.publisher ?: origin?.sourceName,
-        status = known?.series?.status,
-        genres = known?.genres.orEmpty(),
-        otherTitles = known?.series?.card?.otherTitles.orEmpty(),
+        license, known?.let { it.series.description ?: it.line } ?: live?.description, known?.mature == true,
+        artist = meta?.artist,
+        publisher = meta?.publisher ?: origin?.sourceName,
+        status = meta?.status,
+        genres = known?.genres ?: live?.genres.orEmpty(),
+        otherTitles = meta?.card?.otherTitles.orEmpty(),
     )
     val open = { row: ChapterRow -> onRead(row.chapter.id) }
     val cards = remember(rows) { Cards.of(rows) }
