@@ -1141,6 +1141,855 @@
     "lamp": 58,
     "lampStrength": 0.125
    }
+  },
+  {
+   "id": "thunderscans-tales-of-demons",
+   "title": "Tales of Demons and Gods",
+   "place": "thunderscans",
+   "at": "tales-of-demons-and-gods",
+   "also": [
+    "TODAG: Tales of Demons and Gods"
+   ],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "A boy dies and wakes up thirteen, with a second chance to save everyone he loves.",
+   "about": "After he was killed by the Sage Emporer and his 13-year-old ego was revived, Nie Li gets a second chance. A second chance to change everything, to protect loved ones and his hometown. With the knowledge from his previous life, he starts all over again to kill the Sage Emporer, avenge his death and become the strongest.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Martial Arts",
+    "Romance",
+    "Shounen"
+   ],
+   "moods": [
+    "Far away",
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Tales of Demons and Gods © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/tales-of-demons-and-gods/",
+   "web": "https://en-thunderscans.com/comics/tales-of-demons-and-gods/",
+   "chapters": 1008,
+   "bytes": 2305922976,
+   "changed": "2026-09-05",
+   "mature": false,
+   "rev": "5a1d3830411a",
+   "cover": {
+    "file": "covers/thunderscans-tales-of-demons-869931ec.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-tales-of-demons-scene-024b5b51.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 52,
+    "pageStrength": 0.118,
+    "lamp": 100,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-demonic-emperor",
+   "title": "Demonic Emperor",
+   "place": "thunderscans",
+   "at": "demonic-emperor",
+   "also": [
+    "The Devil Butler",
+    "Demon Magic Emperor",
+    "Der Diener des Dämonenkönigs",
+    "Emperador Demoniaco",
+    "Housekeeper Is the Magic Emperor",
+    "How the Demon Emperor became a Butler"
+   ],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "A ruthless demon king wakes in the body of a scheming housekeeper, and he is not amused.",
+   "about": "Evil, bossy and relentless, he’s an authentic demon king! He transmigrated into a ruthless housekeeper who is more merciless than the enemies! To steal the ancient demon emperor’s power from him, the devil king, Zhuo Yifan, was betrayed by the people he once trusted. After reincarnation, he lost his powers and was haunted by his inner demons, which left him no choice but to be a butler of the young lady from a declining family. Downgraded from a devil king to a butler, how would he deal with this young lady and bring himself together with this declining family back to the pinnacle in this.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Magic",
+    "Martial Arts"
+   ],
+   "moods": [
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Demonic Emperor © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/demonic-emperor/",
+   "web": "https://en-thunderscans.com/comics/demonic-emperor/",
+   "chapters": 958,
+   "bytes": 4307451568,
+   "changed": "2024-09-07",
+   "mature": false,
+   "rev": "67dee9d0404f",
+   "cover": {
+    "file": "covers/thunderscans-demonic-emperor-f3c75b4f.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-demonic-emperor-scene-e660b3e2.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 264,
+    "pageStrength": 0.109,
+    "lamp": 58,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-devourer",
+   "title": "Return of the Devourer",
+   "place": "thunderscans",
+   "at": "return-of-the-devourer",
+   "also": [
+    "暴食者"
+   ],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "A hero falls to the Demon Kings, then wakes ten years earlier with his power awake.",
+   "about": "After the Demon Kings destroy the human world, Si Chen sacrifices himself to take down the Glutton, [Lan Yue]. He awakens ten years earlier with his powers already active and decides to change the future, but his return begins to alter everything in the world.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama",
+    "Fantasy",
+    "Shounen"
+   ],
+   "moods": [
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Return of the Devourer © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/return-of-the-devourer/",
+   "web": "https://en-thunderscans.com/comics/return-of-the-devourer/",
+   "chapters": 59,
+   "bytes": 990124194,
+   "changed": "2026-09-03",
+   "mature": false,
+   "rev": "9e5d2d4aaf73",
+   "cover": {
+    "file": "covers/thunderscans-devourer-80609d9e.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-devourer-scene-9996648f.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 24,
+    "pageStrength": 0.125,
+    "lamp": 24,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "thunderscans-eternal-supreme",
+   "title": "The Eternal Supreme",
+   "place": "thunderscans",
+   "at": "the-eternal-supreme",
+   "also": [
+    "Ancient One",
+    "Eternal Deity",
+    "Eternal Supreme",
+    "Everlasting Supreme",
+    "Still Supreme in My Second Life",
+    "The Ancient One"
+   ],
+   "authors": [
+    "Tai Yi Sheng Shui",
+    "A4Comics",
+    "Jack Norway"
+   ],
+   "line": "A fallen martial emperor is reborn in the body of a loser, with all his old memories.",
+   "about": "What happens when a former martial emperor gets reborn into a complete loser’s body? Scott Dillon, a legendary martial artist who was ranked third-strongest in the continent, finds himself in this predicament when he wakes up in the body of 15-year-old Kerwin Walton. Kerwin was once a failure who had yet to open a single chakra portal in his body, but now he’s morphed into a genius martial artist overnight and becomes the talk (and target) of the town. Armed with the expertise of his former life, Kerwin is on a mission to complete the ultimate incantation that killed him in the first place –.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Harem",
+    "Martial Arts",
+    "Shounen"
+   ],
+   "moods": [
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "The Eternal Supreme © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/the-eternal-supreme/",
+   "web": "https://en-thunderscans.com/comics/the-eternal-supreme/",
+   "chapters": 593,
+   "bytes": 2760629666,
+   "changed": "2026-09-07",
+   "mature": false,
+   "rev": "4a6aa16f9e61",
+   "cover": {
+    "file": "covers/thunderscans-eternal-supreme-fdfb28d3.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-eternal-supreme-scene-44a13059.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 235,
+    "pageStrength": 0.065,
+    "lamp": 58,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-full-time-awakening",
+   "title": "Full-Time Awakening",
+   "place": "thunderscans",
+   "at": "full-time-awakening",
+   "also": [
+    "全职觉醒"
+   ],
+   "authors": [
+    "绘世TONY"
+   ],
+   "line": "Betrayed and left for dead, the strongest Awakened leader wakes up with a second chance.",
+   "about": "As the leader of the Divine Corps – the most powerful Awakened team – Bai Yi faced betrayal from a comrade-in-arms. Witnessing his entire squad perish before his eyes, he realized he had merely been a pawn of the ruling elite. Having lost everything, he was reborn twenty years earlier to his middle school days before his awakening. Now with his family and squad members still alive, he embarks on a solitary path of strength: to save his loved ones and comrades, to take vengeance on the betrayer, and to overthrow the entire corrupt system of power.",
+   "genres": [
+    "Action",
+    "Fantasy"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Full-Time Awakening © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/full-time-awakening/",
+   "web": "https://en-thunderscans.com/comics/full-time-awakening/",
+   "chapters": 177,
+   "bytes": 7297111740,
+   "changed": "2026-09-07",
+   "mature": false,
+   "rev": "e66c01f79700",
+   "cover": {
+    "file": "covers/thunderscans-full-time-awakening-feb60be3.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-full-time-awakening-scene-ee928a6b.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 83,
+    "pageStrength": 0.116,
+    "lamp": 83,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "thunderscans-global-awakening",
+   "title": "Global Awakening: The Synthesis Master Starts with an Undead Army",
+   "place": "thunderscans",
+   "at": "global-awakening-the-synthesis-master-starts-with-an-undead-army",
+   "also": [
+    "全民：合成师，开局合成亡灵大军"
+   ],
+   "authors": [
+    "A·S·S Eternal"
+   ],
+   "line": "The world awakens to classes, and one young man can build an undead army.",
+   "about": "When global class awakening arrives, Chen Mo awakens the sole hidden class, Synthesizer. Able to fuse and evolve skeletons and specters alike, he endlessly refines his undead legion. As bones carpet the wilderness and a scourge sweeps the continent, he single handedly crushes powerful enemies across the heavens.",
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy",
+    "Shoujo"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Global Awakening: The Synthesis Master Starts with an Undead Army © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/global-awakening-the-synthesis-master-starts-with-an-undead-army/",
+   "web": "https://en-thunderscans.com/comics/global-awakening-the-synthesis-master-starts-with-an-undead-army/",
+   "chapters": 52,
+   "bytes": 360747452,
+   "changed": "2026-09-08",
+   "mature": false,
+   "rev": "f2895d692d97",
+   "cover": {
+    "file": "covers/thunderscans-global-awakening-5399f6ca.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-global-awakening-scene-adff2c56.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 264,
+    "pageStrength": 0.084,
+    "lamp": 264,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "thunderscans-sickle-village",
+   "title": "Reincarnated as a Villager: The Miracle of Sickle Village",
+   "place": "thunderscans",
+   "at": "reincarnated-as-a-villager-the-miracle-of-sickle-village",
+   "also": [
+    "村人転生～システムで蘇るシックル村の奇跡～"
+   ],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "A battle-worn warrior is reborn as a poor villager in a village that needs a miracle.",
+   "about": "After surviving countless battles in his previous life, a man is reincarnated as an ordinary villager in a remote village plagued by disease and poverty. With the help of a mysterious system, Eden sets out to transform the struggling settlement using the knowledge and experience he gained in his former life. Gathering resources, constructing essential facilities, and working alongside his companions, he gradually leads the village toward prosperity while relentlessly training to reclaim his lost strength. Yet the path ahead is far from peaceful. Dangerous monsters, ruthless bandits, and.",
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy"
+   ],
+   "moods": [
+    "Quiet",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Reincarnated as a Villager: The Miracle of Sickle Village © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/reincarnated-as-a-villager-the-miracle-of-sickle-village/",
+   "web": "https://en-thunderscans.com/comics/reincarnated-as-a-villager-the-miracle-of-sickle-village/",
+   "chapters": 18,
+   "bytes": 151640748,
+   "changed": "2026-12-25",
+   "mature": false,
+   "rev": "83ecabcc1132",
+   "cover": {
+    "file": "covers/thunderscans-sickle-village-7088359f.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-sickle-village-scene-54e4195b.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 8,
+    "pageStrength": 0.113,
+    "lamp": 291,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-dragon-tamer",
+   "title": "I Got The Weakest Class, Dragon Tamer!?",
+   "place": "thunderscans",
+   "at": "0086250808-i-got-the-weakest-class-dragon-tamer",
+   "also": [
+    "Worthless Profession: Dragon Tamer",
+    "全民转职：驭龙师是最弱职业？"
+   ],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "He awakens the class everyone calls useless, then meets a dragon who thinks otherwise.",
+   "about": "Combining reality with a gaming world where ferocious beasts roam freely, filled with numerous mysteries and dungeons. In order to defend against the onslaught of these beasts, everyone undergoes class transfers and crazily levels up. On the day of his transfer, Lu Fan becomes a hidden class – Dragon Tamer. However, due to the immense strength of dragons, it is deemed impossible for anyone to tame them, earning Dragon Tamer the reputation of being the most useless class. Fortunately, he awakens the Super Treasure Map System. As Lu Fan, with his mighty dragon, sweeps through everything, the.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "superpower",
+    "System"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "I Got The Weakest Class, Dragon Tamer!? © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/0086250808-i-got-the-weakest-class-dragon-tamer/",
+   "web": "https://en-thunderscans.com/comics/0086250808-i-got-the-weakest-class-dragon-tamer/",
+   "chapters": 317,
+   "bytes": 27806937582,
+   "changed": "2024-09-08",
+   "mature": false,
+   "rev": "07d3c6938e51",
+   "cover": {
+    "file": "covers/thunderscans-dragon-tamer-72d3675d.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-dragon-tamer-scene-0a5a34a5.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 260,
+    "pageStrength": 0.058,
+    "lamp": 260,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "thunderscans-shangri-la",
+   "title": "Shangri-La Frontier",
+   "place": "thunderscans",
+   "at": "shangri-la-frontier",
+   "also": [
+    "Shangri-La Frontier ~ Crappy Game Hunter Challenges God-Tier Game; シャングリラ・フロンティア～クソゲーハンター、神ゲーに挑まんとす～"
+   ],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "A hunter of terrible games picks up the one game everyone else calls divine.",
+   "about": "Hizutome Rakurou loves shitty games. His next challenge is Shangri-la Frontier, the god-tier game with a total playerbase of 30,000,000. Gathering comrades (scum) in an expansive world and meeting with old enemies along the way, he will change the fate of every player.",
+   "genres": [
+    "Fantasy"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "right to left",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Shangri-La Frontier © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/shangri-la-frontier/",
+   "web": "https://en-thunderscans.com/comics/shangri-la-frontier/",
+   "chapters": 298,
+   "bytes": 8086393602,
+   "changed": "2026-09-08",
+   "mature": false,
+   "rev": "8f07a387395f",
+   "cover": {
+    "file": "covers/thunderscans-shangri-la-cbff3e26.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-shangri-la-scene-6eae16ae.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 24,
+    "pageStrength": 0.125,
+    "lamp": 110,
+    "lampStrength": 0.155
+   }
+  },
+  {
+   "id": "thunderscans-monarch-of-dead",
+   "title": "Rebirth: Monarch of the Dead",
+   "place": "thunderscans",
+   "at": "rebirth-monarch-of-the-dead",
+   "also": [],
+   "authors": [
+    "HEINIAOSHE"
+   ],
+   "line": "A powerful necromancer is thrown back into his old life, and he knows what comes next.",
+   "about": "After being transported to another world and becoming the most powerful necromancer, Rhode unexpectedly finds himself back in his vouth. In his oriainal world, he was the good-for-nothing young master of the Morris familv-a spoiled noble in evervone’s eves. Little does anvone know that he has brought back with him the unique necromantic magic he mastered in the other world. As Rhode works to regain the full power he once possessed as a necromancer, he hides his true strength and begins turning the tables on those who underestimate him. His family, loved ones, and friends.. Given a second.",
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Rebirth: Monarch of the Dead © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/rebirth-monarch-of-the-dead/",
+   "web": "https://en-thunderscans.com/comics/rebirth-monarch-of-the-dead/",
+   "chapters": 48,
+   "bytes": 1278670224,
+   "changed": "2026-09-06",
+   "mature": false,
+   "rev": "2763ec4c2883",
+   "cover": {
+    "file": "covers/thunderscans-monarch-of-dead-85fab6cb.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-monarch-of-dead-scene-bf70f71b.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 265,
+    "pageStrength": 0.067,
+    "lamp": 265,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "thunderscans-sect-leader",
+   "title": "All Hail the Sect Leader",
+   "place": "thunderscans",
+   "at": "all-hail-the-sect-leader",
+   "also": [],
+   "authors": [
+    "Thunderscans EN"
+   ],
+   "line": "The weakest leader of a tiny sect discovers his disciples are all terrifyingly strong.",
+   "about": "Read All Hail the Sect Leader manhua / 万古最强宗 / Wangu Zui Qiang Zong All the members of my sect are abnormally strong. All my disciples turn out to be big shots, and I’ll definitely become invincible in this world!",
+   "genres": [
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Historical",
+    "Martial Arts",
+    "Psychological",
+    "Romance"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "All Hail the Sect Leader © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/all-hail-the-sect-leader/",
+   "web": "https://en-thunderscans.com/comics/all-hail-the-sect-leader/",
+   "chapters": 577,
+   "bytes": 2934072119,
+   "changed": "2026-09-07",
+   "mature": false,
+   "rev": "54bba9e5f489",
+   "cover": {
+    "file": "covers/thunderscans-sect-leader-57fa5835.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-sect-leader-scene-85930c8a.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 82,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-forbidden-spells",
+   "title": "I Really Don’t Want to Learn Forbidden Spells",
+   "place": "thunderscans",
+   "at": "0086250808-i-really-dont-want-to-learn-forbidden-spells",
+   "also": [
+    "Level up as an S-class Dark Mage",
+    "I Really Don't Want to Learn Forbidden Spells",
+    "Wǒ Zhēn Bù Xiǎng Xué Jìn Zhòu",
+    "我真不想学禁咒",
+    "S급 흑마법사로 레벨업"
+   ],
+   "authors": [
+    "昕博承飞",
+    "丛潇"
+   ],
+   "line": "A new mage wakes in a strange world with a talent for the darkest forbidden spells.",
+   "about": "I admit, when it comes to time travel, there must be some sort of cheat code. But seriously, which newbie mage only knows dark curses like “forbidden spells”? I’m human, not a dark lord! Oh well, I guess forbidden spells are pretty cool after all!",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Shounen"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "I Really Don’t Want to Learn Forbidden Spells © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/0086250808-i-really-dont-want-to-learn-forbidden-spells/",
+   "web": "https://en-thunderscans.com/comics/0086250808-i-really-dont-want-to-learn-forbidden-spells/",
+   "chapters": 202,
+   "bytes": 978870184,
+   "changed": "2024-09-07",
+   "mature": false,
+   "rev": "d035bb7f4130",
+   "cover": {
+    "file": "covers/thunderscans-forbidden-spells-47dca919.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-forbidden-spells-scene-c86de7b5.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 235,
+    "pageStrength": 0.059,
+    "lamp": 70,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "thunderscans-scorned-genius",
+   "title": "The Return of the Scorned Genius",
+   "place": "thunderscans",
+   "at": "the-return-of-the-scorned-genius",
+   "also": [
+    "深淵の主～蔑まれた天才の帰還～"
+   ],
+   "authors": [
+    "Orange Perch"
+   ],
+   "line": "A prodigy cast out by his family returns with a power that makes the world take notice.",
+   "about": "In a world where special abilities called “Jobs” dictate a person’s entire fate, Chiyuan Suou was once hailed as an unmatched prodigy after achieving an unprecedented resonance rate exceeding 100%. However, a sudden tragedy sealed all his powers away, stripping him of his abilities and confining him to a wheelchair. Three years later, during the sacred awakening ceremony, the seal finally breaks, unlocking a mysterious summoner job: Lord of the Abyss. Armed with this singular power and commanding abyssal soldiers, Chiyuan embarks on a relentless ascent to the pinnacle to find his vanished.",
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "The Return of the Scorned Genius © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/the-return-of-the-scorned-genius/",
+   "web": "https://en-thunderscans.com/comics/the-return-of-the-scorned-genius/",
+   "chapters": 36,
+   "bytes": 824720544,
+   "changed": "2026-10-07",
+   "mature": false,
+   "rev": "3fb7e6c46f03",
+   "cover": {
+    "file": "covers/thunderscans-scorned-genius-7d671380.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-scorned-genius-scene-38214894.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 276,
+    "pageStrength": 0.089,
+    "lamp": 276,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "thunderscans-evil-dragon",
+   "title": "Shut Up, Evil Dragon, I Don’t Want to Raise a Child With You Anymore",
+   "place": "thunderscans",
+   "at": "shut-up-evil-dragon-i-dont-want-to-raise-a-child-with-you-anymore",
+   "also": [
+    "Bi Zui E Long Wo Buxiang Zai Gen Ni Dai Haizile",
+    "Bì Zuǐ È Lóng Wǒ Bùxiǎng Zài Gēn Nǐ Dài Háizile",
+    "Câm Miệng Đi Ác Long",
+    "Ta Không Muốn Trông Trẻ Với Ngươi Nữa!",
+    "Im Miệng Đi Ác Long Ta Không Muốn Cùng Ngươi Trông Trẻ Đâu!",
+    "Shut Up! Evil Dragon! I Don't Want to Raise Any Children With You Anymore"
+   ],
+   "authors": [
+    "Milkshake Tail Sauce",
+    "菠萝包轻小说",
+    "SF Light Novels"
+   ],
+   "line": "A dragon slayer becomes the captive of the dragon queen, and they must raise a child.",
+   "about": "After being defeated and captured, the dragon-slaying hero Leon becomes the captive of the Silver Dragon Queen. With a resolve to die, he uses a forbidden curse to curse the queen, only to lose control of her, resulting in a soul-binding curse…",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Fantasy",
+    "Romance",
+    "Seinen"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://en-thunderscans.com/",
+   "credit": "Shut Up, Evil Dragon, I Don’t Want to Raise a Child With You Anymore © Thunderscans EN",
+   "statedAt": "https://en-thunderscans.com/comics/shut-up-evil-dragon-i-dont-want-to-raise-a-child-with-you-anymore/",
+   "web": "https://en-thunderscans.com/comics/shut-up-evil-dragon-i-dont-want-to-raise-a-child-with-you-anymore/",
+   "chapters": 126,
+   "bytes": 641123280,
+   "changed": "2026-09-08",
+   "mature": false,
+   "rev": "dc8a76355166",
+   "cover": {
+    "file": "covers/thunderscans-evil-dragon-a15ca226.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/thunderscans-evil-dragon-scene-d77c2fbf.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 248,
+    "pageStrength": 0.07,
+    "lamp": 248,
+    "lampStrength": 0.04
+   }
   }
  ],
  "elsewhere": [
@@ -4103,5 +4952,5 @@
    ]
   }
  ],
- "made": "2026-12-26T11:00:00Z"
+ "made": "2026-12-26T13:00:00Z"
 }
