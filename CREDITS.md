@@ -41,3 +41,23 @@ What was changed: covers and large pictures are smaller than the originals and c
 | I Really Don’t Want to Learn Forbidden Spells | I Really Don’t Want to Learn Forbidden Spells © Thunderscans EN | [Used with permission](https://en-thunderscans.com/) | https://en-thunderscans.com/comics/0086250808-i-really-dont-want-to-learn-forbidden-spells/ |
 | The Return of the Scorned Genius | The Return of the Scorned Genius © Thunderscans EN | [Used with permission](https://en-thunderscans.com/) | https://en-thunderscans.com/comics/the-return-of-the-scorned-genius/ |
 | Shut Up, Evil Dragon, I Don’t Want to Raise a Child With You Anymore | Shut Up, Evil Dragon, I Don’t Want to Raise a Child With You Anymore © Thunderscans EN | [Used with permission](https://en-thunderscans.com/) | https://en-thunderscans.com/comics/shut-up-evil-dragon-i-dont-want-to-raise-a-child-with-you-anymore/ |
+| I Was Mistaken As a Monstrous Genius Actor | I Was Mistaken As a Monstrous Genius Actor © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/i-was-mistaken-as-a-monstrous-genius-actor/ |
+| Logging 10,000 Years into the Future (Apex Future Martial Arts) | Logging 10,000 Years into the Future (Apex Future Martial Arts) © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/apex-future-martial-arts2/ |
+| Catastrophic Necromancer | Catastrophic Necromancer © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/catastrophic-necromancer/ |
+| The Regressed Mercenary's Machinations | The Regressed Mercenary's Machinations © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/the-regressed-mercenarys-machinations/ |
+| My Gift LVL 9999 Unlimited Gacha | My Gift LVL 9999 Unlimited Gacha © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/my-gift-lvl-9999-unlimited-gacha/ |
+| Top Tier Providence: Secretly Cultivate for a Thousand Years | Top Tier Providence: Secretly Cultivate for a Thousand Years © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/top-tier-providence-secretly-cultivate-for-a-thousand-years/ |
+| Eternally Regressing Knight | Eternally Regressing Knight © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/eternally-regressing-knight/ |
+| Pick Me Up | Pick Me Up © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/pick-me-up/ |
+| Infinite Mage | Infinite Mage © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/infinite-mage/ |
+| Overgeared | Overgeared © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/overgeared-6e0e08db |
+| Swordmaster’s Youngest Son | Swordmaster’s Youngest Son © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/swordmasters-youngest-son-6e0e08db |
+| Damn Reincarnation | Damn Reincarnation © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/damn-reincarnation-6e0e08db |
+| Doctor’s Rebirth | Doctor’s Rebirth © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/doctors-rebirth-6e0e08db |
+| Helmut: The Forsaken Child | Helmut: The Forsaken Child © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/helmut-the-forsaken-child-6e0e08db |
+| Murim Login | Murim Login © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/murim-login-6e0e08db |
+| Trash of the Count’s Family | Trash of the Count’s Family © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/trash-of-the-counts-family-6e0e08db |
+| Omniscient First-Person’s Viewpoint | Omniscient First-Person’s Viewpoint © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/omniscient-first-person-s-viewpoint-6e0e08db |
+| Solo Leveling: Ragnarok | Solo Leveling: Ragnarok © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/solo-leveling-ragnarok-6e0e08db |
+| Eleceed | Eleceed © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/eleceed-6e0e08db |
+| Star-Embracing Swordmaster | Star-Embracing Swordmaster © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/star-embracing-swordmaster-frjzo/ |
