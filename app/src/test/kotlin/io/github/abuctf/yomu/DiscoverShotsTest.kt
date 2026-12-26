@@ -107,9 +107,9 @@ class DiscoverShotsTest {
     @Test
     fun `the lists behind it`() {
         phone.start()
-        phone.scrollTo("See all 21 comics")
-        phone.tap("See all 21 comics")
-        phone.waitFor("All 21 comics")
+        phone.scrollTo("See all 35 comics")
+        phone.tap("See all 35 comics")
+        phone.waitFor("All 35 comics")
         everywhere("comics-all")
         phone.tap("Dark")
         phone.shoot("comics-dark")
@@ -139,9 +139,9 @@ class DiscoverShotsTest {
         phone.waitFor("Solo Leveling")
         phone.shoot("popular-all-dimmed")
         phone.back()
-        phone.scrollTo("See all 21 comics")
-        phone.tap("See all 21 comics")
-        phone.waitFor("All 21 comics")
+        phone.scrollTo("See all 35 comics")
+        phone.tap("See all 35 comics")
+        phone.waitFor("All 35 comics")
         phone.shoot("comics-all-dimmed")
     }
 
@@ -189,6 +189,20 @@ class DiscoverShotsTest {
         phone.tap("The Chaebol Family’s Genius Monster")
         phone.waitFor("35 chapters. New ones now and then.")
         everywhere("comic-thunderscans")
+    }
+
+    @Test
+    fun `a famous Thunderscans comic has its own card and page`() {
+        phone.start()
+        phone.tap("Discover")
+        phone.scrollTo("See all 35 comics")
+        phone.tap("See all 35 comics")
+        phone.waitFor("All 35 comics")
+        phone.scrollTo("Demonic Emperor")
+        phone.shoot("comics-all-thunderscans")
+        phone.tap("Demonic Emperor")
+        phone.waitFor("Read chapter 1")
+        everywhere("comic-demonic-emperor")
     }
 
     /** On a screen that is as high as all of it. */

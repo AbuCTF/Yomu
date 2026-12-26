@@ -98,8 +98,9 @@ no sources for scan sites and no box to paste a link into, and there won't be.
 none of them is a manga or a manhwa. The list is in [scripts/shelf](scripts/shelf), and every entry
 names the page that gives the permission.
 
-One partner series is there too, with permission: *The Chaebol Family’s Genius Monster* by Nakdong Duck,
-from [Thunderscans EN](https://en-thunderscans.com/). Its chapters come live from that site.
+Partner comics from [Thunderscans EN](https://en-thunderscans.com/) are there too, with permission, among them
+*The Chaebol Family’s Genius Monster*, *Demonic Emperor*, *Tales of Demons and Gods* and *Shangri-La Frontier*.
+Their chapters come live from that site.
 
 ### What leaves your phone
 

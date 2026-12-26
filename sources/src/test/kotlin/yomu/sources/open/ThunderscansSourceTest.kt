@@ -50,7 +50,7 @@ class ThunderscansSourceTest {
         assertEquals(listOf("재벌집 천재 괴물", "The chaebol genius monster"), series.card.otherTitles)
         assertEquals(listOf("Nakdong Duck"), series.authors)
         assertTrue(series.description!!.contains("1993 began again"))
-        assertEquals(Layout.VERTICAL, series.layout)
+        assertNull(series.layout)
         assertEquals(false, series.finished)
         assertEquals(Permission.CREATOR_SAYS_YES, series.rights.permission)
         assertEquals("Used with permission", series.rights.license)

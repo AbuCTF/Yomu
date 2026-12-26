@@ -214,6 +214,24 @@ class DiscoverTest {
     }
 
     @Test
+    fun `the famous Thunderscans comics are in the list, each with its own pictures and credit`() {
+        val partner = items.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
+        assertThat(partner.map { it.title }).containsAtLeast(
+            "The Chaebol Family’s Genius Monster", "Demonic Emperor", "Tales of Demons and Gods", "Shangri-La Frontier",
+            "Return of the Devourer", "The Eternal Supreme", "All Hail the Sect Leader",
+        )
+        for (item in partner) {
+            assertWithMessage(item.title).that(item.series.rights.credit).contains("Thunderscans")
+            assertWithMessage(item.title).that(item.cover).isNotNull()
+            assertWithMessage(item.title).that(item.light).isNotNull()
+            assertWithMessage(item.title).that(item.series.authors).isNotEmpty()
+            assertWithMessage(item.title).that(item.genres).isNotEmpty()
+        }
+        assertThat(partner.count { it.isStrip }).isAtLeast(10)
+        assertThat(partner.count { !it.isStrip }).isAtLeast(3)
+    }
+
+    @Test
     fun `an old list says from when it is`() {
         fun at(text: String) = Instant.parse(text).toEpochMilli()
         fun words(then: String) = dayWords(at(then), at("2026-12-25T09:00:00Z"), ZoneOffset.UTC) { "8:10 AM" }

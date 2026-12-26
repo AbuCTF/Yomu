@@ -3,6 +3,7 @@ package yomu.sources.open
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -23,7 +24,7 @@ class ThunderscansLiveTest {
 
         val series = source.series(key)
         assertEquals("The Chaebol Family’s Genius Monster", series.card.title)
-        assertEquals(Layout.VERTICAL, series.layout)
+        assertNull(series.layout)
         assertTrue(series.card.otherTitles.isNotEmpty())
         assertTrue(series.authors.isNotEmpty())
         assertNotNull(series.card.cover)

@@ -382,7 +382,13 @@ class RealShelf(private val source: ChapterSource) : (String) -> InputStream? {
     /** Gives [test] as many chapters of each as the list says, or [others] if it doesn't. */
     fun fill(test: TestSource, others: Int = 39, chapters: (Int) -> List<Pair<String, List<ByteArray>>>) {
         for (one in json.getValue("series").jsonArray) test.authors[one.jsonObject.getValue("title").jsonPrimitive.content] = one.jsonObject.getValue("authors").jsonArray.map { it.jsonPrimitive.content }
-        for (one in json.getValue("series").jsonArray) test.put(one.jsonObject.getValue("title").jsonPrimitive.content, *chapters(one.jsonObject["chapters"]?.jsonPrimitive?.int ?: others).toTypedArray())
+        for (one in json.getValue("series").jsonArray) {
+            val id = one.jsonObject.getValue("id").jsonPrimitive.content
+            val count = one.jsonObject["chapters"]?.jsonPrimitive?.int ?: others
+            // The partner titles beyond the one in the title-card test only need a few chapters in a stand-in server.
+            val shown = if (id.startsWith("thunderscans-") && id != "thunderscans-chaebol") minOf(count, 3) else count
+            test.put(one.jsonObject.getValue("title").jsonPrimitive.content, *chapters(shown).toTypedArray())
+        }
     }
 
     override fun invoke(path: String): InputStream? = when {

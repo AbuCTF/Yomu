@@ -118,7 +118,8 @@ class ThunderscansSource(
             authors = authors,
             description = description,
             language = "en",
-            layout = Layout.VERTICAL,
+            // Most are long strips, but some are pages and a few mix both. The check of the pages says which.
+            layout = if (info["type"]?.trim().equals("Manga", ignoreCase = true) == true) Layout.RIGHT_TO_LEFT else null,
             finished = finished,
             webUrl = url.toString(),
         )
