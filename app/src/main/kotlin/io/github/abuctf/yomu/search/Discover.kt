@@ -295,7 +295,7 @@ fun DiscoverScreen(
             if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
             if (known.isNotEmpty()) item(key = "known") {
                 Section("Popular, on their official sites", bottom = 4.dp)
-                Text("Yomu can’t download these. A tap shows where to read them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
+                Text("A tap shows where to read them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
                 val across = tilesAcross()
                 val wall = remember(known, across) { wallOf(known, across).take(2) }
                 Column(Modifier.padding(top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(gap)) { wall.forEachIndexed { i, row -> WallRow(row, i) { onKnown(it.id) } } }

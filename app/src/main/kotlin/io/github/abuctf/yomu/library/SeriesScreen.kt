@@ -241,9 +241,14 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     }
     val license = origin?.licenseUrl ?: known?.series?.rights?.licenseUrl
     val about = About(
-        now.title, origin?.authors.orEmpty(),
+        now.title, origin?.authors?.takeIf { it.isNotEmpty() } ?: known?.series?.authors?.joinToString(", ").orEmpty(),
         remember(rows, early, origin, license) { origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) } },
         license, known?.let { it.series.description ?: it.line }, known?.mature == true,
+        artist = known?.series?.artist,
+        publisher = known?.series?.publisher ?: origin?.sourceName,
+        status = known?.series?.status,
+        genres = known?.genres.orEmpty(),
+        otherTitles = known?.series?.card?.otherTitles.orEmpty(),
     )
     val open = { row: ChapterRow -> onRead(row.chapter.id) }
     val cards = remember(rows) { Cards.of(rows) }

@@ -53,6 +53,8 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.open.AsuraScansSource
+import yomu.sources.open.MgekoSource
 import yomu.sources.open.PepperCarrotSource
 import yomu.sources.open.ThunderscansSource
 import yomu.sources.search.KnownTitle
@@ -276,7 +278,7 @@ fun insideGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: Coro
     phone.http = phone.http.alone()
     return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { http ->
         val alone = http.alone()
-        Shelf(alone, live = listOf(PepperCarrotSource(alone, inside = inside, folder = File(phone.folder, "lists")), ThunderscansSource(alone)), inside = inside, addresses = emptyList())
+        Shelf(alone, live = listOf(PepperCarrotSource(alone, inside = inside, folder = File(phone.folder, "lists")), ThunderscansSource(alone), MgekoSource(alone), AsuraScansSource(alone)), inside = inside, addresses = emptyList())
     }, lookup = { TestLookup() })
 }
 
@@ -386,7 +388,7 @@ class RealShelf(private val source: ChapterSource) : (String) -> InputStream? {
             val id = one.jsonObject.getValue("id").jsonPrimitive.content
             val count = one.jsonObject["chapters"]?.jsonPrimitive?.int ?: others
             // The partner titles beyond the one in the title-card test only need a few chapters in a stand-in server.
-            val shown = if (id.startsWith("thunderscans-") && id != "thunderscans-chaebol") minOf(count, 3) else count
+            val shown = if ((id.startsWith("thunderscans-") && id != "thunderscans-chaebol") || id.startsWith("mgeko-") || id.startsWith("asura-")) minOf(count, 3) else count
             test.put(one.jsonObject.getValue("title").jsonPrimitive.content, *chapters(shown).toTypedArray())
         }
     }

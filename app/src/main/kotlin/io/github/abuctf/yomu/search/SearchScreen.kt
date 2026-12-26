@@ -300,7 +300,7 @@ private fun Asks(graph: Graph, on: Boolean, modifier: Modifier) {
     Column(modifier.widthIn(max = 560.dp), Arrangement.spacedBy(8.dp)) {
         val name = graph.finder.lookupName
         Text(
-            if (on) "Yomu looks on your servers and in comics that are free to copy. What you type also goes to $name, which knows the other names of a title and where it is published." else "Yomu looks on your servers, in comics that are free to copy and in its own list of well-known titles. $name isn’t asked.",
+            if (on) "Yomu looks on your servers and in its comics. What you type also goes to $name, which knows the other names of a title and where it is published." else "Yomu looks on your servers, in its comics and in its own list of well-known titles. $name isn’t asked.",
             Type.small, light.soft,
         )
         Button(if (on) "Don’t ask $name" else "Ask $name too", kind = ButtonKind.QUIET, height = 48.dp) { graph.settings.change { it.copy(lookup = !on) } }

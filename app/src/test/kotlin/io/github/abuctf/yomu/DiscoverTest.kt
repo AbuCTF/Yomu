@@ -215,7 +215,7 @@ class DiscoverTest {
 
     @Test
     fun `the famous Thunderscans comics are in the list, each with its own pictures and credit`() {
-        val partner = items.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
+        val partner = items.filter { it.key.source == "thunderscans" }
         assertThat(partner.map { it.title }).containsAtLeast(
             "The Chaebol Family’s Genius Monster", "Demonic Emperor", "Tales of Demons and Gods", "Shangri-La Frontier",
             "Return of the Devourer", "The Eternal Supreme", "All Hail the Sect Leader",
@@ -229,6 +229,31 @@ class DiscoverTest {
         }
         assertThat(partner.count { it.isStrip }).isAtLeast(10)
         assertThat(partner.count { !it.isStrip }).isAtLeast(3)
+        assertThat(partner.map { it.series.publisher }).contains("Thunderscans EN")
+    }
+
+    @Test
+    fun `the partner comics from Mgeko and Asura Scans are in the list with their credits`() {
+        val partner = items.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES && it.key.source != "thunderscans" }
+        assertThat(partner.map { it.series.publisher }).containsAtLeast("Mgeko", "Asura Scans")
+        assertThat(partner.size).isAtLeast(20)
+        val overgeared = partner.first { it.id == "asura-overgeared" }
+        assertThat(overgeared.series.authors).containsExactly("LEE Dong Wook", "PARK Saenal").inOrder()
+        assertThat(overgeared.series.artist).isEqualTo("REDICE Studio")
+        assertThat(overgeared.series.publisher).isEqualTo("Asura Scans")
+        assertThat(overgeared.series.status).isEqualTo("Ongoing")
+        assertThat(overgeared.genres).contains("Action")
+        assertThat(overgeared.series.rights.credit).contains("Asura Scans")
+        val mgeko = partner.first { it.id == "mgeko-genius-actor" }
+        assertThat(mgeko.series.publisher).isEqualTo("Mgeko")
+        assertThat(mgeko.series.authors).isNotEmpty()
+        assertThat(mgeko.series.rights.credit).contains("Mgeko")
+        for (item in partner) {
+            assertWithMessage(item.title).that(item.cover).isNotNull()
+            assertWithMessage(item.title).that(item.light).isNotNull()
+            assertWithMessage(item.title).that(item.genres).isNotEmpty()
+            assertWithMessage(item.title).that(item.series.authors).isNotEmpty()
+        }
     }
 
     @Test

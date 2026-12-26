@@ -69,6 +69,12 @@ data class Series(
     val layout: Layout? = null,
     val finished: Boolean? = null,
     val webUrl: String? = null,
+    /** Who drew it, when the source names them apart from the author. */
+    val artist: String? = null,
+    /** The publisher, the serialization, or the place it comes from. */
+    val publisher: String? = null,
+    /** "Ongoing", "Completed". */
+    val status: String? = null,
 )
 
 /**

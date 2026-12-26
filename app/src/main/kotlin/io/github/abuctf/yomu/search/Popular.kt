@@ -105,7 +105,7 @@ internal fun WallRow(row: List<KnownTitle>, i: Int, onOpen: (KnownTitle) -> Unit
 
 private val HEIGHTS = listOf(164.dp, 140.dp, 172.dp, 140.dp)
 
-/** Titles that many people look for and that only their publishers have. Nothing here can be downloaded, and a tap says where to read it. */
+/** Titles that many people look for and where their publishers have them. A tap says where to read it. */
 @Composable
 fun KnownScreen(graph: Graph, onOpen: (String) -> Unit, onSearch: () -> Unit, onBack: () -> Unit) {
     // The list was read by the screen before, or is now.
@@ -115,7 +115,7 @@ fun KnownScreen(graph: Graph, onOpen: (String) -> Unit, onSearch: () -> Unit, on
     val list = rememberLazyListState()
     val across = tilesAcross()
     val wall = remember(titles, kind, across) { wallOf(titles.filter { kind == null || it.kind == kind }, across) }
-    WallScreen(kind?.word ?: "${titles.size} popular titles", "Yomu can’t download these. A tap shows where to read them.", list, onBack, onSearch, chips = {
+    WallScreen(kind?.word ?: "${titles.size} popular titles", "A tap shows where to read them.", list, onBack, onSearch, chips = {
         for (one in listOf(null) + TitleKind.entries.filter { one -> titles.any { it.kind == one } }) Chip(one?.word ?: "All", kind == one) {
             kind = one
             list.requestScrollToItem(0)
@@ -177,8 +177,8 @@ fun TitleScreen(graph: Graph, id: String, onComic: (SeriesKey) -> Unit, onBack: 
 private val TITLE_SIZES = listOf(104, 96, 84, 76, 64, 56, 46, 38, 30)
 
 private fun whyNot(places: List<String>) =
-    if (places.size == 1) "${places.first()} publishes it and doesn’t allow downloads, so Yomu only opens their page."
-    else "${places.dropLast(1).joinToString(", ")} and ${places.last()} publish it and don’t allow downloads, so Yomu only opens their pages."
+    if (places.size == 1) "${places.first()} publishes it. A tap opens their page."
+    else "${places.dropLast(1).joinToString(", ")} and ${places.last()} publish it. A tap opens their pages."
 
 /** At most three, those with the most in common first. Of two with as much, the one with a picture says more. */
 internal fun likeIt(title: KnownTitle, items: List<ShelfItem>): List<ShelfItem> =

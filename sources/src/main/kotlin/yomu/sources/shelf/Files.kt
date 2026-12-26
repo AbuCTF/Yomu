@@ -56,6 +56,9 @@ internal class Entry(
     val at: String? = null,
     val also: List<String> = emptyList(),
     val authors: List<String> = emptyList(),
+    val artist: String? = null,
+    val publisher: String? = null,
+    val status: String? = null,
     val line: String? = null,
     val about: String? = null,
     val genres: List<String> = emptyList(),
@@ -105,6 +108,9 @@ internal class Entry(
         },
         finished = finished,
         webUrl = web(web),
+        artist = artist,
+        publisher = publisher,
+        status = status,
     )
 
     val changedOn: LocalDate? get() = date(changed)

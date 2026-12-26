@@ -107,9 +107,9 @@ class DiscoverShotsTest {
     @Test
     fun `the lists behind it`() {
         phone.start()
-        phone.scrollTo("See all 35 comics")
-        phone.tap("See all 35 comics")
-        phone.waitFor("All 35 comics")
+        phone.scrollTo("See all 55 comics")
+        phone.tap("See all 55 comics")
+        phone.waitFor("All 55 comics")
         everywhere("comics-all")
         phone.tap("Dark")
         phone.shoot("comics-dark")
@@ -139,9 +139,9 @@ class DiscoverShotsTest {
         phone.waitFor("Solo Leveling")
         phone.shoot("popular-all-dimmed")
         phone.back()
-        phone.scrollTo("See all 35 comics")
-        phone.tap("See all 35 comics")
-        phone.waitFor("All 35 comics")
+        phone.scrollTo("See all 55 comics")
+        phone.tap("See all 55 comics")
+        phone.waitFor("All 55 comics")
         phone.shoot("comics-all-dimmed")
     }
 
@@ -192,12 +192,44 @@ class DiscoverShotsTest {
     }
 
     @Test
+    fun `an Asura Scans comic opens with its author, artist, publisher and genres`() {
+        phone.start()
+        phone.tap("Discover")
+        phone.scrollTo("See all 55 comics")
+        phone.tap("See all 55 comics")
+        phone.waitFor("All 55 comics")
+        phone.scrollTo("Overgeared")
+        phone.shoot("comics-all-partners")
+        phone.tap("Overgeared")
+        phone.waitFor("Read chapter 1")
+        phone.waitFor("Asura Scans")
+        phone.waitFor("REDICE Studio")
+        phone.waitFor("Ongoing")
+        phone.waitFor("Also known as")
+        everywhere("comic-asura-overgeared")
+    }
+
+    @Test
+    fun `a Mgeko comic opens with its own card and credit`() {
+        phone.start()
+        phone.tap("Discover")
+        phone.scrollTo("See all 55 comics")
+        phone.tap("See all 55 comics")
+        phone.waitFor("All 55 comics")
+        phone.scrollTo("I Was Mistaken As a Monstrous Genius Actor")
+        phone.tap("I Was Mistaken As a Monstrous Genius Actor")
+        phone.waitFor("Read chapter 1")
+        phone.waitFor("Mgeko")
+        everywhere("comic-mgeko-genius")
+    }
+
+    @Test
     fun `a famous Thunderscans comic has its own card and page`() {
         phone.start()
         phone.tap("Discover")
-        phone.scrollTo("See all 35 comics")
-        phone.tap("See all 35 comics")
-        phone.waitFor("All 35 comics")
+        phone.scrollTo("See all 55 comics")
+        phone.tap("See all 55 comics")
+        phone.waitFor("All 55 comics")
         phone.scrollTo("Demonic Emperor")
         phone.shoot("comics-all-thunderscans")
         phone.tap("Demonic Emperor")

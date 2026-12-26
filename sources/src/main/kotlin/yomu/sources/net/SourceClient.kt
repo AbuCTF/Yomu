@@ -178,7 +178,7 @@ class SourceClient(
         401 -> throw SourceException(Problem.SIGN_IN, "The server did not accept the sign-in")
         403 -> throw SourceException(
             Problem.NOT_ALLOWED,
-            if (signIn.isEmpty()) "The server does not allow that" else "Your account on this server is not allowed to do that",
+            if (signIn.isEmpty()) "The server refused the request" else "Your account on this server can’t do that",
         )
         404, 410 -> throw SourceException(Problem.GONE, "No longer on the server")
         // The last ones come from what stands in front of a home server while that restarts or is slow.

@@ -96,9 +96,8 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 none of them is a manga or a manhwa. The list is in [scripts/shelf](scripts/shelf), and every entry
 names the page that gives the permission.
 
-Partner comics from [Thunderscans EN](https://en-thunderscans.com/) are there too, with permission, among them
-*The Chaebol Family’s Genius Monster*, *Demonic Emperor*, *Tales of Demons and Gods* and *Shangri-La Frontier*.
-Their chapters come live from that site.
+Partner comics from [Thunderscans EN](https://en-thunderscans.com/), [Mgeko](https://www.mgeko.cc/) and
+[Asura Scans](https://asurascans.com/) are there too, with permission. Their chapters come live from those sites.
 
 ### What leaves your phone
 

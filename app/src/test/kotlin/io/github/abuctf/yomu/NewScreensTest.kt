@@ -235,7 +235,7 @@ class NewScreensTest {
         phone.scrollTo("Tower of God")
         phone.tap("Tower of God")
         phone.waitFor("Read on WEBTOON")
-        assertThat(phone.sees("WEBTOON publishes it and doesn’t allow downloads, so Yomu only opens their page.")).isTrue()
+        assertThat(phone.sees("WEBTOON publishes it. A tap opens their page.")).isTrue()
         assertThat(phone.sees("Download")).isFalse()
         phone.shoot("title")
         all("title")
@@ -252,7 +252,7 @@ class NewScreensTest {
         phone.search()
         phone.type("tower of")
         phone.waitFor("WEBTOON")
-        assertThat(phone.sees("On their official sites") && phone.sees("Yomu can’t download it")).isTrue()
+        assertThat(phone.sees("On their official sites") && phone.sees("A tap shows where to read it")).isTrue()
         // Nothing here came from the service.
         assertThat(phone.sees("Titles and links from MangaBaka")).isFalse()
         phone.shoot("known-found")

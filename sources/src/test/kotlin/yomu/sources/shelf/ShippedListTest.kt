@@ -12,6 +12,8 @@ import okhttp3.OkHttpClient
 import yomu.source.ArchiveSource
 import yomu.source.Permission
 import yomu.sources.net.SourceClient
+import yomu.sources.open.AsuraScansSource
+import yomu.sources.open.MgekoSource
 import yomu.sources.open.PepperCarrotSource
 import yomu.sources.open.ThunderscansSource
 
@@ -20,7 +22,10 @@ class ShippedListTest {
     private val offline = OkHttpClient.Builder().addInterceptor(Inside()).addInterceptor { error("asked for ${it.request().url}") }.build()
     private val peppercarrot = PepperCarrotSource(offline)
     private val thunderscans = ThunderscansSource(offline)
-    private val shelf = Shelf(offline, live = listOf(peppercarrot, thunderscans))
+    private val mgeko = MgekoSource(offline)
+    private val asura = AsuraScansSource(offline)
+    private val live = listOf(peppercarrot, thunderscans, mgeko, asura)
+    private val shelf = Shelf(offline, live = live)
     private val file = SourceClient.lenient.decodeFromString(ListFile.serializer(), Inside().read("list.json")!!.decodeToString())
 
     @Test
@@ -48,7 +53,7 @@ class ShippedListTest {
 
     @Test
     fun `every chapter has pages with safe addresses, each of them once`() = runBlocking {
-        for (source in shelf.sources.filter { it !== peppercarrot && it !== thunderscans }) {
+        for (source in shelf.sources.filter { it !in live }) {
             for (item in shelf.items.value.filter { it.key.source == source.id }) {
                 val title = item.series.card.title
                 val chapters = source.chapters(item.key)!!.chapters

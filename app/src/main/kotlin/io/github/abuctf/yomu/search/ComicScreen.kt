@@ -222,7 +222,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
     BackHandler(some != null) { picked = null }
     fun get(some: List<ChapterRow>, tells: Boolean = false) = offer?.let { from -> begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice, tells = tells) { graph.downloads.begin(from, it.picked, null) } }
     ComicPage(
-        shelfArt(graph, item), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, item.mature), rows, place, read = at, prefs.newestFirst,
+        shelfArt(graph, item), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, item.mature, artist = series.artist, publisher = series.publisher, status = series.status, genres = item.genres, otherTitles = series.card.otherTitles), rows, place, read = at, prefs.newestFirst,
         onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
         // The same as with the download below. Nothing opens over what somebody looks at.
         onMore = {

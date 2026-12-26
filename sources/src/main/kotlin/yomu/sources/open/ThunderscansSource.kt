@@ -98,10 +98,10 @@ class ThunderscansSource(
             status.contains("complete", ignoreCase = true) || status.contains("finished", ignoreCase = true) -> true
             else -> null
         }
-        val authors = listOfNotNull(info["author"], info["artist"])
-            .flatMap { it.split(',').map(String::trim) }
-            .filter { it.isNotEmpty() }
-            .distinct()
+        val authorNames = info["author"]?.split(',')?.map(String::trim)?.filter { it.isNotEmpty() }.orEmpty()
+        val artist = info["artist"]?.trim()?.takeIf { it.isNotEmpty() }
+        val authors = authorNames.ifEmpty { listOfNotNull(artist) }
+        val publisher = info["serialization"]?.trim()?.takeIf { it.isNotEmpty() } ?: "Thunderscans EN"
         val cover = cover(html)
         val alt = field(ALT, html)?.let { plainText(it) }?.split(" / ")?.map(String::trim)?.filter { it.isNotEmpty() && it != title }?.distinct().orEmpty()
         val description = field(ABOUT, html)?.let { plainText(it) }?.takeIf { it.isNotEmpty() }
@@ -122,6 +122,9 @@ class ThunderscansSource(
             layout = if (info["type"]?.trim().equals("Manga", ignoreCase = true) == true) Layout.RIGHT_TO_LEFT else null,
             finished = finished,
             webUrl = url.toString(),
+            artist = artist?.takeIf { it !in authors },
+            publisher = publisher,
+            status = status.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -149,7 +152,7 @@ class ThunderscansSource(
         val chapterPage = chapterUrl(slug)
         val config = readerConfig(page(chapterPage))
         if (config.isProtected || !config.unlockToken.isNullOrBlank()) {
-            throw SourceException(Problem.NOT_ALLOWED, "This chapter is locked on Thunderscans")
+            throw SourceException(Problem.NOT_ALLOWED, "This chapter isn’t available on Thunderscans")
         }
         val chosen = config.sources.firstOrNull { it.source == config.defaultSource && it.images.isNotEmpty() }
             ?: config.sources.firstOrNull { it.images.isNotEmpty() }

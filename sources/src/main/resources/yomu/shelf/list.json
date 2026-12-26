@@ -78,6 +78,18 @@
    "name": "Thunderscans EN",
    "perSecond": 1.0,
    "atOnce": 2
+  },
+  {
+   "id": "mgeko",
+   "name": "Mgeko",
+   "perSecond": 1.0,
+   "atOnce": 2
+  },
+  {
+   "id": "asurascans",
+   "name": "Asura Scans",
+   "perSecond": 1.0,
+   "atOnce": 2
   }
  ],
  "series": [
@@ -1140,7 +1152,10 @@
     "pageStrength": 0.045,
     "lamp": 58,
     "lampStrength": 0.125
-   }
+   },
+   "artist": null,
+   "publisher": "Naver Webtoon",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-tales-of-demons",
@@ -1201,7 +1216,10 @@
     "pageStrength": 0.118,
     "lamp": 100,
     "lampStrength": 0.125
-   }
+   },
+   "artist": null,
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-demonic-emperor",
@@ -1265,7 +1283,10 @@
     "pageStrength": 0.109,
     "lamp": 58,
     "lampStrength": 0.125
-   }
+   },
+   "artist": null,
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-devourer",
@@ -1324,7 +1345,10 @@
     "pageStrength": 0.125,
     "lamp": 24,
     "lampStrength": 0.04
-   }
+   },
+   "artist": null,
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-eternal-supreme",
@@ -1340,9 +1364,7 @@
     "The Ancient One"
    ],
    "authors": [
-    "Tai Yi Sheng Shui",
-    "A4Comics",
-    "Jack Norway"
+    "Tai Yi Sheng Shui"
    ],
    "line": "A fallen martial emperor is reborn in the body of a loser, with all his old memories.",
    "about": "What happens when a former martial emperor gets reborn into a complete loser’s body? Scott Dillon, a legendary martial artist who was ranked third-strongest in the continent, finds himself in this predicament when he wakes up in the body of 15-year-old Kerwin Walton. Kerwin was once a failure who had yet to open a single chakra portal in his body, but now he’s morphed into a genius martial artist overnight and becomes the talk (and target) of the town. Armed with the expertise of his former life, Kerwin is on a mission to complete the ultimate incantation that killed him in the first place –.",
@@ -1392,7 +1414,10 @@
     "pageStrength": 0.065,
     "lamp": 58,
     "lampStrength": 0.125
-   }
+   },
+   "artist": "A4Comics, Jack Norway",
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-full-time-awakening",
@@ -1449,7 +1474,10 @@
     "pageStrength": 0.116,
     "lamp": 83,
     "lampStrength": 0.04
-   }
+   },
+   "artist": null,
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-global-awakening",
@@ -1508,7 +1536,10 @@
     "pageStrength": 0.084,
     "lamp": 264,
     "lampStrength": 0.04
-   }
+   },
+   "artist": null,
+   "publisher": "ac.qq (Comic)",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-sickle-village",
@@ -1566,7 +1597,10 @@
     "pageStrength": 0.113,
     "lamp": 291,
     "lampStrength": 0.125
-   }
+   },
+   "artist": null,
+   "publisher": "Piccoma",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-dragon-tamer",
@@ -1627,7 +1661,10 @@
     "pageStrength": 0.058,
     "lamp": 260,
     "lampStrength": 0.04
-   }
+   },
+   "artist": null,
+   "publisher": "KuaiKan",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-shangri-la",
@@ -1683,7 +1720,10 @@
     "pageStrength": 0.125,
     "lamp": 110,
     "lampStrength": 0.155
-   }
+   },
+   "artist": null,
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-monarch-of-dead",
@@ -1739,7 +1779,10 @@
     "pageStrength": 0.067,
     "lamp": 265,
     "lampStrength": 0.04
-   }
+   },
+   "artist": null,
+   "publisher": "webtoon",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-sect-leader",
@@ -1799,7 +1842,10 @@
     "pageStrength": 0,
     "lamp": 82,
     "lampStrength": 0.125
-   }
+   },
+   "artist": null,
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-forbidden-spells",
@@ -1814,8 +1860,7 @@
     "S급 흑마법사로 레벨업"
    ],
    "authors": [
-    "昕博承飞",
-    "丛潇"
+    "昕博承飞"
    ],
    "line": "A new mage wakes in a strange world with a talent for the darkest forbidden spells.",
    "about": "I admit, when it comes to time travel, there must be some sort of cheat code. But seriously, which newbie mage only knows dark curses like “forbidden spells”? I’m human, not a dark lord! Oh well, I guess forbidden spells are pretty cool after all!",
@@ -1862,7 +1907,10 @@
     "pageStrength": 0.059,
     "lamp": 70,
     "lampStrength": 0.125
-   }
+   },
+   "artist": "丛潇",
+   "publisher": "Ac.qq",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-scorned-genius",
@@ -1920,7 +1968,10 @@
     "pageStrength": 0.089,
     "lamp": 276,
     "lampStrength": 0.04
-   }
+   },
+   "artist": null,
+   "publisher": "piccoma",
+   "status": "Ongoing"
   },
   {
    "id": "thunderscans-evil-dragon",
@@ -1937,8 +1988,7 @@
    ],
    "authors": [
     "Milkshake Tail Sauce",
-    "菠萝包轻小说",
-    "SF Light Novels"
+    "菠萝包轻小说"
    ],
    "line": "A dragon slayer becomes the captive of the dragon queen, and they must raise a child.",
    "about": "After being defeated and captured, the dragon-slaying hero Leon becomes the captive of the Silver Dragon Queen. With a resolve to die, he uses a forbidden curse to curse the queen, only to lose control of her, resulting in a soul-binding curse…",
@@ -1988,6 +2038,1341 @@
     "page": 248,
     "pageStrength": 0.07,
     "lamp": 248,
+    "lampStrength": 0.04
+   },
+   "artist": "SF Light Novels, 菠萝包轻小说",
+   "publisher": "Thunderscans EN",
+   "status": "Ongoing"
+  },
+  {
+   "id": "mgeko-genius-actor",
+   "title": "I Was Mistaken As a Monstrous Genius Actor",
+   "place": "mgeko",
+   "at": "i-was-mistaken-as-a-monstrous-genius-actor",
+   "also": [
+    "Acteur de génie par accident",
+    "Eu fui confundido como um ator gênio monstro",
+    "I Was Immediately Mistaken for a Monster Genius Actor",
+    "Mistaken for a Genius Actor",
+    "Tôi Bị Hiểu Lầm Là Diễn Viên Thiên Tài Quái Vật",
+    "Updating"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "Mistaken for a monster of an actor, he has to live up to a genius he never trained for.",
+   "about": "Mistaken for a monstrous genius actor, an ordinary man has to live up to a reputation he never trained for. Every role becomes a test of nerve and talent.",
+   "genres": [
+    "Action",
+    "Comedy",
+    "Drama",
+    "Shounen"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "I Was Mistaken As a Monstrous Genius Actor © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/i-was-mistaken-as-a-monstrous-genius-actor/",
+   "web": "https://www.mgeko.cc/manga/i-was-mistaken-as-a-monstrous-genius-actor/",
+   "chapters": 126,
+   "bytes": 457390710,
+   "mature": false,
+   "rev": "27c4a48b252f",
+   "cover": {
+    "file": "covers/mgeko-genius-actor-4a3fd156.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-genius-actor-scene-f1e16d01.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 231,
+    "pageStrength": 0.125,
+    "lamp": 275,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "mgeko-apex-future",
+   "title": "Logging 10,000 Years into the Future (Apex Future Martial Arts)",
+   "place": "mgeko",
+   "at": "apex-future-martial-arts2",
+   "also": [
+    "Logging 10",
+    "000 Years into the Future"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A martial artist logs ten thousand years into the future and wakes to a world of monsters.",
+   "about": "At the beginning of the martial dao, abnormal beasts invaded the world. Humanity’s martials had to retreat in defeat time and time again. Lu Sheng transmigrates to that time, but in his dreams he enters a world 10 000 years later. The foundational body refining method from 10k years in the future is several thousand times more effective than the current one. Then there’s the breathing method, body refining pill formula, and sacred martial law from 10k years later… Despite developing martial arts for 10k years, humanity was annihilated! Their martial arts civilization reached the apex, and yet.",
+   "genres": [
+    "Monsters",
+    "Action",
+    "Martial Arts",
+    "Wuxia",
+    "Fantasy"
+   ],
+   "moods": [
+    "Far away",
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Logging 10,000 Years into the Future (Apex Future Martial Arts) © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/apex-future-martial-arts2/",
+   "web": "https://www.mgeko.cc/manga/apex-future-martial-arts2/",
+   "chapters": 383,
+   "bytes": 569429463,
+   "mature": false,
+   "rev": "c05bdf8cefe5",
+   "cover": {
+    "file": "covers/mgeko-apex-future-aac4095b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-apex-future-scene-4b4c0cea.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 293,
+    "pageStrength": 0.125,
+    "lamp": 232,
+    "lampStrength": 0.128
+   }
+  },
+  {
+   "id": "mgeko-catastrophic-necromancer",
+   "title": "Catastrophic Necromancer",
+   "place": "mgeko",
+   "at": "catastrophic-necromancer",
+   "also": [
+    "Disastrous Necromancer",
+    "Necromancer! I Am a Disaster",
+    "Necromancer! I am a Natural Disaster",
+    "Necromancer",
+    "the Ultimate Scourge!",
+    "Necromancer: King of the Scourge"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A weak hunter awakens a necromancer’s power just as the world’s dungeons turn deadly.",
+   "about": "The game has emerged into reality, the rules of the world have been turned upside down and humanity has entered the era of becoming players with the world set as a game stage. The only way to become a player is by leveling up to become stronger! The only way to rise to the top of the world! On the day of world fusion Lin Moyue chose to take on the sole hidden class, Necromancer. From then on, Lin Moyue would not die until his summoned creatures died out. \"I sit on the throne of bones as the God of the dead and walk between life and death.\" \"I am a walking catastrophe!\"",
+   "genres": [
+    "Shounen",
+    "Action",
+    "Adventure",
+    "Demons",
+    "Dungeons",
+    "Fantasy",
+    "Monsters",
+    "Super Power",
+    "Survival"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Catastrophic Necromancer © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/catastrophic-necromancer/",
+   "web": "https://www.mgeko.cc/manga/catastrophic-necromancer/",
+   "chapters": 332,
+   "bytes": 423843816,
+   "mature": false,
+   "rev": "16306be7875c",
+   "cover": {
+    "file": "covers/mgeko-catastrophic-necromancer-0481be1f.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-catastrophic-necromancer-scene-deef33d9.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 235,
+    "pageStrength": 0.046,
+    "lamp": 235,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "mgeko-regressed-mercenary",
+   "title": "The Regressed Mercenary's Machinations",
+   "place": "mgeko",
+   "at": "the-regressed-mercenarys-machinations",
+   "also": [
+    "Every Returned Mercenary Has a Plan",
+    "Hoegwihan Yongbyeongeun Da Gyehoegi Itda",
+    "L'intrigue surprenante d'un mercenaire régresseur",
+    "Las conspiraciones del mercenario regresado",
+    "The Regressed Mercenary Has a Plan",
+    "Updating"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A betrayed mercenary wakes years in the past with one chance to change the war.",
+   "about": "Ghislain Perdium, the Mercenary King and one of the continent's top seven, started a great war in an attempt to avenge his fallen family. His plans of revenge were going smoothly until he was slain by Idun, who he had never expected to make an appearance. Ghislain thought he died, but he woke up as a younger version of himself from before the fall of his household. With this second chance, he decided to fix all the wrong pieces of the puzzle and avoid making the same mistakes he did in his past life!",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Regression",
+    "Revenge"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "The Regressed Mercenary's Machinations © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/the-regressed-mercenarys-machinations/",
+   "web": "https://www.mgeko.cc/manga/the-regressed-mercenarys-machinations/",
+   "chapters": 121,
+   "bytes": 1320651233,
+   "mature": false,
+   "rev": "bd97ae38e2b9",
+   "cover": {
+    "file": "covers/mgeko-regressed-mercenary-b1219c41.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-regressed-mercenary-scene-4b56e289.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 40,
+    "pageStrength": 0.081,
+    "lamp": 108,
+    "lampStrength": 0.155
+   }
+  },
+  {
+   "id": "mgeko-gift-9999",
+   "title": "My Gift LVL 9999 Unlimited Gacha",
+   "place": "mgeko",
+   "at": "my-gift-lvl-9999-unlimited-gacha",
+   "also": [
+    "Backstabbed in a Backwater Dungeon",
+    "Backstabbed in a Backwater Dungeon: My Party Tried to Kill Me",
+    "But Thanks to an Infinite Gacha I Got LVL 9999 Friends and am Out for Revenge",
+    "Backstabbed in a Backwater Dungeon: My Trusted Companions Tried to Kill Me",
+    "but Thanks to the Gift of an Unlimited Gacha I Got LVL 9999 Friends and Am Out for Revenge on my Former Party Members and the World",
+    "Bị Phản Bội Bởi Đồng Đội Và Sở Hữu [Gacha Không Giới Hạn] Lv.9999"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A useless gift turns into an endless gacha, and every pull makes him stronger.",
+   "about": "A useless gift turns into an endless gacha, and every pull makes him stronger. A comedy about a boy whose luck finally changes.",
+   "genres": [
+    "Fantasy",
+    "Harem",
+    "Isekai",
+    "Action"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "left to right",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "My Gift LVL 9999 Unlimited Gacha © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/my-gift-lvl-9999-unlimited-gacha/",
+   "web": "https://www.mgeko.cc/manga/my-gift-lvl-9999-unlimited-gacha/",
+   "chapters": 226,
+   "bytes": 1738044638,
+   "mature": false,
+   "rev": "5dfb3a9c9230",
+   "cover": {
+    "file": "covers/mgeko-gift-9999-5b675391.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-gift-9999-scene-2e864bc0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 292,
+    "pageStrength": 0.125,
+    "lamp": 83,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "mgeko-top-tier-providence",
+   "title": "Top Tier Providence: Secretly Cultivate for a Thousand Years",
+   "place": "mgeko",
+   "at": "top-tier-providence-secretly-cultivate-for-a-thousand-years",
+   "also": [
+    "Updating"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "He hides in a quiet sect and cultivates for a thousand years while the world changes.",
+   "about": "Being reincarnated in a cultivation world, Han Jue realizes that he can live his life like a video game. He con reroll his cultivation potential and connate providence. In pursuit of longevity, Han Jue decides to cultivate in a low-profile manner. A thousand years later, generations of cultivators have become history. That is when the immortals start cleansing the mortal world. Han Jue can no longer hide and must do something about it. Then he realizes, immortals aren’t that powerful after all…",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Harem",
+    "Martial Arts"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Top Tier Providence: Secretly Cultivate for a Thousand Years © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/top-tier-providence-secretly-cultivate-for-a-thousand-years/",
+   "web": "https://www.mgeko.cc/manga/top-tier-providence-secretly-cultivate-for-a-thousand-years/",
+   "chapters": 305,
+   "bytes": 2037819375,
+   "mature": false,
+   "rev": "4c36e16dc233",
+   "cover": {
+    "file": "covers/mgeko-top-tier-providence-b07f91db.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-top-tier-providence-scene-06e203f0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 20,
+    "pageStrength": 0.125,
+    "lamp": 20,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "mgeko-regressing-knight",
+   "title": "Eternally Regressing Knight",
+   "place": "mgeko",
+   "at": "eternally-regressing-knight",
+   "also": [
+    "A Knight Who Eternally Regresses",
+    "Caballero en eterna regresión",
+    "Der Ritter lebt nur heute",
+    "Le chevalier qui ne vit qu'aujourd'hui",
+    "O cavaleiro em eterna regressão",
+    "Oneulman Saneun Gisa"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A knight dies and returns to the same day, again and again, until he gets it right.",
+   "about": "“You’re a genius.” Those words he heard as a child were poison. Encrid dreamed of becoming a knight, but he soon realized it was futile. “You want to live by the sword with that level of skill?” Some laughed at him. “Just give up.” Some advised him against it. Despite that, his dream remained steadfast. He slept less, ran more, and trained harder. One day, he died, having been stabbed in the neck. Encrid opened his eyes again to “today’s” morning.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Regression"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Eternally Regressing Knight © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/eternally-regressing-knight/",
+   "web": "https://www.mgeko.cc/manga/eternally-regressing-knight/",
+   "chapters": 118,
+   "bytes": 829306714,
+   "mature": false,
+   "rev": "ffcbbdd6829f",
+   "cover": {
+    "file": "covers/mgeko-regressing-knight-7181faf9.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-regressing-knight-scene-c2b504dd.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 251,
+    "pageStrength": 0.11,
+    "lamp": 251,
+    "lampStrength": 0.04
+   }
+  },
+  {
+   "id": "mgeko-pick-me-up",
+   "title": "Pick Me Up",
+   "place": "mgeko",
+   "at": "pick-me-up",
+   "also": [
+    "Gacha infinito",
+    "Infinite Gacha",
+    "Me Escolhe!",
+    "Pick Me Up !",
+    "Pick Me Up!",
+    "Pick Me up!! Tei Rea Eiyū No Nariagari"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A failed gamer is pulled into a tower where every ally is someone else’s story.",
+   "about": "In the mobile gacha game infamous for its atrocious difficulty, , the Master ranked 5th in the world, 'Loki', loses consciousness while raiding the Dungeon. 'What? I'm a game character now?' After waking up, 'Loki' realizes he has turned into a Level 1, 1-Star Hero—'Han Yslat'. To return to Earth, he must lead the newbie Master and heroes and clear the 100th floor of the Dungeon! 'You messed with the wrong guy.' This is the story of hard carrying by Master Loki who never accepts even a single defeat.",
+   "genres": [
+    "Action"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Pick Me Up © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/pick-me-up/",
+   "web": "https://www.mgeko.cc/manga/pick-me-up/",
+   "chapters": 234,
+   "bytes": 2137490784,
+   "mature": false,
+   "rev": "d0bd86ebbf88",
+   "cover": {
+    "file": "covers/mgeko-pick-me-up-6d5c946c.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-pick-me-up-scene-56642012.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 24,
+    "pageStrength": 0.101,
+    "lamp": 83,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "mgeko-infinite-mage",
+   "title": "Infinite Mage",
+   "place": "mgeko",
+   "at": "infinite-mage",
+   "also": [
+    "Updating"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "An abandoned boy dreams of infinity and studies magic to reach it.",
+   "about": "This is the tale of a boy dreaming about infinity as a human! Found abandoned in a stable, Shirone is the son of a hunter—and a peasant through and through. Despite hardships, he's a genius that manages to learn to read by himself and becomes obsessed with it. Brimming with genius talent, he goes to the city with his father, where he learns about magic— beginning his journey as an explosive rising star!",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama",
+    "Fantasy",
+    "Genius Mc",
+    "Shounen",
+    "Supernatural"
+   ],
+   "moods": [
+    "Far away",
+    "Quiet"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Infinite Mage © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/infinite-mage/",
+   "web": "https://www.mgeko.cc/manga/infinite-mage/",
+   "chapters": 200,
+   "bytes": 2016789200,
+   "mature": false,
+   "rev": "e29544292255",
+   "cover": {
+    "file": "covers/mgeko-infinite-mage-02b8de0d.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-infinite-mage-scene-9a795e09.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 264,
+    "pageStrength": 0.125,
+    "lamp": 92,
+    "lampStrength": 0.125
+   }
+  },
+  {
+   "id": "asura-overgeared",
+   "title": "Overgeared",
+   "place": "asurascans",
+   "at": "overgeared-6e0e08db",
+   "also": [
+    "템빨",
+    "Grid's Item Peak",
+    "Item Overgeared",
+    "Over Geared",
+    "Over Power",
+    "Temppal"
+   ],
+   "authors": [
+    "LEE Dong Wook",
+    "PARK Saenal"
+   ],
+   "artist": "REDICE Studio",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A broke gamer finds a legendary class and turns a useless character into a legend.",
+   "about": "Shin Youngwoo (a.k.a. Greed), an unlucky man in life and a low-level player in the popular VR game “Satisfy,” finds a powerful item that earns him a rare legendary class title: “Pagma’s Successor.” He’s now a skilled blacksmith who can forge unique weapons and equip the game’s most powerful gear. Grid resolves to use his new abilities to achieve fame and fortune, but as his very existence begins to stir up trouble in Satisfy, he realizes that life as a legend may be more than he bargained for….",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Game"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Overgeared © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/overgeared-6e0e08db",
+   "web": "https://asurascans.com/comics/overgeared-6e0e08db",
+   "chapters": 354,
+   "bytes": 1688989932,
+   "mature": false,
+   "rev": "f0a4b1d5f3e0",
+   "cover": {
+    "file": "covers/asura-overgeared-b417815e.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-overgeared-scene-b8a6456e.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 53,
+    "pageStrength": 0.104,
+    "lamp": 53,
+    "lampStrength": 0.04
+   },
+   "changed": "2025-05-10"
+  },
+  {
+   "id": "asura-swordmasters-son",
+   "title": "Swordmaster’s Youngest Son",
+   "place": "asurascans",
+   "at": "swordmasters-youngest-son-6e0e08db",
+   "also": [
+    "검술명가 막내아들",
+    "검막",
+    "Swordmaster's Youngest Son",
+    "The Youngest Son of a Master Swordsman",
+    "The Youngest Son of a Renowned Magic Clan",
+    "Younger Son of the Sword Master Family"
+   ],
+   "authors": [
+    "AZI",
+    "COBY",
+    "Emperor Penguin"
+   ],
+   "artist": "Lee Je-Won",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "The youngest son of a fallen swordmaster refuses to stay weak and picks up a blade.",
+   "about": "Jin Runcandel was the youngest son of Runcandel, the land's most prestigious swordsman family... And the biggest failure in Runcandel history.He, who was kicked out miserably and came to a meaningless end, was given another chance.\"How do you want to use this power?\" \"I want to use it for myself.\"Memories of his past life, overwhelming talent, and a contract with God... The preparations to become the greatest are complete.",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Overpowered",
+    "Regression",
+    "Shounen"
+   ],
+   "moods": [
+    "Far away",
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Swordmaster’s Youngest Son © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/swordmasters-youngest-son-6e0e08db",
+   "web": "https://asurascans.com/comics/swordmasters-youngest-son-6e0e08db",
+   "chapters": 225,
+   "bytes": 3591729450,
+   "mature": false,
+   "rev": "e145a4d99581",
+   "cover": {
+    "file": "covers/asura-swordmasters-son-e5184e48.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-swordmasters-son-scene-d5ffe0ec.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 53,
+    "pageStrength": 0.085,
+    "lamp": 101,
+    "lampStrength": 0.125
+   },
+   "changed": "2022-09-19"
+  },
+  {
+   "id": "asura-damn-reincarnation",
+   "title": "Damn Reincarnation",
+   "place": "asurascans",
+   "at": "damn-reincarnation-6e0e08db",
+   "also": [
+    "빌어먹을 환생",
+    "Bireomeogeul Hwansaeng",
+    "My Blasted Reincarnated Life",
+    "F*cking Reincarnation",
+    "Cursed Reincarnation",
+    "このろくでもない素晴らしき転生"
+   ],
+   "authors": [
+    "Park Jungyeol",
+    "wooden horse"
+   ],
+   "artist": "Terapin Studio",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A man returns to the past to repay the family that took him in and face the world again.",
+   "about": "Hamel, a warrior who traveled with his colleagues to exterminate the devil. Unfortunately, he died just before the battle with the devil started. \"Yes.\" What the hell? He was reborn as the descendant of his fellow warrior, Vermouth. The descendant from the bloodline of the great Vermouth, Hamel. No, he was now Eugene Lionhart. \"It was already enough with me having the delusion that I was a genius in my past life. But… this… It's… It's incomparable.' From a dying body to a new body, he has the achievement that he did not have in his previous life. And, a reincarnation of an unknown origin, the.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Reincarnation",
+    "Shounen"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Damn Reincarnation © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/damn-reincarnation-6e0e08db",
+   "web": "https://asurascans.com/comics/damn-reincarnation-6e0e08db",
+   "chapters": 107,
+   "bytes": 1317999143,
+   "mature": false,
+   "rev": "b003b58c9823",
+   "cover": {
+    "file": "covers/asura-damn-reincarnation-1db69ceb.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-damn-reincarnation-scene-4d8b57c0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 35,
+    "pageStrength": 0.094,
+    "lamp": 236,
+    "lampStrength": 0.125
+   },
+   "changed": "2022-08-21"
+  },
+  {
+   "id": "asura-doctors-rebirth",
+   "title": "Doctor’s Rebirth",
+   "place": "asurascans",
+   "at": "doctors-rebirth-6e0e08db",
+   "also": [
+    "Una seconda vita insieme",
+    "Our Rebirth",
+    "转世续缘",
+    "Seconde Chance",
+    "Twice Upon a Time",
+    "Nuestras vidas pasadas"
+   ],
+   "authors": [
+    "Taesun"
+   ],
+   "artist": "Dobin",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A brilliant doctor dies and wakes up decades earlier with a second chance to save lives.",
+   "about": "I had been abroad to do medical volunteer work, when I was swept up in a civil war. I was killed by a rebel soldier while taking a bullet for a patient. But when I finally woke up, I had become a child?!?And in front of me stood a destroyed carriage and a group of oddly dressed people, who were unconscious!\"It's just like a Murim world.\"As I hurry to perform first aid in an attempt to save even one person, I realize that this world is that of [The Supreme Demon King], a Murim novel I've enjoyed reading.After meeting the rescue team of the 'Three Great Doctors', I found out that one of the.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Isekai",
+    "Murim"
+   ],
+   "moods": [
+    "Quiet",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Doctor’s Rebirth © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/doctors-rebirth-6e0e08db",
+   "web": "https://asurascans.com/comics/doctors-rebirth-6e0e08db",
+   "chapters": 257,
+   "bytes": 2869473876,
+   "mature": false,
+   "rev": "6334f32a234a",
+   "cover": {
+    "file": "covers/asura-doctors-rebirth-bf67383a.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-doctors-rebirth-scene-22f7e7b1.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 37,
+    "pageStrength": 0.051,
+    "lamp": 37,
+    "lampStrength": 0.04
+   },
+   "changed": "2021-06-05"
+  },
+  {
+   "id": "asura-helmut",
+   "title": "Helmut: The Forsaken Child",
+   "place": "asurascans",
+   "at": "helmut-the-forsaken-child-6e0e08db",
+   "also": [
+    "Helmut (Kim Nan Sae)",
+    "Helmut (Honyo)",
+    "ヘルムート～魔物に育てられた子～",
+    "Helmut: El niño abandonado",
+    "Helmut: A criança abandonada",
+    "赫尔穆特·魔物养育之子"
+   ],
+   "authors": [
+    "Honyo"
+   ],
+   "artist": "Khit Studio",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A boy raised as a monster in a cursed forest steps out to find the family that left him.",
+   "about": "Helmut was a child who had been abandoned in the Demonic Beast Forest at birth. Raised by Demonic Beasts, the first human that he met was the Sword Saint Darien. Little did Helmut know that the chance encounter would soon shake the foundation of his fate...\"Grow stronger If you want to get out of here.\"The boy who'd lived like a beast was thrown into the human world! He possessed overwhelming swordsmanship, outstanding looks and sharp intelligence, but there was one thing he lacked: humanity.I am no longer prey. I am now a predator!",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Shounen"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Helmut: The Forsaken Child © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/helmut-the-forsaken-child-6e0e08db",
+   "web": "https://asurascans.com/comics/helmut-the-forsaken-child-6e0e08db",
+   "chapters": 146,
+   "bytes": 1712397792,
+   "mature": false,
+   "rev": "9a09d3029c85",
+   "cover": {
+    "file": "covers/asura-helmut-4e122d3b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-helmut-scene-ce301f96.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 262,
+    "pageStrength": 0.122,
+    "lamp": 48,
+    "lampStrength": 0.125
+   },
+   "changed": "2022-09-10"
+  },
+  {
+   "id": "asura-murim-login",
+   "title": "Murim Login",
+   "place": "asurascans",
+   "at": "murim-login-6e0e08db",
+   "also": [
+    "로그인무림",
+    "로그인 무림",
+    "Logado no Mundo Murim",
+    "Log-In Murim",
+    "登录武林系统",
+    "ログイン武林"
+   ],
+   "authors": [
+    "Zerobic"
+   ],
+   "artist": "Jang Cheol-Byuk",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A modern hunter enters a capsule game and finds himself in the brutal world of murim.",
+   "about": "An era where hunters thrive on hunting monsters that come from Gates. Jin Tae-Kyung is a low-rank hunter who picks up a VR machine, and accidentally logs into the game, which is set in the world of Martial Arts. After many ups and downs, Tae-Kyung is able to escape this world. The strength and skills, which he received in the Murim were able to be carried over back to the real world. This allows him to continue making a living a hunter… but he decides to return back to the world of Murim, out of care for his NPC friends.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Murim"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Murim Login © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/murim-login-6e0e08db",
+   "web": "https://asurascans.com/comics/murim-login-6e0e08db",
+   "chapters": 259,
+   "bytes": 1646450568,
+   "mature": false,
+   "rev": "6f91848c0306",
+   "cover": {
+    "file": "covers/asura-murim-login-c8cf8843.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-murim-login-scene-120087e4.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 273,
+    "pageStrength": 0.071,
+    "lamp": 68,
+    "lampStrength": 0.125
+   },
+   "changed": "2022-04-22"
+  },
+  {
+   "id": "asura-trash-of-counts",
+   "title": "Trash of the Count’s Family",
+   "place": "asurascans",
+   "at": "trash-of-the-counts-family-6e0e08db",
+   "also": [
+    "成为伯爵家的混混",
+    "I Became the Countess Fool",
+    "Baekjakgaui Mangnaniga Doeeotda",
+    "Покидьок графської сім’ї",
+    "Der gräfliche Bengel",
+    "อันธพาลแห่งตระกูลเคานต์"
+   ],
+   "authors": [
+    "Elegant Yoo Ryeo Han"
+   ],
+   "artist": "Terapin Studio",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A lazy noble wakes in the body of a count’s son and schemes to survive with his family.",
+   "about": "Kim Roksu has one life motto: “Let’s not get beat up.” But after dozing off somewhere midway through the novel “Birth of a Hero”, he wakes up as Cale Henituse – one of the minor villains in the novel who gets the beating of a lifetime from soon-to-be hero Choi Han. Only time will tell how much longer he has before that dreadful encounter. Can Kim Roksu change the course of this story so he can enjoy a long and lavish life free of the soon-to-be hero?",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Trash of the Count’s Family © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/trash-of-the-counts-family-6e0e08db",
+   "web": "https://asurascans.com/comics/trash-of-the-counts-family-6e0e08db",
+   "chapters": 201,
+   "bytes": 652470321,
+   "mature": false,
+   "rev": "f7932230a5aa",
+   "cover": {
+    "file": "covers/asura-trash-of-counts-3ccac037.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-trash-of-counts-scene-0864318e.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 0,
+    "pageStrength": 0,
+    "lamp": 58,
+    "lampStrength": 0.125
+   },
+   "changed": "2022-04-24"
+  },
+  {
+   "id": "asura-omniscient-viewpoint",
+   "title": "Omniscient First-Person’s Viewpoint",
+   "place": "asurascans",
+   "at": "omniscient-first-person-s-viewpoint-6e0e08db",
+   "also": [
+    "전지적 1인칭 시점",
+    "Jeonjijeok 1-inching Sijeom",
+    "Omniscient 1st Person's Viewpoint",
+    "Omniscient First-Person's Perspective",
+    "Omniscient First-Person's Point of View",
+    "Omniscient First Person View"
+   ],
+   "authors": [
+    "Gosok Doru"
+   ],
+   "artist": "Studio1Pick",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "He sees the world as a story and reads everyone’s secrets, but the plot is changing.",
+   "about": "[By the Studio that brought you Tantalos, the Abyssal Prison, is run by the militaristic nation of Militaria. Officially, it’s a “mental rehabilitation facility” meant to reform criminals—but in reality, it’s a prison for the world’s worst offenders. Then an unprecedented mass breakout takes place, and nearly all the inmates vanish. Soon after, a young man named Hughes is thrown into Tantalos for pickpocketing. Able to read people’s memories, he’s somehow appointed “instructor” to the three “students” left behind. But it seems they’re not ordinary humans…! With his silver tongue, Hughes.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Mystery",
+    "Supernatural"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Omniscient First-Person’s Viewpoint © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/omniscient-first-person-s-viewpoint-6e0e08db",
+   "web": "https://asurascans.com/comics/omniscient-first-person-s-viewpoint-6e0e08db",
+   "chapters": 21,
+   "bytes": 362861625,
+   "mature": false,
+   "rev": "b8427f4e20ea",
+   "cover": {
+    "file": "covers/asura-omniscient-viewpoint-1ed37183.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-omniscient-viewpoint-scene-9a971d1a.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 26,
+    "pageStrength": 0.125,
+    "lamp": 99,
+    "lampStrength": 0.155
+   },
+   "changed": "2026-12-17"
+  },
+  {
+   "id": "asura-solo-ragnarok",
+   "title": "Solo Leveling: Ragnarok",
+   "place": "asurascans",
+   "at": "solo-leveling-ragnarok-6e0e08db",
+   "also": [
+    "俺だけレベルアップな件〜ラグナロク〜",
+    "나 혼자만 레벨업 : 라그나로크",
+    "I Alone Level Up: Ragnarok",
+    "我独自升级 ：诸神黄昏",
+    "Поднятие уровня в одиночку: Рагнарёк",
+    "Ore dake Level Up na Ken: Ragnarok"
+   ],
+   "authors": [
+    "Dangdo"
+   ],
+   "artist": "Redice Studio",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "The son of the Shadow Monarch inherits a dangerous power and a world full of gates.",
+   "about": "The Earth's existence is under threat once more as Itarim, the gods of other universes, seek to fill the void left by the Absolute Being. Sung Jinwoo has no choice but to send Beru, the shadow ant king, to awaken his son's powers and start him on the journey he once took. Suho must conquer the shadow dungeon and earn his place in the world of hunters as he navigates through a new world against a new evil looking to swallow the world whole.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Solo Leveling: Ragnarok © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/solo-leveling-ragnarok-6e0e08db",
+   "web": "https://asurascans.com/comics/solo-leveling-ragnarok-6e0e08db",
+   "chapters": 78,
+   "bytes": 1087647522,
+   "mature": false,
+   "rev": "3160df81a6fc",
+   "cover": {
+    "file": "covers/asura-solo-ragnarok-fa7da31a.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-solo-ragnarok-scene-fa78e6a0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 292,
+    "pageStrength": 0.125,
+    "lamp": 49,
+    "lampStrength": 0.155
+   },
+   "changed": "2024-07-31"
+  },
+  {
+   "id": "asura-eleceed",
+   "title": "Eleceed",
+   "place": "asurascans",
+   "at": "eleceed-6e0e08db",
+   "also": [
+    "일렉시드",
+    "エレキシード"
+   ],
+   "authors": [
+    "Son Jeho"
+   ],
+   "artist": "Zhena",
+   "publisher": "Asura Scans",
+   "status": "Ongoing",
+   "line": "A boy with a secret power and a secret agent cat train together to face powerful enemies.",
+   "about": "Jiwoo is a kind young man with the reflexes of a cat who quietly helps people and animals. He is joined by Kayden, a secret agent on the run trapped in the body of a large, chubby old cat. Together, using Jiwoo's powers and Kayden's intelligence, they take on forces that want to rule the world.",
+   "genres": [
+    "Action",
+    "Comedy",
+    "Shounen",
+    "Supernatural"
+   ],
+   "moods": [
+    "Funny",
+    "Far away"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://asurascans.com/",
+   "credit": "Eleceed © Asura Scans",
+   "statedAt": "https://asurascans.com/comics/eleceed-6e0e08db",
+   "web": "https://asurascans.com/comics/eleceed-6e0e08db",
+   "chapters": 432,
+   "bytes": 2256744672,
+   "mature": false,
+   "rev": "35860e8f98b9",
+   "cover": {
+    "file": "covers/asura-eleceed-4338ccd6.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/asura-eleceed-scene-f6b0f978.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 55,
+    "pageStrength": 0.06,
+    "lamp": 107,
+    "lampStrength": 0.125
+   },
+   "changed": "2026-11-22"
+  },
+  {
+   "id": "mgeko-star-embracing",
+   "title": "Star-Embracing Swordmaster",
+   "place": "mgeko",
+   "at": "star-embracing-swordmaster-frjzo",
+   "also": [
+    "Byeoreul Pumeun Swordmaster",
+    "El maestro de la espada acogedor de estrellas",
+    "El maestro de la espada cogedor de estrellas",
+    "Le chevalier aux armoiries d'étoiles",
+    "Star-Fostered Swordmaster",
+    "The Stellar Swordmaster"
+   ],
+   "authors": [
+    "Mgeko"
+   ],
+   "artist": null,
+   "publisher": "Mgeko",
+   "status": "Ongoing",
+   "line": "A swordsman carrying the light of a star rises through a world that never made it easy.",
+   "about": "Vlad was a vagrant child of the slums who always admired knights. After an incident where he was struck by black lightning, he began hearing a voice. A knight of blue moonlight appeared one day, and Vlad’s back-alley life was turned upside down… Even an obscure star that does not shine in the highest peaks of the night sky is still a star if it wishes to shine.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama",
+    "Fantasy",
+    "Martial Arts"
+   ],
+   "moods": [
+    "Far away",
+    "Dark"
+   ],
+   "language": "en",
+   "layout": "strip",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://www.mgeko.cc/",
+   "credit": "Star-Embracing Swordmaster © Mgeko",
+   "statedAt": "https://www.mgeko.cc/manga/star-embracing-swordmaster-frjzo/",
+   "web": "https://www.mgeko.cc/manga/star-embracing-swordmaster-frjzo/",
+   "chapters": 152,
+   "bytes": 1734234576,
+   "mature": false,
+   "rev": "7a17a29ad081",
+   "cover": {
+    "file": "covers/mgeko-star-embracing-b07f91db.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mgeko-star-embracing-scene-adb0547c.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 267,
+    "pageStrength": 0.125,
+    "lamp": 267,
     "lampStrength": 0.04
    }
   }
@@ -4952,5 +6337,5 @@
    ]
   }
  ],
- "made": "2026-12-26T12:00:00Z"
+ "made": "2026-12-26T15:00:00Z"
 }

@@ -104,6 +104,11 @@ data class About(
     /** Two sentences, for somebody who hasn't begun with it. */
     val words: String? = null,
     val isMature: Boolean = false,
+    val artist: String? = null,
+    val publisher: String? = null,
+    val status: String? = null,
+    val genres: List<String> = emptyList(),
+    val otherTitles: List<String> = emptyList(),
 )
 
 /** The sizes for a name that has no picture beside it. */
@@ -251,18 +256,27 @@ private fun CoverPicture(picture: ImageBitmap?, modifier: Modifier) = if (pictur
 private fun Facts(about: About, modifier: Modifier) {
     val browser = LocalUriHandler.current
     val url = about.licenseUrl
-    fun words(authors: String, license: String, facts: String) = buildAnnotatedString {
-        if (authors.isNotEmpty()) append("By ${peopleWords(authors)}")
+    fun words(authors: String, artist: String?, license: String, facts: String, publisher: String?, status: String?, genres: List<String>, otherTitles: List<String>) = buildAnnotatedString {
+        if (authors.isNotEmpty() && !authors.equals(publisher, ignoreCase = true)) append("By ${peopleWords(authors)}")
+        if (!artist.isNullOrBlank() && artist != authors) {
+            if (length > 0) append(", ")
+            append("art by $artist")
+        }
         if (license.isNotEmpty()) {
-            if (authors.isNotEmpty()) append(", ")
+            if (length > 0) append(", ")
             withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(license) }
         }
+        val where = listOfNotNull(publisher?.takeIf { it.isNotBlank() }, status?.takeIf { it.isNotBlank() }).joinToString(" · ")
+        if (where.isNotEmpty()) append("\n$where")
+        if (genres.isNotEmpty()) append("\n${genres.take(6).joinToString(" · ")}")
+        if (otherTitles.isNotEmpty()) append("\nAlso known as: ${otherTitles.take(2).joinToString(" · ")}")
         if (facts.isNotEmpty()) append(if (length > 0) "\n$facts" else facts)
     }
     val license = url?.let(::licenseName).orEmpty()
     val press = if (url == null) Modifier else Modifier.clip(Shapes.lowCard).clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.heightIn(min = 48.dp)
     // Each sentence stands on one line as long as it fits there. Whoever has it read aloud gets the words without what holds them together.
-    Box(modifier.then(press).padding(horizontal = 8.dp, vertical = 4.dp), Alignment.Center) { Middle(words(about.authors.split(", ").joinToString(", ") { it.asOneName() }, license.inOnePiece(), about.facts.together()), Type.small, light.soft, spoken = words(about.authors, license, about.facts)) }
+    val said = words(about.authors.split(", ").joinToString(", ") { it.asOneName() }, about.artist, license.inOnePiece(), about.facts.together(), about.publisher, about.status, about.genres, about.otherTitles)
+    Box(modifier.then(press).padding(horizontal = 8.dp, vertical = 4.dp), Alignment.Center) { Middle(said, Type.small, light.soft, spoken = words(about.authors, about.artist, license, about.facts, about.publisher, about.status, about.genres, about.otherTitles)) }
 }
 
 /** The one thing to do next, and beside it the way to choose what to download. With large text the first says only what it does. It never becomes another one under a finger, unless that finger has done it: then [atOnce]. */

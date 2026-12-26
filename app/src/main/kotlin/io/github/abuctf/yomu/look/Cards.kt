@@ -128,7 +128,7 @@ fun Poster(name: String, line: String?, modifier: Modifier = Modifier, side: Dp 
             line, Modifier.align(Alignment.BottomStart).onSizeChanged { words = it.height }.padding(start = side, end = side, top = 5.dp, bottom = 11.dp).clearAndSetSemantics {}, Type.chip.now().copy(color = Color(front)),
             overflow = TextOverflow.Ellipsis, maxLines = 1, autoSize = with(LocalDensity.current) { TextAutoSize.StepBased(minOf(9.dp.toSp().value, Type.chip.fontSize.value).sp, Type.chip.fontSize, 0.5.sp) },
         )
-        Spoken(listOfNotNull(line?.let { "on $it" }, "Yomu can’t download it").joinToString(". "))
+        Spoken(listOfNotNull(line?.let { "on $it" }, "A tap shows where to read it").joinToString(". "))
     }
 }
 
