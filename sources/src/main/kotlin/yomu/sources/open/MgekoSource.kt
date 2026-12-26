@@ -132,7 +132,8 @@ class MgekoSource(
         val chapters = CHAPTER_LINK.findAll(html).mapNotNull { match ->
             val slug = match.groupValues[1].trim('/')
             if (slug.isEmpty()) return@mapNotNull null
-            val number = NUMBER.find(slug)?.groupValues?.get(1) ?: slug.substringAfterLast("chapter-", slug)
+            val raw = NUMBER.find(slug)?.groupValues?.get(1) ?: slug.substringAfterLast("chapter-", slug)
+            val number = if (raw.startsWith("0-")) "0" else raw.replace('-', '.')
             Chapter(
                 key = key.chapter(slug),
                 title = "Chapter $number",

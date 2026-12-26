@@ -54,7 +54,14 @@ class ThunderscansSource(
     private val base = site.newBuilder().build()
     private val client = SourceClient(client, base, limits = limits, userAgent = userAgent)
 
-    override suspend fun browse(cursor: String?): Paged<SeriesCard> = Paged(cards(page(base)))
+    override suspend fun browse(cursor: String?): Paged<SeriesCard> {
+        val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val url = base.newBuilder().addPathSegment("comics").addPathSegment("")
+            .apply { if (page > 1) addQueryParameter("page", page.toString()) }.build()
+        val html = page(url)
+        val last = PAGE.findAll(html).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() ?: page
+        return Paged(cards(html), next = if (page < last) (page + 1).toString() else null)
+    }
 
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         val words = query.trim()
@@ -346,6 +353,7 @@ class ThunderscansSource(
         val ENTITY = Regex("""&(#x[0-9a-fA-F]{1,6}|#\d{1,7}|\w+);""")
 
         val LINK = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+        val PAGE = Regex("""/comics/\?page=(\d+)""")
 
         val DATE_FORMATS = listOf(
             DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH),

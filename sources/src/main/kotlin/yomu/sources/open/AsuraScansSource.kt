@@ -125,7 +125,7 @@ class AsuraScansSource(
         val chapters = list.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
             val number = numberText(obj["number"]) ?: return@mapNotNull null
-            val title = text(obj, "title")?.trim()?.takeIf { it.isNotEmpty() } ?: "Chapter $number"
+            val title = "Chapter $number"
             val pageCount = (obj["page_count"] as? JsonPrimitive)?.intOrNull
             val published = text(obj, "published_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
             Chapter(

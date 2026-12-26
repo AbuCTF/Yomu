@@ -66,7 +66,7 @@ class AsuraScansSourceTest {
     fun `puts the chapters in reading order and changes its marker when there is a new one`() = runBlocking {
         val list = assertNotNull(source.chapters(key))
         assertEquals(listOf("0", "1", "2"), list.chapters.map { it.number })
-        assertEquals(listOf("Prologue", "One", "Two"), list.chapters.map { it.title })
+        assertEquals(listOf("Chapter 0", "Chapter 1", "Chapter 2"), list.chapters.map { it.title })
         assertEquals(listOf(5, 12, 10), list.chapters.map { it.pageCount })
         assertTrue(list.chapters.all { it.published != null })
         assertNotNull(list.marker)

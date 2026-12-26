@@ -237,6 +237,7 @@ class DiscoverTest {
         val partner = items.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES && it.key.source != "thunderscans" }
         assertThat(partner.map { it.series.publisher }).containsAtLeast("Mgeko", "Asura Scans")
         assertThat(partner.size).isAtLeast(20)
+        assertThat(partner.map { it.title }).contains("Solo Leveling")
         val overgeared = partner.first { it.id == "asura-overgeared" }
         assertThat(overgeared.series.authors).containsExactly("LEE Dong Wook", "PARK Saenal").inOrder()
         assertThat(overgeared.series.artist).isEqualTo("REDICE Studio")

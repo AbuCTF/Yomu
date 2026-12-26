@@ -147,6 +147,9 @@ import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
 
+/** The partner sites whose whole list can be browsed. */
+private val PARTNERS = listOf("thunderscans" to "Thunderscans EN", "mgeko" to "Mgeko", "asurascans" to "Asura Scans")
+
 /** The comics to begin with, by their names in the list. Each has a large picture that may be cut, and they are as different from each other as they can be. */
 private val FIRST = listOf("peppercarrot", "bound-by-law", "minifantasytheater", "order-of-tales", "3rd-voice")
 
@@ -225,7 +228,7 @@ internal fun moodsOf(items: List<ShelfItem>): List<String> = MOODS.map { it.name
 @Composable
 fun DiscoverScreen(
     graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onComic: (SeriesKey) -> Unit,
-    onComics: (mood: String?) -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit,
+    onSource: (String) -> Unit, onComics: (mood: String?) -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val free = freeComics(graph)
     val known = if (free == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
@@ -293,6 +296,12 @@ fun DiscoverScreen(
                 }
             }
             if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
+            item(key = "partners") {
+                Section("All titles from our partners", top = 32.dp, bottom = 8.dp)
+                Column(Modifier.padding(horizontal = edge), Arrangement.spacedBy(gap)) {
+                    for ((id, name) in PARTNERS) Wide { Button("All from $name", it, kind = ButtonKind.QUIET) { onSource(id) } }
+                }
+            }
             if (known.isNotEmpty()) item(key = "known") {
                 Section("Popular, on their official sites", bottom = 4.dp)
                 Text("A tap shows where to read them.", Type.small, light.soft, Modifier.padding(horizontal = edge))

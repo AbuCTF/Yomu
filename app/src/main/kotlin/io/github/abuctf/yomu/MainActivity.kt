@@ -440,7 +440,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                         }
                     }
                     shows<ToDiscover> {
-                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onComics = { go(ToComics(it)) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = notices::show) }
+                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onSource = { go(ToSource(it)) }, onComics = { go(ToComics(it)) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = notices::show) }
                     }
                     shows<ToSearch> {
                         SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics()) }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, besideDiscover = (if (stack.last() == ToSearch) stack.getOrNull(stack.size - 2) else stack.last()) == ToDiscover)
@@ -459,7 +459,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                         // The comic is written down before it opens, and somebody can have gone back meanwhile.
                         ComicScreen(graph, SeriesKey(key.source, key.series), onRead = { series, chapter -> if (stack.last() == key) toRead(series, chapter) }, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })
                     }
-                    shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, onComic = { go(ToComic(it.source, it.series)) }) }
                     shows<ToServer> { key ->
                         ServerScreen(
                             graph, key.id,

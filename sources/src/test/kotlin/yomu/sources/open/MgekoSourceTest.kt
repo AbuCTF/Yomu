@@ -60,8 +60,8 @@ class MgekoSourceTest {
     @Test
     fun `puts the chapters in reading order and changes its marker when there is a new one`() = runBlocking {
         val list = assertNotNull(source.chapters(key))
-        assertEquals(listOf("0-1", "1", "2"), list.chapters.map { it.number })
-        assertEquals(listOf("Chapter 0-1", "Chapter 1", "Chapter 2"), list.chapters.map { it.title })
+        assertEquals(listOf("0", "1", "2"), list.chapters.map { it.number })
+        assertEquals(listOf("Chapter 0", "Chapter 1", "Chapter 2"), list.chapters.map { it.title })
         assertEquals(listOf("test-comic-chapter-0-1-eng-li", "test-comic-chapter-1-eng-li", "test-comic-chapter-2-eng-li"), list.chapters.map { it.key.chapter })
         assertNotNull(list.marker)
         assertNull(source.chapters(key, list.marker))

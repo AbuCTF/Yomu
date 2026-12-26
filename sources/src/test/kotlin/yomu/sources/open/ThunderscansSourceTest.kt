@@ -27,6 +27,7 @@ class ThunderscansSourceTest {
         server.on("GET /") { request ->
             FakeServer.answer(if (request.url.queryParameter("s") != null) searchPage() else homePage())
         }
+        server.on("GET /comics/") { FakeServer.answer(homePage()) }
         server.on("GET /comics/chaebol/") { FakeServer.answer(seriesPage()) }
         server.on("GET /chaebol-chapter-1/") { FakeServer.answer(chapterPage(listOf("$base/pages/0002_b.jpg", "$base/pages/0001_a.jpg"))) }
         server.on("GET /chaebol-chapter-2/") { FakeServer.answer(chapterPage(listOf("$base/pages/0001_c.jpg"))) }
