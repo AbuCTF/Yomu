@@ -68,7 +68,7 @@ class DiscoverShotsTest {
             alone.size(360, 800)
             alone.hardware.net.value = Net(online = false, wifi = false)
             alone.start()
-            alone.waitFor("Read chapter 1")
+            alone.waitFor("The Chaebol Family’s Genius Monster")
             alone.scrollTo("Ready without internet")
             for (title in listOf("MiniFantasyTheater", "Coded Resistance")) assertThat(alone.sees(title)).isTrue()
             alone.shootAll("discover-offline")
@@ -78,7 +78,7 @@ class DiscoverShotsTest {
     @Test
     fun `the field stays where it is from Discover to the search and back`() {
         phone.start()
-        phone.waitFor("Pepper&Carrot")
+        phone.waitFor("The Chaebol Family’s Genius Monster")
         phone.settle(20)
         phone.film("search-in", listOf(0, 32, 64, 96, 160, 240)) { compose.onNodeWithText("Search for a title").performClick() }
         // To any other screen it goes as a whole.
@@ -94,7 +94,7 @@ class DiscoverShotsTest {
     @Test
     fun `what is there to begin with`() {
         phone.start()
-        phone.waitFor("Pepper&Carrot")
+        phone.waitFor("The Chaebol Family’s Genius Monster")
         everywhere("discover")
         swipe()
         phone.shoot("discover-swiped")
@@ -107,12 +107,17 @@ class DiscoverShotsTest {
     @Test
     fun `the lists behind it`() {
         phone.start()
-        phone.scrollTo("See all 56 comics")
-        phone.tap("See all 56 comics")
-        phone.waitFor("All 56 comics")
+        phone.scrollTo("See all 36 comics")
+        phone.tap("See all 36 comics")
+        phone.waitFor("All 36 comics")
         everywhere("comics-all")
         phone.tap("Dark")
         phone.shoot("comics-dark")
+        phone.back()
+        phone.scrollTo("See all 20 free comics")
+        phone.tap("See all 20 free comics")
+        phone.waitFor("All 20 free comics")
+        everywhere("comics-free")
         phone.back()
         phone.scrollTo("See all 113 titles")
         phone.tap("See all 113 titles")
@@ -139,9 +144,9 @@ class DiscoverShotsTest {
         phone.waitFor("Solo Leveling")
         phone.shoot("popular-all-dimmed")
         phone.back()
-        phone.scrollTo("See all 56 comics")
-        phone.tap("See all 56 comics")
-        phone.waitFor("All 56 comics")
+        phone.scrollTo("See all 36 comics")
+        phone.tap("See all 36 comics")
+        phone.waitFor("All 36 comics")
         phone.shoot("comics-all-dimmed")
     }
 
@@ -184,9 +189,8 @@ class DiscoverShotsTest {
     @Test
     fun `the partner comic opens with its card, its credit and its chapters`() {
         phone.start()
-        phone.waitFor("Pepper&Carrot")
-        phone.scrollTo("The Chaebol Family’s Genius Monster")
-        phone.tap("The Chaebol Family’s Genius Monster")
+        phone.waitFor("The Chaebol Family’s Genius Monster")
+        phone.tap("The Chaebol Family’s Genius Monster", first = true)
         phone.waitFor("35 chapters. New ones now and then.")
         everywhere("comic-thunderscans")
     }
@@ -195,9 +199,9 @@ class DiscoverShotsTest {
     fun `an Asura Scans comic opens with its author, artist, publisher and genres`() {
         phone.start()
         phone.tap("Discover")
-        phone.scrollTo("See all 56 comics")
-        phone.tap("See all 56 comics")
-        phone.waitFor("All 56 comics")
+        phone.scrollTo("See all 36 comics")
+        phone.tap("See all 36 comics")
+        phone.waitFor("All 36 comics")
         phone.scrollTo("Overgeared")
         phone.shoot("comics-all-partners")
         phone.tap("Overgeared")
@@ -213,9 +217,9 @@ class DiscoverShotsTest {
     fun `a Mgeko comic opens with its own card and credit`() {
         phone.start()
         phone.tap("Discover")
-        phone.scrollTo("See all 56 comics")
-        phone.tap("See all 56 comics")
-        phone.waitFor("All 56 comics")
+        phone.scrollTo("See all 36 comics")
+        phone.tap("See all 36 comics")
+        phone.waitFor("All 36 comics")
         phone.scrollTo("I Was Mistaken As a Monstrous Genius Actor")
         phone.tap("I Was Mistaken As a Monstrous Genius Actor")
         phone.waitFor("Read chapter 1")
@@ -227,9 +231,9 @@ class DiscoverShotsTest {
     fun `a famous Thunderscans comic has its own card and page`() {
         phone.start()
         phone.tap("Discover")
-        phone.scrollTo("See all 56 comics")
-        phone.tap("See all 56 comics")
-        phone.waitFor("All 56 comics")
+        phone.scrollTo("See all 36 comics")
+        phone.tap("See all 36 comics")
+        phone.waitFor("All 36 comics")
         phone.scrollTo("Demonic Emperor")
         phone.shoot("comics-all-thunderscans")
         phone.tap("Demonic Emperor")
@@ -241,7 +245,7 @@ class DiscoverShotsTest {
     @Test
     fun `everything below it`() {
         phone.start()
-        phone.waitFor("Pepper&Carrot")
+        phone.waitFor("The Chaebol Family’s Genius Monster")
         for ((width, height) in listOf(360 to 2760, 800 to 3000, 320 to 2700)) {
             phone.size(width, height)
             phone.shoot("discover-whole" + if (width == 360) "" else "-$width")

@@ -143,21 +143,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import yomu.engine.State as Stage
+import yomu.source.Permission
 import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
 
 /** The partner sites whose whole list can be browsed. */
-private val PARTNERS = listOf("thunderscans" to "Thunderscans EN", "mgeko" to "Mgeko", "asurascans" to "Asura Scans")
+private val PARTNERS = listOf("asurascans" to "Asura Scans", "mgeko" to "Mgeko", "thunderscans" to "Thunderscans EN")
 
 /** The comics to begin with, by their names in the list. Each has a large picture that may be cut, and they are as different from each other as they can be. */
 private val FIRST = listOf("peppercarrot", "bound-by-law", "minifantasytheater", "order-of-tales", "3rd-voice")
 
+/** The partner comics at the top of Discover. */
+private val PARTNER_FIRST = listOf("thunderscans-chaebol", "asura-solo-leveling", "asura-overgeared", "mgeko-genius-actor", "thunderscans-demonic-emperor")
+
 /** The comics at the top. For one that has gone from the list there is the next one with a picture like that. */
-internal fun firstOf(items: List<ShelfItem>): List<ShelfItem> {
+internal fun firstOf(items: List<ShelfItem>, preferred: List<String> = FIRST): List<ShelfItem> {
     val fit = items.filter { it.hasScene }
-    val picked = FIRST.mapNotNull { id -> fit.firstOrNull { it.id == id } }
-    return (picked + (fit - picked.toSet()).sortedBy { it.mature }).take(FIRST.size)
+    val picked = preferred.mapNotNull { id -> fit.firstOrNull { it.id == id } }
+    return (picked + (fit - picked.toSet()).sortedBy { it.mature }).take(preferred.size)
 }
 
 /** The rows of comics, from top to bottom. One with fewer than three comics is left out, and no comic is in two of them. */
@@ -177,6 +181,19 @@ internal fun rowsOf(items: List<ShelfItem>): List<Pair<String, List<ShelfItem>>>
         // What stands at the top was seen already.
         take("Page by page", left.filter { !it.isStrip }.sortedWith(compareBy({ it in top }, { it.mature })), ::sideBySide),
     )
+}
+
+/** Which partner site a comic is from, by where it is published, or by the source that serves it. */
+private fun ShelfItem.partner(): String? = when {
+    series.webUrl?.contains("thunderscans.com") == true -> "thunderscans"
+    series.webUrl?.contains("mgeko.cc") == true -> "mgeko"
+    series.webUrl?.contains("asurascans.com") == true -> "asurascans"
+    else -> key.source.takeIf { id -> PARTNERS.any { it.first == id } }
+}
+
+/** The rows of the partner comics, one for each partner site. Each title is in the row of its own site. */
+internal fun partnerRowsOf(items: List<ShelfItem>): List<Pair<String, List<ShelfItem>>> = PARTNERS.mapNotNull { (id, name) ->
+    items.filter { it.partner() == id }.takeIf { it.size >= 3 }?.let { "From $name" to it }
 }
 
 /** How far the colors of two pages are from each other, up to 180. Grey goes with all of them. */
@@ -228,22 +245,26 @@ internal fun moodsOf(items: List<ShelfItem>): List<String> = MOODS.map { it.name
 @Composable
 fun DiscoverScreen(
     graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onComic: (SeriesKey) -> Unit,
-    onSource: (String) -> Unit, onComics: (mood: String?) -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit,
+    onSource: (String) -> Unit, onComics: (mood: String?) -> Unit, onFreeComics: () -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit,
 ) {
-    val free = freeComics(graph)
-    val known = if (free == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
+    val all = freeComics(graph)
+    val known = if (all == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
     val onPhone = comicsOnPhone(graph)
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
     LaunchedEffect(graph) { graph.scope.launch { graph.shelf.refresh() } }
     // Not before all is there. What comes later would push what is already shown out of sight.
-    if (free == null) return Box(Modifier.fillMaxSize().page())
-    val first = remember(free) { firstOf(free) }
-    val rows = remember(free) { rowsOf(free) }
+    if (all == null) return Box(Modifier.fillMaxSize().page())
+    val partners = remember(all) { all.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES } }
+    // The overview is for the partner comics. The openly licensed free comics have a page of their own.
+    val free = remember(all, partners) { partners.ifEmpty { all } }
+    val shared = remember(all, partners) { if (partners.isEmpty()) emptyList() else all.filter { it.key !in partners.mapTo(HashSet()) { one -> one.key } } }
+    val first = remember(free, partners) { firstOf(free, if (partners.isNotEmpty()) PARTNER_FIRST else FIRST) }
+    val rows = remember(free, partners) { if (partners.isNotEmpty()) partnerRowsOf(free) else rowsOf(free) }
     val moods = remember(free) { moodsOf(free) }
     // Only looked up when somebody comes here. Nothing moves if the internet comes or goes meanwhile.
     val isAlone = remember { !graph.downloads.connection.value.online }
-    val ready = remember(free, onPhone) { if (isAlone) free.filter { it.inside > 0 || onPhone[it.key] == true } else emptyList() }
+    val ready = remember(all, onPhone) { if (isAlone) all.filter { it.inside > 0 || onPhone[it.key] == true } else emptyList() }
     val list = rememberLazyListState()
     GoesToTop(list)
     val swipe = rememberPagerState { first.size }
@@ -301,6 +322,11 @@ fun DiscoverScreen(
                 Column(Modifier.padding(horizontal = edge), Arrangement.spacedBy(gap)) {
                     for ((id, name) in PARTNERS) Wide { Button("All from $name", it, kind = ButtonKind.QUIET) { onSource(id) } }
                 }
+            }
+            if (shared.isNotEmpty()) item(key = "shared") {
+                Section("Free comics", top = 32.dp, bottom = 4.dp)
+                Text("Comics whose makers let everybody download and share them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
+                Wide(Modifier.padding(top = 12.dp)) { Button("See all ${shared.size} free comics", it, kind = ButtonKind.QUIET) { onFreeComics() } }
             }
             if (known.isNotEmpty()) item(key = "known") {
                 Section("Popular, on their official sites", bottom = 4.dp)
@@ -407,6 +433,12 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
 
 private fun ShelfItem.about() = listOfNotNull(line, if (mature) "Not for children." else null).joinToString(" ")
 
+/** Who made it, and the license it is here under. Shown with the comic, as the license asks. */
+private fun ShelfItem.byline(): String = listOfNotNull(
+    series.authors.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(" & ")?.let { "By $it" },
+    series.rights.credit?.takeIf { it.isNotBlank() },
+).joinToString(" · ")
+
 /** The part that goes with the finger: the picture, the name and the line about it. */
 @Composable
 private fun FirstComic(graph: Graph, item: ShelfItem, swipe: PagerState, high: Dp, foot: Dp, onWords: (Int) -> Unit) {
@@ -424,6 +456,8 @@ private fun FirstComic(graph: Graph, item: ShelfItem, swipe: PagerState, high: D
                 val sizes = if (isLying()) NAME_SIZES.drop(2) else if (art == null) ALONE.drop(if (isLow) 3 else 0) else if (isWide) listOf(104, 88) + NAME_SIZES else if (isLow) listOf(60) + NAME_SIZES.drop(1) else NAME_SIZES
                 BigText(item.title, Modifier.padding(horizontal = 16.dp).onSizeChanged { name = it.height }, sizes, color = if (art == null) light.lamp else light.text)
                 Text(item.about(), Type.body, light.soft, Modifier.padding(horizontal = 24.dp).onSizeChanged { line = it.height }, align = TextAlign.Center)
+                val by = item.byline()
+                if (by.isNotBlank()) Text(by, Type.small, light.soft, Modifier.padding(horizontal = 24.dp, vertical = 4.dp).onSizeChanged { line += it.height }, align = TextAlign.Center)
             }
         }
     }

@@ -19,6 +19,7 @@ import io.github.abuctf.yomu.search.title
 import io.github.abuctf.yomu.look.inParts
 import io.github.abuctf.yomu.search.likeIt
 import io.github.abuctf.yomu.search.placesFor
+import io.github.abuctf.yomu.search.partnerRowsOf
 import io.github.abuctf.yomu.search.rowsOf
 import io.github.abuctf.yomu.search.settle
 import io.github.abuctf.yomu.search.usualName
@@ -76,6 +77,15 @@ class DiscoverTest {
     }
 
     @Test
+    fun `the partner comics have a row for each partner site`() {
+        val partner = items.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
+        val rows = partnerRowsOf(partner)
+        assertThat(rows.map { it.first }).containsExactly("From Asura Scans", "From Mgeko", "From Thunderscans EN").inOrder()
+        assertThat(rows.flatMap { it.second }.map { it.key }).containsExactlyElementsIn(partner.map { it.key })
+        for ((name, some) in rows) assertWithMessage(name).that(some.size).isAtLeast(3)
+    }
+
+    @Test
     fun `no row begins with a comic that isn't for children`() {
         for ((name, some) in rowsOf(items)) assertWithMessage(name).that(some.first().mature).isFalse()
         assertThat(firstOf(items).first().mature).isFalse()
@@ -130,6 +140,12 @@ class DiscoverTest {
         assertThat(phone.answers("tower", null).isGuess).isFalse()
         // Whatever fits as it is makes a guess unnecessary.
         assertThat(phone.answers("tigers", null).hits.names()).containsExactly("Paper Tigers")
+    }
+
+    @Test
+    fun `search finds both Solo Leveling titles`() {
+        val phone = AtHome(emptyList(), emptyList(), items, titles)
+        assertThat(phone.answers("solo leveling", null).hits.names()).containsAtLeast("Solo Leveling", "Solo Leveling: Ragnarok")
     }
 
     @Test

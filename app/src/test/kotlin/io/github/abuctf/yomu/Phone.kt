@@ -390,9 +390,10 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
             // Why it wasn't found says more than how long somebody has waited for it.
             throw last ?: e
         }
-        // It can still be behind the bar with the tabs. A finger pulls the list up until it is well in sight.
-        val far = compose.onAllNodesWithText(text, substring = part)[0].fetchSemanticsNode().boundsInRoot.top - list.fetchSemanticsNode().boundsInRoot.center.y
-        if (far > 0 || middle) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, far) }
+        compose.waitForIdle()
+        // It can still be behind the bar with the tabs, or under the bar at the top. A finger pulls the list until it is well in sight.
+        val far = compose.onAllNodesWithText(text, substring = part)[0].fetchSemanticsNode().boundsInRoot.center.y - list.fetchSemanticsNode().boundsInRoot.center.y
+        if (kotlin.math.abs(far) > 4f || middle) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, far) }
         settle()
     }
 

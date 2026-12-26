@@ -220,7 +220,7 @@ class WordsTest {
         assertThat(stuck(Why.PAGES_GONE, count = 3, name = "Home server")).isEqualTo("Chapters 21 to 23, Home server doesn’t have them anymore")
         assertThat(stuck(Why.FILE_DAMAGED)).isEqualTo("Chapter 21, the file is broken at the site")
         assertThat(stuck(Why.NOT_A_CBZ, name = "Home server")).isEqualTo("Chapter 21, the file at Home server isn’t a CBZ, or it’s locked. Convert it there, then try again")
-        assertThat(stuck(Why.NOT_ALLOWED, name = "Home server")).isEqualTo("Chapter 21, your account on Home server may not download")
+        assertThat(stuck(Why.NOT_ALLOWED, name = "Home server")).isEqualTo("Chapter 21, couldn’t open this chapter on Home server")
         assertThat(stuck(Why.SIGN_IN, name = "Home server")).isEqualTo("Chapter 21, Home server wants you to sign in again")
     }
 

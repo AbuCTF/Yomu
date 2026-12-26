@@ -47,7 +47,7 @@ class ReadmePicturesTest {
     @Test
     fun `the comics inside the app, from finding one to reading it`() = runBlocking {
         phone.start()
-        phone.waitFor("Pepper&Carrot")
+        phone.waitFor("The Chaebol Family’s Genius Monster")
         phone.shoot("readme-discover")
         get("Coded Resistance", 1)
         get("MiniFantasyTheater", 1)

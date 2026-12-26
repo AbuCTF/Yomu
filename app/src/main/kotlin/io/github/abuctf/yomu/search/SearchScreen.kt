@@ -116,6 +116,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import yomu.source.Permission
 import yomu.source.Problem
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
@@ -402,10 +403,11 @@ private fun LazyGridScope.results(
                     else Button("Open files on this phone", button, onClick = onAdd)
                 }
             }
-            val some = firstOf(free)
+            val partners = free.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
+            val some = firstOf(partners.ifEmpty { free })
             if (some.isNotEmpty()) line("free") {
                 Column {
-                    Section("Free to read in Yomu", side = 0.dp)
+                    Section(if (partners.isNotEmpty()) "From our partners" else "Free to read in Yomu", side = 0.dp)
                     val onPhone = comicsOnPhone(graph)
                     LazyRow(Modifier.toTheSides(edge()), contentPadding = PaddingValues(horizontal = edge()), horizontalArrangement = Arrangement.spacedBy(gap())) {
                         items(some, key = { "${it.key.source} ${it.key.series}" }) { item -> ComicCard(graph, item, onPhone[item.key], Modifier.size(144.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f), 212.dp), onOpen = onComic) }

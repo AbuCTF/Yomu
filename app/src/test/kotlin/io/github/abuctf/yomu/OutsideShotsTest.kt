@@ -286,6 +286,9 @@ class OutsideShotsTest {
         phone.film("grows-scene", moments) { cover("Pepper&Carrot") }
         phone.film("grows-scene-back", moments) { phone.back() }
         phone.tap("Discover")
+        phone.scrollTo("See all 20 free comics")
+        phone.tap("See all 20 free comics")
+        phone.waitFor("All 20 free comics")
         phone.scrollTo("Rice Boy")
         phone.film("grows-name", moments) { phone.tap("Rice Boy", first = true) }
         phone.film("grows-name-back", moments) { phone.back() }
@@ -297,6 +300,7 @@ class OutsideShotsTest {
         swipe("grows-card")
         phone.film("grows-card-kept", listOf(0, 50, 100, 200)) { phone.ask { it.onBackPressedDispatcher.dispatchOnBackCancelled() } }
         phone.film("grows-card-back", moments) { phone.back() }
+        phone.back()
         phone.scrollTo("Solo Leveling")
         phone.film("grows-tile", moments) { phone.tap("Solo Leveling", first = true) }
         phone.film("grows-tile-back", moments) { phone.back() }

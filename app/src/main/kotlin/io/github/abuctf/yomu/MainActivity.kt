@@ -136,7 +136,7 @@ import yomu.source.SeriesKey
 @Serializable data class ToSource(val id: String) : NavKey
 @Serializable data object ToKnown : NavKey
 @Serializable data class ToTitle(val id: String) : NavKey
-@Serializable data class ToComics(val mood: String? = null) : NavKey
+@Serializable data class ToComics(val mood: String? = null, val freeOnly: Boolean = false, val all: Boolean = false) : NavKey
 @Serializable data class ToComic(val source: String, val series: String) : NavKey
 
 /** A new server, or signing in to one again. */
@@ -440,10 +440,10 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                         }
                     }
                     shows<ToDiscover> {
-                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onSource = { go(ToSource(it)) }, onComics = { go(ToComics(it)) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = notices::show) }
+                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onSource = { go(ToSource(it)) }, onComics = { go(ToComics(it)) }, onFreeComics = { go(ToComics(freeOnly = true)) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = notices::show) }
                     }
                     shows<ToSearch> {
-                        SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics()) }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, besideDiscover = (if (stack.last() == ToSearch) stack.getOrNull(stack.size - 2) else stack.last()) == ToDiscover)
+                        SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics(all = true)) }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, besideDiscover = (if (stack.last() == ToSearch) stack.getOrNull(stack.size - 2) else stack.last()) == ToDiscover)
                     }
                     shows<ToDownloads> {
                         left.SaveableStateProvider(Tab.DOWNLOADS.name) { DownloadsScreen(graph, toSeries, toRead, toDiscover, onComic = { go(ToComic(it.source, it.series)) }, toServer, onStorage = { go(ToStorage) }, onSettings = { go(ToSettings) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = notices::show) }
@@ -454,7 +454,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     }
                     shows<ToKnown> { KnownScreen(graph, onOpen = { go(ToTitle(it)) }, toSearch, onBack = { back() }) }
                     shows<ToTitle> { key -> TitleScreen(graph, key.id, toComic, onBack = { back() }) }
-                    shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }) }
+                    shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }, freeOnly = key.freeOnly, all = key.all) }
                     shows<ToComic> { key ->
                         // The comic is written down before it opens, and somebody can have gone back meanwhile.
                         ComicScreen(graph, SeriesKey(key.source, key.series), onRead = { series, chapter -> if (stack.last() == key) toRead(series, chapter) }, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })

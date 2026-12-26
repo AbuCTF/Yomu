@@ -92,6 +92,7 @@ import io.github.abuctf.yomu.look.whole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import yomu.source.Layout
+import yomu.source.Permission
 import yomu.source.SeriesKey
 import yomu.sources.shelf.Picture
 import yomu.sources.shelf.ShelfItem
@@ -233,9 +234,16 @@ internal val HEADLINE = listOf(60, 46, 40, 36, 30)
 
 /** All comics that Yomu knows from the start, or those that fit a mood or a genre. [first] is the one that somebody came for. */
 @Composable
-fun ComicsScreen(graph: Graph, first: String?, onOpen: (SeriesKey) -> Unit, onSearch: () -> Unit, onBack: () -> Unit) {
+fun ComicsScreen(graph: Graph, first: String?, onOpen: (SeriesKey) -> Unit, onSearch: () -> Unit, onBack: () -> Unit, freeOnly: Boolean = false, all: Boolean = false) {
+    val every = freeComics(graph) ?: return Box(Modifier.fillMaxSize().page())
+    val partners = every.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
+    val selected = when {
+        freeOnly -> every.filter { it.series.rights.permission != Permission.CREATOR_SAYS_YES }
+        all || partners.isEmpty() -> every
+        else -> partners
+    }
     // What isn't for children is there, and isn't the first thing to see.
-    val items = freeComics(graph)?.sortedBy { it.mature } ?: return Box(Modifier.fillMaxSize().page())
+    val items = selected.sortedBy { it.mature }
     val onPhone = comicsOnPhone(graph)
     var chosen by rememberSaveable { mutableStateOf(first) }
     val moods = remember(items) { moodsOf(items) }
@@ -246,7 +254,13 @@ fun ComicsScreen(graph: Graph, first: String?, onOpen: (SeriesKey) -> Unit, onSe
     // The mood that somebody came for may be beside the screen.
     val inSight = remember { BringIntoViewRequester() }
     LaunchedEffect(Unit) { if (first != null) inSight.bringIntoView() }
-    WallScreen(chosen ?: "All ${items.size} comics", "Their makers let everybody download and share them.", list, onBack, onSearch, chips = {
+    val title = if (freeOnly) "All ${items.size} free comics" else "All ${items.size} comics"
+    val about = when {
+        freeOnly || partners.isEmpty() -> "Their makers let everybody download and share them."
+        !all -> "From our partner sites, with permission."
+        else -> "Comics Yomu knows, from its partners and its free list."
+    }
+    WallScreen(chosen ?: title, about, list, onBack, onSearch, chips = {
         for (one in listOf(null) + moods + genres) Chip(one ?: "All", one == chosen, if (one == first) Modifier.bringIntoViewRequester(inSight) else Modifier) {
             chosen = one
             list.requestScrollToItem(0)
