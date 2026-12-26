@@ -116,6 +116,7 @@ class AsuraScansSource(
             artist = artist?.takeIf { it.isNotBlank() && it !in authorNames },
             publisher = "Asura Scans",
             status = status,
+            genres = genres,
         )
     }
 

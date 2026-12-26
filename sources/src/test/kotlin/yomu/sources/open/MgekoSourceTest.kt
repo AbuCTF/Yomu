@@ -47,6 +47,7 @@ class MgekoSourceTest {
         assertEquals(listOf("Some Author"), series.authors)
         assertEquals("Mgeko", series.publisher)
         assertEquals("Ongoing", series.status)
+        assertEquals(listOf("Action", "Fantasy"), series.genres)
         assertEquals(false, series.finished)
         assertTrue(series.description!!.contains("A hero wakes in another world"))
         assertEquals(Permission.CREATOR_SAYS_YES, series.rights.permission)

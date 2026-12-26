@@ -207,6 +207,32 @@ class NewScreensTest {
     }
 
     @Test
+    fun `a comic that only a server has opens its own page with its credit and chapters`() = test {
+        home.authors["The Salt Road"] = listOf("Hana Seo")
+        home.put("The Salt Road", *List(3) { i -> "${i + 1}. Day ${i + 1}" to samplePages("First wind") }.toTypedArray())
+        phone.connect(home)
+        phone.size(360, 800)
+        phone.start()
+        phone.search()
+        phone.tap("My server")
+        phone.waitFor("The Salt Road")
+        phone.tap("The Salt Road", first = true)
+        phone.waitFor("Read chapter 1")
+        phone.waitFor("By Hana Seo")
+        phone.waitFor("The Salt Road by Hana Seo, CC BY 4.0")
+        phone.waitFor("Chapter 1")
+        phone.shoot("comic-server")
+        phone.back()
+        phone.back()
+        phone.type("salt road")
+        phone.waitFor("The Salt Road")
+        phone.tap("The Salt Road", first = true)
+        phone.waitFor("Read chapter 1")
+        phone.waitFor("By Hana Seo")
+        phone.shoot("comic-server-search")
+    }
+
+    @Test
     fun `swiping the covers of a row doesn't move the page below`() {
         phone.size(360, 800)
         phone.start()

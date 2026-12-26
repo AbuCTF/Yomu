@@ -111,6 +111,7 @@ class ThunderscansSource(
         val publisher = info["serialization"]?.trim()?.takeIf { it.isNotEmpty() } ?: "Thunderscans EN"
         val cover = cover(html)
         val alt = field(ALT, html)?.let { plainText(it) }?.split(" / ")?.map(String::trim)?.filter { it.isNotEmpty() && it != title }?.distinct().orEmpty()
+        val genres = GENRE.findAll(html).map { plainText(it.groupValues[1]) }.filter { it.isNotEmpty() }.distinct().toList()
         val description = field(ABOUT, html)?.let { plainText(it) }?.takeIf { it.isNotEmpty() }
 
         return Series(
@@ -132,6 +133,7 @@ class ThunderscansSource(
             artist = artist?.takeIf { it !in authors },
             publisher = publisher,
             status = status.takeIf { it.isNotEmpty() },
+            genres = genres,
         )
     }
 
@@ -331,6 +333,7 @@ class ThunderscansSource(
         val STATUS = Regex("""<span[^>]*class="[^"]*status-dot[^"]*"[^>]*></span>\s*<i[^>]*>(.*?)</i>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val INFO = Regex("""<div[^>]*class="[^"]*imptdt[^"]*"[^>]*>\s*<h1[^>]*>(.*?)</h1>\s*<i[^>]*>(.*?)</i>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val COVER = Regex("""<div[^>]*class="thumb"[^>]*>.*?(<img[^>]*>)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val GENRE = Regex("""<a[^>]*href="[^"]*/genres/[^"]*"[^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val IMG = Regex("""<img[^>]*>""", RegexOption.IGNORE_CASE)
         val IMG_SRC = Regex("\\bsrc=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
         val IMG_DATA_SRC = Regex("\\bdata-src=\"([^\"]*)\"", RegexOption.IGNORE_CASE)

@@ -124,6 +124,7 @@ class MgekoSource(
             webUrl = url.toString(),
             publisher = "Mgeko",
             status = status,
+            genres = genres,
         )
     }
 

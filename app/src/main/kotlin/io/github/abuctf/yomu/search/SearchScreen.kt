@@ -376,8 +376,11 @@ private fun LazyGridScope.results(
                     onComic(hit.item.key)
                 }
             }) { choose(hit.cards) }
-            // Whoever has the most of it comes first. The sheet lets somebody choose another one.
-            is Hit.Served -> ServerCard(graph, hit.found.places.sortedByDescending { it.card.chapterCount ?: 0 }) { choose(it) }
+            // Whoever has the most of it comes first. The card opens its page, and the button lets somebody choose a source or download.
+            is Hit.Served -> {
+                val places = hit.found.places.sortedByDescending { it.card.chapterCount ?: 0 }
+                ServerCard(graph, places, onOpen = { onComic(places.first().card.key) }) { choose(it) }
+            }
             is Hit.Official -> {}
         }
     }
@@ -511,7 +514,7 @@ private fun shelfArtAside(graph: Graph, item: ShelfItem): Pictured? = graph.shel
 
 /** One that only a server has. Nobody knows who made it, so it says whose server that is. */
 @Composable
-private fun ServerCard(graph: Graph, places: List<Place>, onChoose: (List<SeriesCard>) -> Unit) {
+private fun ServerCard(graph: Graph, places: List<Place>, onOpen: () -> Unit, onChoose: (List<SeriesCard>) -> Unit) {
     val card = places.first().card
     val cover = card.cover
     val sight = graph.pictures.sight(cover)
@@ -519,7 +522,7 @@ private fun ServerCard(graph: Graph, places: List<Place>, onChoose: (List<Series
     val choose = { onChoose(places.map { it.card }) }
     SideCard(
         card.title, listOfNotNull("On ${places.map { it.sourceName }.distinct().inWords()}", card.chapterCount?.let { chapterWords(it, card.finished) }), colors ?: ComicLight.of(card.title),
-        if (sight.isMissing) null else Pictured(sight.picture, LookAt(x = 0f)), corner = { Get(card.title, Modifier.sameAsAround(), choose) }, spoken = "not on this phone", does = "Download", onClick = choose,
+        if (sight.isMissing) null else Pictured(sight.picture, LookAt(x = 0f)), corner = { Get(card.title, Modifier.sameAsAround(), choose) }, spoken = "not on this phone", does = "Open", onClick = onOpen,
     )
 }
 

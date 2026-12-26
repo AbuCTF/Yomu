@@ -88,7 +88,6 @@ import yomu.source.SourceException
 @Composable
 fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit, onComic: ((SeriesKey) -> Unit)? = null) {
     val shelf by graph.known.comics.collectAsStateWithLifecycle()
-    val free = freeComics(graph)
     val origins by graph.known.origins.collectAsStateWithLifecycle()
     // What of it is in the library, by the name that the source has for it. Null as long as nobody knows, or a row would say one thing and then another.
     val mine = remember(shelf, origins, id) {
@@ -132,10 +131,9 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
                 val own = mine[card.key.series]
                 // They make room for the line at the top, and close up again when it goes.
                 Box(Modifier.animateItem(null, GLIDE, null)) {
-                    val curated = free?.any { it.key == card.key } == true && onComic != null
                     if (own != null) OwnRow(graph, own.first, own.second) { onSeries(own.first.series.id) }
-                    else if (curated) OfferRow(graph, card, "Open") { onComic?.invoke(card.key) }
-                    else OfferRow(graph, card) { graph.finder.choose(card, listOf(card)) }
+                    else if (onComic != null) OfferRow(graph, card, onClick = { onComic(card.key) }) { graph.finder.choose(card, listOf(card)) }
+                    else OfferRow(graph, card, does = "Download", onClick = { graph.finder.choose(card, listOf(card)) }, onDownload = { graph.finder.choose(card, listOf(card)) })
                 }
             }
             if (why != null && since == null) item(key = "why") {
@@ -236,8 +234,10 @@ private fun Asking(name: String, isFirst: Boolean, onAgain: () -> Unit, onAddres
 }
 
 @Composable
-private fun OfferRow(graph: Graph, card: SeriesCard, does: String = "Download", onClick: () -> Unit) =
-    SeriesRow(graph.pictures.picture(card.cover), card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), does, onClick) { RoundButton(if (does == "Open") Icons.right else Icons.download, "$does ${card.title}", Modifier.sameAsAround(), onClick = onClick) }
+private fun OfferRow(graph: Graph, card: SeriesCard, does: String = "Open", onClick: () -> Unit, onDownload: () -> Unit = onClick) =
+    SeriesRow(graph.pictures.picture(card.cover), card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), does, onClick) {
+        RoundButton(Icons.download, "${if (does == "Open") "Download" else does} ${card.title}", Modifier.sameAsAround(), onClick = if (does == "Open") onDownload else onClick)
+    }
 
 /** For a button that does the same as the row or the card around it. A finger can hit it, and nobody who listens or has a keyboard stops there twice. */
 internal fun Modifier.sameAsAround(): Modifier = focusProperties { canFocus = false }.semantics { hideFromAccessibility() }

@@ -111,6 +111,7 @@ internal class Entry(
         artist = artist,
         publisher = publisher,
         status = status,
+        genres = genres,
     )
 
     val changedOn: LocalDate? get() = date(changed)

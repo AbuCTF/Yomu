@@ -53,6 +53,7 @@ class ThunderscansSourceTest {
         assertNull(series.artist)
         assertEquals("Naver Webtoon", series.publisher)
         assertEquals("Ongoing", series.status)
+        assertEquals(listOf("Drama", "Revenge"), series.genres)
         assertTrue(series.description!!.contains("1993 began again"))
         assertNull(series.layout)
         assertEquals(false, series.finished)

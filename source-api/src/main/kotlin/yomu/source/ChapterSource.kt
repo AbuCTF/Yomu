@@ -75,6 +75,8 @@ data class Series(
     val publisher: String? = null,
     /** "Ongoing", "Completed". */
     val status: String? = null,
+    /** Genres and themes, in the source's own words. */
+    val genres: List<String> = emptyList(),
 )
 
 /**

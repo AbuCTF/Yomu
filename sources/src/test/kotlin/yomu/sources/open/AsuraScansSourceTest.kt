@@ -51,6 +51,7 @@ class AsuraScansSourceTest {
         assertEquals("Artist One", series.artist)
         assertEquals("Asura Scans", series.publisher)
         assertEquals("Ongoing", series.status)
+        assertEquals(listOf("Action", "Fantasy"), series.genres)
         assertEquals(false, series.finished)
         assertEquals(3, series.card.chapterCount)
         assertTrue(series.description!!.contains("A hero wakes in another world"))

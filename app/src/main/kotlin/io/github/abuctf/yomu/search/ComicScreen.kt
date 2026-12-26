@@ -67,9 +67,11 @@ import io.github.abuctf.yomu.look.LitBy
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.waitWords
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -78,8 +80,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import yomu.source.PageRef
+import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.shelf.Picture
 import yomu.sources.shelf.ShelfItem
 
 /** Most licenses ask to say what was changed. One that allows no changes still allows a smaller copy. */
@@ -87,10 +91,10 @@ internal fun ShelfItem.changeWords() = if (mayCrop && (cover ?: scene) != null) 
 
 /** What the list of Yomu has to show of a comic. */
 @Composable
-internal fun shelfArt(graph: Graph, item: ShelfItem): Art = when {
-    !item.mayCrop && item.cover != null -> (item.scene ?: item.cover)?.page.let { page -> Art(Art.Kind.WHOLE, graph.shelfPictures.atOnce(page), page?.width?.let { w -> page.height?.let { h -> w / h.toFloat() } }) }
-    item.mayCrop && item.scene != null -> Art(Art.Kind.SCENE, graph.shelfPictures.atOnce(item.scene?.page), focus = item.scene?.run { LookAt(focusX, focusY) } ?: LookAt())
-    item.cover != null -> Art(Art.Kind.COVER, graph.shelfPictures.atOnce(item.cover?.page))
+internal fun shelfArt(graph: Graph, item: ShelfItem, pictures: SourcePictures = graph.shelfPictures): Art = when {
+    !item.mayCrop && item.cover != null -> (item.scene ?: item.cover)?.page.let { page -> Art(Art.Kind.WHOLE, pictures.atOnce(page), page?.width?.let { w -> page.height?.let { h -> w / h.toFloat() } }) }
+    item.mayCrop && item.scene != null -> Art(Art.Kind.SCENE, pictures.atOnce(item.scene?.page), focus = item.scene?.run { LookAt(focusX, focusY) } ?: LookAt())
+    item.cover != null -> Art(Art.Kind.COVER, pictures.atOnce(item.cover?.page))
     else -> Art(Art.Kind.NONE)
 }
 
@@ -100,12 +104,12 @@ private fun SourcePictures.atOnce(page: PageRef?): ImageBitmap? = picture(page, 
 
 /** The light of a comic from the list, or null for as long as it takes to look at its cover. */
 @Composable
-internal fun shelfLight(graph: Graph, item: ShelfItem): ComicLight? {
+internal fun shelfLight(graph: Graph, item: ShelfItem, pictures: SourcePictures = graph.shelfPictures): ComicLight? {
     val title = item.series.card.title
     val cover = (item.scene ?: item.cover)?.page
     val made = item.light?.takeIf { it.rule == ComicLight.RULE }?.run { ComicLight(page, pageStrength, lamp, lampStrength) }
     // A newer list can have a rule that this version doesn't know yet.
-    val light by produceState(ComicLight.picked(title) ?: made ?: cover?.let(graph.shelfPictures::knownLight), item.key) { if (value == null) value = cover?.let { graph.shelfPictures.light(it) } ?: ComicLight.of(title) }
+    val light by produceState(ComicLight.picked(title) ?: made ?: cover?.let(pictures::knownLight), item.key) { if (value == null) value = cover?.let { pictures.light(it) } ?: ComicLight.of(title) }
     return light
 }
 
@@ -116,7 +120,6 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onRead: (Long, Long) -> Unit, onSe
     val item = items?.firstOrNull { it.key == key }
     val origins by remember { graph.downloads.origins }.collectAsStateWithLifecycle(remember { graph.known.origins.value })
     val found = origins?.firstOrNull { it.source == key.source && it.series == key.series }
-    LaunchedEffect(items, found, origins) { if (items != null && origins != null && item == null && found == null) onBack() }
     // Its own page has its chapters in its first frame, or the list would be empty for a moment.
     var complete by remember { mutableStateOf(found?.seriesId) }
     var wasNew by remember { mutableStateOf(false) }
@@ -134,6 +137,7 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onRead: (Long, Long) -> Unit, onSe
     val place = rememberPagePlace(key.toString())
     if (mine != null) SeriesScreen(graph, mine.seriesId, onRead = { onRead(mine.seriesId, it) }, onStorage, onServer, onBack, onGone = {}, onNotice, sheets.of(mine.seriesId), place, onDownloads)
     else if (item != null && origins != null) NewComic(graph, item, place, onRead, onSeries, onServer, onStorage, onBack, onNotice)
+    else if (items != null && origins != null) LiveComic(graph, key, place, onRead, onSeries, onServer, onStorage, onBack, onNotice)
     else Box(Modifier.fillMaxSize().page())
     // It leaves while the comic is already in the library, so it belongs to neither of the two.
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice, of = key)
@@ -149,15 +153,63 @@ private fun InPlace(words: String, button: String?, onClick: () -> Unit) = Colum
     if (button != null) Button(button, icon = Icons.again, kind = ButtonKind.QUIET, onClick = onClick)
 }
 
+/** One that isn't in Yomu's own list: its page is made from what its source says about it. */
 @Composable
-private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+private fun LiveComic(graph: Graph, key: SeriesKey, place: PagePlace, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+    var tries by remember { mutableIntStateOf(0) }
+    val since = remember(tries) { SystemClock.elapsedRealtime() }
+    val name = graph.downloads.sources[key.source]?.name ?: "Its site"
+    val asked by produceState<Asked?>(null, key, tries) {
+        value = null
+        value = try {
+            Asked(graph.downloads.look(SeriesCard(key, "")), null)
+        } catch (e: SourceException) {
+            Asked(null, e.sourceWords())
+        } catch (_: IOException) {
+            Asked(null, "$name didn’t answer")
+        }
+    }
+    val offer = asked?.offer
+    if (offer != null) {
+        val item = remember(offer) { liveItem(offer) }
+        NewComic(graph, item, place, onRead, onSeries, onServer, onStorage, onBack, onNotice, initial = asked, live = true)
+    } else {
+        Column(Modifier.fillMaxSize().page().padding(safeArea())) {
+            TopBar(name, onBack) {}
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                val trouble = asked?.trouble
+                if (trouble != null) InPlace("$trouble.", "Try again") { tries++ }
+                else when (val wait = waitWords(since)) {
+                    Wait.QUIET -> {}
+                    Wait.ASKING -> InPlace("Asking $name for the comic", null) {}
+                    else -> InPlace("$name is slow to answer.", "Try again".takeIf { wait == Wait.LONG }) { tries++ }
+                }
+            }
+        }
+    }
+}
+
+/** What a source says about one of its comics, in the shape that the page of a comic uses. */
+private fun liveItem(offer: Offer): ShelfItem = ShelfItem(
+    series = offer.series,
+    line = offer.series.description,
+    genres = offer.series.genres,
+    cover = offer.series.card.cover?.let(::Picture),
+    chapterBytes = offer.list.chapters.mapNotNull { it.bytes }.takeIf { it.isNotEmpty() }?.let { all -> all.sum() / all.size },
+    id = "",
+)
+
+@Composable
+private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit, initial: Asked? = null, live: Boolean = false) {
     val series = item.series
-    LitBy(shelfLight(graph, item))
+    val pictures = if (live) graph.pictures else graph.shelfPictures
+    LitBy(shelfLight(graph, item, pictures))
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     var tries by remember { mutableIntStateOf(0) }
     val since = remember(tries) { SystemClock.elapsedRealtime() }
     val name = graph.downloads.sources[item.key.source]?.name ?: "Its site"
-    val asked by produceState<Asked?>(null, item.key, tries) {
+    val asked by produceState<Asked?>(initial.takeIf { tries == 0 }, item.key, tries) {
+        if (tries == 0 && initial != null) return@produceState
         value = null
         value = try {
             Asked(graph.downloads.look(series.card), null)
@@ -222,7 +274,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
     BackHandler(some != null) { picked = null }
     fun get(some: List<ChapterRow>, tells: Boolean = false) = offer?.let { from -> begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice, tells = tells) { graph.downloads.begin(from, it.picked, null) } }
     ComicPage(
-        shelfArt(graph, item), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, item.mature, artist = series.artist, publisher = series.publisher, status = series.status, genres = item.genres, otherTitles = series.card.otherTitles), rows, place, read = at, prefs.newestFirst,
+        shelfArt(graph, item, pictures), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, item.mature, artist = series.artist, publisher = series.publisher, status = series.status, genres = item.genres, otherTitles = series.card.otherTitles), rows, place, read = at, prefs.newestFirst,
         onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
         // The same as with the download below. Nothing opens over what somebody looks at.
         onMore = {

@@ -214,7 +214,7 @@ class SearchTest {
     }
 
     @Test
-    fun `a comic of a server is one stop, read aloud and with a keyboard, and says that a tap downloads it`() {
+    fun `a comic of a server is one stop, read aloud and with a keyboard, and says that a tap opens it`() {
         for (title in listOf("The Salt Road", "The Salt Works")) home.put(title, *chapters())
         phone.connect(home)
         // Somebody who types and doesn't touch.
@@ -225,14 +225,14 @@ class SearchTest {
             .filter { SemanticsProperties.HideFromAccessibility !in it.config }.map { it.config[SemanticsActions.OnClick].label }
         phone.tap("Home server")
         phone.waitFor("The Salt Works")
-        assertThat(stops("The Salt Road")).containsExactly("Download")
+        assertThat(stops("The Salt Road")).containsExactly("Open")
         compose.onNodeWithText("The Salt Road").requestFocus()
         phone.key(KeyEvent.KEYCODE_TAB)
         compose.onNodeWithText("The Salt Works").assertIsFocused()
         phone.back()
         phone.type("salt")
         phone.waitFor("The Salt Works")
-        assertThat(stops("The Salt Works")).containsExactly("Download")
+        assertThat(stops("The Salt Works")).containsExactly("Open")
         // Here the card leads to a page, and only the button to the download.
         assertThat(stops("Salt Tower")).hasSize(2)
     }
