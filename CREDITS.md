@@ -8,24 +8,7 @@ What was changed: covers and large pictures are smaller than the originals and c
 | --- | --- | --- | --- |
 | Pepper&Carrot | Pepper&Carrot by David Revoy, CC BY 4.0 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://www.peppercarrot.com/en/license/index.html |
 | MiniFantasyTheater | MiniFantasyTheater by David Revoy, CC BY-SA 4.0 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | https://www.peppercarrot.com/en/miniFantasyTheater/index.html |
-| Gaia | Gaia by Oliver Knörzer and Puri Andini, www.sandraandwoo.com/gaia, CC BY-NC-ND 3.0 | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) | https://www.sandraandwoo.com/gaia/about/ |
-| The Adventurous Scarlet Carolus | The Adventurous Scarlet Carolus by Oliver Knörzer and Elli Puukangas, www.scarletcomic.com, CC BY-NC-ND 4.0 | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) | https://www.sandraandwoo.com/scarlet/about/ |
-| Vattu | Vattu by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | https://rice-boy.com/about.php |
-| 3rd Voice | 3rd Voice by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | https://rice-boy.com/about.php |
-| Rice Boy | Rice Boy by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | https://rice-boy.com/about.php |
-| Order of Tales | Order of Tales by Evan Dahm, rice-boy.com, CC BY-NC-SA 3.0 US | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | https://rice-boy.com/about.php |
-| Wolf's Head | Wolf's Head by Von Allan, vonallan.com, CC BY-NC-ND 4.0 | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) | https://www.vonallan.com/p/pirate-von.html |
-| Futuristic Tales of the Here and Now | Futuristic Tales of the Here and Now by Cory Doctorow and others, craphound.com, CC BY-NC-SA 3.0 US | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | https://craphound.com/futuristictales/2008/06/09/cory-doctorows-futuristic-tales-of-the-here-and-now |
-| xkcd | xkcd by Randall Munroe, xkcd.com, CC BY-NC 2.5 | [CC BY-NC 2.5](https://creativecommons.org/licenses/by-nc/2.5/) | https://xkcd.com/license.html |
-| turnoff.us | turnoff.us by Daniel Stori, turnoff.us, CC BY-NC-SA 4.0 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) | https://turnoff.us/ |
 | Coded Resistance | Coded Resistance by Alexis Hancock and Chelsea Saunders, EFF and The Nib, CC BY | [CC BY](https://creativecommons.org/licenses/by/4.0/) | https://www.eff.org/deeplinks/2023/02/coded-resistance-comic |
-| Therefore Repent! | Therefore Repent! by Jim Munroe and Salgood Sam, nomediakings.org, CC BY-NC-SA 3.0 | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) | https://archive.org/details/ThereforeRepent |
-| Theft! A History of Music | Theft! A History of Music by James Boyle, Jennifer Jenkins and Keith Aoki, Duke Center for the Study of the Public Domain, CC BY-NC-SA 3.0 US | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | https://cspd.law.duke.edu/musiccomic/download/ |
-| Fleeing into the Unknown | Fleeing into the Unknown by PositiveNegatives, positivenegatives.org, CC BY-NC-ND 4.0 | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) | https://positivenegatives.org/story/fleeing-into-the-unknown/comic/ |
-| A Perilous Journey | A Perilous Journey by PositiveNegatives and Lindsay Pollock, positivenegatives.org, CC BY-NC-ND 4.0 | [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) | https://positivenegatives.org/story/a-perilous-journey/a-perilous-journey-comics/mohammad/ |
-| Bonkers World | Bonkers World by Manu Cornet, bonkersworld.net, CC BY-NC-ND 3.0 | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) | https://bonkersworld.net/about.html |
-| Bound by Law? | Bound by Law? by Keith Aoki, James Boyle and Jennifer Jenkins, Duke Center for the Study of the Public Domain, CC BY-NC-SA 2.5 | [CC BY-NC-SA 2.5](https://creativecommons.org/licenses/by-nc-sa/2.5/) | https://law.duke.edu/cspd/comics/digital/ |
-| Federated Learning | Federated Learning by Lucy Bellwood and Scott McCloud for Google AI, CC BY-NC-ND 3.0 | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) | https://federated.withgoogle.com/ |
 | The Chaebol Family’s Genius Monster | The Chaebol Family’s Genius Monster © Thunderscans EN | [Used with permission](https://en-thunderscans.com/) | https://en-thunderscans.com/comics/the-chaebol-familys-genius-monster/ |
 | Tales of Demons and Gods | Tales of Demons and Gods © Thunderscans EN | [Used with permission](https://en-thunderscans.com/) | https://en-thunderscans.com/comics/tales-of-demons-and-gods/ |
 | Demonic Emperor | Demonic Emperor © Thunderscans EN | [Used with permission](https://en-thunderscans.com/) | https://en-thunderscans.com/comics/demonic-emperor/ |
@@ -62,3 +45,15 @@ What was changed: covers and large pictures are smaller than the originals and c
 | Eleceed | Eleceed © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/eleceed-6e0e08db |
 | Star-Embracing Swordmaster | Star-Embracing Swordmaster © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/star-embracing-swordmaster-frjzo/ |
 | Solo Leveling | Solo Leveling © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/solo-leveling-6e0e08db |
+| The Greatest Estate Developer | The Greatest Estate Developer © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/8wgym-the-greatest-estate-developer |
+| Omniscient Reader | Omniscient Reader © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/w2399-omniscient-reader |
+| Crimson Reset | Crimson Reset © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/6dmw8-crimson-reset |
+| On the Way to Meet Mom | On the Way to Meet Mom © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/g2rk-on-the-way-to-meet-mom |
+| Villains Are Destined to Die | Villains Are Destined to Die © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/x0ynk-villains-are-destined-to-die |
+| Return of the Blossoming Blade | Return of the Blossoming Blade © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/9nej6-return-of-the-blossoming-blade |
+| All-Class Awakening: God Slayer | All-Class Awakening: God Slayer © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer |
+| Blue Lock | Blue Lock © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/kw9j9-blue-lockk |
+| The Beginning After the End | The Beginning After the End © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/6v55p-the-beginning-after-the-endd |
+| The Devil Butler | The Devil Butler © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/ykp3x-the-devil-butler |
+| Kagurabachi | Kagurabachi © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/v92q7-kagurabachii |
+| Aoashi | Aoashi © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/j704-ao-ashi |
