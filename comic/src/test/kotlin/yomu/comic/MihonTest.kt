@@ -1,6 +1,7 @@
 package yomu.comic
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.random.Random
@@ -25,9 +26,9 @@ class MihonTest {
         assertThat(comic.title).isEqualTo("The Lantern Courier")
         assertThat(comic.source).isEqualTo("A place")
         assertThat(comic.chapters).containsExactly(
-            ChapterElsewhere("Chapter 1", null, "1", true, 0, 1_700_000_000_000),
+            ChapterElsewhere("Chapter 1", null, "1", true, 0, 1_700_000_000_000, time = 60_000),
             ChapterElsewhere("Chapter 2: Rain", null, "2", true, 0, 0),
-            ChapterElsewhere("Chapter 3", null, "3", false, 11, 1_700_000_500_000),
+            ChapterElsewhere("Chapter 3", null, "3", false, 11, 1_700_000_500_000, time = 60_000),
         ).inOrder()
     }
 
@@ -35,6 +36,67 @@ class MihonTest {
 
     @Test fun `a comic that nobody has begun is there too`() {
         assertThat(comics(pack(comic("Later")))).containsExactly(ComicElsewhere("Later", null, emptyList()))
+    }
+
+    @Test fun `the lists of a comic are found by their place among the others, although their names come after it`() {
+        val file = read(pack(comic("One", more = whole(17, 2) + whole(17, 0)) + comic("Two", more = part(17, number(1) + number(300))) + comic("Three", more = whole(17, 9)) + list("Rainy days", 2) + list("Favorites", null) + list("Later", 300) + list("Again", 1) + list("", 9)))
+        file as LibraryElsewhere.Comics
+        assertThat(file.comics.map { it.lists }).containsExactly(listOf("Favorites", "Rainy days"), listOf("Again", "Later"), emptyList<String>()).inOrder()
+        assertThat(file.lists).containsExactly("Favorites", "Again", "Rainy days", "Later").inOrder()
+        assertThat(file.isWhole).isTrue()
+    }
+
+    @Test fun `two lists with the same number are one, because nobody can tell them apart`() {
+        val file = read(comic("One", more = whole(17, 0)) + comic("Two", more = whole(17, 1)) + list("Finished", null) + list("Favorites", null) + list("Favorites", null) + list("Winter", 1)) as LibraryElsewhere.Comics
+        assertThat(file.lists).containsExactly("Finished, Favorites", "Winter").inOrder()
+        assertThat(file.comics.map { it.lists.single() }).containsExactly("Finished, Favorites", "Winter").inOrder()
+    }
+
+    @Test fun `a chapter that was marked as not read is still one that somebody was in`() {
+        val chapters = listOf(chapter("/1", "Chapter 1", 1f), chapter("/2", "Chapter 2", 2f), chapter("/3", "Chapter 3", 3f, read = true))
+        val some = comics(comic("One", chapters = chapters, history = mapOf("/1" to 5L, "/3" to 6L))).single().chapters
+        assertThat(some.map { it.number to it.isBegun }).containsExactly("1" to false, "3" to true).inOrder()
+        assertThat(some.first().run { at to time }).isEqualTo(5L to 60_000L)
+    }
+
+    @Test fun `a comic that isn't on a list is on none, also if the first list has no number`() {
+        val odd = part(17, ByteArray(0)) + bytes(17 shl 3 or 5) + ByteArray(4)
+        assertThat((read(comic("One") + comic("Two", more = odd) + list("Favorites", null)) as LibraryElsewhere.Comics).comics.flatMap { it.lists }).isEmpty()
+    }
+
+    @Test fun `a damaged list costs no comic`() {
+        val file = read(comic("One", more = whole(17, 0) + whole(17, 1)) + part(2, byteArrayOf(0x0A, 0x7F, 1)) + list("Favorites", 1)) as LibraryElsewhere.Comics
+        assertThat(file.comics.single().lists).containsExactly("Favorites")
+        assertThat(file.isWhole).isFalse()
+    }
+
+    @Test fun `what somebody means to do with a comic is what the services say that count what they read`() {
+        fun aims(vararg said: Pair<Long, Long?>) = comics(comic("One", more = said.fold(ByteArray(0)) { all, (service, word) -> all + tracked(service, word) })).single().aims.map { it.name }
+        val words = mapOf(
+            // MyAnimeList, AniList, Kitsu, Shikimori, Bangumi, MangaUpdates, Hikka, MangaBaka and Comick
+            1L to mapOf(1L to "READING", 2L to "READING", 3L to "PAUSED", 4L to "DROPPED", 6L to "LATER", 7L to "READING"),
+            2L to mapOf(1L to "READING", 2L to "READING", 3L to "PAUSED", 4L to "DROPPED", 5L to "LATER", 6L to "READING"),
+            3L to mapOf(1L to "READING", 2L to "READING", 3L to "PAUSED", 4L to "DROPPED", 5L to "LATER"),
+            4L to mapOf(1L to "READING", 2L to "READING", 3L to "PAUSED", 4L to "DROPPED", 5L to "LATER", 6L to "READING"),
+            5L to mapOf(1L to "LATER", 2L to "READING", 3L to "READING", 4L to "PAUSED", 5L to "DROPPED"),
+            7L to mapOf(null to "READING", 1L to "LATER", 2L to "READING", 3L to "PAUSED", 4L to "PAUSED"),
+            10L to mapOf(null to "READING", 1L to "READING", 2L to "PAUSED", 3L to "DROPPED", 4L to "LATER", 5L to "READING"),
+            11L to mapOf(1L to "READING", 2L to "READING", 3L to "PAUSED", 4L to "DROPPED", 5L to "LATER", 6L to "READING", 7L to "LATER"),
+            12L to mapOf(1L to "READING", 2L to "READING", 3L to "PAUSED", 4L to "DROPPED", 5L to "LATER"),
+        )
+        for ((service, all) in words) for ((word, aim) in all) assertWithMessage("$service says $word").that(aims(service to word)).containsExactly(aim)
+        assertThat(aims(2L to 3L, 7L to null)).containsExactly("PAUSED", "READING")
+        assertThat(aims(2L to 3L, 1L to 3L)).containsExactly("PAUSED")
+        for (other in listOf(6L to 1L, 8L to 2L, 9L to 3L, 13L to 1L, 1L to null, 1L to 5L, 2L to -1L, 7L to 101L)) assertWithMessage("$other").that(aims(other)).isEmpty()
+        assertThat(aims()).isEmpty()
+    }
+
+    @Test fun `a time that can't be is none`() {
+        fun time(history: ByteArray) = comics(comic("One", chapters = listOf(chapter("/1", "Chapter 1", 1f, read = true)), more = part(104, string(1, "/1") + history))).single().chapters.single().run { at to time }
+        assertThat(time(whole(2, 5) + whole(3, 90_000))).isEqualTo(5L to 90_000L)
+        assertThat(time(whole(2, 5))).isEqualTo(5L to 0L)
+        assertThat(time(whole(2, 5) + whole(3, -90_000))).isEqualTo(5L to 0L)
+        assertThat(time(whole(3, 90_000))).isEqualTo(0L to 0L)
     }
 
     @Test fun `what somebody only looked at there isn't in the library`() {
@@ -82,13 +144,27 @@ class MihonTest {
         assertThat(file.isWhole).isFalse()
     }
 
-    /** It says that two gigabytes follow, and has ten bytes. */
     @Test fun `a small file with a million chapters in one comic doesn't fill the memory`() {
         val one = part(16, whole(4, 1))
         val many = ByteArray(one.size * 1_000_000) { one[it % one.size] }
         assertThat(comics(pack(part(1, whole(1, 1) + string(2, "/m/one") + string(3, "One") + many))).single().chapters.size).isEqualTo(20_000)
     }
 
+    @Test fun `a million lists don't fill the memory either`() {
+        val file = read(pack(comic("One", more = part(17, ByteArray(1_000_000) { 5 }) + part(17, (0..200_000L).fold(ByteArrayOutputStream()) { all, i -> all.apply { write(number(i)) } }.toByteArray())) + (0..5_000L).fold(ByteArrayOutputStream()) { all, i -> all.apply { write(list("List $i", i)) } }.toByteArray()))
+        file as LibraryElsewhere.Comics
+        assertThat(file.lists).hasSize(1_000)
+        assertThat(file.comics.single().lists).hasSize(1_000)
+
+        // Or each of many comics on each of many lists. A small file is enough for that.
+        val on = part(17, (0..999L).fold(ByteArrayOutputStream()) { all, i -> all.apply { write(number(i)) } }.toByteArray())
+        val many = ByteArrayOutputStream().also { out -> repeat(3_000) { out.write(comic("Comic $it", more = on)) } }.toByteArray()
+        val large = read(pack(many + (0..999L).fold(ByteArray(0)) { all, i -> all + list("List $i", i) })) as LibraryElsewhere.Comics
+        assertThat(large.comics).hasSize(3_000)
+        assertThat(large.comics.sumOf { it.lists.size }).isEqualTo(200_000)
+    }
+
+    /** It says that two gigabytes follow, and has ten bytes. */
     @Test fun `a length that isn't true takes no memory`() {
         val liar = bytes(1 shl 3 or 2) + number(Int.MAX_VALUE.toLong()) + ByteArray(10)
         assertThat(read(comic("One") + liar)).isInstanceOf(LibraryElsewhere.Comics::class.java)
@@ -96,7 +172,7 @@ class MihonTest {
     }
 
     @Test fun `a file that is broken anywhere never ends the app`() {
-        val whole = lantern + comic("Two") + source(1, "A place")
+        val whole = lantern + comic("Two", more = whole(17, 0) + part(17, number(1) + number(2)) + tracked(2, 3)) + source(1, "A place") + list("Favorites", null) + list("Again", 1)
         val packed = pack(whole)
         repeat(4_000) { round ->
             val random = Random(round)
@@ -131,12 +207,15 @@ class MihonTest {
                 whole(7, 1_690_000_000_000) + (if (number != null) decimal(9, number) else ByteArray(0)) + whole(10, 3),
         )
 
-        fun comic(title: String, source: Long = 1, chapters: List<ByteArray> = emptyList(), history: Map<String, Long> = emptyMap(), inLibrary: Boolean = true) = part(
+        fun comic(title: String, source: Long = 1, chapters: List<ByteArray> = emptyList(), history: Map<String, Long> = emptyMap(), inLibrary: Boolean = true, more: ByteArray = ByteArray(0)) = part(
             1, whole(1, source) + string(2, "/m/$title") + string(3, title) + string(7, "Action") + string(7, "Mystery") + whole(8, 1) + whole(13, 1_680_000_000_000) +
-                chapters.fold(ByteArray(0)) { all, one -> all + one } + whole(17, 0) + (if (inLibrary) ByteArray(0) else whole(100, 0)) +
+                chapters.fold(ByteArray(0)) { all, one -> all + one } + more + (if (inLibrary) ByteArray(0) else whole(100, 0)) +
                 history.entries.fold(ByteArray(0)) { all, (url, at) -> all + part(104, string(1, url) + whole(2, at) + whole(3, 60_000)) },
         )
 
+        /** The first list and whoever reads at MangaUpdates have the number 0, and that isn't written down. */
+        fun list(name: String, place: Long?) = part(2, string(1, name) + (if (place != null) whole(2, place) else ByteArray(0)) + whole(3, 7) + whole(100, 0))
+        fun tracked(service: Long, word: Long?) = part(18, whole(1, service) + whole(2, 5) + string(5, "One") + decimal(6, 12f) + (if (word != null) whole(9, word) else ByteArray(0)) + whole(100, 77))
         fun source(id: Long, name: String) = part(101, string(1, name) + whole(2, id))
     }
 }

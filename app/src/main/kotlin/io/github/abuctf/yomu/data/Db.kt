@@ -606,6 +606,9 @@ interface LibraryDao {
     @Query("SELECT * FROM Sitting WHERE day = :day AND seriesKey = :series")
     suspend fun sittingsOf(day: Long, series: String): List<Sitting>
 
+    @Query("SELECT * FROM Sitting WHERE seriesKey = :series")
+    suspend fun sittingsOf(series: String): List<Sitting>
+
     @Query("DELETE FROM Sitting WHERE day = :day AND seriesKey = :series AND chapterKey IN (:chapters)")
     suspend fun forgetSittings(day: Long, series: String, chapters: List<String>)
 
@@ -659,6 +662,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM Listed")
     fun listedFlow(): Flow<List<Listed>>
+
+    @Query("SELECT l.name FROM OwnList l JOIN Listed d ON d.list = l.id WHERE d.seriesKey = :series ORDER BY l.position, l.id")
+    suspend fun listsOf(series: String): List<String>
 
     @Query("SELECT * FROM Listed ORDER BY at, seriesKey")
     suspend fun listed(): List<Listed>

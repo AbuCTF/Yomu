@@ -8,20 +8,32 @@ class MihonFile {
     private val out = ByteArrayOutputStream()
     private val sites = LinkedHashMap<String, Long>()
 
-    /** @param read when each chapter was read last. One with a page was only begun, and stopped there. */
-    class Item(val name: String, val number: Float?, val read: Long = 0, val page: Long = 0)
+    /** The lists in the order that they have there. */
+    private val lists = ArrayList<String>()
 
-    fun comic(title: String, site: String, vararg chapters: Item) = apply {
+    /** @param read when each chapter was read last, and [time] for how long altogether. One with a page was only begun, and stopped there. */
+    class Item(val name: String, val number: Float?, val read: Long = 0, val page: Long = 0, val time: Long = 0)
+
+    /** What the services say that count what somebody reads: 1 is MyAnimeList and 2 is AniList, and each has its own words. */
+    class Tracked(val service: Long, val word: Long)
+
+    /** All the lists, also those that no comic is on. */
+    fun lists(vararg names: String) = apply { lists += names }
+
+    fun comic(title: String, site: String, vararg chapters: Item, on: List<String> = emptyList(), tracked: List<Tracked> = emptyList()) = apply {
         val source = sites.getOrPut(site) { 1000L + sites.size }
         fun url(item: Item) = "/c/${item.name}"
         val some = chapters.fold(ByteArray(0)) { all, one ->
             all + part(16, string(1, url(one)) + string(2, one.name) + (if (one.page > 0) whole(6, one.page) else whole(4, 1)) + (one.number?.let { decimal(9, it) } ?: ByteArray(0)))
         }
-        val times = chapters.filter { it.read > 0 }.fold(ByteArray(0)) { all, one -> all + part(104, string(1, url(one)) + whole(2, one.read)) }
-        out.write(part(1, whole(1, source) + string(2, "/m/$title") + string(3, title) + some + times))
+        val times = chapters.filter { it.read > 0 }.fold(ByteArray(0)) { all, one -> all + part(104, string(1, url(one)) + whole(2, one.read) + (if (one.time > 0) whole(3, one.time) else ByteArray(0))) }
+        val more = on.fold(ByteArray(0)) { all, one -> all + whole(17, lists.indexOf(one).toLong()) } + tracked.fold(ByteArray(0)) { all, one -> all + part(18, whole(1, one.service) + string(5, title) + whole(9, one.word)) }
+        out.write(part(1, whole(1, source) + string(2, "/m/$title") + string(3, title) + some + more + times))
     }
 
     fun make(): ByteArray {
+        // The place of the first one is 0, and that is never written down.
+        for ((i, name) in lists.withIndex()) out.write(part(2, string(1, name) + (if (i > 0) whole(2, i.toLong()) else ByteArray(0))))
         for ((name, id) in sites) out.write(part(101, string(1, name) + whole(2, id)))
         return ByteArrayOutputStream().also { file -> GZIPOutputStream(file).use { it.write(out.toByteArray()) } }.toByteArray()
     }
@@ -44,4 +56,4 @@ class MihonFile {
 }
 
 /** The first so many chapters, all of them read, one each hour. The last one was read at that time. */
-fun readUpTo(count: Int, at: Long) = Array(count) { i -> MihonFile.Item("Chapter ${i + 1}", i + 1f, at - (count - 1 - i) * 3_600_000L) }
+fun readUpTo(count: Int, at: Long, time: Long = 0) = Array(count) { i -> MihonFile.Item("Chapter ${i + 1}", i + 1f, at - (count - 1 - i) * 3_600_000L, time = time) }

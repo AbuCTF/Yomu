@@ -485,14 +485,15 @@ class Downloads(
     /**
      * Puts the series into the library if it isn't there, and downloads the [picked] chapters. Without a [choice] nothing changes for the series, and a new one only gets these.
      * Somebody can say right away what they mean to do with it: with [Aim.LATER] and nothing picked it only stands there. If that is for [onlyNew] ones, a comic that is in the library already stays what it was.
+     * What they have [said] about it before is for a new one too, and also for one that comes back. That is so from its first moment in the library on, whatever happens after that.
      */
-    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false, aim: Aim? = null, onlyNew: Boolean = false): Begun = beginning.withLock { withContext(Dispatchers.IO) {
+    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false, aim: Aim? = null, onlyNew: Boolean = false, said: Purpose? = null): Begun = beginning.withLock { withContext(Dispatchers.IO) {
         ready()
         val before = dao.origin(offer.key.source, offer.key.series)
         val (name, home) = findHome(offer.series.card.title, offer.sourceName)
         val there = (before?.seriesId ?: home)?.let { rows.series(it) }
         val was = meant(there?.key ?: seriesKey(name), there?.id)
-        val saved = written { db.withTransaction { save(offer) } }
+        val saved = written { db.withTransaction { save(offer).also { if (said != null && there?.hidden != false) rows.aim(it.series, said.aim, said.at) } } }
         // Never inside of the transaction. Whoever makes a picture at this moment holds the lock that this needs, and waits for the database.
         if (before?.mayCrop != false && dao.origin(saved.series)?.mayCrop == false) written { library.keepWhole(saved.series) }
         library.firstLight(saved.series, offer.series.card.cover)
@@ -635,6 +636,12 @@ class Downloads(
             if (dao.origin(there.id) == null) return name to there.id
         }
         error("names never end")
+    }
+
+    /** The name under which all is kept that somebody does with it, also before it is in the library and after it has left it. */
+    suspend fun keyOf(offer: Offer): String {
+        val (name, home) = findHome(offer.series.card.title, offer.sourceName)
+        return (dao.origin(offer.key.source, offer.key.series)?.seriesId ?: home)?.let { rows.series(it) }?.key ?: seriesKey(name)
     }
 
     private suspend fun save(seriesId: Long, list: ChapterList): Saved {

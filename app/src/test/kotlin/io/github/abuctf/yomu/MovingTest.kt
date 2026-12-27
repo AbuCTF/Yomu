@@ -16,24 +16,34 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.MihonFile.Item
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Sitting
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.Waiting
+import io.github.abuctf.yomu.data.dayOf
 import io.github.abuctf.yomu.data.with
 import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.moving.Along
 import io.github.abuctf.yomu.moving.Elsewhere
 import io.github.abuctf.yomu.moving.End
 import io.github.abuctf.yomu.moving.Mover
 import io.github.abuctf.yomu.moving.Moving
 import io.github.abuctf.yomu.moving.NoFile
+import io.github.abuctf.yomu.moving.alongWords
+import io.github.abuctf.yomu.moving.daysIn
+import io.github.abuctf.yomu.moving.isPlaces
+import io.github.abuctf.yomu.moving.longer
 import io.github.abuctf.yomu.moving.newer
 import io.github.abuctf.yomu.moving.nextWords
 import io.github.abuctf.yomu.moving.placesIn
 import io.github.abuctf.yomu.moving.together
 import io.github.abuctf.yomu.moving.whichTen
+import io.github.abuctf.yomu.moving.with
 import io.github.abuctf.yomu.moving.words
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -49,6 +59,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import yomu.comic.AimElsewhere
 import yomu.comic.ChapterElsewhere
 import yomu.comic.ComicElsewhere
 import yomu.engine.Net
@@ -98,7 +109,7 @@ class MovingTest {
         mover.comic.title to when (val end = mover.end) {
             End.Coming -> "coming"
             is End.Found -> "${end.offer.sourceName}, ${end.next}"
-            is End.Here -> "here, ${end.places}"
+            is End.Here -> "here, ${end.along.places}"
             is End.Nowhere -> "nowhere" + end.silent.joinToString("") { ", $it is silent" }
         }
     }
@@ -110,7 +121,7 @@ class MovingTest {
 
     private fun read(number: String?, volume: String? = null, at: Long = 50, name: String = "Chapter $number") = ChapterElsewhere(name, volume, number, finished = true, page = 0, at = at)
     private fun begun(number: String, page: Int, at: Long = 60) = ChapterElsewhere("Chapter $number", null, number, finished = false, page = page, at = at)
-    private fun comic(vararg chapters: ChapterElsewhere, site: String? = "Big Shelf") = Elsewhere(listOf(ComicElsewhere("Salt Tower", site, chapters.toList())))
+    private fun comic(vararg chapters: ChapterElsewhere, site: String? = "Big Shelf", aims: Set<AimElsewhere> = emptySet()) = Elsewhere(listOf(ComicElsewhere("Salt Tower", site, chapters.toList(), aims = aims)))
     private fun Elsewhere.said(rows: List<Chapter>, from: String? = "Big Shelf", now: Long = 100) = placesIn(rows, "salt tower", from, now).map { "${it.chapterKey}: ${if (it.finished) "read" else "page ${it.page}, ${Math.round(it.part * 100)}%"} at ${it.at}" }
 
     @Test
@@ -189,6 +200,74 @@ class MovingTest {
     }
 
     @Test
+    fun `what is set aside there is set aside here, unless the file says two different things`() {
+        fun aim(vararg aims: AimElsewhere, chapters: Array<ChapterElsewhere> = emptyArray()) = comic(*chapters, aims = aims.toSet()).aim
+        assertThat(listOf(aim(AimElsewhere.PAUSED), aim(AimElsewhere.DROPPED), aim(AimElsewhere.LATER))).containsExactly(Aim.PAUSED, Aim.DROPPED, Aim.LATER).inOrder()
+        assertThat(aim()).isNull()
+        assertThat(aim(AimElsewhere.READING)).isNull()
+        assertThat(aim(AimElsewhere.PAUSED, AimElsewhere.READING)).isNull()
+        assertThat(aim(AimElsewhere.PAUSED, chapters = arrayOf(read("1")))).isEqualTo(Aim.PAUSED)
+        assertWithMessage("somebody has begun with it").that(aim(AimElsewhere.LATER, chapters = arrayOf(begun("1", 4)))).isNull()
+        assertWithMessage("somebody has marked it as not read").that(aim(AimElsewhere.LATER, chapters = arrayOf(begun("1", 0)))).isEqualTo(Aim.LATER)
+        // From two sites, and only one of them says anything.
+        fun two(one: Set<AimElsewhere>, other: Set<AimElsewhere>) = Elsewhere(listOf(ComicElsewhere("Salt Tower", "Big Shelf", emptyList(), listOf("Rainy  days", "New"), one), ComicElsewhere("Salt Tower", "Small Shelf", emptyList(), listOf("rainy days", " "), other)))
+        assertThat(two(setOf(AimElsewhere.PAUSED), emptySet()).aim).isEqualTo(Aim.PAUSED)
+        assertThat(two(setOf(AimElsewhere.PAUSED), setOf(AimElsewhere.DROPPED)).aim).isNull()
+        assertThat(two(emptySet(), emptySet()).lists).containsExactly("Rainy days", "New").inOrder()
+    }
+
+    @Test
+    fun `a chapter counts for the day on which it was read last, and only once`() {
+        val day = 86_400_000L
+        val rows = listOf(one("1"), one("2"), one("2", key = "2 again"), one("3"), one("4"))
+        fun some(vararg chapters: ChapterElsewhere) = comic(*chapters).daysIn(rows, "salt tower", "Salt Tower", now = 100 * day)
+        val days = some(read("1", at = 7 * day + 5).copy(time = 90_000), read("2", at = 9 * day).copy(time = 60_000), read("3", at = 0), begun("4", 0, at = 50 * day).copy(time = 5 * day), read("8", at = 9 * day))
+        assertThat(days).containsExactly(
+            Sitting(dayOf(7 * day + 5), "salt tower", "1", "Salt Tower", "Chapter 1", 90_000, 7 * day + 5),
+            Sitting(dayOf(9 * day), "salt tower", "2", "Salt Tower", "Chapter 2", 60_000, 9 * day),
+            Sitting(dayOf(50 * day), "salt tower", "4", "Salt Tower", "Chapter 4", day, 50 * day),
+        ).inOrder()
+        assertWithMessage("the clock was ahead there, and each day this would be another day").that(some(read("1", at = 200 * day))).isEmpty()
+        // From two sites on one day, and nobody has read it twice.
+        assertThat(some(read("1", at = 7 * day + 5).copy(time = 90_000), read("1", at = 7 * day + 9).copy(time = 20_000)).single().time).isEqualTo(90_000)
+        assertThat(some(read("1", at = 7 * day + 5), read("1", at = 7 * day + 9).copy(time = 20_000)).single().time).isEqualTo(20_000)
+
+        fun sat(chapter: String, on: Long, time: Long, at: Long = on * day) = Sitting(on, "salt tower", chapter, "Salt Tower", "Chapter $chapter", time, at)
+        val known = listOf(sat("1", 7, 50), sat("2", 7, 50))
+        assertThat(listOf(sat("1", 7, 50), sat("2", 7, 80), sat("3", 7, 0)).longer(known)).containsExactly(sat("2", 7, 80), sat("3", 7, 0))
+        assertWithMessage("a newer file has all of the time in it that the older one had").that(listOf(sat("1", 8, 70)).longer(known)).containsExactly(sat("1", 8, 20))
+        assertThat(listOf(sat("1", 8, 70)).longer(known + sat("1", 8, 20))).isEmpty()
+        assertWithMessage("and the older one once more says nothing new").that(listOf(sat("1", 7, 50)).longer(listOf(sat("1", 7, 50), sat("1", 8, 20)))).isEmpty()
+        assertThat(listOf(sat("1", 8, 20)).longer(known)).containsExactly(sat("1", 8, 0))
+        assertWithMessage("it was another day where the phone was then").that(listOf(sat("1", 8, 50, at = 7 * day)).longer(known)).isEmpty()
+    }
+
+    @Test
+    fun `what comes along is said before anything goes in`() = test {
+        val offer = graph.downloads.look(big.search("Salt Tower").items.single())
+        fun found(id: Int, along: Along, isWanted: Boolean = true) = Mover(id, comic(), End.Found(offer, "Chapter 4 is next", along), isWanted)
+        fun here(id: Int, along: Along) = Mover(id, comic(), End.Here(id.toLong(), along))
+        fun words(vararg some: Mover) = Moving(file = Any(), comics = some.toList()).alongWords()
+        assertThat(words(found(1, Along(places = 3)))).isNull()
+        assertThat(words(found(1, Along(times = 3)))).isEqualTo("Your history comes along.")
+        assertThat(words(found(1, Along(lists = listOf("New"))))).isEqualTo("Your list New comes along.")
+        assertThat(words(found(1, Along(lists = listOf("New"), times = 1)), found(2, Along(lists = listOf("new", "Rainy days"))))).isEqualTo("Your history comes along, and so do your lists New and Rainy days.")
+        assertThat(words(found(1, Along(lists = listOf("A", "B", "C", "D"))))).isEqualTo("Your 4 lists come along.")
+        assertWithMessage("that one stays out").that(words(found(1, Along(lists = listOf("New"), times = 1), isWanted = false))).isNull()
+        assertThat(words(found(1, Along()), here(2, Along(places = 4)))).isEqualTo("Your place in 1 comic that you have already comes along too.")
+        assertThat(words(found(1, Along()), here(2, Along(places = 4)), here(3, Along(lists = listOf("New"))), here(4, Along()))).isEqualTo("2 comics that you have already are brought up to date too. Your list New comes along.")
+        assertThat(words(here(2, Along(times = 4)))).isEqualTo("Your history comes along.")
+
+        val some = Moving(file = Any(), comics = listOf(found(1, Along(places = 3, times = 3)), here(2, Along(times = 4)), here(3, Along(places = 1, times = 4))))
+        assertThat(some.further).hasSize(2)
+        assertWithMessage("whoever has turned the history off meanwhile gets none").that(some.withoutTimes().run { further.map { it.id } to alongWords() }).isEqualTo(listOf(3) to "Your place in 1 comic that you have already comes along too.")
+
+        assertThat(listOf(null, Aim.PAUSED, Aim.LATER).map { it.with("Chapter 4 is next") }).containsExactly("Chapter 4 is next", "Paused. Chapter 4 is next", "Kept for later").inOrder()
+        assertThat(listOf(Along(places = 1, lists = listOf("New")), Along(lists = listOf("New", "Rainy days")), Along(lists = listOf("A", "B", "C")), Along(times = 1)).map { it.words() })
+            .containsExactly("In the file your place is newer in 1 chapter", "In the file it’s on New and Rainy days", "In the file it’s on 3 more lists", "The file says when you read it").inOrder()
+    }
+
+    @Test
     fun `what comes next is said in words`() {
         val rows = (1..5).map { one("$it", pages = 10) }
         fun words(comic: Elsewhere) = comic.nextWords(rows.map { it.with(null) }, comic.placesIn(rows, "", "Big Shelf", 100), "Big Shelf")
@@ -198,6 +277,7 @@ class MovingTest {
         assertThat(words(comic(read("5"), read("6")))).isEqualTo("You’ve read to chapter 6, and it ends at 5 here")
         assertThat(words(comic(read(null, name = "The bridge is out")))).isEqualTo("Your place in it wasn’t found")
         assertThat(words(comic())).isEqualTo("Not begun yet")
+        assertWithMessage("all of it was marked as not read").that(words(comic(begun("5", 0), begun("6", 0)))).isEqualTo("Not begun yet")
     }
 
     @Test
@@ -244,6 +324,226 @@ class MovingTest {
         assertThat(graph.library.waitingNow.first()).containsExactly(orbit, kite)
         assertThat(graph.library.origin(tower).first()!!.run { Triple(keep, ahead, newToo) }).isEqualTo(Triple(Keep.NEXT, 5, true))
         graph.downloads.getNext(listOf(orbit, kite))
+        assertThat(graph.library.waitingNow.first()).isEmpty()
+    }
+
+    @Test
+    fun `what is set aside there, the lists and the history come in with it`() = test {
+        graph.settings.change { it.copy(stayAhead = 4) }
+        val mine = graph.library.newList("rainy days")!!
+        fun file() = MihonFile().lists("Favorites", "Nobody is on it", "Rainy days", "Winter")
+            .comic("Salt Tower", "Big Shelf", *readUpTo(12, today, time = 90_000), on = listOf("Rainy days", "Winter"), tracked = listOf(MihonFile.Tracked(2, 3)))
+            .comic("Kite Season", "Big Shelf", on = listOf("Favorites"), tracked = listOf(MihonFile.Tracked(1, 6)))
+            .comic("Moss Kingdom", "Big Shelf", *readUpTo(2, today - 10), tracked = listOf(MihonFile.Tracked(1, 4)))
+            .comic("Lantern Street", "Big Shelf", *readUpTo(3, today - 20), tracked = listOf(MihonFile.Tracked(1, 3), MihonFile.Tracked(2, 1)))
+        open(file())
+        val found = looked()
+        assertThat(found.comics.associate { it.comic.title to it.along.run { Triple(aim, lists, times) } }).containsExactly(
+            "Salt Tower", Triple(Aim.PAUSED, listOf("Rainy days", "Winter"), 12), "Kite Season", Triple(Aim.LATER, listOf("Favorites"), 0), "Moss Kingdom", Triple(Aim.DROPPED, emptyList<String>(), 2), "Lantern Street", Triple(null, emptyList<String>(), 3),
+        )
+        assertWithMessage("nothing is written down before somebody wants that").that(graph.library.lists.first().map { it.name }).containsExactly("rainy days")
+        assertThat(graph.library.history(30).first()).isEmpty()
+
+        moving.putIn()
+        val ids = listOf("Salt Tower", "Kite Season", "Moss Kingdom", "Lantern Street").associateWith { row(it).series.id }
+        assertThat(ids.keys.map { row(it).aim }).containsExactly(Aim.PAUSED, Aim.LATER, Aim.DROPPED, Aim.READING).inOrder()
+        val lists = graph.library.lists.first()
+        assertWithMessage("in the order that they have there, behind those that are here").that(lists.map { it.name }).containsExactly("rainy days", "Favorites", "Winter").inOrder()
+        assertThat(lists.first().id).isEqualTo(mine)
+        assertThat(lists.map { it.keys }).containsExactly(setOf(row("Salt Tower").series.key), setOf(row("Kite Season").series.key), setOf(row("Salt Tower").series.key)).inOrder()
+        assertThat(graph.library.timeIn(ids.getValue("Salt Tower")).first()).isEqualTo(12 * 90_000)
+        val days = graph.library.history(30).first()
+        assertThat(days.first().day).isEqualTo(dayOf(today))
+        assertThat(days.flatMap { day -> day.comics.flatMap { comic -> comic.chapters.map { comic.title to it.chapter } } }.groupBy({ it.first }, { it.second }).mapValues { it.value.size }).containsExactly("Salt Tower", 12, "Moss Kingdom", 2, "Lantern Street", 3)
+
+        assertWithMessage("no chapter comes before somebody asks for one").that(graph.downloads.status.value).isEmpty()
+        assertWithMessage("nobody waits for the chapters of the others").that(graph.library.waitingNow.first()).containsExactly(ids.getValue("Lantern Street"))
+        assertThat(moving.now.value!!.run { new.size to going.map { it.comic.title } }).isEqualTo(4 to listOf("Lantern Street"))
+        // As if somebody had paused it here: whoever goes on with it gets the next ones.
+        graph.downloads.aim(ids.getValue("Salt Tower"), Aim.READING)
+        val coming = withTimeout(60_000) { graph.downloads.status.first { it.size == 4 } }.keys
+        assertThat(graph.library.chaptersNow(ids.getValue("Salt Tower")).filter { it.download in coming }.map { it.number }).containsExactly("13", "14", "15", "16").inOrder()
+
+        // The same file once more has nothing new to say, and doesn't take back what somebody has chosen since.
+        open(file())
+        assertThat(looked().further).isEmpty()
+        assertThat(row("Salt Tower").aim).isEqualTo(Aim.READING)
+        assertThat(graph.library.timeIn(ids.getValue("Salt Tower")).first()).isEqualTo(12 * 90_000)
+    }
+
+    @Test
+    fun `one that is in the library stays as somebody has it there, and only gets onto the lists and into the history`() = test {
+        val id = graph.downloads.take(graph.downloads.look(big.search("Salt Tower").items.single()), Keep.PICKED, newToo = false)
+        graph.library.setRead(row("Salt Tower").series, graph.library.chaptersNow(id).take(3), true)
+        open(MihonFile().lists("Favorites").comic("Salt Tower", "Big Shelf", *readUpTo(3, today, time = 60_000), on = listOf("Favorites"), tracked = listOf(MihonFile.Tracked(2, 4))))
+        val found = looked()
+        assertThat(found.further.single().along.run { listOf(places, lists, times, aim) }).containsExactly(0, listOf("Favorites"), 3, null).inOrder()
+        assertThat(found.isPlaces).isFalse()
+        moving.putIn()
+        assertThat(moving.now.value!!.run { further.size to new.size }).isEqualTo(0 to 0)
+        assertThat(row("Salt Tower").aim).isEqualTo(Aim.READING)
+        assertThat(graph.library.lists.first().single().keys).containsExactly(row("Salt Tower").series.key)
+        assertThat(graph.library.timeIn(id).first()).isEqualTo(180_000)
+    }
+
+    @Test
+    fun `what somebody has chosen on this phone or read since then counts more than what the file says`() = test {
+        val titles = listOf("Salt Tower", "Kite Season", "Moss Kingdom")
+        val (tower, kite, moss) = titles.map { graph.downloads.take(graph.downloads.look(big.search(it).items.single()), Keep.PICKED, newToo = false) }
+        graph.downloads.aim(tower, Aim.DROPPED)
+        graph.library.setRead(row("Kite Season").series, graph.library.chaptersNow(kite).take(3), true)
+        for (id in listOf(tower, kite, moss)) graph.library.remove(id)
+        open(titles.fold(MihonFile()) { file, title -> file.comic(title, "Big Shelf", *readUpTo(2, today), tracked = listOf(MihonFile.Tracked(2, 3))) })
+        assertWithMessage("it is said before that").that(looked().found.associate { it.comic.title to it.along.aim }).containsExactly("Salt Tower", Aim.DROPPED, "Kite Season", null, "Moss Kingdom", Aim.PAUSED)
+        moving.putIn()
+        assertThat(titles.map { row(it).aim }).containsExactly(Aim.DROPPED, Aim.READING, Aim.PAUSED).inOrder()
+        assertWithMessage("nobody waits for what is set aside").that(graph.library.waitingNow.first()).containsExactly(kite)
+        assertThat(moving.now.value!!.going.map { it.comic.title }).containsExactly("Kite Season")
+        assertThat(graph.downloads.status.value).isEmpty()
+    }
+
+    @Test
+    fun `a comic that the file has under two names is only set aside if both say so`() = test {
+        big.otherTitles["Moss Kingdom"] = listOf("The Kingdom of Moss")
+        open(MihonFile().comic("The Kingdom of Moss", "Somewhere else", tracked = listOf(MihonFile.Tracked(2, 5))).comic("Moss Kingdom", "Big Shelf", *readUpTo(4, today)))
+        assertWithMessage("the page says the same").that(looked().run { found.map { aimOf(it) } }).containsExactly(null, null)
+        moving.want(moving.now.value!!.found.single { it.comic.title == "Moss Kingdom" }.id, false)
+        assertThat(moving.now.value!!.run { wanted.map { aimOf(it) } }).containsExactly(Aim.LATER)
+        moving.want(moving.now.value!!.found.single { it.comic.title == "Moss Kingdom" }.id, true)
+        moving.putIn()
+        assertThat(row("Moss Kingdom").run { aim to read }).isEqualTo(Aim.READING to 4)
+        assertThat(graph.library.waitingNow.first()).hasSize(1)
+    }
+
+    @Test
+    fun `a newer file only adds what was read since the older one`() = test {
+        val before = today - 5 * 86_400_000L
+        open(MihonFile().comic("Salt Tower", "Big Shelf", Item("Chapter 1", 1f, before, time = 600_000)))
+        looked()
+        moving.putIn()
+        val id = row("Salt Tower").series.id
+        open(MihonFile().comic("Salt Tower", "Big Shelf", Item("Chapter 1", 1f, today, time = 900_000), Item("Chapter 2", 2f, today, time = 60_000)))
+        assertThat(looked().further.single().along.times).isEqualTo(2)
+        moving.putIn()
+        assertThat(graph.library.timeIn(id).first()).isEqualTo(960_000)
+        assertThat(graph.library.history(30).first().map { it.day }).containsExactly(dayOf(today), dayOf(before)).inOrder()
+    }
+
+    @Test
+    fun `a list whose only comic is left out meanwhile isn't there either`() = test {
+        open(MihonFile().lists("Winter", "Favorites").comic("Salt Tower", "Big Shelf", *readUpTo(3, today), on = listOf("Winter")).comic("Kite Season", "Big Shelf", *readUpTo(2, today - 10), on = listOf("Favorites")))
+        val last = looked().comics.single { it.comic.title == "Salt Tower" }.id
+        val watching = launch(Dispatchers.Unconfined) {
+            moving.now.first { it?.putting?.first == 1 }
+            moving.want(last, false)
+        }
+        moving.putIn()
+        watching.join()
+        assertThat(graph.library.lists.first().map { it.name }).containsExactly("Favorites")
+        moving.want(last, true)
+        moving.putIn()
+        assertThat(graph.library.lists.first().map { it.name }).containsExactly("Favorites", "Winter")
+    }
+
+    @Test
+    fun `whoever keeps no history gets none from the file either`() = test {
+        graph.settings.change { it.copy(history = false) }
+        open(MihonFile().comic("Salt Tower", "Big Shelf", *readUpTo(3, today, time = 60_000)))
+        assertThat(looked().withoutTimes().alongWords()).isNull()
+        moving.putIn()
+        assertThat(row("Salt Tower").read).isEqualTo(3)
+        assertThat(graph.library.history(30).first()).isEmpty()
+        moving.putIn()
+        assertWithMessage("there is nothing else to take over").that(graph.library.history(30).first()).isEmpty()
+        // Whoever wants one after all still has the file.
+        graph.settings.change { it.copy(history = true) }
+        open(MihonFile().comic("Salt Tower", "Big Shelf", *readUpTo(3, today, time = 60_000)))
+        assertThat(looked().alongWords()).isEqualTo("Your history comes along.")
+        moving.putIn()
+        assertThat(graph.library.timeIn(row("Salt Tower").series.id).first()).isEqualTo(180_000)
+    }
+
+    @Test
+    fun `one that is taken out of the library after it was found there gets nothing any more`() = test {
+        val id = graph.downloads.take(graph.downloads.look(big.search("Salt Tower").items.single()), Keep.PICKED, newToo = false)
+        open(MihonFile().lists("Winter").comic("Salt Tower", "Big Shelf", *readUpTo(3, today), on = listOf("Winter")).comic("Kite Season", "Big Shelf", *readUpTo(2, today - 10)))
+        assertThat(looked().further).hasSize(1)
+        graph.library.remove(id)
+        moving.putIn()
+        assertThat(graph.library.shelf.first().map { it.series.title }).containsExactly("Kite Season")
+        assertThat(graph.library.lists.first()).isEmpty()
+        assertThat(graph.library.history(30).first().flatMap { it.comics }.map { it.title }.distinct()).containsExactly("Kite Season")
+    }
+
+    @Test
+    fun `nobody is asked again about the others because of one that comes in set aside`() = test {
+        open(MihonFile().comic("Salt Tower", "Big Shelf", *readUpTo(3, today)))
+        looked()
+        moving.putIn()
+        val tower = row("Salt Tower").series.id
+        withTimeout(60_000) { graph.library.waiting.first { it?.why == Waiting.MOVED_TOLD } }
+        graph.library.tell(null)
+        open(MihonFile().comic("Kite Season", "Big Shelf", *readUpTo(2, today), tracked = listOf(MihonFile.Tracked(2, 3))))
+        looked()
+        moving.putIn()
+        // At first it still has what it knew when somebody looked the last time.
+        assertThat(withTimeout(60_000) { graph.library.waiting.first { it?.ids == setOf(tower) && it.why == null } }).isNotNull()
+    }
+
+    @Test
+    fun `one that somebody only picks chapters of stays as it is, also if it is kept for later`() = test {
+        val offer = graph.downloads.look(big.search("Salt Tower").items.single())
+        val id = graph.downloads.begin(offer, emptySet(), null, aim = Aim.LATER).series
+        // From a backup file it waits until somebody asks for its chapters.
+        val kept = graph.backup.make().bytes
+        graph.library.remove(id)
+        graph.backup.bringBack(kept.inputStream())
+        assertThat(graph.library.waitingNow.first()).containsExactly(id)
+        open(MihonFile().lists("Winter").comic("Salt Tower", "Big Shelf", on = listOf("Winter")))
+        assertThat(looked().further).hasSize(1)
+        moving.putIn()
+        assertThat(graph.library.lists.first().single().keys).hasSize(1)
+        assertThat(row("Salt Tower").aim).isEqualTo(Aim.LATER)
+        assertThat(graph.library.chaptersNow(id).map { it.aside }.distinct()).containsExactly(0)
+        assertThat(graph.library.waitingNow.first()).containsExactly(id)
+    }
+
+    @Test
+    fun `what was set aside isn't lost when the phone had no room to write it down`() = test {
+        fun file() = MihonFile().lists("Favorites").comic("Salt Tower", "Big Shelf", *readUpTo(3, today), on = listOf("Favorites"), tracked = listOf(MihonFile.Tracked(2, 3)))
+        open(file())
+        looked()
+        for (table in listOf("Purpose", "Listed")) {
+            phone.isFull(true, table)
+            moving.putIn()
+            assertWithMessage(table).that(moving.now.value!!.run { isFull to found.size }).isEqualTo(true to 1)
+            phone.isFull(false, table)
+        }
+        assertWithMessage("it is never there without that").that(row("Salt Tower").run { aim to read }).isEqualTo(Aim.PAUSED to 0)
+        assertWithMessage("nor is a list with nothing on it").that(graph.library.lists.first()).isEmpty()
+        // If Android has ended Yomu since then, somebody picks the file once more.
+        val again = suspend {
+            open(file())
+            looked()
+        }
+        assertThat(again().further.single().along.run { places to lists }).isEqualTo(3 to listOf("Favorites"))
+        moving.putIn()
+        assertThat(row("Salt Tower").run { aim to read }).isEqualTo(Aim.PAUSED to 3)
+        assertThat(graph.library.lists.first().single().keys).hasSize(1)
+        assertWithMessage("nobody is asked about its chapters").that(graph.library.waitingNow.first()).isEmpty()
+        assertThat(again().further).isEmpty()
+    }
+
+    @Test
+    fun `one whose places had no room is still one that nobody waits for when there is some`() = test {
+        open(MihonFile().comic("Salt Tower", "Big Shelf", *readUpTo(3, today), tracked = listOf(MihonFile.Tracked(2, 3))))
+        looked()
+        phone.isFull(true, "Progress")
+        moving.putIn()
+        phone.isFull(false)
+        moving.putIn()
+        assertThat(moving.now.value!!.run { new.size to going.size }).isEqualTo(1 to 0)
+        assertThat(row("Salt Tower").run { aim to read }).isEqualTo(Aim.PAUSED to 3)
         assertThat(graph.library.waitingNow.first()).isEmpty()
     }
 
@@ -504,6 +804,44 @@ class MovingTest {
         phone.shoot("moving-settings")
         phone.tap("Move in from Mihon or Tachiyomi")
         phone.waitFor("3 comics moved in")
+    }
+
+    @Test
+    fun `with lists and what is set aside, by hand`() = test {
+        graph.downloads.take(graph.downloads.look(big.search("Lantern Street").items.single()), Keep.PICKED, newToo = false)
+        phone.startInLibrary()
+        phone.press("Settings")
+        compose.onNodeWithText("Move in from Mihon or Tachiyomi").performScrollTo()
+        phone.tap("Move in from Mihon or Tachiyomi")
+        val file = MihonFile().lists("Favorites", "Rainy days")
+            .comic("Salt Tower", "Big Shelf", *readUpTo(12, today, time = 240_000), on = listOf("Favorites", "Rainy days"))
+            .comic("Moss Kingdom", "Big Shelf", *readUpTo(4, today - 86_400_000, time = 180_000), tracked = listOf(MihonFile.Tracked(2, 3)))
+            .comic("Kite Season", "Big Shelf", on = listOf("Rainy days"), tracked = listOf(MihonFile.Tracked(2, 5)))
+            .comic("Lantern Street", "Big Shelf", on = listOf("Favorites"))
+        pick("Pick the file", file.make())
+        phone.waitFor("All 4 found")
+        phone.waitFor("1 comic that you have already is brought up to date too. Your history comes along, and so do your lists Favorites and Rainy days.")
+        phone.waitFor("Paused. Chapter 5 is next")
+        phone.settle(12)
+        phone.shootAll("moving-along")
+        phone.scrollTo("In the file it’s on Favorites")
+        phone.scrollTo("Put 3 in your library")
+        phone.tap("Put 3 in your library")
+        phone.waitFor("3 comics moved in")
+        phone.waitFor("of each that you go on with")
+        phone.settle(12)
+        phone.shoot("moving-along-in")
+        phone.tap("Get the next chapters")
+        phone.waitFor("Open the library")
+        assertThat(graph.library.waitingNow.first()).isEmpty()
+        phone.tap("Open the library")
+        phone.waitFor("Rainy days")
+        phone.settle(12)
+        phone.shoot("moving-along-library")
+        phone.press("History")
+        phone.waitFor("Moss Kingdom")
+        phone.settle(12)
+        phone.shoot("moving-along-history")
     }
 
     @Test

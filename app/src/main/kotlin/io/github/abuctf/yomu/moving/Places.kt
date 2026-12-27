@@ -1,12 +1,18 @@
 package io.github.abuctf.yomu.moving
 
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Progress
+import io.github.abuctf.yomu.data.Sitting
+import io.github.abuctf.yomu.data.dayOf
+import io.github.abuctf.yomu.data.label
+import io.github.abuctf.yomu.data.listName
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.with
 import java.math.BigDecimal
+import yomu.comic.AimElsewhere
 import yomu.comic.ChapterElsewhere
 import yomu.comic.ComicElsewhere
 import yomu.comic.NumberOrder
@@ -22,8 +28,25 @@ class Elsewhere(comics: List<ComicElsewhere>) {
     /** When somebody has read in it, or 0 if the file doesn't say. */
     val readAt: Long get() = comics.first().readAt
 
+    /** Somebody's own lists that it is on there, by the names that they can have here. */
+    val lists: List<String> = comics.flatMap { it.lists }.names()
+
+    /**
+     * What somebody has set it aside as, and null if they go on with it. The file only has what the services say that count what is read.
+     * If one of them has it as paused and another one as being read, nobody knows which of the two is still true. And what somebody has begun isn't for later any more.
+     */
+    val aim: Aim? = when (comics.flatMapTo(HashSet()) { it.aims }.singleOrNull()) {
+        AimElsewhere.PAUSED -> Aim.PAUSED
+        AimElsewhere.DROPPED -> Aim.DROPPED
+        AimElsewhere.LATER -> Aim.LATER.takeIf { comics.none { comic -> comic.chapters.any { it.isBegun } } }
+        AimElsewhere.READING, null -> null
+    }
+
     fun isFrom(site: String): Boolean = comics.any { it.isFrom(site) }
 }
+
+/** The names that these lists can have here, each of them once. */
+internal fun List<String>.names(): List<String> = mapNotNull { it.listName() }.distinctBy { it.lowercase() }
 
 private val ComicElsewhere.readAt: Long get() = chapters.maxOfOrNull { it.at } ?: 0
 
@@ -55,28 +78,67 @@ internal fun together(comics: List<ComicElsewhere>): List<Elsewhere> =
  * Otherwise that chapter begins at its beginning.
  */
 internal fun Elsewhere.placesIn(rows: List<Chapter>, series: String, from: String?, now: Long): List<Progress> {
-    val named = rows.groupBy { nameOf(it.volume, it.number, it.title ?: it.fileName) }
     val places = LinkedHashMap<String, Progress>()
     fun put(place: Progress) {
         val before = places[place.chapterKey]
         if (before == null || place.finished && !before.finished || place.finished == before.finished && place.at > before.at) places[place.chapterKey] = place
     }
-    for (comic in comics) {
-        val isSame = from != null && comic.isFrom(from)
-        for (chapter in comic.chapters) {
-            fun called(name: String) = named[nameOf(chapter.volume, chapter.number, name)]
-            // What stands in brackets, such as "(Digital)", isn't in the title of a row any more.
-            val same = (called(chapter.name) ?: readChapterName(chapter.name).title?.let(::called)).orEmpty().only(chapter)
-            // The clock of the other phone may have been ahead. And without any time, whatever is read here counts more.
-            val at = (chapter.at.takeIf { it > 0 } ?: readAt).coerceIn(1, now)
-            if (chapter.finished) same.forEach { put(Progress(series, it.key, part = 1.0, finished = true, at = at)) }
-            else same.firstOrNull()?.takeIf { isSame && it.pages > 1 }?.let { row ->
-                val page = chapter.page.coerceIn(1, row.pages - 1)
-                put(Progress(series, row.key, page, part = page.toDouble() / row.pages, at = at))
-            }
+    forEachIn(rows) { comic, chapter, same ->
+        if (!chapter.isBegun) return@forEachIn
+        // The clock of the other phone may have been ahead. And without any time, whatever is read here counts more.
+        val at = (chapter.at.takeIf { it > 0 } ?: readAt).coerceIn(1, now)
+        if (chapter.finished) same.forEach { put(Progress(series, it.key, part = 1.0, finished = true, at = at)) }
+        else same.first().takeIf { from != null && it.pages > 1 && comic.isFrom(from) }?.let { row ->
+            val page = chapter.page.coerceIn(1, row.pages - 1)
+            put(Progress(series, row.key, page, part = page.toDouble() / row.pages, at = at))
         }
     }
     return places.values.toList()
+}
+
+/** Each chapter of the file that is among these [rows], with the ones that it is. */
+private fun Elsewhere.forEachIn(rows: List<Chapter>, use: (ComicElsewhere, ChapterElsewhere, List<Chapter>) -> Unit) {
+    val named = rows.groupBy { nameOf(it.volume, it.number, it.title ?: it.fileName) }
+    for (comic in comics) for (chapter in comic.chapters) {
+        fun called(name: String) = named[nameOf(chapter.volume, chapter.number, name)]
+        // What stands in brackets, such as "(Digital)", isn't in the title of a row any more.
+        val same = (called(chapter.name) ?: readChapterName(chapter.name).title?.let(::called)).orEmpty().only(chapter)
+        if (same.isNotEmpty()) use(comic, chapter, same)
+    }
+}
+
+/**
+ * When somebody has read in these [rows] of a comic, whose history is kept under the name [series] and with this [title]. The other app only keeps the last time
+ * for each chapter, and how long they have read in it altogether. So all of that counts for this one day. What they have only marked as read has no time, and isn't in it.
+ * Neither is a day that hasn't come yet, because then the clock of the other phone was wrong and nobody knows which day it was.
+ */
+internal fun Elsewhere.daysIn(rows: List<Chapter>, series: String, title: String, now: Long): List<Sitting> {
+    val days = LinkedHashMap<Pair<Long, String>, Sitting>()
+    forEachIn(rows) { _, chapter, same ->
+        if (chapter.at > 0 && dayOf(chapter.at) <= dayOf(now)) {
+            val at = chapter.at.coerceAtMost(now)
+            // The same chapter can be there twice, and was still read only once.
+            val row = same.first()
+            val time = chapter.time.coerceIn(0, DAY)
+            val key = dayOf(at) to row.key
+            if (time > (days[key]?.time ?: -1)) days[key] = Sitting(key.first, series, row.key, title, row.label(), time, at)
+        }
+    }
+    return days.values.toList()
+}
+
+private const val DAY = 86_400_000L
+
+/**
+ * Those that say something new after what is [known] already. The same day of a chapter only counts once, and so does the same moment, whatever day that was where
+ * somebody is now. Their time is all that was ever read in the chapter, so what the other days have is taken off: a newer file has the time of an older one in it once more.
+ */
+internal fun List<Sitting>.longer(known: List<Sitting>): List<Sitting> {
+    val there = known.groupBy { it.chapterKey }
+    return mapNotNull { one ->
+        val (same, others) = there[one.chapterKey].orEmpty().partition { it.day == one.day || it.at == one.at }
+        one.copy(time = (one.time - others.sumOf { it.time }).coerceAtLeast(0)).takeIf { rest -> same.none { it.time >= rest.time } }
+    }
 }
 
 /** Those that say something new after what is [known] already. What was read later on this phone stays, and so does what was read to its end. */
@@ -109,14 +171,14 @@ internal fun Elsewhere.nextWords(rows: List<ChapterRow>, places: List<Progress>,
     val found = places.associateBy { it.chapterKey }
     val after = rows.map { row -> found[row.chapter.key]?.takeIf { !row.isRead && it.at > (row.readAt ?: 0) }?.let { row.chapter.with(it) } ?: row }
     val next = after.next()
-    val far = comics.flatMap { it.chapters }.mapNotNull { it.number }.maxWithOrNull(NumberOrder)
+    val far = comics.flatMap { it.chapters }.filter { it.isBegun }.mapNotNull { it.number }.maxWithOrNull(NumberOrder)
     val last = rows.mapNotNull { it.chapter.number }.maxWithOrNull(NumberOrder)
     return when {
         far != null && last != null && NumberOrder.compare(far, last) > 0 -> "You’ve read to chapter $far, and it ends at $last here"
         next == null -> "Read to the end"
         next.isStarted -> "Goes on in ${next.chapter.lowLabel()}"
         after.any { it.isRead } -> "${next.chapter.lowLabel().replaceFirstChar { it.uppercase() }} is next"
-        comics.any { it.chapters.isNotEmpty() } -> "Your place in it wasn’t found"
+        comics.any { comic -> comic.chapters.any { it.isBegun } } -> "Your place in it wasn’t found"
         else -> "Not begun yet"
     }
 }

@@ -121,7 +121,7 @@ fun HistoryScreen(graph: Graph, onSeries: (Long) -> Unit, onComic: (SeriesKey) -
             LaunchedEffect(all.size) { if (all.size == most) snapshotFlow { list.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) > totalItemsCount - 10 } }.collect { if (it) most = all.size + DAYS } }
             LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = side, end = side, bottom = listEnd())) {
                 if (hasSum) item(key = "sum") {
-                    Week(measured, today, Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp)) { day ->
+                    Week(measured, all.mapTo(HashSet()) { it.day }, today, Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp)) { day ->
                         // The first row of that day, behind the sum and all days that came after it.
                         val at = all.takeWhile { it.day > day }.sumOf { it.comics.size + 1 } + 1
                         if (all.any { it.day == day }) scope.launch { list.animateScrollToItem(at) }
@@ -180,7 +180,7 @@ fun HistoryScreen(graph: Graph, onSeries: (Long) -> Unit, onComic: (SeriesKey) -
 
 /** How long somebody has read in the last seven days, as the one large thing on the screen, with a bar for each of them. A tap on one leads to that day. */
 @Composable
-private fun Week(measured: List<DayTime>, today: Long, modifier: Modifier, onDay: (Long) -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Week(measured: List<DayTime>, read: Set<Long>, today: Long, modifier: Modifier, onDay: (Long) -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     val week = remember(measured, today) { measured.associate { it.day to it.time }.let { all -> List(WEEK) { i -> (today - WEEK + 1 + i).let { DayTime(it, all[it] ?: 0) } } } }
     val sum = week.sumOf { it.time }
     val since = measured.first().day
@@ -189,7 +189,8 @@ private fun Week(measured: List<DayTime>, today: Long, modifier: Modifier, onDay
     if (sum > 0) Figure(sum)
     Text(
         when {
-            sum == 0L -> "Nothing read in the last 7 days. ${timeWords(whole)} since ${dateWords(since, today)}."
+            // For some days nobody knows how long it was, such as for those from another app.
+            sum == 0L -> "${if (week.any { it.day in read }) "No time known for" else "Nothing read in"} the last 7 days. ${timeWords(whole)} since ${dateWords(since, today)}."
             isAll -> "read in the last 7 days."
             else -> "read in the last 7 days. ${timeWords(whole)} since ${dateWords(since, today)}."
         },
@@ -199,7 +200,7 @@ private fun Week(measured: List<DayTime>, today: Long, modifier: Modifier, onDay
         val longest = week.maxOf { it.time }
         for (one in week) {
             val name = weekday(one.day)
-            val words = "$name, ${if (one.time > 0) timeWords(one.time) else "nothing read"}"
+            val words = "$name, ${if (one.time > 0) timeWords(one.time) else if (one.day in read) "read, no time known" else "nothing read"}"
             val isToday = one.day == today
             Column(
                 Modifier.weight(1f).clip(Shapes.cover).then(if (one.time > 0) Modifier.clickable(role = Role.Button) { onDay(one.day) } else Modifier).clearAndSetSemantics {

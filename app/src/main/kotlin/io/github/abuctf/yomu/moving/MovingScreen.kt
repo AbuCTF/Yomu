@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.lowLabel
@@ -54,6 +55,7 @@ import io.github.abuctf.yomu.library.ComicRow
 import io.github.abuctf.yomu.library.EDGE
 import io.github.abuctf.yomu.library.TellingRow
 import io.github.abuctf.yomu.library.besideWords
+import io.github.abuctf.yomu.library.label
 import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
@@ -109,6 +111,8 @@ fun MovingScreen(graph: Graph, onSeries: (Long) -> Unit, onSearch: (String) -> U
     val shelf = remember(known) { known?.first?.associateBy { it.series.id } }
     val nexts = known?.second.orEmpty()
     val gone by produceState(emptySet<Long>(), now, shelf) { value = shelf?.let { graph.movingIn.gone(now ?: return@produceState, it.keys) }.orEmpty() }
+    // Somebody can turn the history off or on after they have read here what comes along.
+    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val safe = safeArea()
     val direction = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction), top = safe.calculateTopPadding())) {
@@ -117,7 +121,7 @@ fun MovingScreen(graph: Graph, onSeries: (Long) -> Unit, onSearch: (String) -> U
             val side = maxOf(EDGE, (maxWidth - 640.dp) / 2)
             val list = rememberLazyListState()
             LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = side, end = side, bottom = listEnd())) {
-                val moving = now?.without(gone)
+                val moving = now?.without(gone)?.let { if (prefs.history) it else it.withoutTimes() }
                 if (moving == null || moving.comics.isEmpty()) {
                     item(key = "pick") { Pick(moving, sites, pick) }
                     return@LazyColumn
@@ -126,7 +130,7 @@ fun MovingScreen(graph: Graph, onSeries: (Long) -> Unit, onSearch: (String) -> U
                 item(key = "sum") { Sum(graph, moving, onServer, onLibrary) }
                 if (moving.found.isNotEmpty()) {
                     if (here.isNotEmpty() || moving.missing.isNotEmpty()) item(key = "found") { Section("Found", top = 0.dp, side = 0.dp) }
-                    items(moving.found, key = { it.id }, contentType = { "found" }) { mover -> FoundRow(graph, mover, mover.end as End.Found, Modifier.animateItem().padding(bottom = 8.dp)) { graph.movingIn.want(mover.id, it) } }
+                    items(moving.found, key = { it.id }, contentType = { "found" }) { mover -> FoundRow(graph, mover, mover.end as End.Found, moving.aimOf(mover), Modifier.animateItem().padding(bottom = 8.dp)) { graph.movingIn.want(mover.id, it) } }
                 }
                 if (here.isNotEmpty()) {
                     item(key = "here") { Section("In your library", top = if (moving.found.isEmpty()) 0.dp else 24.dp, side = 0.dp) }
@@ -181,8 +185,8 @@ private fun Sum(graph: Graph, moving: Moving, onServer: (String) -> Unit, onLibr
     val putting = moving.putting
     if (putting != null) Box(Modifier.padding(top = 20.dp).heightIn(min = 56.dp), Alignment.Center) { Text("Moving in, ${putting.first} of ${putting.second}", color = light.soft) }
     else if (wanted > 0 || further > 0) {
-        Button(if (wanted > 0) "Put $wanted in your library" else "Take over your place in ${countWords(further, "comic")}", wide) { graph.scope.launch { graph.movingIn.putIn() } }
-        val small = if (moving.isFull) "The phone is full. Make some room, then try again." else if (wanted > 0 && further > 0) "Your place in ${countWords(further, "comic")} that you have already comes along too." else null
+        Button(if (wanted > 0) "Put $wanted in your library" else if (moving.isPlaces) "Take over your place in ${countWords(further, "comic")}" else "Bring ${countWords(further, "comic")} up to date", wide) { graph.scope.launch { graph.movingIn.putIn() } }
+        val small = if (moving.isFull) "The phone is full. Make some room, then try again." else moving.alongWords()
         if (small != null) Text(small, Type.small, light.soft, Modifier.padding(top = 8.dp).widthIn(max = 400.dp), align = TextAlign.Center)
     } else if (moving.new.isNotEmpty()) Next(graph, moving, wide, onLibrary)
     val note = Modifier.padding(top = 16.dp).widthIn(max = 480.dp)
@@ -206,11 +210,11 @@ private fun Next(graph: Graph, moving: Moving, wide: Modifier, onLibrary: () -> 
     // Null before anybody has looked. Otherwise the wrong button would stand there for a moment.
     val waiting by produceState<Set<Long>?>(null, graph) { withContext(Dispatchers.IO) { graph.library.waitingNow }.collect { value = it } }
     val waits = waiting ?: return
-    val due = moving.new.filter { it in waits }
+    val due = moving.going.map { (it.end as End.Here).series }.filter { it in waits }
     // One after the other gets its chapters now. A second tap must not ask for all the others.
     if (moving.isGetting) return Box(Modifier.padding(top = 20.dp).heightIn(min = 56.dp), Alignment.Center) { Text("Asking for their chapters", color = light.soft) }
     val get = graph.movingIn::getNext
-    val isFirst = due.size == moving.new.size
+    val isFirst = due.size == moving.going.size
     when {
         due.isEmpty() -> return Button("Open the library", wide, onClick = onLibrary)
         due.size > LAST -> {
@@ -220,12 +224,12 @@ private fun Next(graph: Graph, moving: Moving, wide: Modifier, onLibrary: () -> 
         else -> Button(if (isFirst) "Get the next chapters" else "Get chapters of the other ${due.size}", wide) { get(due) }
     }
     val count = countWords(prefs.stayAhead, "chapter")
-    Text("Up to $count of each${if (prefs.onlyWifi) ", on Wi-Fi only" else ""}. When you finish one, the next one comes.", Type.small, light.soft, Modifier.padding(top = 8.dp).widthIn(max = 400.dp), align = TextAlign.Center)
+    Text("Up to $count of each${if (moving.going.size < moving.new.size) " that you go on with" else ""}${if (prefs.onlyWifi) ", on Wi-Fi only" else ""}. When you finish one, the next one comes.", Type.small, light.soft, Modifier.padding(top = 8.dp).widthIn(max = 400.dp), align = TextAlign.Center)
 }
 
 /** One that can come into the library. A tap leaves it out. */
 @Composable
-private fun FoundRow(graph: Graph, mover: Mover, end: End.Found, modifier: Modifier, onWant: (Boolean) -> Unit) {
+private fun FoundRow(graph: Graph, mover: Mover, end: End.Found, aim: Aim?, modifier: Modifier, onWant: (Boolean) -> Unit) {
     val card = end.offer.series.card
     val cover = card.cover
     val sight = graph.pictures.sight(cover)
@@ -247,7 +251,7 @@ private fun FoundRow(graph: Graph, mover: Mover, end: End.Found, modifier: Modif
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, top = 8.dp, bottom = 8.dp)) {
                 Text(card.title, Type.name, lines = if (isLarge) 3 else 2, isName = true)
-                Text(if (mover.isWanted) "${end.next}\nOn ${end.offer.sourceName}" else "Stays out", Type.small, light.soft, Modifier.padding(top = 1.dp))
+                Text(if (mover.isWanted) "${aim.with(end.next)}\nOn ${end.offer.sourceName}" else "Stays out", Type.small, light.soft, Modifier.padding(top = 1.dp))
             }
             Box(Modifier.padding(horizontal = 16.dp).size(24.dp).then(if (mover.isWanted) Modifier.background(light.text, Shapes.round) else Modifier.border(2.dp, light.line, Shapes.round)), Alignment.Center) {
                 if (mover.isWanted) Icon(Icons.check, color = light.onWhite, size = 18.dp)
@@ -258,12 +262,11 @@ private fun FoundRow(graph: Graph, mover: Mover, end: End.Found, modifier: Modif
 
 @Composable
 private fun HereRow(graph: Graph, row: SeriesRow, end: End.Here, next: ChapterRow?, modifier: Modifier, onClick: () -> Unit) {
-    val line = when {
-        end.places > 0 -> "In the file your place is newer in ${countWords(end.places, "chapter")}"
+    val line = if (!end.along.isNothing) end.along.words() else row.aim.takeIf { it.isStill }.with(when {
         next == null -> "Read to the end"
         next.isStarted -> "Goes on in ${next.chapter.lowLabel()}"
         else -> "${next.chapter.lowLabel().replaceFirstChar { it.uppercase() }} is next"
-    }
+    })
     ComicRow(graph, row.series, row.mayCrop, line, modifier, onClick = onClick)
 }
 
@@ -288,7 +291,44 @@ internal fun NoFile.words(isWhole: Boolean): String = when (this) {
 }
 
 /** What the first ten of those are that still wait, so many as [due]. A file can be without the times when something was read. */
-internal fun Moving.whichTen(due: Int): String = if (due < new.size) "next $LAST" else if (comics.count { it.end is End.Here && it.end.isNew && it.comic.readAt > 0 } >= LAST) "$LAST you read last" else "first $LAST"
+internal fun Moving.whichTen(due: Int): String = if (due < going.size) "next $LAST" else if (going.count { it.comic.readAt > 0 } >= LAST) "$LAST you read last" else "first $LAST"
+
+/** Where somebody goes on, and before that what they have set it aside as. */
+internal fun Aim?.with(next: String): String = when (this) {
+    null -> next
+    // It isn't begun, so there is no place in it either.
+    Aim.LATER -> "Kept for later"
+    else -> "$label. $next"
+}
+
+/** What the file still knows of a comic that is in the library already. The first of these says enough. */
+internal fun Along.words(): String = when {
+    places > 0 -> "In the file your place is newer in ${countWords(places, "chapter")}"
+    lists.isNotEmpty() -> "In the file it’s on ${if (lists.size > 2) "${lists.size} more lists" else lists.inWords("and")}"
+    else -> "The file says when you read it"
+}
+
+/** For all that is [Moving.further], it is about places. */
+internal val Moving.isPlaces: Boolean get() = further.all { it.along.places > 0 }
+
+/** What comes along beside the comics that go into the library. Null if that is nothing. */
+internal fun Moving.alongWords(): String? {
+    val some = (wanted + further).map { it.along }
+    val lists = some.flatMap { it.lists }.names()
+    val isMany = lists.size > 1
+    val called = if (lists.size > 3) "your ${lists.size} lists" else "your ${if (isMany) "lists" else "list"} ${lists.inWords("and")}"
+    val known = when {
+        wanted.isEmpty() || further.isEmpty() -> null
+        isPlaces -> "Your place in ${countWords(further.size, "comic")} that you have already comes along too."
+        else -> "${countWords(further.size, "comic")} that you have already ${if (further.size == 1) "is" else "are"} brought up to date too."
+    }
+    val others = when {
+        some.any { it.times > 0 } -> if (lists.isEmpty()) "Your history comes along." else "Your history comes along, and so ${if (isMany) "do" else "does"} $called."
+        lists.isNotEmpty() -> "${called.replaceFirstChar { it.uppercase() }} ${if (isMany) "come" else "comes"} along."
+        else -> null
+    }
+    return listOfNotNull(known, others).takeIf { it.isNotEmpty() }?.joinToString(" ")
+}
 
 /** What stands at the top, and what else there is to say about it. */
 internal fun Moving.words(isOffline: Boolean): Pair<String, String?> {

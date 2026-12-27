@@ -1190,11 +1190,16 @@ class Library(
         lists.map { ReadingList(it.id, it.name, keys[it.id].orEmpty().toHashSet()) }
     }.distinctUntilChanged()
 
-    /** If there is one with this name already, it is that one. Null for a name with nothing in it. */
-    suspend fun newList(name: String): Long? {
+    /** If there is one with this name already, it is that one. Otherwise it goes behind all others, or to a [place] among them. Null for a name with nothing in it. */
+    suspend fun newList(name: String, place: Int? = null): Long? {
         val clean = name.listName() ?: return null
-        return db.withTransaction { dao.lists().let { all -> all.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.id ?: dao.insert(OwnList(name = clean, position = (all.maxOfOrNull { it.position } ?: 0) + 1)) } }
+        return db.withTransaction { dao.lists().let { all -> all.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.id ?: dao.insert(OwnList(name = clean, position = place ?: endOf(all))) } }
     }
+
+    /** Behind the last list. */
+    suspend fun endOfLists(): Int = endOf(dao.lists())
+
+    private fun endOf(all: List<OwnList>) = (all.maxOfOrNull { it.position } ?: 0) + 1
 
     /** False if another one has that name, or if there is nothing in it. */
     suspend fun renameList(id: Long, name: String): Boolean {
