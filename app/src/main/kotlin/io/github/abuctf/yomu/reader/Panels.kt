@@ -76,12 +76,15 @@ import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.pageWords
 import io.github.abuctf.yomu.downloads.rememberAskForNotes
+import io.github.abuctf.yomu.downloads.rememberCanTellNews
+import io.github.abuctf.yomu.downloads.rememberMayAskForNotes
 import io.github.abuctf.yomu.downloads.routeTo
 import io.github.abuctf.yomu.downloads.timeWords
 import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.library.comesWords
 import io.github.abuctf.yomu.library.followNew
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.tellNew
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
@@ -515,11 +518,14 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
     val folder by remember(chapter) { graph.library.roots.map { all -> all.firstOrNull { chapter.chapter.place.startsWith(it.uri) }?.name } }.collectAsStateWithLifecycle(null)
     val newest = "${chapter.chapter.label()} is the newest one."
     val aim by remember(series.id) { graph.library.aim(series.id) }.collectAsStateWithLifecycle(Aim.READING)
+    val canTell = rememberCanTellNews(graph)
     val more = when {
         origin == null -> folder.let { if (it == null) "Pick the folder it’s from, and new ones show up here." else "Put new ones into the folder $it and they show up here." }
         origin.finished == true -> if (rows.all { it.isRead || it.chapter.id == chapter.chapter.id }) "You’ve read ${if (rows.size == 1) "all" else "all ${rows.size} chapters"} of ${series.title}." else "${chapter.chapter.label()} is the last one of ${series.title}."
-        else -> listOfNotNull(newest, origin.comesWords(aim)?.let { "$it." }).joinToString(" ")
+        else -> listOfNotNull(newest, origin.comesWords(aim, canTell)?.let { "$it." }).joinToString(" ")
     }
+    val mayAskForNotes = rememberMayAskForNotes(graph)
+    val hear = rememberAskForNotes(graph, { graph.background.notes.canTellNews }) { tellNew(graph, series, origin?.tellNew == true, around.onNotice) }
     // The comic that was read before this one, if there is still something to read in it.
     val other by remember(series.id) {
         combine(graph.library.shelf, graph.library.nexts) { shelf, nexts ->
@@ -533,7 +539,13 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
             val (found, isKnown) = other
             if (found != null) Button("Go on with ${found.first.title}", Modifier.fillMaxWidth(), Icons.play) { around.onRead(found.first.id, found.second.id) }
             else if (isKnown) Button("Find something to read", Modifier.fillMaxWidth(), onClick = around.onDiscover)
-            if (origin != null && origin.finished != true && !origin.newToo) Button("Get new chapters too", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) { followNew(graph, series, true, around.onNotice) }
+            if (origin != null && origin.finished != true && !origin.newToo) {
+                Button("Get new chapters too", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) {
+                    followNew(graph, series, true, around.onNotice)
+                    mayAskForNotes()
+                }
+                if (!origin.tellNew || !canTell || aim.isStill) Button("Tell me when one is out", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = hear)
+            }
             Button("Go back to the chapters", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = around.onBack)
             around.moreBy?.let { (name, key) ->
                 Box(Modifier.clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), role = Role.Button) { around.onComic(key) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.Center) { Text("More by $name", Type.chip) }

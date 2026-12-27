@@ -38,6 +38,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +59,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -381,6 +385,9 @@ class Downloads(
     /** What the downloader says about one chapter. Null if it doesn't know it. */
     fun progress(chapter: Chapter): Flow<Status?> = chapter.download.let { key -> status.map { it[key] }.distinctUntilChanged() }
 
+    /** The same as [waitsForWifi], for whoever only wants to know it now. */
+    val hasToWait: Boolean get() = net.value.let { it.online && it.metered }
+
     /** There is only mobile data, and it isn't to be used. */
     val waitsForWifi: Flow<Boolean> = net.map { it.online && it.metered }.distinctUntilChanged()
     val isOffline: Flow<Boolean> = net.map { !it.online }.distinctUntilChanged()
@@ -389,8 +396,25 @@ class Downloads(
     /** Whether only the internet can bring [chapter]. What came with the app needs no connection at all, and a server at home only its own Wi-Fi. */
     fun needsInternet(chapter: Chapter): Boolean {
         val key = chapter.download ?: return false
-        return sources[key.source]?.let { it.limits.local || it.isInside(key) } != true
+        return sources[key.source]?.limits?.local != true && !isInside(key)
     }
+
+    /**
+     * Whether the network that there is now can bring this chapter, or will once there is one. It is about what the downloader looks at too: a server at home needs any Wi-Fi,
+     * and everything else one that costs nothing, unless somebody has said yes to more.
+     */
+    fun canCome(key: ChapterKey): Boolean {
+        val line = net.value
+        return when {
+            isInside(key) -> true
+            sources[key.source]?.limits?.local == true && !line.leadsHome -> line.wifi
+            line.online -> !line.metered || status.value[key]?.onMobile == true
+            else -> !prefs.value.onlyWifi || mobileOnce.value || status.value[key]?.onMobile == true
+        }
+    }
+
+    /** It came with the app. */
+    fun isInside(key: ChapterKey): Boolean = sources[key.source]?.isInside(key) == true
 
     /** As the phone has it, whatever the settings allow. */
     val connection: StateFlow<Net> get() = hardware.net
@@ -622,7 +646,7 @@ class Downloads(
                 id, key.source, key.series, offer.sourceName, series.authors.joinToString(", "), series.finished, series.rights.credit, series.rights.licenseUrl,
                 follows?.keep ?: Keep.PICKED, before?.ahead ?: AHEAD, follows?.newToo == true, follows?.wished,
                 // One that is here may have more pages in this list, and only a look asks for those.
-                offer.list.marker.takeIf { before == null }, now(), series.details().or(before?.details),
+                offer.list.marker.takeIf { before == null }, now(), series.details().or(before?.details), follows?.tellNew == true,
             ),
         )
         series.layout?.let { rows.guessShape(id, if (it == Layout.VERTICAL) Shape.STRIP else Shape.PAGES, it == Layout.RIGHT_TO_LEFT) }
@@ -989,8 +1013,21 @@ class Downloads(
         return aside
     }
 
+    /** Of one comic there are enough of them, and all that they still wait for is Wi-Fi. */
+    suspend fun hasGathered(): Boolean = rows.gathering().any { aside(it).size >= GATHER }
+
     /** What waits until this comic goes on, or for others. See [Chapter.aside]. */
     suspend fun aside(seriesId: Long): List<Chapter> = rows.chapterRows(seriesId).first().filter { it.isAside }.map { it.chapter }
+
+    /**
+     * For somebody who wants to choose each time whether a new chapter is downloaded. Nobody hears of a comic that stands still, so it goes on then.
+     * What that has changed is returned.
+     */
+    suspend fun tellNew(seriesId: Long, yes: Boolean): Aimed? {
+        ready()
+        written { dao.tellNew(seriesId, yes) }
+        return if (yes && rows.aim(seriesId).isStill) aim(seriesId, Aim.READING, now(), newToo = null) else null
+    }
 
     /** Whoever turns something on or off for a series without a number has chosen this one. */
     private fun numberOf(origin: Origin) = if (origin.keep == Keep.NEXT) origin.ahead else prefs.value.stayAhead
@@ -1070,10 +1107,11 @@ class Downloads(
     /**
      * Asks the sources for new chapters, each one at most every few hours unless someone wants to know [rightNow].
      * Returns how many there are. Who wants to know it of [only] one series doesn't wait until all the others were asked, and it throws what its source throws.
+     * With [justAsked] it leaves out every comic whose new chapters nobody has asked for, because each look costs a little mobile data.
      */
-    suspend fun lookForNew(only: Long? = null, rightNow: Boolean = false): Int {
+    suspend fun lookForNew(only: Long? = null, rightNow: Boolean = false, justAsked: Boolean = false): Int {
         ready()
-        if (only == null) return looking.withLock { lookForAll(rightNow) }
+        if (only == null) return looking.withLock { lookForAll(rightNow, justAsked) }
         if (rows.series(only)?.hidden != false) return 0
         val known = rows.chapters(only).mapTo(HashSet()) { it.id }
         lookForNew(dao.origin(only) ?: return 0)
@@ -1081,15 +1119,22 @@ class Downloads(
         return rows.chapterRows(only).first().count { it.chapter.id !in known && !it.isRead }
     }
 
-    private suspend fun lookForAll(rightNow: Boolean): Int {
+    /** Hears of new chapters that somebody wants to have or to know of, once the downloader has been asked for those that come by themselves. */
+    var onNew: suspend (Origin, List<Chapter>) -> Unit = { _, _ -> }
+
+    private suspend fun lookForAll(rightNow: Boolean, justAsked: Boolean): Int {
         var count = 0
         // Whoever doesn't answer for one series won't for the next one, and each time takes a while.
         val silent = HashSet<String>()
+        // Nothing comes by itself for those that somebody has moved here, before that is asked for.
+        val waiting = if (justAsked) dao.waiting() else emptySet()
         for (origin in dao.origins()) {
-            if (!rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
-            if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent || rows.aim(origin.seriesId) == Aim.DROPPED) continue
+            val aim = rows.aim(origin.seriesId)
+            val isAsked = !aim.isStill && (origin.tellNew || origin.newToo && origin.seriesId !in waiting)
+            if (!rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY || justAsked && !isAsked) continue
+            if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent || aim == Aim.DROPPED) continue
             count += try {
-                lookForNew(origin).also { if (origin.details == null) learn(origin.seriesId) }
+                lookForNew(origin).also { if (origin.details == null && !justAsked) learn(origin.seriesId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1140,6 +1185,13 @@ class Downloads(
         } ?: throw IOException("too slow")
         val found = list?.takeIf { it.chapters.isNotEmpty() }
         if (found != null) onSaid(SeriesKey(origin.source, origin.series), null, found)
+        val look = currentCoroutineContext().job
+        // From here on the new ones are known, and no later look would find them again. So Android may end it only once they are asked for and told.
+        return withContext(NonCancellable) { heard(origin, found, look) }
+    }
+
+    /** What a source has [found] is taken into the library, and what there is to do about it is done, also if somebody ends the [look]. Returns how many are new. */
+    private suspend fun heard(origin: Origin, found: ChapterList?, look: Job): Int {
         val at = now()
         var saved: Saved? = null
         written {
@@ -1158,15 +1210,32 @@ class Downloads(
         val new = if (places.isEmpty()) emptyList() else rows.chapterRows(origin.seriesId).first().filter { it.chapter.place in places && !it.isRead }.map { it.chapter }
         val latest = dao.origin(origin.seriesId) ?: return 0
         val aim = rows.aim(origin.seriesId)
-        val isFollowed = latest.newToo && latest.seriesId !in dao.waiting()
+        val isWaiting = latest.seriesId in dao.waiting()
+        val isFollowed = latest.newToo && !isWaiting
+        // If the look ends in here, the marker stays empty, and the next one asks for these.
+        val isAll = try {
+            withContext(look) { getLonger(origin.seriesId, found.takeIf { isFollowed && !aim.isStill }) }
+        } catch (_: CancellationException) {
+            false
+        }
+        var together = emptyList<Chapter>()
         // This is the only place where new chapters come by themselves, so a comic that stands still does so here.
-        val isAll = getLonger(origin.seriesId, found.takeIf { isFollowed && !aim.isStill })
         if (isFollowed) {
             if (aim != Aim.READING) written { new.map { it.id }.chunked(500).forEach { dao.putAside(it, Chapter.NEW) } }
-            if (aim == Aim.GATHERS) gather(origin.seriesId)
+            if (aim == Aim.GATHERS) together = gather(origin.seriesId)
             if (latest.keep == Keep.NEXT) topUp(origin.seriesId) else if (aim == Aim.READING) get(origin.seriesId, new)
         }
         if (found != null && isAll) quietly { dao.hasAsked(origin.seriesId, found.marker, at) }
+        // Whoever has skipped a part of it isn't told when that is back in the list. A comic that is back without its chapters can be told of as well, because nothing comes by that.
+        val told = when {
+            aim.isStill -> emptyList()
+            // Those that wait for each other are told of when there are enough of them, and not one by one.
+            isFollowed && aim == Aim.GATHERS -> together.ifEmpty { if (new.isEmpty()) emptyList() else aside(origin.seriesId).takeIf { it.size >= GATHER }.orEmpty() }
+            isFollowed -> new
+            latest.tellNew -> rows.chapterRows(origin.seriesId).first().unread().map { it.chapter }.filter { it.place in places }
+            else -> emptyList()
+        }
+        if (told.isNotEmpty()) onNew(latest.copy(newToo = isFollowed), told)
         return new.size
     }
 

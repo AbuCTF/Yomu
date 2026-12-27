@@ -172,7 +172,7 @@ private val Keep.about get() = when (this) {
 
 /** Which chapters come by themselves. */
 @Composable
-internal fun KeepPage(from: Origin, chapters: Int, onKeep: (Keep, ahead: Int?) -> Unit, onNewToo: (Boolean) -> Unit) = ListPage("Stay ahead") {
+internal fun KeepPage(from: Origin, chapters: Int, onKeep: (Keep, ahead: Int?) -> Unit, onNewToo: (Boolean) -> Unit, onTellNew: (Boolean) -> Unit) = ListPage("Stay ahead") {
     // What was tapped shows as chosen at once, while the sheet goes down.
     var tapped by remember { mutableStateOf<Pair<Keep, Int?>?>(null) }
     val touch = rememberTouch()
@@ -190,7 +190,9 @@ internal fun KeepPage(from: Origin, chapters: Int, onKeep: (Keep, ahead: Int?) -
             if (keep == Keep.NEXT && counts.size > 1) Counts(counts, ahead.takeIf { now == Keep.NEXT }, start = 52.dp) { tap(Keep.NEXT, it) }
         }
     }
-    if (from.finished != true) SwitchRow("Get new chapters too", from.newToo, more = "When they come out", onChange = onNewToo)
+    if (from.finished == true) return@ListPage
+    SwitchRow("Get new chapters too", from.newToo, more = "When they come out", onChange = onNewToo)
+    if (!from.newToo) SwitchRow("Tell me about new ones", from.tellNew, more = "As soon as they’re out, with their size", onChange = onTellNew)
 }
 
 /** How this one comic is shown in the reader. */

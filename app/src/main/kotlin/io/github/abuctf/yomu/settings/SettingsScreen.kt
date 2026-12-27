@@ -133,7 +133,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 Lights(graph, prefs.look) { look -> change { it.copy(look = look) } }
 
                 Section("Downloads") {
-                    SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers and search still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
+                    SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers, search and the look for new chapters still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
                     LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
                     LinkRow("When Yomu is closed", value = goingWords(stoppedAt), onClick = onKeepGoing)
                     LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)

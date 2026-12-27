@@ -36,6 +36,27 @@ import yomu.engine.Status
 /** What a note shows of its comic besides words: the color of its lamp for the buttons and the line, and a picture. */
 class Sight(val lamp: Int, val picture: Bitmap? = null)
 
+/** What happens with a chapter that is out and not here. */
+enum class Way {
+    /** Nothing, until somebody says so. */
+    ASKS,
+
+    /** The same, and there is only mobile data, which isn't to be used without a yes. */
+    ASKS_FIRST,
+
+    /** It comes by itself, as soon as there is Wi-Fi. */
+    WAITS,
+
+    /** It comes right now. */
+    COMES,
+
+    /** It comes once somebody has ended the pause. */
+    PAUSED,
+}
+
+/** What a note says is out: these [chapters], by their ids and by their [places], and what happens with them. */
+class ToldOut(val chapters: Set<Long>, val places: Set<String>, val way: Way)
+
 /** What Yomu says outside of its own screens: what is arriving, which chapters are new here, and that something waits for Wi-Fi. */
 class Notes(private val context: Context, private val lamp: () -> Int = { ComicLight.PEPPER_AND_CARROT.shine().lamp }) {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -47,12 +68,18 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         })
         // Nobody is woken for a comic, unless they asked for it. Whoever had switched the old channel off keeps both of these off.
         val isOff = manager.getNotificationChannel("ready")?.importance == NotificationManager.IMPORTANCE_NONE
-        manager.createNotificationChannel(NotificationChannel(NEWS, "Chapters that arrived", if (isOff) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_LOW).apply { description = "Always without a sound" })
+        manager.createNotificationChannel(NotificationChannel(NEWS, "New chapters", if (isOff) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_LOW).apply { description = "Always without a sound" })
         manager.createNotificationChannel(NotificationChannel(ASKED, "What you asked to hear about", if (isOff) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_DEFAULT).apply { description = "“Tell me when it’s ready” and “Get it when I’m online”" })
         manager.deleteNotificationChannel("ready")
     }
 
-    val areAllowed: Boolean get() = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    /** Before Android 13 nobody has to be asked. */
+    val hasPermission: Boolean get() = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    val areAllowed: Boolean get() = hasPermission && manager.areNotificationsEnabled()
+
+    /** Whether anybody would see that a chapter is out. In the settings of the phone each kind of note has a switch of its own. */
+    val canTellNews: Boolean get() = areAllowed && manager.getNotificationChannel(NEWS)?.importance != NotificationManager.IMPORTANCE_NONE
 
     /** Stands in everything that [open] makes, and nobody else knows it. Any app can open Yomu and say where to, and only this tells it from a tap on a note. */
     private val secret: String by lazy {
@@ -107,10 +134,53 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
             .setContentIntent(open(2) { putExtra(TO, DOWNLOADS) }).apply { if (canUseMobile) addAction(action("Use mobile data", Press.MOBILE)) }.build(),
     )
 
+    /** These [some] of a comic with all its [rows] are out, and they aren't here. [size] is what is known about how large they are. */
+    fun out(seriesId: Long, title: String, rows: List<ChapterRow>, some: List<Chapter>, size: String?, way: Way, canUseMobile: Boolean, sight: Sight? = null) {
+        val chapters = some.map { it.id }.toLongArray()
+        val isOne = some.size == 1
+        // Two comics can have one of these at the same time, and Android tells their buttons apart only by the number.
+        fun button(label: String, what: String) = action(label, what, seriesId.toInt()) { putExtra(SERIES, seriesId).putExtra(CHAPTERS, chapters) }
+        val note = note(NEWS, sight).setContentTitle(if (isOne) "${some.single().label()} is out" else "${some.size} new chapters are out").setAutoCancel(true)
+            .says(
+                listOfNotNull(title, if (isOne) null else whichWords(some, rows), size).joinToString(", "),
+                when (way) {
+                    Way.ASKS, Way.ASKS_FIRST -> null
+                    Way.WAITS -> if (isOne) "It downloads on Wi-Fi" else "They download on Wi-Fi"
+                    Way.COMES -> if (isOne) "It’s on its way" else "They’re on their way"
+                    Way.PAUSED -> "Downloads are paused"
+                },
+            ).setContentIntent(open(7) { putExtra(SERIES, seriesId) })
+        if (way == Way.ASKS) note.addAction(button("Download", Press.GET))
+        if (way == Way.ASKS_FIRST) note.addAction(button("Download on Wi-Fi", Press.GET))
+        if ((way == Way.ASKS_FIRST || way == Way.WAITS) && canUseMobile) note.addAction(button("Use mobile data", Press.GET_ON_MOBILE))
+        if (way == Way.PAUSED) note.addAction(button("Go on", Press.GO_ON))
+        // It is only the answer to a press. The next word is that they are here.
+        if (way == Way.COMES) note.setTimeoutAfter(ON_ITS_WAY)
+        note.extras.putLongArray(CHAPTERS, chapters)
+        note.extras.putStringArray(PLACES, some.map { it.place }.toTypedArray())
+        note.extras.putString(WAY, way.name)
+        post(OUT, "$seriesId", note.build())
+    }
+
+    /** What the notes say is out right now, by comic. Somebody may have wiped them away. */
+    fun toldOut(): Map<Long, ToldOut> = manager.activeNotifications.filter { it.id == OUT }.mapNotNull { one ->
+        val seriesId = one.tag?.toLongOrNull() ?: return@mapNotNull null
+        val way = Way.entries.firstOrNull { it.name == one.notification.extras.getString(WAY) } ?: return@mapNotNull null
+        one.notification.extras.run { seriesId to ToldOut(getLongArray(CHAPTERS)?.toSet().orEmpty(), getStringArray(PLACES)?.toSet().orEmpty(), way) }
+    }.toMap()
+
+    fun forgetOut(seriesId: Long) = manager.cancel("$seriesId", OUT)
+
+    /** Nobody has to hear that something is out which is [here]. If there is more in that note, it was asked for as well, and has its place in Downloads. */
+    private fun forgetOut(seriesId: Long, here: Collection<Chapter>) {
+        if (here.any { it.id in toldOut()[seriesId]?.chapters.orEmpty() }) forgetOut(seriesId)
+    }
+
     /** These [came] while nobody was looking. The others of its [rows] were here before. [missing] ones don't come by themselves. */
     fun ready(seriesId: Long, title: String, rows: List<ChapterRow>, came: List<ChapterRow>, missing: Int, sight: Sight? = null) {
         // Where somebody is. If that one isn't here, the first of the new ones.
         val next = rows.next()?.takeIf { it.chapter.isHere } ?: came.first()
+        forgetOut(seriesId, rows.map { it.chapter }.filter { it.isHere })
         post(
             READY_ID, "$seriesId",
             note(NEWS, sight).setContentTitle("${countWords(came.size, "new chapter")} ${if (came.size == 1) "is" else "are"} here").setAutoCancel(true)
@@ -122,6 +192,7 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
     /** The one that somebody is waiting for. It can have come with a page missing. */
     fun ready(chapter: Chapter, title: String, sight: Sight? = null) {
         if (!chapter.isHere) return
+        forgetOut(chapter.seriesId, listOf(chapter))
         val more = chapter.troubles().ifEmpty { listOfNotNull(chapter.title.takeIf { it != chapter.label() }) }
         post(
             READY_ID, "chapter ${chapter.id}",
@@ -134,7 +205,7 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
     fun clear() {
         manager.cancel(WAITING)
         manager.cancel(STOPPED)
-        manager.activeNotifications.filter { it.id == READY_ID }.forEach { manager.cancel(it.tag, it.id) }
+        manager.activeNotifications.filter { it.id == READY_ID || it.id == OUT }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     fun stopWaiting() = manager.cancel(WAITING)
@@ -168,11 +239,11 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         return intent
     }
 
-    private fun action(label: String, what: String, extras: Intent.() -> Intent = { this }) = Notification.Action.Builder(null, label, press(what, extras)).build()
+    private fun action(label: String, what: String, kind: Int = 0, extras: Intent.() -> Intent = { this }) = Notification.Action.Builder(null, label, press(what, kind, extras)).build()
 
-    /** What [Press] does. */
-    fun press(what: String, extras: Intent.() -> Intent = { this }): PendingIntent =
-        PendingIntent.getBroadcast(context, 0, Intent(context, Press::class.java).setAction(what).extras(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    /** What [Press] does. Two buttons that do the same with other [extras] each need a [kind]. */
+    fun press(what: String, kind: Int = 0, extras: Intent.() -> Intent = { this }): PendingIntent =
+        PendingIntent.getBroadcast(context, kind, Intent(context, Press::class.java).setAction(what).extras(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
         const val ARRIVING = 1
@@ -189,10 +260,16 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         const val CHAPTER = "yomu.chapter"
         const val CHAPTERS = "yomu.chapters"
         const val WAITED = "yomu.waited"
+        private const val PLACES = "yomu.places"
+        private const val WAY = "yomu.way"
         private const val SECRET = "secret"
         private const val WAITING = 2
         private const val READY_ID = 3
         private const val STOPPED = 4
+        private const val OUT = 5
+
+        /** So long a note says that something is on its way. A large chapter takes its time on a slow line. */
+        private const val ON_ITS_WAY = 3 * 60 * 60_000L
         private const val QUIET = "downloads"
         private const val NEWS = "news"
         private const val ASKED = "asked"

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -592,6 +593,51 @@ class NewScreensTest {
         withTimeout(60_000) { phone.graph.downloads.status.first { all -> all.values.count { it.state == yomu.engine.State.WANTED } == 14 } }
         phone.press("More")
         phone.waitFor("All chapters")
+    }
+
+    @Test
+    fun `whoever turns on new chapters is asked once whether Yomu may show notifications`() = test {
+        fun asked() = phone.ask { org.robolectric.Shadows.shadowOf(it).lastRequestedPermission?.requestedPermissions?.toList().orEmpty() }
+        val id = phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("courier").items.single()), Keep.PICKED, newToo = false)
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("The Lantern Courier", first = true)
+        phone.press("More")
+        phone.tap("Stay ahead")
+        phone.waitFor("Tell me about new ones")
+        phone.shoot("keep-tell")
+        phone.size(320, 640, text = 2f)
+        phone.shoot("keep-tell-200")
+        phone.size(360, 800)
+        assertThat(asked()).isEmpty()
+        phone.tap("Get new chapters too")
+        compose.waitUntil(60_000) { asked().isNotEmpty() }
+        phone.settle()
+        assertThat(asked()).containsExactly(android.Manifest.permission.POST_NOTIFICATIONS)
+        // They come by themselves now, so there is nothing more to choose.
+        assertThat(phone.sees("Tell me about new ones")).isFalse()
+        assertWithMessage("a no is an answer").that(phone.graph.asks.mayAskNow()).isFalse()
+        assertThat(phone.graph.library.origin(id).first()!!.newToo).isTrue()
+    }
+
+    @Test
+    fun `the switch for hearing of new chapters is off for as long as no notification could say so`() = test {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val shade = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val id = phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("courier").items.single()), Keep.PICKED, newToo = false)
+        phone.graph.downloads.tellNew(id, true)
+        shade.setNotificationsEnabled(false)
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("The Lantern Courier", first = true)
+        phone.press("More")
+        phone.tap("Stay ahead")
+        phone.waitFor("Tell me about new ones")
+        compose.onNode(hasText("Tell me about new ones")).assertIsOff()
+        phone.tap("Tell me about new ones")
+        phone.settle()
+        assertThat(phone.ask { org.robolectric.Shadows.shadowOf(it).nextStartedActivity?.action }).isEqualTo(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
     }
 
     @Test

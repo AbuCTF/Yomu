@@ -66,9 +66,10 @@ internal fun AimPage(now: Aim, origin: Origin?, onAim: (Aim) -> Unit) = ListPage
     Text("What’s on this phone stays, whatever you choose", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp), align = TextAlign.Center)
 }
 
-/** What follows the newest chapter of a comic, or null if nothing does by itself. */
-internal fun Origin.comesWords(aim: Aim): String? = when {
-    !newToo || finished == true || aim.isStill -> null
+/** What follows the newest chapter of a comic, or null if nothing does by itself and nobody hears of it. */
+internal fun Origin.comesWords(aim: Aim, canTell: Boolean): String? = when {
+    finished == true || aim.isStill -> null
+    !newToo -> if (tellNew && canTell) "Yomu tells you when the next one is out" else null
     aim == Aim.GATHERS -> "New ones come when there are $GATHER"
     else -> "The next one downloads by itself"
 }
@@ -119,6 +120,17 @@ internal fun setAim(graph: Graph, series: Series, origin: Origin?, before: Aim, 
 internal fun followNew(graph: Graph, series: Series, yes: Boolean, onNotice: (Notice) -> Unit): Job = graph.scope.launch {
     val aimed = graph.downloads.followNew(series.id, yes) ?: return@launch
     onNotice(Notice(if (yes) aimed.after.changeWords(series.title, came = aimed.added.size) else "${series.title} doesn’t wait for $GATHER any more", "Undo") { graph.scope.launch { graph.downloads.takeBack(aimed) } })
+}
+
+/** Somebody wants to hear of new chapters that don't come by themselves. Nobody hears of a comic that stands still, so it goes on then, and a line says so. */
+internal fun tellNew(graph: Graph, series: Series, before: Boolean, onNotice: (Notice) -> Unit): Job = graph.scope.launch {
+    val aimed = graph.downloads.tellNew(series.id, true) ?: return@launch
+    onNotice(Notice(aimed.after.changeWords(series.title, came = aimed.added.size), "Undo") {
+        graph.scope.launch {
+            graph.downloads.takeBack(aimed)
+            if (!before) graph.downloads.tellNew(series.id, false)
+        }
+    })
 }
 
 /** Puts a comic into the library that isn't there yet, and nothing of it is downloaded before somebody begins with it. */

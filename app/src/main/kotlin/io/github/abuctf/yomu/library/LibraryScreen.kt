@@ -111,6 +111,7 @@ import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.dayWords
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.readWords
+import io.github.abuctf.yomu.downloads.rememberCanTellNews
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
@@ -653,7 +654,7 @@ private fun AllRead(graph: Graph, last: SeriesRow, isFew: Boolean, top: Dp, titl
     val found = graph.library.covers.found(last.series, last.mayCrop)
     val title = if (last.read == 0) "No chapters yet" else if (last.total == 1) "You’ve read it all" else "You’ve read all ${last.total} chapters"
     val origin by remember(last.series.id) { graph.library.origin(last.series.id) }.collectAsStateWithLifecycle(remember(last.series.id) { graph.known.origins.value?.firstOrNull { it.seriesId == last.series.id } })
-    val comes = origin?.comesWords(last.aim)
+    val comes = origin?.comesWords(last.aim, rememberCanTellNews(graph))
     val small = listOfNotNull(last.series.title.takeIf { found?.picture != null }, comes).joinToString(". ").ifEmpty { null }?.let { if (comes == null) it else "$it." }
     Front(found, last.series.title, title, small, isFew, top, titleTop, onTitle = { onSeries(last.series.id) }) { Button("Find something to read", Modifier.wide(), onClick = onDiscover) }
 }

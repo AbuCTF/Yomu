@@ -56,7 +56,7 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
     private class Comic(
         val source: String, val id: String, val series: String, val title: String, val sourceName: String, val authors: String = "", val license: String? = null, val credit: String? = null, val finished: Boolean? = null,
         val keep: Keep = Keep.PICKED, val ahead: Int = 20, val newToo: Boolean = false, val wished: Int? = null, val shape: Shape? = null, val rightToLeft: Boolean = false, val addedAt: Long = 0, val openedAt: Long = 0,
-        val chapters: List<Item> = emptyList(),
+        val chapters: List<Item> = emptyList(), val tellNew: Boolean = false,
     )
 
     /** [pages] are how many it had for whoever has read in it. By the time it comes again, there can be more. */
@@ -96,7 +96,7 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
         val chapters = dao.chapters(series.id).mapNotNull { row -> row.download?.let { Item(it.chapter, row.key, row.fileName, row.title, row.volume, row.number, pages(row)) } }
         return Comic(
             origin.source, origin.series, series.key, series.title, origin.sourceName, origin.authors, origin.licenseUrl, origin.credit, origin.finished,
-            origin.keep, origin.ahead, origin.newToo, origin.wished, series.chosenShape, series.rightToLeft, series.addedAt, series.openedAt, chapters,
+            origin.keep, origin.ahead, origin.newToo, origin.wished, series.chosenShape, series.rightToLeft, series.addedAt, series.openedAt, chapters, origin.tellNew,
         )
     }
 
@@ -183,7 +183,7 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
             downloads.save(
                 Origin(
                     id, comic.source, comic.id, comic.sourceName, comic.authors, comic.finished, comic.credit, comic.license,
-                    comic.keep, comic.ahead.coerceIn(1, 1000), comic.newToo, comic.wished?.coerceIn(1, 1000),
+                    comic.keep, comic.ahead.coerceIn(1, 1000), comic.newToo, comic.wished?.coerceIn(1, 1000), tellNew = comic.tellNew,
                 ),
             )
             // Somebody's own files go first, as always.

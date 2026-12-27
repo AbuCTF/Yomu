@@ -210,7 +210,7 @@ class BackupTest {
         for (title in listOf("Salt Tower", "Orbit Club")) source.put(title, *List(4) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(2).map { it.named("$title $i") } }.toTypedArray())
         val old = other("old")
         old.take("Salt Tower", Keep.NEXT)
-        old.take("Orbit Club", Keep.ALL)
+        old.take("Orbit Club", Keep.ALL).let { old.downloads.tellNew(it, true) }
         withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 6 } }
         // Somebody's own server is nobody else's business, and Yomu couldn't find it again.
         val own = opened.last().library().insert(Series(key = "night porter", title = "The Night Porter", addedAt = 5))
@@ -227,6 +227,7 @@ class BackupTest {
         new.downloads.dress(result.comics)
         assertThat(new.library.shelf.first().map { it.series.title to it.total }).containsExactly("Salt Tower" to 4, "Orbit Club" to 4)
         assertThat(new.library.origin(new.series("Salt Tower").id).first()!!.let { Triple(it.keep, it.ahead, it.newToo) }).isEqualTo(Triple(Keep.NEXT, 2, true))
+        assertThat(listOf("Salt Tower", "Orbit Club").map { new.library.origin(new.series(it).id).first()!!.tellNew }).containsExactly(false, true).inOrder()
         assertThat(new.library.waiting.first { it != null }!!.words()).isEqualTo("2 comics are back, their chapters aren’t yet")
         assertWithMessage("the new one is found").that(new.downloads.lookForNew(rightNow = true)).isEqualTo(1)
         delay(500)

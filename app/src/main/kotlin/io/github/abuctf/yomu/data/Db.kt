@@ -256,6 +256,8 @@ data class Origin(
     val lookedAt: Long = 0,
     /** Null as long as its source wasn't asked for them, as for a comic from before v0.1.50. */
     @Embedded val details: Details? = null,
+    /** Somebody wants to hear of new chapters that don't come by themselves. With [newToo] they are told of anyway. */
+    val tellNew: Boolean = false,
 ) {
     /** False if the license allows no changes. Then its cover is shown whole. */
     val mayCrop: Boolean get() = licenseUrl?.contains("-nd/") != true
@@ -920,6 +922,9 @@ interface DownloadDao {
     @Query("UPDATE Origin SET keep = :keep, newToo = :newToo WHERE seriesId = :seriesId")
     suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean)
 
+    @Query("UPDATE Origin SET tellNew = :yes WHERE seriesId = :seriesId")
+    suspend fun tellNew(seriesId: Long, yes: Boolean)
+
     @Query("UPDATE Origin SET ahead = :ahead WHERE seriesId = :seriesId")
     suspend fun ahead(seriesId: Long, ahead: Int)
 
@@ -1078,14 +1083,14 @@ interface DownloadDao {
 
 private fun String?.ids(): Set<Long> = orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { it.toLongOrNull() }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class, Sitting::class, OwnList::class, Listed::class], version = 12)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class, Sitting::class, OwnList::class, Listed::class], version = 13)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes, addSittings, addLists).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes, addSittings, addLists, addTellNew).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -1185,6 +1190,10 @@ abstract class Db : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS Listed (list INTEGER NOT NULL, seriesKey TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(list, seriesKey), FOREIGN KEY(list) REFERENCES OwnList(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_Listed_seriesKey ON Listed (seriesKey)")
             }
+        }
+
+        private val addTellNew = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE Origin ADD COLUMN tellNew INTEGER NOT NULL DEFAULT 0")
         }
 
         private val addWished = object : Migration(4, 5) {

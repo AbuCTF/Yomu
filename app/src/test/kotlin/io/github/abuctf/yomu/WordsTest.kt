@@ -249,9 +249,12 @@ class WordsTest {
         assertThat(Aim.GATHERS.changeWords("Salt Tower")).isEqualTo("New chapters of Salt Tower come 10 at once")
         assertThat(Aim.GATHERS.changeWords("Salt Tower", came = 1)).isEqualTo("New chapters of Salt Tower come 10 at once. 1 chapter is on the way")
         val origin = Origin(1, "s", "x", "Open Shelf", newToo = true)
-        assertThat(Aim.entries.map { origin.comesWords(it) }).containsExactly("The next one downloads by itself", "New ones come when there are 10", null, null, null).inOrder()
-        assertThat(origin.copy(finished = true).comesWords(Aim.READING)).isNull()
-        assertThat(origin.copy(newToo = false).comesWords(Aim.READING)).isNull()
+        assertThat(Aim.entries.map { origin.comesWords(it, canTell = true) }).containsExactly("The next one downloads by itself", "New ones come when there are 10", null, null, null).inOrder()
+        assertThat(origin.copy(finished = true).comesWords(Aim.READING, canTell = true)).isNull()
+        val told = origin.copy(newToo = false, tellNew = true)
+        assertThat(told.copy(tellNew = false).comesWords(Aim.READING, canTell = true)).isNull()
+        assertThat(Aim.entries.map { told.comesWords(it, canTell = true) }).containsExactly("Yomu tells you when the next one is out", "Yomu tells you when the next one is out", null, null, null).inOrder()
+        assertWithMessage("without a note nobody hears of it").that(told.comesWords(Aim.READING, canTell = false)).isNull()
     }
 
     @Test
@@ -277,6 +280,15 @@ class WordsTest {
         assertThat(listOf(1L, 50_000, 999_400, 999_600, 1_240_000, 9_960_000, 21_000_000, 1_000_000_000, 5_940_000_000, 38_000_000_000).map(::sizeWords))
             .isEqualTo(listOf("1 KB", "50 KB", "999 KB", "1 MB", "1.2 MB", "10 MB", "21 MB", "1 GB", "5.9 GB", "38 GB"))
         assertThat(line(row(3, bytes = 210_000), plain = true)).isEqualTo("210 KB to download")
+    }
+
+    @Test
+    fun `the size of new chapters is a sum of what is known, and a guess says so`() {
+        val usual = Usual.of(listOf(row(1, bytes = 8_000_000), row(2, bytes = 8_400_000)))
+        fun size(vararg some: ChapterRow, by: Usual = Usual.NONE) = sizeWords(some.map { it.chapter }, by)
+        assertThat(size(row(3, bytes = 8_100_000), row(4, bytes = 12_000_000))).isEqualTo("20 MB")
+        assertThat(size(row(3, bytes = 8_100_000), row(4), by = usual)).isEqualTo("about 16 MB")
+        assertWithMessage("too little would be a lie").that(size(row(3, bytes = 8_100_000), row(4))).isEqualTo("24 pages")
     }
 
     @Test

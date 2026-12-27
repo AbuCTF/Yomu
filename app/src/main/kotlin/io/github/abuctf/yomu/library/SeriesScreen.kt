@@ -72,6 +72,9 @@ import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.elsewhereWords
 import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.pageElsewhere
+import io.github.abuctf.yomu.downloads.rememberAskForNotes
+import io.github.abuctf.yomu.downloads.rememberCanTellNews
+import io.github.abuctf.yomu.downloads.rememberMayAskForNotes
 import io.github.abuctf.yomu.downloads.removeWithUndo
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.downloads.timeWords
@@ -490,6 +493,9 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         ask == More.NOTHING || ask == More.CHAPTER || origin == null && (ask == More.KEEP || ask == More.DOWNLOAD) -> null
         else -> Shown(ask, which = plan.asksWhich(sheet.how))
     }
+    val mayAskForNotes = rememberMayAskForNotes(graph)
+    val hear = rememberAskForNotes(graph, { graph.background.notes.canTellNews }) { tellNew(graph, now, origin?.tellNew == true, onNotice) }
+    val canTell = rememberCanTellNews(graph)
     // One sheet for everything. From one page of it to the next only what is in it changes.
     Sheet(shown, close, page = { it }) { page ->
         // These are only reached from "More", so that is where a step back leads.
@@ -537,12 +543,17 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             )
             More.KEEP -> origin?.let { before ->
                 KeepPage(
-                    before, rows.size,
+                    // Without a note there is nothing that could tell it, and of a comic that stands still nobody hears. So the switch is off until that is different.
+                    before.copy(tellNew = before.tellNew && canTell && !aim.isStill), rows.size,
                     onKeep = { keep, ahead ->
                         close()
                         if (keep != before.keep || ahead != null && ahead != before.ahead) choose(keep, ahead, before.newToo)
                     },
-                    onNewToo = { on -> followNew(graph, now, on, onNotice) },
+                    onNewToo = { on ->
+                        followNew(graph, now, on, onNotice)
+                        if (on) mayAskForNotes()
+                    },
+                    onTellNew = { on -> if (on) hear() else graph.scope.launch { graph.downloads.tellNew(id, false) } },
                 )
             }
             More.READING -> ShapePage(now, onShape = { graph.scope.launch { library.chooseShape(id, it) } }, onDirection = { graph.scope.launch { library.chooseDirection(id, it) } })

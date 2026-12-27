@@ -338,6 +338,12 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
         execSQL("UPDATE Series SET addedAt = addedAt - 172800000, openedAt = openedAt - 172800000 WHERE title = ?", arrayOf(title))
     }
 
+    /** Its source was asked so long ago that it may be asked again. */
+    fun lookedLongAgo() = db.openHelper.writableDatabase.execSQL("UPDATE Origin SET lookedAt = 0")
+
+    /** The comic has come from a file or another phone, without its chapters. */
+    suspend fun cameBack(id: Long) = db.downloads().wait(setOf(id), io.github.abuctf.yomu.data.Waiting.FROM_FILE)
+
     /** Nobody gets anything out of the database during [block], as on a slow phone. What is on the screen then is what somebody sees first. */
     fun <T> holdDatabase(block: () -> T): T {
         val (isHeld, isOver) = CountDownLatch(1) to CountDownLatch(1)

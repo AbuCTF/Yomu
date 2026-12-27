@@ -356,7 +356,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
             .distinctUntilChanged().collect { value = it?.let { (part, waits) -> Arriving(part, waits) } }
     }
     val busy by remember { derivedStateOf { arriving != null } }
-    // Asked when somebody closes the reader while chapters still come, because then it is clear what for. No is an answer, and nobody asks again.
+    // Asked when somebody closes the reader while chapters still come, or new ones will, because then it is clear what for. No is an answer, and nobody asks again.
     val askForNotes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val isReading = stack.lastOrNull() is ToReader
     var wasReading by rememberSaveable { mutableStateOf(isReading) }
@@ -364,7 +364,8 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
         val hasClosed = wasReading && !isReading
         wasReading = isReading
         graph.isReading.value = isReading
-        if (hasClosed && busy && Build.VERSION.SDK_INT >= 33 && !graph.background.notes.areAllowed && graph.asks.mayAsk(Ask.NOTES)) askForNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val getsNews = busy || graph.known.origins.value?.any { (it.newToo || it.tellNew) && it.finished != true } == true
+        if (hasClosed && getsNews && Build.VERSION.SDK_INT >= 33 && !graph.background.notes.hasPermission && graph.asks.mayAsk(Ask.NOTES)) askForNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     // Somebody who has left for the test finds what came of it, even if the phone has ended Yomu in between.
     LaunchedEffect(graph) {

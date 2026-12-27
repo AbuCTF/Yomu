@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -116,17 +117,20 @@ private fun Context.openSettings(page: Intent): Boolean = try {
  * anybody the question. Then its settings open, or the button would do nothing at all.
  */
 @Composable
-internal fun rememberAskForNotes(graph: Graph, onYes: () -> Unit): () -> Unit {
+internal fun rememberAskForNotes(graph: Graph, isAllowed: () -> Boolean = { graph.background.notes.areAllowed }, onYes: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val latest by rememberUpdatedState(onYes)
     var isAsked by rememberSaveable { mutableStateOf(false) }
     var isThere by rememberSaveable { mutableStateOf(false) }
+    fun openTheirs() {
+        isThere = context.openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (yes) latest() else if (!isAsked && activity != null && !activity.mayExplain()) isThere = context.openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        if (yes) latest() else if (!isAsked && activity != null && !activity.mayExplain()) openTheirs()
     }
     LifecycleResumeEffect(Unit) {
-        if (isThere && graph.background.notes.areAllowed) {
+        if (isThere && isAllowed()) {
             isThere = false
             latest()
         }
@@ -136,8 +140,33 @@ internal fun rememberAskForNotes(graph: Graph, onYes: () -> Unit): () -> Unit {
         // It is true from the first no to the second one, so that one was seen.
         isAsked = activity?.mayExplain() == true
         isThere = false
-        if (Build.VERSION.SDK_INT < 33 || graph.background.notes.areAllowed) onYes() else ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (isAllowed()) onYes()
+        else if (graph.background.notes.hasPermission) openTheirs()
+        else {
+            // This is the question that comes once by itself otherwise, and whoever has answered it here isn't asked again.
+            graph.scope.launch { graph.asks.mayAskNow() }
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
+}
+
+/** Whether anybody would see that a chapter is out. Looked at again whenever somebody comes back, because they can come from the settings of the phone. */
+@Composable
+internal fun rememberCanTellNews(graph: Graph): Boolean {
+    var can by remember { mutableStateOf(graph.background.notes.canTellNews) }
+    LifecycleResumeEffect(Unit) {
+        can = graph.background.notes.canTellNews
+        onPauseOrDispose {}
+    }
+    return can
+}
+
+/** For something that also works without notes, but says less then. Android's question comes once at most, and a no changes nothing. */
+@Composable
+internal fun rememberMayAskForNotes(graph: Graph): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    return { if (Build.VERSION.SDK_INT >= 33 && !graph.background.notes.hasPermission) scope.launch { if (graph.asks.mayAskNow()) ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
 }
 
 private fun Activity.mayExplain(): Boolean = Build.VERSION.SDK_INT >= 33 && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)

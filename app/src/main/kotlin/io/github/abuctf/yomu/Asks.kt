@@ -72,6 +72,12 @@ class Asks(
         }
     }
 
+    /**
+     * True once, for somebody who has just switched on what only a notification can tell. That is its own reason to ask, whatever else was asked in this visit.
+     * It counts as the one time that [Ask.NOTES] is asked.
+     */
+    suspend fun mayAskNow(): Boolean = turn.withLock { !wasAsked(Ask.NOTES).also { if (!it) asked(Ask.NOTES) } }
+
     private suspend fun isItsTurn(what: Ask): Boolean {
         if (hasAsked == null) hasAsked = dao.note(VISIT)?.toLongOrNull()?.let { now() - it in 0 until VISIT_ENDS } == true
         // The three steps belong to the download that somebody has just started.

@@ -66,6 +66,10 @@ class UpdateTest {
                 db.execSQL("INSERT INTO Purpose (seriesKey, aim, at) VALUES ('salt tower', 'PAUSED', 5)")
             }
             if (version >= 11) db.execSQL("INSERT INTO Sitting (day, seriesKey, chapterKey, title, chapter, time, at) VALUES (20000, 'salt tower', '1', 'Salt Tower', 'Chapter 1', 60000, 9)")
+            if (version >= 12) {
+                db.execSQL("INSERT INTO OwnList (id, name, position) VALUES (1, 'Weekend', 1)")
+                db.execSQL("INSERT INTO Listed (list, seriesKey, at) VALUES (1, 'salt tower', 9)")
+            }
             if (version >= 7) {
                 db.execSQL("UPDATE Series SET sceneOf = 'tower.jpg', spotChapter = 1, spotPage = 4, spotInPage = 0.25, earlierAsked = 1 WHERE id = 7")
                 db.execSQL("UPDATE Chapter SET isListed = 1 WHERE id = 2")
@@ -189,6 +193,23 @@ class UpdateTest {
             db.library().putOn(listOf(Listed(id, "salt tower", 12)))
             db.library().deleteList(id)
             assertThat(db.library().listed()).isEmpty()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `the update that lets a comic say when a new chapter is out changes nothing else, and nobody has asked for that`() = test {
+        write(12, "tell.db")
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("tell.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(12) { db.rawQuery(it, null) } }
+        assertThat(schema(12).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "tell.db")
+        try {
+            assertThat(everything(12) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
+            assertThat(db.downloads().origins().map { it.tellNew }).containsExactly(false)
+            db.downloads().tellNew(7, true)
+            assertThat(db.downloads().origin(7)!!.tellNew).isTrue()
+            assertThat(db.downloads().origin(8)!!.tellNew).isFalse()
         } finally {
             db.close()
         }

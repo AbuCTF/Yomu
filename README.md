@@ -53,6 +53,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Partner catalogs** | Live manga and manhwa from Thunderscans EN, Mgeko, Asura Scans, Comix and MangaFire, with browse, search and a row for each partner on Discover |
 | **Filters and sorting** | The comics of Thunderscans EN, Mgeko and Asura Scans in one list on your phone: with or without a genre, by partner, type, length, finished or not, and in four orders. It also works without internet |
 | **New chapters** | A comic in your library that got new ones is at the top of Discover, until you read in it |
+| **Told before it costs** | Away from Wi-Fi, a message says that a chapter is out and how large it is. One press gets it over mobile data, or it waits for Wi-Fi |
 | **Continue reading** | What else you already started comes right after, with the next chapter and your progress |
 | **Every title has a page** | Author, artist, publisher, status, the date of the newest chapter, alternative titles, license, credit, description and chapters — for curated and source-only titles alike. A tap on a genre shows more of it, and similar comics are below the chapters |
 | **More like this** | The genres of a comic lead to others, and comics close to it are one tap away. The date of the newest chapter says whether it still goes on |
@@ -147,7 +148,7 @@ own license does not cover them.
 | The titles in a backup file of Mihon or Tachiyomi | To the partner catalogs and your own servers, when you pick such a file. The file itself stays on your phone |
 | The question whether there is a newer Yomu | To GitHub, once a day at most while the app is open. It is the same question from every phone, and doesn't say which version you have. One switch turns it off |
 | A look for a newer list of free comics | To GitHub, or jsDelivr's copy of it, when you open the search. Twice a day at most |
-| Requests for the pages of free comics and partner titles | To the comics' own sites and to the partner sites. The first chapters of three comics are in the app |
+| Requests for the pages of free comics and partner titles, and looks for their new chapters | To the comics' own sites and to the partner sites. The first chapters of three comics are in the app |
 | A look for the partners' lists of comics | To the partner sites, one page at a time, while Yomu is open and nobody reads. All of it once a month, the genres of Thunderscans EN once a week, and what is new twice a day at most |
 | Requests for covers | To GitHub, jsDelivr's copy of it, or the partner sites. Some covers are in the app |
 

@@ -100,6 +100,7 @@ class Graph(
         Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, this.scope, hardware(http)).also {
             it.onGone = { gone -> background.forget(gone) }
             it.onSaid = { key, series, list -> lists.learn(key, series, list) }
+            it.onNew = { origin, new -> background.tellOut(origin, new) }
         }
     }
 

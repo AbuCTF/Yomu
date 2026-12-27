@@ -33,6 +33,7 @@ import io.github.abuctf.yomu.background.Notes
 import io.github.abuctf.yomu.background.Press
 import io.github.abuctf.yomu.background.TransferJob
 import io.github.abuctf.yomu.background.TransferWorker
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.PageNote
 import io.github.abuctf.yomu.data.PageNotes
@@ -439,6 +440,386 @@ class BackgroundTest {
         assertThat(TestListenableWorkerBuilder<CatchUp>(context).build().doWork()).isEqualTo(ListenableWorker.Result.success())
         assertThat(graph.library.chapters(id).first()).hasSize(6)
         assertWithMessage("only what just came").that(shown()).containsExactly("1 new chapter is here", "Salt Tower, chapter 6")
+    }
+
+    /** One more chapter is out, and its source may be asked for it. */
+    private fun comesOut(number: Int) {
+        source.series["Salt Tower"] = source.series.getValue("Salt Tower") + TestSource.Item("salt-tower-$number", "$number", "The stair $number", samplePages("The bridge is out").map { it.named("new $number") })
+        phone.lookedLongAgo()
+    }
+    private suspend fun lookAndCatchUp() = assertThat(TestListenableWorkerBuilder<CatchUp>(context).build().doWork()).isEqualTo(ListenableWorker.Result.success())
+    private suspend fun away() = graph.library.chaptersNow(graph.downloads.origins.first().single().seriesId).filter { it.state == State.AWAY }.map { it.number }
+    private fun press(button: Notification.Action) {
+        context.sendBroadcast(shadowOf(button.actionIntent).savedIntent)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+    private fun later(name: String = "later") = WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get().filter { !it.state.isFinished }
+    private val onMobile = Net(online = true, metered = true, wifi = false)
+
+    @Test
+    fun `a new chapter that waits for Wi-Fi is told at once, with how large it is`() = test {
+        take()
+        download()
+        graph.background.notes.clear()
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        val size = Regex("\\d+ KB")
+        assertThat(shown().keys).containsExactly("Chapter 6 is out")
+        assertThat(shown().values.single().replace(size, "SIZE")).isEqualTo("Salt Tower, SIZE. It downloads on Wi-Fi.")
+        assertThat(note("is out").actions.map { it.title.toString() }).containsExactly("Use mobile data")
+        assertWithMessage("it comes by itself").that(later().map { it.constraints.requiredNetworkType }).containsExactly(NetworkType.UNMETERED)
+
+        // The next one goes into the same note.
+        comesOut(7)
+        lookAndCatchUp()
+        assertThat(shown().mapValues { it.value.replace(size, "SIZE") }).containsExactly("2 new chapters are out", "Salt Tower, chapters 6 and 7, SIZE. They download on Wi-Fi.")
+        assertWithMessage("one is enough").that(later()).hasSize(1)
+
+        // Whoever has wiped that away isn't told a second time.
+        graph.background.notes.clear()
+        phone.lookedLongAgo()
+        lookAndCatchUp()
+        assertThat(shown()).isEmpty()
+
+        phone.hardware.net.value = Net(online = true)
+        lookAndCatchUp()
+        assertThat(shown()).containsExactly("2 new chapters are here", "Salt Tower, chapters 6 and 7")
+    }
+
+    @Test
+    fun `one press gets a new chapter over mobile data, and the note says what comes of it`() = test {
+        take()
+        download()
+        graph.background.notes.clear()
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        press(note("Chapter 6 is out").actions.single())
+        until { "on its way" in shown()["Chapter 6 is out"].orEmpty() }
+        assertThat(note("Chapter 6 is out").actions.orEmpty()).isEmpty()
+        until { later().any { it.constraints.requiredNetworkType == NetworkType.CONNECTED } }
+        assertThat(graph.settings.prefs.value.onlyWifi).isTrue()
+        lookAndCatchUp()
+        assertThat(away()).isEmpty()
+        assertThat(shown()).containsExactly("1 new chapter is here", "Salt Tower, chapter 6")
+    }
+
+    @Test
+    fun `a yes to mobile data is for the chapters in that note, and the next one is told while they come`() = test {
+        take()
+        download()
+        graph.background.notes.clear()
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        press(note("Chapter 6 is out").actions.single())
+        until { "on its way" in shown()["Chapter 6 is out"].orEmpty() }
+        comesOut(7)
+        lookAndCatchUp()
+        assertThat(away()).containsExactly("7")
+        assertThat(shown().keys).containsExactly("Chapter 7 is out", "1 new chapter is here")
+        assertThat(shown()["Chapter 7 is out"]).endsWith("It downloads on Wi-Fi.")
+        assertThat(shown()["1 new chapter is here"]).isEqualTo("Salt Tower, chapter 6")
+    }
+
+    @Test
+    fun `whoever stops everything isn't told any more that a new chapter comes`() = test {
+        take()
+        download()
+        graph.background.notes.clear()
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(shown().keys).containsExactly("Chapter 6 is out")
+        press(Notification.Action.Builder(null, "Stop", graph.background.notes.press(Press.STOP)).build())
+        until { shown().keys.any { "stopped" in it } }
+        assertThat(shown().keys.none { "is out" in it }).isTrue()
+    }
+
+    @Test
+    fun `somebody who only wants to hear of new chapters decides about each of them`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(6)
+        assertWithMessage("nobody has asked for that").that(shown()).isEmpty()
+
+        graph.downloads.tellNew(id, true)
+        comesOut(7)
+        lookAndCatchUp()
+        assertThat(shown().keys).containsExactly("Chapter 7 is out")
+        assertThat(away()).containsExactly("6", "7")
+        press(note("is out").actions.single { it.title == "Download" })
+        until { "on its way" in shown()["Chapter 7 is out"].orEmpty() }
+        lookAndCatchUp()
+        assertThat(away()).containsExactly("6")
+        assertThat(shown()).containsExactly("1 new chapter is here", "Salt Tower, chapter 7")
+
+        // With mobile data there are two ways.
+        graph.background.notes.clear()
+        WorkManager.getInstance(context).cancelUniqueWork("later").result.get()
+        phone.hardware.net.value = onMobile
+        comesOut(8)
+        lookAndCatchUp()
+        assertThat(note("Chapter 8 is out").actions.map { it.title.toString() }).containsExactly("Download on Wi-Fi", "Use mobile data").inOrder()
+        assertThat(later()).isEmpty()
+        press(note("is out").actions.first())
+        until { "It downloads on Wi-Fi" in shown()["Chapter 8 is out"].orEmpty() }
+        assertThat(note("is out").actions.map { it.title.toString() }).containsExactly("Use mobile data")
+        until { later().any { it.constraints.requiredNetworkType == NetworkType.UNMETERED } }
+        assertThat(away()).containsExactly("6", "8")
+    }
+
+    @Test
+    fun `on mobile data only those comics are asked for that somebody wants to hear of`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(5)
+        graph.downloads.tellNew(id, true)
+        // Whoever has the app open sees it there.
+        graph.isSeen.value = true
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(6)
+        assertThat(shown()).isEmpty()
+
+        // It has come from a file, and its chapters come only once somebody has asked for them.
+        graph.downloads.followNew(id, true)
+        graph.downloads.tellNew(id, false)
+        phone.cameBack(id)
+        comesOut(7)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(6)
+        phone.hardware.net.value = Net(online = true)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(7)
+    }
+
+    @Test
+    fun `while downloads are paused, no note says that something comes`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.pause(true)
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(shown()["Chapter 6 is out"]).endsWith("Downloads are paused.")
+        press(note("is out").actions.single { it.title == "Go on" })
+        until { "on its way" in shown()["Chapter 6 is out"].orEmpty() }
+        assertThat(graph.downloads.engine.paused.value).isFalse()
+        until { later().isNotEmpty() }
+        lookAndCatchUp()
+        assertThat(shown()).containsExactly("1 new chapter is here", "Salt Tower, chapter 6")
+
+        // The same for one that somebody gets from the note, and for a pause that comes later.
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        graph.downloads.tellNew(id, true)
+        graph.downloads.pause(true)
+        phone.hardware.net.value = onMobile
+        comesOut(7)
+        lookAndCatchUp()
+        press(note("Chapter 7 is out").actions.single { it.title == "Download on Wi-Fi" })
+        until { "Downloads are paused" in shown()["Chapter 7 is out"].orEmpty() }
+        press(note("is out").actions.single())
+        until { "It downloads on Wi-Fi" in shown()["Chapter 7 is out"].orEmpty() }
+        press(Notification.Action.Builder(null, "Pause", graph.background.notes.press(Press.PAUSE)).build())
+        until { "Downloads are paused" in shown()["Chapter 7 is out"].orEmpty() }
+    }
+
+    @Test
+    fun `a new chapter doesn't wait for one that is only tried again hours later`() = test {
+        val id = take()
+        download()
+        val refused = "salt-tower-6/2"
+        source.refused[refused] = 404
+        comesOut(6)
+        lookAndCatchUp()
+        until { later().singleOrNull()?.let { it.nextScheduleTimeMillis > System.currentTimeMillis() + 30 * 60_000 } == true }
+        phone.hardware.net.value = onMobile
+        comesOut(7)
+        lookAndCatchUp()
+        assertThat(shown()["Chapter 7 is out"]).endsWith("It downloads on Wi-Fi.")
+        assertThat(later().single().nextScheduleTimeMillis).isLessThan(System.currentTimeMillis() + 20 * 60_000)
+        assertThat(graph.library.chapters(id).first()).hasSize(7)
+    }
+
+    @Test
+    fun `a chapter that is here isn't said to be out any more, also if Android had ended the run in which it came`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(shown().keys).containsExactly("Chapter 6 is out")
+        // Nobody gets to the end of this one.
+        phone.hardware.net.value = Net(online = true)
+        val run = launch(kotlinx.coroutines.Dispatchers.Default) { graph.background.run(short = true) {} }
+        withTimeout(60_000) { while (graph.library.chaptersNow(id).any { it.state != State.READY }) delay(20) }
+        run.cancel()
+        run.join()
+        assertThat(shown().keys).containsExactly("Chapter 6 is out")
+        phone.hardware.net.value = onMobile
+        lookAndCatchUp()
+        assertThat(shown()).containsExactly("1 new chapter is here", "Salt Tower, chapter 6")
+    }
+
+    @Test
+    fun `a chapter that came over mobile data is told, whatever else waits for Wi-Fi`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        graph.downloads.tellNew(id, true)
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        press(note("Chapter 6 is out").actions.single { it.title == "Download on Wi-Fi" })
+        until { "on Wi-Fi" in shown()["Chapter 6 is out"].orEmpty() }
+        comesOut(7)
+        lookAndCatchUp()
+        press(note("Chapter 7 is out").actions.single { it.title == "Use mobile data" })
+        until { "on its way" in shown()["Chapter 7 is out"].orEmpty() }
+        lookAndCatchUp()
+        assertThat(away()).containsExactly("6")
+        assertThat(shown()["1 new chapter is here"]).isEqualTo("Salt Tower, chapter 7")
+        assertThat(shown().keys.none { "is out" in it }).isTrue()
+    }
+
+    @Test
+    fun `without a network a press on the note says what the chapter waits for`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        graph.downloads.tellNew(id, true)
+        comesOut(6)
+        lookAndCatchUp()
+        phone.hardware.net.value = Net(online = false)
+        press(note("Chapter 6 is out").actions.single())
+        until { "It downloads on Wi-Fi" in shown()["Chapter 6 is out"].orEmpty() }
+        press(note("is out").actions.single { it.title == "Use mobile data" })
+        until { "on its way" in shown()["Chapter 6 is out"].orEmpty() }
+        assertThat(note("is out").actions.orEmpty()).isEmpty()
+        until { later().any { it.constraints.requiredNetworkType == NetworkType.CONNECTED } }
+    }
+
+    @Test
+    fun `a comic that is back without its chapters can be told of too, but not of what somebody has skipped`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        graph.downloads.tellNew(id, true)
+        phone.cameBack(id)
+        // Whoever reads chapter 4 has left the first ones out, and one of those comes into the list only now.
+        val rows = graph.library.chapters(id).first()
+        graph.library.keepPlace(graph.library.seriesNow(id)!!, rows[3].chapter, page = 1, inPage = 0.0, part = 0.3, finished = false)
+        source.series["Salt Tower"] = source.series.getValue("Salt Tower").toMutableList().apply { add(2, TestSource.Item("salt-tower-2.5", "2.5", "In between", samplePages("The bridge is out").map { it.named("between") })) }
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(7)
+        assertThat(shown().keys).containsExactly("Chapter 6 is out")
+    }
+
+    @Test
+    fun `whoever waits for ten new chapters hears of them once, when there are ten`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.aim(id, Aim.GATHERS)
+        phone.hardware.net.value = onMobile
+        for (number in 6..14) {
+            comesOut(number)
+            lookAndCatchUp()
+        }
+        assertWithMessage("nine are not ten").that(shown()).isEmpty()
+        assertThat(later("gathered")).isEmpty()
+        comesOut(15)
+        lookAndCatchUp()
+        val size = Regex("[\\d.]+ MB")
+        assertThat(shown().mapValues { it.value.replace(size, "SIZE") }).containsExactly("10 new chapters are out", "Salt Tower, chapters 6 to 15, SIZE. They download on Wi-Fi.")
+        assertThat(note("are out").actions.map { it.title.toString() }).containsExactly("Use mobile data")
+        assertThat(away()).hasSize(10)
+        assertWithMessage("they come by themselves").that(later("gathered").map { it.constraints.requiredNetworkType }).containsExactly(NetworkType.UNMETERED)
+        assertWithMessage("and hold up nothing that has a time of its own").that(later()).isEmpty()
+
+        // Whoever has wiped that away isn't told a second time.
+        graph.background.notes.clear()
+        phone.lookedLongAgo()
+        lookAndCatchUp()
+        assertThat(shown()).isEmpty()
+        assertWithMessage("one is enough").that(later("gathered")).hasSize(1)
+
+        comesOut(16)
+        lookAndCatchUp()
+        press(note("11 new chapters are out").actions.single())
+        until { "on their way" in shown()["11 new chapters are out"].orEmpty() }
+        lookAndCatchUp()
+        assertThat(away()).isEmpty()
+        assertThat(shown()).containsExactly("11 new chapters are here", "Salt Tower, chapters 6 to 16")
+    }
+
+    @Test
+    fun `nobody hears of the new chapters of a comic that is paused, until it goes on`() = test {
+        val id = take()
+        download()
+        graph.background.notes.clear()
+        graph.downloads.followNew(id, false)
+        graph.downloads.tellNew(id, true)
+        graph.downloads.aim(id, Aim.PAUSED)
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(6)
+        assertThat(shown()).isEmpty()
+
+        // Whoever asks to hear of them means that it goes on.
+        val aimed = graph.downloads.tellNew(id, true)!!
+        assertThat(graph.library.aim(id).first()).isEqualTo(Aim.READING)
+        comesOut(7)
+        lookAndCatchUp()
+        assertThat(shown().keys).containsExactly("Chapter 7 is out")
+        assertThat(away()).containsExactly("6", "7")
+        graph.downloads.takeBack(aimed)
+        assertThat(graph.library.aim(id).first()).isEqualTo(Aim.PAUSED)
+        assertWithMessage("it is about a comic that stands still, and nothing else").that(graph.downloads.tellNew(id, false)).isNull()
+        assertThat(graph.library.aim(id).first()).isEqualTo(Aim.PAUSED)
+    }
+
+    @Test
+    fun `on mobile data nobody asks for the new chapters of a comic that is paused`() = test {
+        val id = take()
+        download()
+        graph.downloads.aim(id, Aim.PAUSED)
+        phone.hardware.net.value = onMobile
+        comesOut(6)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(5)
+        phone.hardware.net.value = Net(online = true)
+        lookAndCatchUp()
+        assertThat(graph.library.chapters(id).first()).hasSize(6)
+    }
+
+    @Test
+    fun `the daily look needs no Wi-Fi, but spends nothing abroad`() = test {
+        val id = take()
+        fun daily() = WorkManager.getInstance(context).getWorkInfosForUniqueWork("daily").get().filter { !it.state.isFinished }.map { it.constraints.requiredNetworkType }
+        val watching = launch(kotlinx.coroutines.Dispatchers.Default) { graph.background.watch() }
+        until { daily() == listOf(NetworkType.NOT_ROAMING) }
+        graph.downloads.followNew(id, false)
+        until { daily().isEmpty() }
+        graph.downloads.tellNew(id, true)
+        until { daily() == listOf(NetworkType.NOT_ROAMING) }
+        watching.cancel()
     }
 
     @Test

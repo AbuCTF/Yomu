@@ -65,12 +65,18 @@ internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: Strin
     return "${chapter.label()}, ${words.low(sourceName)}"
 }
 
-private fun sizeWords(chapter: Chapter, usual: Usual): String? = when {
-    chapter.bytes > 0 -> sizeWords(chapter.bytes)
-    // A guess has nothing after the point. That also leaves it on one line.
-    usual.of(chapter) > 0 -> "about ${sizeWords(usual.of(chapter).let { if (it < 1_000_000) it else (it + 500_000) / 1_000_000 * 1_000_000 })}"
-    chapter.pages > 0 -> countWords(chapter.pages, "page")
-    else -> null
+private fun sizeWords(chapter: Chapter, usual: Usual): String? = sizeWords(listOf(chapter), usual)
+
+/** How much all of them are, or how many pages if that is all that is known. Nothing if one of them is of unknown size, because then it would be too little. */
+internal fun sizeWords(some: List<Chapter>, usual: Usual): String? {
+    val sizes = some.map { if (it.bytes > 0) it.bytes else usual.of(it) }
+    return when {
+        some.all { it.bytes > 0 } -> sizeWords(sizes.sum())
+        // A guess has nothing after the point. That also leaves it on one line.
+        sizes.all { it > 0 } -> "about ${sizeWords(sizes.sum().let { if (it < 1_000_000) it else (it + 500_000) / 1_000_000 * 1_000_000 })}"
+        some.all { it.pages > 0 } -> countWords(some.sumOf { it.pages }, "page")
+        else -> null
+    }
 }
 
 private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean, isLost: Boolean): String {
