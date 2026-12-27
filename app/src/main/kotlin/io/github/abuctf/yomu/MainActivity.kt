@@ -87,6 +87,7 @@ import io.github.abuctf.yomu.look.barHeight
 import io.github.abuctf.yomu.look.hasRail
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.moving.MovingScreen
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
 import io.github.abuctf.yomu.search.ComicScreen
@@ -123,6 +124,9 @@ import yomu.source.SeriesKey
 
 /** Whose work is in the app. */
 @Serializable data object ToCredits : NavKey
+
+/** From another app into this one. */
+@Serializable data object ToMoving : NavKey
 
 /** What to do about a phone that stops downloads. */
 @Serializable data object ToKeepGoing : NavKey
@@ -399,6 +403,18 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                 graph.finder.type("")
                 go(ToSearch)
             }
+            // A line that comes by itself waits until nobody reads, and until every other one has gone. One of those may have an "Undo". Whoever is [there] by then has seen it already.
+            suspend fun hasRoomFor(there: Any): Boolean {
+                fun isFree() = stack.last() == there || notices.now == null && stack.last().let { it !is ToReader && it != ToNight }
+                // Two of them can wait for the same moment, and then the second one waits for the first.
+                while (!isFree()) snapshotFlow { isFree() }.first { it }
+                return stack.last() != there
+            }
+            LaunchedEffect(graph) {
+                graph.movingIn.isDone.collectLatest {
+                    if (hasRoomFor(ToMoving) && graph.movingIn.now.value?.isLooking == false) notices.show(Notice("Yomu has looked for your comics", "Show") { go(ToMoving) })
+                }
+            }
             LaunchedEffect(searches) { searches.collect { if (ToSearch in stack) while (stack.last() != ToSearch) stack.removeAt(stack.lastIndex) else toSearch() } }
             val toSeries = { id: Long -> go(ToSeries(id)) }
             val sheets = rememberSaveable(saver = OpenSheets.Saver) { OpenSheets() }
@@ -434,7 +450,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                 entryProvider = entryProvider {
                     shows<ToLibrary> {
                         left.SaveableStateProvider(Tab.LIBRARY.name) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onDownloads = { choose(Tab.DOWNLOADS) }, onNotice = notices::show)
+                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onDownloads = { choose(Tab.DOWNLOADS) }, onMoveIn = { go(ToMoving) }, onNotice = notices::show)
                         }
                     }
                     shows<ToDiscover> {
@@ -483,7 +499,17 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                             onDiscover = toDiscover, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show, comesBack = key.comesBack,
                         )
                     }
-                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onSource = { go(ToSource(it)) }, onCredits = { go(ToCredits) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onSource = { go(ToSource(it)) }, onCredits = { go(ToCredits) }, onMoveIn = { go(ToMoving) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToMoving> {
+                        MovingScreen(
+                            graph, toSeries,
+                            onSearch = { title ->
+                                graph.finder.go(title)
+                                go(ToSearch)
+                            },
+                            toServer, onLibrary = { choose(Tab.LIBRARY) }, onBack = { back() }, onNotice = notices::show,
+                        )
+                    }
                     shows<ToCredits> { CreditsScreen(graph, onBack = { back() }) }
                     shows<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     shows<ToNight> { NightScreen(graph, onBack = { back() }) }

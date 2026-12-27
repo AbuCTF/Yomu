@@ -1071,6 +1071,9 @@ class Library(
     val waiting: StateFlow<Waiting?> = db.downloads().waitingFlow()
         .map { now -> now?.ids?.filterTo(LinkedHashSet()) { dao.series(it)?.hidden == false }?.takeIf { it.isNotEmpty() }?.let { Waiting(it, now.why) } }.stateIn(scope, SharingStarted.WhileSubscribed(), null)
 
+    /** All that wait right now. Empty and not null if there is none. */
+    val waitingNow: Flow<Set<Long>> = db.downloads().waitingFlow().map { it?.ids.orEmpty() }.distinctUntilChanged()
+
     /** What the library says about them, or null if nobody needs to hear of it again. They still get nothing before somebody asks. */
     suspend fun tell(why: String?) = withContext(Dispatchers.IO) { db.downloads().change(mapOf("waiting why" to why)) }
 

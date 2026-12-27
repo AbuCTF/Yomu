@@ -116,13 +116,17 @@ private fun Root.words(graph: Graph): String {
 }
 
 @Composable
-fun AddSheet(add: AddActions, onServer: (() -> Unit)? = null, isOpen: Boolean = true, onClose: () -> Unit) = Sheet(Unit.takeIf { isOpen }, onClose) {
+fun AddSheet(add: AddActions, onServer: (() -> Unit)? = null, isOpen: Boolean = true, onMoveIn: (() -> Unit)? = null, onClose: () -> Unit) = Sheet(Unit.takeIf { isOpen }, onClose) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         SheetTitle("Add comics")
         AddRows(add, onClose)
         if (onServer != null) IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") {
             onClose()
             onServer()
+        }
+        if (onMoveIn != null) IconRow(Icons.book, "Move in from Mihon or Tachiyomi", "With a backup file from there") {
+            onClose()
+            onMoveIn()
         }
     }
 }

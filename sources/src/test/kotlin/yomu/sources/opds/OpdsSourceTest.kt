@@ -463,7 +463,8 @@ class OpdsSourceTest {
     fun `a catalog without search says so instead of finding nothing`() = runBlocking {
         server.xml("/opds", feed("Plain", folder("Solo Leveling", "/opds/a")))
         val source = server.source("/opds")
-        assertTrue("no search" in fails(Problem.BROKEN) { source.search("tower") }.message!!)
+        val why = fails(Problem.BROKEN) { source.search("tower") }
+        assertTrue(why is NoSearch && "no search" in why.message!!)
         val end = TitleSearch(listOf(source)).search("solo leveling").last()
         assertEquals(listOf("cat"), end.failed.map { it.source })
     }

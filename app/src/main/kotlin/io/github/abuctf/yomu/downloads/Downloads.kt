@@ -1064,10 +1064,12 @@ class Downloads(
 
     // Comics that are back without their chapters
 
-    /** The next chapters of all that [Library.waiting] is about. Those whose server isn't connected stand in the line until it is, and the downloads say so. */
-    suspend fun getNext() {
+    /** The next chapters of all that [Library.waiting] is about, or [only] of these. Those whose server isn't connected stand in the line until it is, and the downloads say so. */
+    suspend fun getNext(only: List<Long>? = null) {
         ready()
-        for (id in dao.waiting()) {
+        val waiting = dao.waiting()
+        // In the order in which somebody wants them.
+        for (id in only?.filter { it in waiting } ?: waiting) {
             // Somebody has taken it out of the library since.
             if (rows.series(id)?.hidden != false) continue
             val origin = dao.origin(id) ?: continue
@@ -1075,7 +1077,7 @@ class Downloads(
             // Of a comic that is read to its end nothing comes now, but its new chapters do from here on.
             written { withContext(Dispatchers.IO) { dao.waitNoMore(id) } }
         }
-        library.tell(null)
+        if (only == null) library.tell(null)
     }
 
     /** What there is to see of a comic without a single chapter of it. */

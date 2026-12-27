@@ -229,7 +229,7 @@ private fun rememberOnline(): Boolean {
 }
 
 @Composable
-fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onDownloads: () -> Unit, onNotice: (Notice) -> Unit) {
+fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onDownloads: () -> Unit, onMoveIn: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val loaded by graph.known.library.collectAsStateWithLifecycle()
     val folders by graph.known.lost.collectAsStateWithLifecycle()
@@ -244,7 +244,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     val safe = safeArea()
     if (shelf.isEmpty()) {
         EmptyLibrary(graph, safe, onDiscover, onAdd = { ask = Ask.ADD }, onSettings, onNotice)
-        AddSheet(add, onServer, isOpen = ask == Ask.ADD) { ask = Ask.NOTHING }
+        AddSheet(add, onServer, isOpen = ask == Ask.ADD, onMoveIn) { ask = Ask.NOTHING }
         return
     }
     // Before that is known, nobody can say what is wrong with a file that isn't there.

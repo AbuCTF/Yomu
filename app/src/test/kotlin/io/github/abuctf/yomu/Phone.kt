@@ -346,7 +346,7 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
     }
 
     /** The downloader can't write anything down while this is so. */
-    fun isFull(yes: Boolean) = db.openHelper.writableDatabase.execSQL(if (yes) "CREATE TRIGGER isFull BEFORE INSERT ON Note BEGIN SELECT RAISE(ABORT, 'full'); END" else "DROP TRIGGER isFull")
+    fun isFull(yes: Boolean, table: String = "Note") = db.openHelper.writableDatabase.execSQL(if (yes) "CREATE TRIGGER isFull BEFORE INSERT ON $table BEGIN SELECT RAISE(ABORT, 'full'); END" else "DROP TRIGGER isFull")
 
     /** Nothing can be written down until [meanwhile] is over, as on a phone with a slow memory. */
     fun isBusy(meanwhile: () -> Unit) = db.openHelper.writableDatabase.run {

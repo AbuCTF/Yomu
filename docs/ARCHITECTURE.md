@@ -73,6 +73,14 @@ After the first save `Keeper` writes it again by itself when somebody leaves the
 
 `Copies` keeps two copies of the database on the phone, from two different days. Android deletes a damaged database and begins an empty one. Then the last copy that is whole takes its place, and the library says from which day it is. Whoever opens the library in that moment waits for the copy. The backup file may know what the copy doesn’t, so it is read back once before it is written again.
 
+## Moving in
+
+`readMihonBackup` in `comic/` reads the backup file of Mihon and of Tachiyomi: a list of comics in Protobuf, usually packed with gzip. It takes only what Yomu needs from it, which is the title and the site of each comic, and for each chapter its name, its number and how far somebody has read. Everything else in the file is skipped, also the sign-ins that it can hold. A damaged file gives the comics that come before the damage.
+
+`MovingIn` first looks in the library, by all the names of what is there, and then asks the partners and the user's own servers, for three comics at a time. `SameTitle` decides what is the same comic: the same letters and digits, without an addition such as "(Official)". A title that is only similar counts as not found, because a wrong comic with somebody's places in it is worse than none. If the site that the file names has it, that one is taken, and otherwise the one with the most chapters. A source that has failed for three comics in a row is left alone, and the list says which one that was. If that is the site that the file names, another one that has the comic is only offered until somebody tries again.
+
+Nothing goes into the library before somebody says so, and each comic can be left out. Chapters are matched by volume and number, or by name if they have no number. A whole volume that a server lists under the number 3 is not chapter 3. A place inside of a chapter is only taken over from the same site, since another one cuts its pages in another way. What was read later on this phone stays. Afterwards no chapter downloads before somebody asks for one, because with a few hundred comics that could be more than the phone has room for.
+
 ## Your place
 
 `Progress` is apart from the chapter's file. It stays when a series leaves the library or a file disappears, and it is there again when they come back. It is written when the scroll rests, when the app leaves the screen and when the chapter changes.

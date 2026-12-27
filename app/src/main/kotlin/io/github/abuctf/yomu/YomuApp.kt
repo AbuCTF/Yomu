@@ -21,6 +21,7 @@ import io.github.abuctf.yomu.downloads.Line
 import io.github.abuctf.yomu.downloads.PhoneVault
 import io.github.abuctf.yomu.downloads.Sources
 import io.github.abuctf.yomu.downloads.Vault
+import io.github.abuctf.yomu.moving.MovingIn
 import io.github.abuctf.yomu.search.Finder
 import io.github.abuctf.yomu.search.ServerLists
 import io.github.abuctf.yomu.search.SourcePictures
@@ -87,6 +88,9 @@ class Graph(
     }
 
     val finder by lazy { Finder(downloads, settings, this.scope, lookup(http), ServerLists(File(context.filesDir, "servers"))) { this.shelf.elsewhere.value } }
+
+    /** Somebody comes from another app with their library. */
+    val movingIn by lazy { MovingIn(context, db, library, settings, this.scope) { downloads } }
     val pictures by lazy { SourcePictures(File(context.cacheDir, "covers"), library.lights, online = { downloads.connection.map { it.online } }) { downloads.picture(it) } }
 
     /** The pictures of the comics that Yomu knows from the start. Android empties the other folder when it needs room, and these are what is there to see without internet. */

@@ -32,6 +32,9 @@ import yomu.sources.xml.BadXml
 import yomu.sources.xml.Node
 import yomu.sources.xml.parseXml
 
+/** Asking again helps nobody then. */
+class NoSearch : SourceException(Problem.BROKEN, "This catalog has no search. Open it to look for a title")
+
 /**
  * An OPDS 1.2 catalog on the user's own server: Ubooquity, calibre-web, codex, Stump, and Komga or Kavita
  * for those who would rather use the catalog address.
@@ -116,8 +119,8 @@ class OpdsSource(
         val words = query.trim()
         if (words.isEmpty()) return Paged(emptyList())
         if (cursor != null) return results(own.url(cursor), null)
-        val template = searchTemplate() ?: throw SourceException(Problem.BROKEN, NO_SEARCH)
-        val found = results(template.fill(words, own) ?: throw SourceException(Problem.BROKEN, NO_SEARCH), words)
+        val template = searchTemplate() ?: throw NoSearch()
+        val found = results(template.fill(words, own) ?: throw NoSearch(), words)
         // Komga takes the signs in "Re:Zero" for search commands and then finds nothing.
         val plain = words.replace(SIGNS, " ").trim()
         if (found.items.isNotEmpty() || plain == words || plain.isEmpty()) return found
@@ -297,7 +300,6 @@ class OpdsSource(
         /** How the title begins of a card that stands for the chapters a search found. */
         const val RESULTS_FOR = "Results for "
         private val SIGNS = Regex("[^\\p{L}\\p{M}\\p{N}]+")
-        private const val NO_SEARCH = "This catalog has no search. Open it to look for a title"
         private const val NO_CATALOG = "There is a web page at this address, not a catalog. Look for the OPDS address in the server's settings"
     }
 }

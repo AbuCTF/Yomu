@@ -94,6 +94,7 @@ import io.github.abuctf.yomu.look.melts
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.shade
 import io.github.abuctf.yomu.look.upTo
+import io.github.abuctf.yomu.moving.shortWords
 import io.github.abuctf.yomu.reader.Sheet
 import io.github.abuctf.yomu.search.freeComics
 import io.github.abuctf.yomu.search.picture
@@ -109,7 +110,7 @@ import kotlinx.coroutines.withContext
 private enum class Ask { NOTHING, BACKDROP, KEEP, FILES, SERVERS, BACKUP }
 
 @Composable
-fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onCredits: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onCredits: () -> Unit, onMoveIn: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val roots by graph.library.roots.collectAsStateWithLifecycle(null)
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
@@ -117,6 +118,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
     val stored by remember { graph.library.stored }.collectAsStateWithLifecycle(null)
     val servers by produceState<List<Server>?>(null, graph) { withContext(Dispatchers.IO) { graph.downloads.sources.servers }.collect { value = it } }
     val stoppedAt by graph.background.beat.trial.stoppedAt.collectAsStateWithLifecycle()
+    val moving by graph.movingIn.now.collectAsStateWithLifecycle()
     val add = rememberAdd(graph, onSeries, onNotice)
     val backup = rememberBackup(graph, onNotice)
     var ask by remember { mutableStateOf(Ask.NOTHING) }
@@ -148,6 +150,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                     LinkRow("Files and folders", value = roots?.let { if (it.isEmpty()) "Add" else countWords(it.size, "folder") }) { ask = Ask.FILES }
                     LinkRow("Your own server", value = servers?.let { if (it.isEmpty()) "Connect" else it.singleOrNull()?.name ?: countWords(it.size, "server") }) { if (servers.isNullOrEmpty()) onServer(null) else ask = Ask.SERVERS }
                     LinkRow("Backup file", value = savedWords(prefs)) { ask = Ask.BACKUP }
+                    LinkRow("Move in from Mihon or Tachiyomi", value = moving.shortWords(), onClick = onMoveIn)
                     LinkRow("Credits and licenses", onClick = onCredits)
                 }
                 Text("Yomu ${BuildConfig.VERSION_NAME}. No account, no ads, no tracking.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 24.dp), align = TextAlign.Center)

@@ -487,6 +487,10 @@ interface LibraryDao {
     @Query("UPDATE Series SET openedAt = MAX(:at, (SELECT IFNULL(MAX(openedAt), 0) + 1 FROM Series WHERE id != :id)) WHERE id = :id")
     suspend fun openedLast(id: Long, at: Long)
 
+    /** Somebody has read in it at that time, somewhere else. */
+    @Query("UPDATE Series SET openedAt = :at WHERE id = :id AND openedAt < :at")
+    suspend fun openedOnce(id: Long, at: Long)
+
     /** Whoever opens a comic has seen all that is in it. A chapter that came while the clock was ahead would be new until that time. */
     @Query("UPDATE Chapter SET addedAt = (SELECT openedAt FROM Series WHERE id = :id) WHERE seriesId = :id AND addedAt > (SELECT openedAt FROM Series WHERE id = :id)")
     suspend fun noneIsNew(id: Long)
