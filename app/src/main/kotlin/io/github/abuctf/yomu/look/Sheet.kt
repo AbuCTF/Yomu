@@ -140,7 +140,10 @@ fun <T : Any> Sheet(now: T?, onGone: () -> Unit, scrim: Float = 0.5f, page: (T) 
             AnimatedContent(
                 shown, contentKey = page, contentAlignment = Alignment.TopCenter, label = "sheet",
                 transitionSpec = { fadeIn(tween(150, 60)) togetherWith fadeOut(tween(90)) using SizeTransform { _, _ -> spring(0.9f, 700f, IntSize(1, 1)) } },
-            ) { CompositionLocalProvider(LocalLeaving provides (now == null)) { content(it) } }
+            ) {
+                // It is a window of its own. So a card in it can't grow into a page, and nobody may ask where on the screen below it lies.
+                CompositionLocalProvider(LocalLeaving provides (now == null), LocalGrowth provides null) { content(it) }
+            }
         }
     }
 }

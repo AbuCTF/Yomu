@@ -247,6 +247,33 @@ class PartnerListsTest {
     }
 
     @Test
+    fun `the page of a comic leads to its genres and to others like it, and says when its last chapter came`() {
+        open("Mgeko")
+        phone.waitFor("15 comics, newest chapter first")
+        phone.tap("Salt Tower")
+        phone.waitFor("More like this")
+        // One name for a genre, as everywhere else, and also those that only the list knows.
+        for (genre in listOf("Fantasy", "Action")) assertWithMessage(genre).that(phone.sees(genre)).isTrue()
+        assertThat(phone.sees("Webtoon")).isFalse()
+        phone.waitFor("Nothing new for 9 months, so it may have stopped")
+        phone.shootAll("comic-around")
+        phone.tap("More like this", first = true)
+        phone.waitFor("By their genres, from the lists of our partners.")
+        phone.shoot("comic-similar")
+        // Those with the same genres, and none of love and drama.
+        assertThat(phone.sees("Winter Line")).isFalse()
+        choose("Kite Season")
+        phone.waitFor("Nothing new for 9 months, so it may have stopped")
+        assertThat(phone.sees("By their genres, from the lists of our partners.")).isFalse()
+        phone.back()
+        phone.waitFor("Nothing new for 9 months, so it may have stopped")
+        phone.tap("Fantasy")
+        // Nine of Mgeko and six of Asura Scans, and the one that both have.
+        phone.waitFor("14 comics, newest chapter first")
+        assertThat(phone.sees("Filter, 1 on")).isTrue()
+    }
+
+    @Test
     fun `a title is found in the lists without internet, even if it isn’t written right`() {
         open()
         phone.waitFor("$all comics, newest chapter first")
@@ -288,6 +315,38 @@ class PartnerListsTest {
         assertThat(top("1 comic for adults isn’t shown.")).isGreaterThan(top("Salt Tower"))
         phone.tap("Show comics for adults")
         phone.waitFor("Salt Bath")
+    }
+
+    @Test
+    fun `whoever comes back from a comic finds the list where it was, and a genre that is tapped again begins anew`() {
+        phone.graph.settings.change { it.copy(listOrder = Order.NAME) }
+        open()
+        phone.waitFor("$all comics, from A to Z")
+        assertThat(phone.sees("Blue Gate 1")).isTrue()
+        phone.scrollTo("Salt Tower")
+        assertThat(phone.sees("Blue Gate 1")).isFalse()
+        phone.tap("Salt Tower")
+        phone.waitFor("More like this")
+        phone.back()
+        phone.waitFor("Salt Tower")
+        assertThat(compose.onNodeWithText("Salt Tower").isDisplayed()).isTrue()
+        assertThat(phone.sees("Blue Gate 1")).isFalse()
+        phone.tap("Salt Tower")
+        phone.waitFor("More like this")
+        phone.tap("Fantasy")
+        phone.waitFor("14 comics, from A to Z")
+        phone.tap("Mgeko")
+        phone.waitFor("9 comics, from A to Z")
+        phone.tap("Kite Season")
+        phone.waitFor("Nothing new for 9 months, so it may have stopped")
+        // Here somebody wants all of that genre, and not what they chose there before.
+        phone.tap("Fantasy")
+        phone.waitFor("14 comics, from A to Z")
+        // Back through the two comics, and not through the same list once more.
+        repeat(3) { phone.back() }
+        phone.waitFor("Salt Tower")
+        assertThat(phone.sees("Blue Gate 1")).isFalse()
+        assertThat(phone.sees("Filter, 1 on")).isFalse()
     }
 
     @Test
@@ -357,6 +416,42 @@ class PartnerListsTest {
     }
 
     @Test
+    fun `a comic that is here from one partner opens as it is here, also if another one has more of it`() {
+        runBlocking {
+            val downloads = phone.graph.downloads
+            downloads.start()
+            downloads.begin(downloads.look(SeriesCard(SeriesKey("mgeko", "Salt Tower"), "Salt Tower")), emptySet(), null)
+        }
+        open()
+        phone.waitFor("$all comics, newest chapter first")
+        phone.waitFor("In your library")
+        phone.tap("Salt Tower")
+        phone.waitFor("More like this")
+        assertThat(second.described).isEmpty()
+    }
+
+    @Test
+    fun `whoever goes on to other comics while a chapter is still asked for gets no reader for it later`() {
+        open()
+        phone.waitFor("$all comics, newest chapter first")
+        phone.press("Search")
+        phone.type("paper boat")
+        here.answer = CompletableDeferred()
+        phone.tap("Paper Boats")
+        phone.tap("Read chapter 1")
+        phone.waitFor("Getting chapter 1")
+        phone.tap("Drama")
+        phone.waitFor("6 comics, newest chapter first")
+        here.answer!!.complete(Unit)
+        phone.settle()
+        phone.back()
+        phone.waitFor("Read chapter 1")
+        phone.settle()
+        assertThat(phone.sees("Read chapter 1")).isTrue()
+        assertThat(runBlocking { phone.graph.library.shelf.first() }).isEmpty()
+    }
+
+    @Test
     fun `without internet a comic that two partners have opens its page, because nobody could say which chapters they have`() {
         phone.close()
         phone = Phone(compose, temporary.newFolder("Others"), here, mgeko, asura, free = TestShelf(first, TestShelf.Comic("Salt Tower", listOf("Action"), 3)))
@@ -384,6 +479,23 @@ class PartnerListsTest {
         phone.graph.lists.open()
         lists { it.isBarred(key) }
         assertThat(phone.graph.lists.state.value!!.isBarred(SeriesKey("mgeko", "Kite Season"))).isFalse()
+    }
+
+    @Test
+    fun `the date of a new chapter comes with it, also for a comic in the library`() {
+        open("Mgeko")
+        phone.waitFor("15 comics, newest chapter first")
+        val key = SeriesKey("mgeko", "Kite Season")
+        val before = phone.graph.lists.state.value!![key]!!.newest!!
+        runBlocking { phone.graph.downloads.run { begin(look(SeriesCard(key, "Kite Season")), emptySet(), null) } }
+        val pages = samplePages("The last letter")
+        first.put("Kite Season", *Array(4) { "Chapter ${it + 1}" to pages.map { page -> page.named("Kite Season $it") } })
+        first.published["kite-season-chapter-4"] = Instant.now()
+        runBlocking { phone.graph.downloads.lookForNew(phone.series("Kite Season").id, rightNow = true) }
+        lists { it[key]!!.newest!! > before }
+        phone.tap("Kite Season")
+        phone.waitFor("Today")
+        assertThat(phone.sees("Nothing new for")).isFalse()
     }
 
     @Test

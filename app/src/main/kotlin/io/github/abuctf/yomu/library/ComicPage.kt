@@ -208,7 +208,7 @@ fun rememberPagePlace(key: Any): PagePlace {
 fun ComicPage(
     art: Art, about: About, rows: List<ChapterRow>, place: PagePlace, read: Int, newestFirst: Boolean, onSort: (() -> Unit)?, near: ChapterRow?, onBack: () -> Unit, onMore: (() -> Unit)?,
     chooser: (@Composable () -> Unit)? = null, below: (@Composable (bottom: Dp) -> Unit)? = null, foot: (@Composable () -> Unit)? = null, empty: (@Composable () -> Unit)? = null,
-    note: (@Composable () -> Unit)? = null, isStarted: Boolean = read > 0 || rows.any { it.isRead || it.isStarted }, buttons: @Composable () -> Unit, card: @Composable (ChapterRow, Modifier) -> Unit,
+    note: (@Composable () -> Unit)? = null, isStarted: Boolean = read > 0 || rows.any { it.isRead || it.isStarted }, leads: Leads = Leads(), buttons: @Composable () -> Unit, card: @Composable (ChapterRow, Modifier) -> Unit,
 ) {
     val safe = safeArea()
     val side = LocalLayoutDirection.current
@@ -296,7 +296,7 @@ fun ComicPage(
     }
     val head = @Composable { room: Dp? ->
         Box(Modifier.padding(bottom = if (room != null) 0.dp else if (!hasBar) 8.dp else if (about.isMature || about.words != null && !isStarted) 6.dp else 0.dp)) {
-            ComicHead(art, about, isStarted, top, room = room, onName = { name = it }, buttons = buttons)
+            ComicHead(art, about, isStarted, top, room = room, onName = { name = it }, leads = leads, buttons = buttons)
         }
     }
     val shape = Cards.of(rows).shape

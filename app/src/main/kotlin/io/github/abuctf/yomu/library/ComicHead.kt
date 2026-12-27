@@ -2,10 +2,14 @@ package io.github.abuctf.yomu.library
 
 import android.os.SystemClock
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -58,6 +62,7 @@ import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Melting
 import io.github.abuctf.yomu.look.Middle
 import io.github.abuctf.yomu.look.NAME_SIZES
+import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
@@ -69,6 +74,7 @@ import io.github.abuctf.yomu.look.higherBy
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.pictureHeight
+import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.whole
 import io.github.abuctf.yomu.search.MatureNote
@@ -110,7 +116,15 @@ data class About(
     val status: String? = null,
     val genres: List<String> = emptyList(),
     val otherTitles: List<String> = emptyList(),
+    /** Those of the [genres] that lead to more comics. */
+    val open: Set<String> = emptySet(),
+    /** When its newest chapter came, and what that may mean. */
+    val newest: List<String> = emptyList(),
 )
+
+/** Where the page of a comic leads to: the comics of a genre, and those that are like it, if there are any. */
+@Immutable
+class Leads(val onGenre: ((String) -> Unit)? = null, val onSimilar: (() -> Unit)? = null)
 
 /** The sizes for a name that has no picture beside it. */
 private val ALONE = listOf(136, 112, 96, 84, 72, 64, 56, 50, 44, 40, 36, 32)
@@ -120,7 +134,7 @@ private val ALONE = listOf(136, 112, 96, 84, 72, 64, 56, 50, 44, 40, 36, 32)
  * itself needs there. [room] is how high it may be on a tablet, where it has a side of its own, and then it is as high as that.
  */
 @Composable
-fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Modifier = Modifier, room: Dp? = null, onName: (IntRange) -> Unit = {}, buttons: @Composable () -> Unit) {
+fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Modifier = Modifier, room: Dp? = null, onName: (IntRange) -> Unit = {}, leads: Leads = Leads(), buttons: @Composable () -> Unit) {
     // Where the name begins and ends, for what stays at the top when it is gone.
     var self by remember { mutableStateOf<LayoutCoordinates?>(null) }
     @Suppress("NAME_SHADOWING") val modifier = modifier.onPlaced { self = it }
@@ -134,7 +148,9 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
                 Box(Modifier.padding(top = 12.dp)) { buttons() }
                 if (about.words != null && !isStarted) Text(about.words, modifier = Modifier.padding(top = 16.dp))
                 if (about.isMature) MatureNote(Modifier.padding(top = 12.dp))
-                Details(about, Modifier.padding(top = 12.dp))
+                val hasPills = leads.onSimilar != null || leads.onGenre != null && about.genres.any { it in about.open }
+                if (hasPills) Pills(about, leads, Modifier.padding(top = 16.dp))
+                Details(about, hasPills, Modifier.padding(top = 12.dp))
             }
         }
     }
@@ -302,13 +318,14 @@ private fun Facts(about: About, modifier: Modifier) {
 
 /** What else is known about it, each on a line of its own with its name before it, so that somebody finds it at a glance. With large text the name stands above it. */
 @Composable
-private fun Details(about: About, modifier: Modifier) {
+private fun Details(about: About, hasPills: Boolean, modifier: Modifier) {
     // "24 chapters, from Open Shelf" has said it already.
     val from = about.publisher?.takeIf { it.isNotBlank() && !about.isFromThere && "from $it" !in about.facts }
     val all = listOfNotNull(
         from?.let { "From" to listOf(it) },
         about.status?.takeIf { it.isNotBlank() }?.let { "Status" to listOf(it) },
-        about.genres.takeIf { it.isNotEmpty() }?.let { "Genres" to listOf(it.take(6).joinToString(", ")) },
+        about.newest.takeIf { it.isNotEmpty() }?.let { "Newest" to it },
+        about.genres.takeIf { it.isNotEmpty() && !hasPills }?.let { "Genres" to listOf(it.take(6).joinToString(", ")) },
         about.otherTitles.takeIf { it.isNotEmpty() }?.let { "Also known as" to it.take(2) },
     )
     if (all.isEmpty()) return
@@ -326,6 +343,18 @@ private fun Details(about: About, modifier: Modifier) {
                 what(Modifier.weight(1f))
             }
         }
+    }
+}
+
+/** Its genres, and those of them that have more comics can be tapped. Two lines at most, because the chapters are what most people come for. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Pills(about: About, leads: Leads, modifier: Modifier) = FlowRow(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(8.dp), maxLines = 2) {
+    val shape = Modifier.heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 6.dp)
+    leads.onSimilar?.let { Box(Modifier.clip(Shapes.round).border(light.outline, light.line, Shapes.round).clickable(null, press(On.LINE), role = Role.Button, onClick = it).then(shape), Alignment.Center) { Text("More like this", Type.chip, lines = 1) } }
+    for (genre in about.genres) {
+        val open = leads.onGenre?.takeIf { genre in about.open }
+        Box(Modifier.clip(Shapes.round).background(light.button).then(if (open == null) Modifier else Modifier.clickable(null, press(On.DARK), onClickLabel = "Show more of it", role = Role.Button) { open(genre) }).then(shape), Alignment.Center) { Text(genre, Type.chip, if (open == null) light.soft else light.text, lines = 1) }
     }
 }
 

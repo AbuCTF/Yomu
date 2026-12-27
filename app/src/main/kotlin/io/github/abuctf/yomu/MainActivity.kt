@@ -476,6 +476,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
             val toServer = { id: String? -> go(ToServer(id)) }
             val toComic = { key: SeriesKey -> go(ToComic(key.source, key.series, SystemClock.elapsedRealtime())) }
             fun toCatalog(partner: String? = null, genre: String? = null) = go(ToCatalog(partner, genre, SystemClock.elapsedRealtime()))
+            val toGenre = { genre: String -> toCatalog(genre = genre) }
             // The three tabs lie side by side and not on top of each other, so nothing moves between them. Everywhere else the one is gone before the other comes, because two texts on one ground can't be read.
             val tabs = setOf(ToLibrary, ToDiscover, ToDownloads).mapTo(HashSet(), ::nameOf)
             val (search, discover) = nameOf(ToSearch) to nameOf(ToDiscover)
@@ -519,14 +520,14 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     }
                     shows<ToSeries> { key ->
                         LaunchedEffect(key.id) { sheets.only(key.id) }
-                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, toServer, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = notices::show, sheet = sheets.of(key.id), onDownloads = { choose(Tab.DOWNLOADS) })
+                        SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, toServer, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = notices::show, sheet = sheets.of(key.id), onDownloads = { choose(Tab.DOWNLOADS) }, onGenre = toGenre, onComic = toComic)
                     }
                     shows<ToTitle> { key -> TitleScreen(graph, key.id, toComic, onBack = { back() }) }
                     shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }, freeOnly = key.freeOnly, all = key.all) }
                     shows<ToCatalog> { key -> CatalogScreen(graph, key.partner, key.genre, toComic, toSearch, onBack = { back() }) }
                     shows<ToComic> { key ->
                         // The comic is written down before it opens, and somebody can have gone back meanwhile.
-                        ComicScreen(graph, SeriesKey(key.source, key.series), onRead = { series, chapter -> if (stack.last() == key) toRead(series, chapter) }, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })
+                        ComicScreen(graph, SeriesKey(key.source, key.series), onRead = { series, chapter -> if (stack.last() == key) toRead(series, chapter) }, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) }, onGenre = toGenre, onComic = toComic)
                     }
                     shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, onComic = { toComic(it) }) }
                     shows<ToServer> { key ->

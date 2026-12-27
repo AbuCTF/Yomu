@@ -54,7 +54,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Filters and sorting** | The comics of Thunderscans EN, Mgeko and Asura Scans in one list on your phone: with or without a genre, by partner, type, length, finished or not, and in four orders. It also works without internet |
 | **New chapters** | A comic in your library that got new ones is at the top of Discover, until you read in it |
 | **Continue reading** | What else you already started comes right after, with the next chapter and your progress |
-| **Every title has a page** | Author, artist, publisher, status, genres, alternative titles, license, credit, description and chapters — for curated and source-only titles alike |
+| **Every title has a page** | Author, artist, publisher, status, the date of the newest chapter, alternative titles, license, credit, description and chapters — for curated and source-only titles alike. A tap on a genre shows more of it, and similar comics are below the chapters |
 | **More like this** | The genres of a comic lead to others, and comics close to it are one tap away. The date of the newest chapter says whether it still goes on |
 | **Free comics** | Twenty openly licensed comics with their own page, separate from the partner catalog |
 | **Ready means ready** | Every page of a chapter is opened before it says Ready. A missing or broken one is found before you sit down to read, and named |

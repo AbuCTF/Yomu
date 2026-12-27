@@ -88,6 +88,9 @@ import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.search.SimilarRow
+import io.github.abuctf.yomu.search.SimilarSheet
+import io.github.abuctf.yomu.search.aroundOf
 import io.github.abuctf.yomu.search.begin
 import io.github.abuctf.yomu.search.changeWords
 import io.github.abuctf.yomu.search.freeComics
@@ -106,6 +109,7 @@ import kotlinx.coroutines.withContext
 import yomu.engine.Status
 import yomu.engine.Why
 import yomu.source.ChapterKey
+import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
 
@@ -157,7 +161,7 @@ internal fun elsewhereWords(some: List<ChapterRow>, all: List<ChapterRow>): Stri
 
 /** A comic that is in the library. */
 @Composable
-fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -> Unit, onServer: (String?) -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit, sheet: OpenSheet, place: PagePlace = rememberPagePlace(id), onDownloads: () -> Unit = {}) {
+fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -> Unit, onServer: (String?) -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit, sheet: OpenSheet, place: PagePlace = rememberPagePlace(id), onDownloads: () -> Unit = {}, onGenre: (String) -> Unit = {}, onComic: (SeriesKey) -> Unit = {}) {
     val library = graph.library
     val seed = remember(id) { Seed.of(graph, id) }
     val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(seed?.row?.series)
@@ -250,6 +254,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val license = origin?.licenseUrl ?: known?.series?.rights?.licenseUrl
     // New ones don't come any more if somebody has turned them off since.
     val waiting = remember(rows, origin?.newToo) { rows.count { it.isAside && (it.chapter.aside != Chapter.NEW || origin?.newToo != false) } }
+    val around = aroundOf(graph, origin?.let { SeriesKey(it.source, it.series) }, now.title, known?.genres ?: told?.allGenres().orEmpty(), known?.mature == true)
+    var asksSimilar by remember { mutableStateOf(false) }
     val about = About(
         now.title, origin?.makers?.takeIf { it.isNotEmpty() } ?: known?.series?.authors?.joinToString(", ").orEmpty(),
         remember(rows, early, origin, license, aim, time) {
@@ -257,13 +263,15 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             val gathered = early?.row?.gathered ?: waiting
             listOfNotNull(facts, aim.factWords(gathered), "You’ve read it for ${timeWords(time)}.".takeIf { time >= 60_000 }).joinToString(" ")
         },
-        license, known?.let { it.series.description ?: it.line } ?: told?.description, known?.mature == true,
+        license, known?.let { it.series.description ?: it.line } ?: told?.description, around.isMature,
         artist = if (known != null) known.series.artist else told?.artist,
         // A free comic is credited with its author and its license, and says no more here than it did before it was downloaded.
         publisher = (if (known != null) known.series.publisher else told?.publisher) ?: origin?.sourceName?.takeIf { license == null || licenseName(license) == "License" },
         status = if (known != null) known.series.status else told?.status,
-        genres = known?.genres ?: told?.allGenres().orEmpty(),
+        genres = around.genres,
         otherTitles = known?.series?.card?.otherTitles ?: told?.allTitles().orEmpty(),
+        open = around.open,
+        newest = around.newest(null, origin?.finished),
     )
     val open = { row: ChapterRow -> onRead(row.chapter.id) }
     val cards = remember(rows) { Cards.of(rows) }
@@ -404,7 +412,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 },
             )
         },
-        foot = if (early != null) null else { { Foot(origin?.credit ?: known?.series?.rights?.credit, known?.series?.webUrl, known) } },
+        foot = if (early != null) null else { {
+            Column {
+                SimilarRow(graph, around.similar, onComic)
+                Foot(origin?.credit ?: known?.series?.rights?.credit, known?.series?.webUrl, known)
+            }
+        } },
         note = when {
             lost != null && !isLost -> { { LostFolder(graph, lost, onNotice) } }
             still != null -> { { TellingRow(still, Modifier, "Go on with it", onAction = { setAim(graph, now, origin, aim, Aim.READING, onNotice) }, onClose = null) } }
@@ -412,6 +425,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             else -> null
         },
         isStarted = early?.isStarted ?: (at > 0 || rows.any { it.isRead || it.isStarted }),
+        leads = Leads(onGenre, if (around.hasSimilar) ({ asksSimilar = true }) else null),
         buttons = {
             if (isLost) PickAgain(graph, lost, onNotice)
             // Nobody knows yet whether there is anything to read.
@@ -445,6 +459,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             picked?.let { picked = it.turned(row) } ?: open(row)
         }
     }
+
+    SimilarSheet(graph, around.similar, asksSimilar, onOpen = {
+        asksSimilar = false
+        onComic(it)
+    }) { asksSimilar = false }
 
     fun choose(keep: Keep, ahead: Int?, newToo: Boolean) {
         val before = origin ?: return
