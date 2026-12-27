@@ -123,6 +123,7 @@ class SourceClient(
         headers: Map<String, String> = emptyMap(),
         maxBytes: Long = this.maxBytes,
         head: Boolean = false,
+        raw: Boolean = false,
     ): Reply = slots.withPermit {
         var at = url
         var hops = 0
@@ -141,7 +142,7 @@ class SourceClient(
                     // It never got the sign-in, so blaming the key would send the user the wrong way.
                     throw SourceException(Problem.BROKEN, "The server sent us to ${at.origin()}. If that is its new address, change it")
                 }
-                return@withPermit reply.orThrow()
+                return@withPermit if (raw) reply else reply.orThrow()
             }
             val next = reply.header("Location")?.let(at::resolve)
                 ?: throw SourceException(Problem.BROKEN, "The server sent us nowhere")

@@ -13,6 +13,8 @@ import yomu.source.ArchiveSource
 import yomu.source.Permission
 import yomu.sources.net.SourceClient
 import yomu.sources.open.AsuraScansSource
+import yomu.sources.open.ComixSource
+import yomu.sources.open.MangaFireSource
 import yomu.sources.open.MgekoSource
 import yomu.sources.open.PARTNERS
 import yomu.sources.open.PepperCarrotSource
@@ -25,7 +27,9 @@ class ShippedListTest {
     private val thunderscans = ThunderscansSource(offline)
     private val mgeko = MgekoSource(offline)
     private val asura = AsuraScansSource(offline)
-    private val live = listOf(peppercarrot, thunderscans, mgeko, asura)
+    private val comix = ComixSource(offline)
+    private val mangafire = MangaFireSource(offline)
+    private val live = listOf(peppercarrot, thunderscans, mgeko, asura, comix, mangafire)
     private val shelf = Shelf(offline, live = live)
     private val file = SourceClient.lenient.decodeFromString(ListFile.serializer(), Inside().read("list.json")!!.decodeToString())
 
@@ -51,7 +55,7 @@ class ShippedListTest {
     }
 
     @Test
-    fun `the partner sites have the names that their sources have`() = assertEquals(PARTNERS, listOf(asura, mgeko, thunderscans).associate { it.id to it.name })
+    fun `the partner sites have the names that their sources have`() = assertEquals(PARTNERS, listOf(asura, mgeko, thunderscans, comix, mangafire).associate { it.id to it.name })
 
     @Test
     fun `a comic at a place that Yomu knows without the list says which one it is there`() {

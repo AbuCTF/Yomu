@@ -10,6 +10,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okio.Buffer
 import yomu.source.Limits
 import yomu.source.Problem
 import yomu.source.SourceException
@@ -51,6 +52,9 @@ class FakeServer : AutoCloseable {
 
         fun answer(body: String, vararg headers: Pair<String, String>, code: Int = 200) =
             MockResponse.Builder().code(code).body(body).apply { headers.forEach { (name, value) -> addHeader(name, value) } }.build()
+
+        fun answerBytes(body: ByteArray, vararg headers: Pair<String, String>, code: Int = 200) =
+            MockResponse.Builder().code(code).body(Buffer().write(body)).apply { headers.forEach { (name, value) -> addHeader(name, value) } }.build()
     }
 }
 

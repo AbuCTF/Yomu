@@ -6,7 +6,7 @@ The places Yomu can download chapters from. Plain Kotlin on the JVM, version 17,
 | --- | --- |
 | `yomu.sources` | `SavedServer.open()` makes a source from what the user typed |
 | `yomu.sources.shelf` | The comics that are there from the first start, with genres, covers and texts |
-| `yomu.sources.open` | Pepper&Carrot, CC BY 4.0, and Thunderscans EN, Mgeko and Asura Scans, used with permission, no account |
+| `yomu.sources.open` | Pepper&Carrot, CC BY 4.0, and Thunderscans EN, Mgeko, Asura Scans, Comix and MangaFire, used with permission, no account |
 | `yomu.sources.komga`, `.kavita`, `.opds` | A server the user signs in to |
 | `yomu.sources.cbz` | Opens CBZ and ZIP files and folders of pictures, damaged and hostile ones included |
 | `yomu.sources.search` | One title search over all sources, with official links for what none of them has |
@@ -32,7 +32,7 @@ The comics that come with the app:
 val inside = Inside()                                     // covers and chapters that are in the app
 val http = OkHttpClient.Builder().addInterceptor(inside).build()
 val folder = File(filesDir, "shelf")
-val shelf = Shelf(http, folder, live = listOf(PepperCarrotSource(http, inside = inside, folder = folder), ThunderscansSource(http), MgekoSource(http), AsuraScansSource(http)))
+val shelf = Shelf(http, folder, live = listOf(PepperCarrotSource(http, inside = inside, folder = folder), ThunderscansSource(http), MgekoSource(http), AsuraScansSource(http), ComixSource(http, keys = keys), MangaFireSource(http, keys = keys)))
 shelf.items                                               // StateFlow<List<ShelfItem>>, in the order to show them
 shelf.genres()                                            // the most common one first
 shelf.elsewhere                                           // well-known titles, with official links for search and title pages

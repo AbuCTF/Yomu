@@ -45,3 +45,15 @@ What was changed: covers and large pictures are smaller than the originals and c
 | Eleceed | Eleceed © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/eleceed-6e0e08db |
 | Star-Embracing Swordmaster | Star-Embracing Swordmaster © Mgeko | [Used with permission](https://www.mgeko.cc/) | https://www.mgeko.cc/manga/star-embracing-swordmaster-frjzo/ |
 | Solo Leveling | Solo Leveling © Asura Scans | [Used with permission](https://asurascans.com/) | https://asurascans.com/comics/solo-leveling-6e0e08db |
+| The Greatest Estate Developer | The Greatest Estate Developer © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/8wgym-the-greatest-estate-developer |
+| Omniscient Reader | Omniscient Reader © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/w2399-omniscient-reader |
+| Crimson Reset | Crimson Reset © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/6dmw8-crimson-reset |
+| On the Way to Meet Mom | On the Way to Meet Mom © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/g2rk-on-the-way-to-meet-mom |
+| Villains Are Destined to Die | Villains Are Destined to Die © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/x0ynk-villains-are-destined-to-die |
+| Return of the Blossoming Blade | Return of the Blossoming Blade © Comix | [Used with permission](https://comix.li/) | https://comix.li/title/9nej6-return-of-the-blossoming-blade |
+| All-Class Awakening: God Slayer | All-Class Awakening: God Slayer © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer |
+| Blue Lock | Blue Lock © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/kw9j9-blue-lockk |
+| The Beginning After the End | The Beginning After the End © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/6v55p-the-beginning-after-the-endd |
+| The Devil Butler | The Devil Butler © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/ykp3x-the-devil-butler |
+| Kagurabachi | Kagurabachi © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/v92q7-kagurabachii |
+| Aoashi | Aoashi © MangaFire | [Used with permission](https://mangafire.to/) | https://mangafire.to/title/j704-ao-ashi |

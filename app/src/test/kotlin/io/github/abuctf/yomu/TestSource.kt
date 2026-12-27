@@ -401,7 +401,7 @@ class RealShelf(private val source: ChapterSource) : (String) -> InputStream? {
             val id = one.jsonObject.getValue("id").jsonPrimitive.content
             val count = one.jsonObject["chapters"]?.jsonPrimitive?.int ?: others
             // The partner titles beyond the one in the title-card test only need a few chapters in a stand-in server.
-            val shown = if ((id.startsWith("thunderscans-") && id != "thunderscans-chaebol") || id.startsWith("mgeko-") || id.startsWith("asura-")) minOf(count, 3) else count
+            val shown = if ((id.startsWith("thunderscans-") && id != "thunderscans-chaebol") || id.startsWith("mgeko-") || id.startsWith("asura-") || id.startsWith("comix-") || id.startsWith("mangafire-")) minOf(count, 3) else count
             test.put(one.jsonObject.getValue("title").jsonPrimitive.content, *chapters(shown).toTypedArray())
         }
     }

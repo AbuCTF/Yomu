@@ -84,7 +84,7 @@ class DiscoverTest {
     fun `the partner comics have a row for each partner site`() {
         val partner = items.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
         val rows = partnerRowsOf(partner)
-        assertThat(rows.map { it.first }).containsExactly("From Asura Scans", "From Mgeko", "From Thunderscans EN").inOrder()
+        assertThat(rows.map { it.first }).containsExactly("From Asura Scans", "From Mgeko", "From Thunderscans EN", "From Comix", "From MangaFire").inOrder()
         assertThat(rows.flatMap { it.second }.map { it.key }).containsExactlyElementsIn(partner.map { it.key })
         for ((name, some) in rows) assertWithMessage(name).that(some.size).isAtLeast(3)
     }

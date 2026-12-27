@@ -5,7 +5,7 @@ offline comic reader for android.
 webtoons, manga and any other comic. downloads chapters while there is a connection, opens and
 checks every page of them, and reads them where there is none.
 your own files, your own servers, twenty free comics, and partner manga and manhwa from
-Thunderscans EN, Mgeko and Asura Scans — with their authors and licenses credited.
+Thunderscans EN, Mgeko, Asura Scans, Comix and MangaFire — with their authors and licenses credited.
 no account, no ads, no tracking.
 
 ![Yomu screens](docs/demo.png)
@@ -50,7 +50,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 
 | Feature | Description |
 |---------|-------------|
-| **Partner catalogs** | Live manga and manhwa from Thunderscans EN, Mgeko and Asura Scans, with browse, search and a row for each partner on Discover |
+| **Partner catalogs** | Live manga and manhwa from Thunderscans EN, Mgeko, Asura Scans, Comix and MangaFire, with browse, search and a row for each partner on Discover |
 | **New chapters** | A comic in your library that got new ones is at the top of Discover, until you read in it |
 | **Continue reading** | What else you already started comes right after, with the next chapter and your progress |
 | **Every title has a page** | Author, artist, publisher, status, genres, alternative titles, license, credit, description and chapters — for curated and source-only titles alike |
@@ -84,6 +84,8 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Thunderscans EN** | Live chapters, metadata, search and full-catalog browse, with permission. 15 curated titles |
 | **Mgeko** | Live chapters, metadata, search and full-catalog browse, with permission. 10 curated titles |
 | **Asura Scans** | Live chapters, metadata, search and full-catalog browse, with permission. 11 curated titles, including Solo Leveling and Solo Leveling: Ragnarok |
+| **Comix** | Live chapters, metadata, search and full-catalog browse, with permission. 6 curated titles |
+| **MangaFire** | Live chapters, metadata, search and full-catalog browse, with permission. 6 curated titles |
 | **Official links** | For well-known manhwa and manga that Yomu does not host, a tap opens where the publisher has them |
 
 ### Free comics
@@ -117,7 +119,7 @@ inside the app so it works before the first download.
 
 ### Partner comics
 
-Yomu includes live sources for three partner sites, each used with permission and credited in the app and in
+Yomu includes live sources for five partner sites, each used with permission and credited in the app and in
 [CREDITS.md](sources/src/main/resources/yomu/shelf/CREDITS.md):
 
 | Partner | What is in Yomu |
@@ -125,6 +127,8 @@ Yomu includes live sources for three partner sites, each used with permission an
 | [Thunderscans EN](https://en-thunderscans.com/) | 15 curated titles, plus search and browse across the whole catalog |
 | [Mgeko](https://www.mgeko.cc/) | 10 curated titles, plus search and browse across the whole catalog |
 | [Asura Scans](https://asurascans.com/) | 11 curated titles, including Solo Leveling and Solo Leveling: Ragnarok, plus search and browse across the whole catalog |
+| [Comix](https://comix.li/) | 6 curated titles, plus search and browse across the whole catalog |
+| [MangaFire](https://mangafire.to/) | 6 curated titles, plus search and browse across the whole catalog |
 
 Every partner title opens a page with its author, artist, publisher, status, genres, alternative titles, license,
 credit, description and chapters. Covers and pages belong to their publishers and are shown with permission; Yomu's
@@ -150,7 +154,7 @@ what you read stays with you. It isn't in Google's backup either.
 | `app/` | The app: library, discover and search, downloads, reader and settings |
 | `comic/` | Reads names, ZIP files and pictures, and finds what is broken. Plain Kotlin, no Android |
 | `source-api/` | What a place to get comics from has to offer |
-| `sources/` | Those places: Komga, Kavita, OPDS, the free comics and the Thunderscans, Mgeko and Asura Scans sources |
+| `sources/` | Those places: Komga, Kavita, OPDS, the free comics and the Thunderscans, Mgeko, Asura Scans, Comix and MangaFire sources |
 | `engine/` | Downloads chapters on a bad line and keeps them whole |
 | `samples/` | Comics for tests and pictures |
 

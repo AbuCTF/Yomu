@@ -48,8 +48,11 @@ import yomu.engine.Clock
 import yomu.engine.FileDisk
 import yomu.engine.HttpFetcher
 import yomu.sources.open.AsuraScansSource
+import yomu.sources.open.ComixSource
+import yomu.sources.open.MangaFireSource
 import yomu.sources.open.MgekoSource
 import yomu.sources.open.PepperCarrotSource
+import yomu.sources.open.SiteKeyProvider
 import yomu.sources.open.ThunderscansSource
 import yomu.sources.release.Releases
 import yomu.sources.search.MangaBakaLookup
@@ -69,7 +72,8 @@ class Graph(
     vault: Vault = PhoneVault(),
     /** What is inside the app, and comes without a connection. */
     inside: Inside = Inside(),
-    shelf: (OkHttpClient) -> Shelf = { http -> File(context.filesDir, "shelf").let { Shelf(http, it, live = listOf(PepperCarrotSource(http, inside = inside, folder = it), ThunderscansSource(http), MgekoSource(http), AsuraScansSource(http)), inside = inside) } },
+    siteKeys: SiteKeyProvider = WebSiteKeys(context),
+    shelf: (OkHttpClient) -> Shelf = { http -> File(context.filesDir, "shelf").let { Shelf(http, it, live = listOf(PepperCarrotSource(http, inside = inside, folder = it), ThunderscansSource(http), MgekoSource(http), AsuraScansSource(http), ComixSource(http, keys = siteKeys), MangaFireSource(http, keys = siteKeys)), inside = inside) } },
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
     /** Only what was released is replaced by the next release. A build for tests lies beside it. */
     releases: ((OkHttpClient) -> Releases)? = if (BuildConfig.APPLICATION_ID == "io.github.abuctf.yomu") { http -> Releases(http) } else null,

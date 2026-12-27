@@ -201,6 +201,8 @@ private fun ShelfItem.partner(): String? = when {
     series.webUrl?.contains("thunderscans.com") == true -> "thunderscans"
     series.webUrl?.contains("mgeko.cc") == true -> "mgeko"
     series.webUrl?.contains("asurascans.com") == true -> "asurascans"
+    series.webUrl?.let { "comix.li" in it || "comix.st" in it || "comix.ws" in it || "comix.to" in it } == true -> "comix"
+    series.webUrl?.contains("mangafire.to") == true -> "mangafire"
     else -> key.source.takeIf { it in PARTNERS }
 }
 

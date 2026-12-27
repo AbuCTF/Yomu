@@ -90,6 +90,18 @@
    "name": "Asura Scans",
    "perSecond": 1.0,
    "atOnce": 2
+  },
+  {
+   "id": "comix",
+   "name": "Comix",
+   "perSecond": 1.0,
+   "atOnce": 2
+  },
+  {
+   "id": "mangafire",
+   "name": "MangaFire",
+   "perSecond": 1.0,
+   "atOnce": 2
   }
  ],
  "series": [
@@ -3407,6 +3419,856 @@
     "lamp": 70,
     "lampStrength": 0.125
    }
+  },
+  {
+   "id": "comix-the-greatest-estate-developer",
+   "title": "The Greatest Estate Developer",
+   "place": "comix",
+   "at": "8wgym",
+   "also": [
+    "Yeokdaegeum Yeongji Seolgyesa",
+    "역대급 영지 설계사",
+    "史上最高の領地設計士",
+    "The World's Best Engineer",
+    "史诗级领地设计师",
+    "Система всемогущего дизайнера",
+    "史詩級領地設計師",
+    "El Mejor Ingeniero del Mundo"
+   ],
+   "authors": [
+    "Lee Hyunmin (이현민)",
+    "BK_Moon (문백경)"
+   ],
+   "publisher": "Comix",
+   "status": "Completed",
+   "line": "When civil engineering student Suho Kim falls asleep reading a fantasy novel, he wakes…",
+   "about": "When civil engineering student Suho Kim falls asleep reading a fantasy novel, he wakes up as a character in the book.\r\n\r\n Suho is now in the body of Lloyd Frontera, a lazy noble who loves to drink, and whose family is in a mountain of debt. Using his engineering knowledge, Suho designs inventions to avert the terrible future that lies in wait for him. \r\n\r\nWith the help of a giant hamster, a knight, and the world’s magic, can Suho dig his new family out of debt and build a better future?",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Fantasy",
+    "Isekai",
+    "Shounen",
+    "Adaptation"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": true,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://comix.li/",
+   "credit": "The Greatest Estate Developer © Comix",
+   "statedAt": "https://comix.li/title/8wgym-the-greatest-estate-developer",
+   "web": "https://comix.li/title/8wgym-the-greatest-estate-developer",
+   "rev": "comix-the-greatest-estate-developer-2026-12-27",
+   "mature": false,
+   "chapters": 224,
+   "bytes": 672000000,
+   "cover": {
+    "file": "covers/comix-the-greatest-estate-developer-ee78a0c4.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/comix-the-greatest-estate-developer-c0e605d8.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 26,
+    "pageStrength": 0.125,
+    "lamp": 79,
+    "lampStrength": 0.125
+   },
+   "artist": "Kim Hyeon-Soo (김현수)",
+   "layout": "strip"
+  },
+  {
+   "id": "comix-omniscient-reader",
+   "title": "Omniscient Reader",
+   "place": "comix",
+   "at": "w2399",
+   "also": [
+    "Omniscient Reader's Viewpoint",
+    "Jeonjijeok Dokja Sijeom",
+    "전지적 독자 시점",
+    "Lecteur omniscient",
+    "Lector omnisciente",
+    "Punkt Widzenia Wszechwiedzącego Czytelnika",
+    "Всеведущий читатель",
+    "دیدگاه خواننده‌ی همه‌چی‌دون"
+   ],
+   "authors": [
+    "sing N song (싱숑)",
+    "Umi"
+   ],
+   "publisher": "Naver, Line Webtoon, Ize Press, Redice, 3B2S, ATRI, L Seven",
+   "status": "Ongoing",
+   "line": "Dokja was an average office worker whose sole interest was reading his favorite web…",
+   "about": "Dokja was an average office worker whose sole interest was reading his favorite web novel 'Three Ways to Survive the Apocalypse.' But when the novel suddenly becomes reality, he is the only person who knows how the world will end. Armed with this realization, Dokja uses his understanding to change the course of the story, and the world, as he knows it.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama",
+    "Fantasy",
+    "Mystery",
+    "Psychological",
+    "Award Winning",
+    "Adaptation"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://comix.li/",
+   "credit": "Omniscient Reader © Comix",
+   "statedAt": "https://comix.li/title/w2399-omniscient-reader",
+   "web": "https://comix.li/title/w2399-omniscient-reader",
+   "rev": "comix-omniscient-reader-2026-12-27",
+   "mature": false,
+   "chapters": 321,
+   "bytes": 963000000,
+   "cover": {
+    "file": "covers/comix-omniscient-reader-9d8d3610.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/comix-omniscient-reader-b23eade6.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 292,
+    "pageStrength": 0.07,
+    "lamp": 292,
+    "lampStrength": 0.04
+   },
+   "artist": "Sleepy-C (슬리피-C)",
+   "layout": "strip"
+  },
+  {
+   "id": "comix-crimson-reset",
+   "title": "Crimson Reset",
+   "place": "comix",
+   "at": "6dmw8",
+   "also": [
+    "How to Live as the Vampire Lord",
+    "뱀파이어 로드로 사는 법",
+    "How to Live as a Vampire Lord",
+    "Status"
+   ],
+   "authors": [
+    "Kim Hyungjoon",
+    "Moksu"
+   ],
+   "publisher": "Comix",
+   "status": "Ongoing",
+   "line": "After half a year on the run, the vampire Eugene was ultimately killed, offered up as a…",
+   "about": "After half a year on the run, the vampire Eugene was ultimately killed, offered up as a sacrifice to boost a holy knight’s fame.\n\nJust as his life ended in bitter regret, a chance to return came to him.\n\n“I will never die like that again. If I’ve truly returned to the past, then I’ll never regret anything a second time… no matter what it may take.”",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://comix.li/",
+   "credit": "Crimson Reset © Comix",
+   "statedAt": "https://comix.li/title/6dmw8-crimson-reset",
+   "web": "https://comix.li/title/6dmw8-crimson-reset",
+   "rev": "comix-crimson-reset-2026-12-27",
+   "mature": false,
+   "chapters": 74,
+   "bytes": 222000000,
+   "cover": {
+    "file": "covers/comix-crimson-reset-12d169ac.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/comix-crimson-reset-ef73060b.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 23,
+    "pageStrength": 0.092,
+    "lamp": 83,
+    "lampStrength": 0.125
+   },
+   "artist": "Redice Studio, STOUT",
+   "layout": "strip"
+  },
+  {
+   "id": "comix-on-the-way-to-meet-mom",
+   "title": "On the Way to Meet Mom",
+   "place": "comix",
+   "at": "g2rk",
+   "also": [
+    "엄마를 만나러 가는 길",
+    "On My Way to See My Mom",
+    "On the Way to See Mom",
+    "Eommareul Mannareo Ganeun Gil",
+    "A caminho de ver a minha mãe"
+   ],
+   "authors": [
+    "Gomyang"
+   ],
+   "publisher": "Comix",
+   "status": "Completed",
+   "line": "Mori, a child found by a rescue team in an abandoned house, wakes up in a shelter.",
+   "about": "Mori, a child found by a rescue team in an abandoned house, wakes up in a shelter. While adapting to an unfamiliar life, one day, he begins to be looked after with unconditional love from a mysterious sponsor... And then Mori learns about the existence of a \"mom\" when a close friend leaves with hers. The child starts to wonder about the sponsor: \"Could this person... be my mom?\"\r\nThis is the story of Mori's long and challenging journey to find his mom.",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Fantasy",
+    "Sci-Fi",
+    "Slice of Life",
+    "Shounen",
+    "Long Strip"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": true,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://comix.li/",
+   "credit": "On the Way to Meet Mom © Comix",
+   "statedAt": "https://comix.li/title/g2rk-on-the-way-to-meet-mom",
+   "web": "https://comix.li/title/g2rk-on-the-way-to-meet-mom",
+   "rev": "comix-on-the-way-to-meet-mom-2026-12-27",
+   "mature": false,
+   "chapters": 55,
+   "bytes": 165000000,
+   "cover": {
+    "file": "covers/comix-on-the-way-to-meet-mom-a4610449.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/comix-on-the-way-to-meet-mom-5e3d9bc6.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 35,
+    "pageStrength": 0.125,
+    "lamp": 95,
+    "lampStrength": 0.125
+   },
+   "layout": "strip"
+  },
+  {
+   "id": "comix-villains-are-destined-to-die",
+   "title": "Villains Are Destined to Die",
+   "place": "comix",
+   "at": "x0ynk",
+   "also": [
+    "Death Is The Only Ending For The Villainess",
+    "악역의 엔딩은 죽음뿐",
+    "Agyeogui Ending Jugeumppun",
+    "Death Is the Only Ending for the Villain",
+    "Penelope - Das Böse ist dem Tod geweiht",
+    "Les antagonistes sont destinées à mourir",
+    "Seule la mort attend la vilaine",
+    "Seule la mort attend la méchante"
+   ],
+   "authors": [
+    "Gwon Gyeoeul (권겨을)"
+   ],
+   "publisher": "Comix",
+   "status": "Completed",
+   "line": "This game’s got me obsessed!",
+   "about": "This game’s got me obsessed! It’s like it’s taken over my life... wait—HARD MODE ACTIVATED. No-no-no-no-no! It has literally taken me and thrown me into the part of Penelope Eckhart. Love is easy as the heroine, but as the hated villain, I’m trying very hard not to die… at the hands of my brothers… the prince… a fork… every possible ending is death! This world is stacked against me, but can my wits and insider game knowledge score the affection of these male characters? Or the reset button???",
+   "genres": [
+    "Drama",
+    "Fantasy",
+    "Isekai",
+    "Romance",
+    "Josei",
+    "Adaptation",
+    "Long Strip",
+    "Full Color"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": true,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://comix.li/",
+   "credit": "Villains Are Destined to Die © Comix",
+   "statedAt": "https://comix.li/title/x0ynk-villains-are-destined-to-die",
+   "web": "https://comix.li/title/x0ynk-villains-are-destined-to-die",
+   "rev": "comix-villains-are-destined-to-die-2026-12-27",
+   "mature": false,
+   "chapters": 214,
+   "bytes": 642000000,
+   "cover": {
+    "file": "covers/comix-villains-are-destined-to-die-06aaf8ce.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/comix-villains-are-destined-to-die-668a0ba0.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 339,
+    "pageStrength": 0.074,
+    "lamp": 290,
+    "lampStrength": 0.125
+   },
+   "artist": "SUOL (수월)",
+   "layout": "strip"
+  },
+  {
+   "id": "comix-return-of-the-blossoming-blade",
+   "title": "Return of the Blossoming Blade",
+   "place": "comix",
+   "at": "9nej6",
+   "also": [
+    "화산귀환",
+    "Return of the Mount Hua Sect",
+    "Return of Sword Master",
+    "Volcanic Return",
+    "หวนคืนสู่ฮวาซาน",
+    "剑尊归来",
+    "劍尊歸來",
+    "Возрождение Хуашань"
+   ],
+   "authors": [
+    "Biga (비가)"
+   ],
+   "publisher": "Comix",
+   "status": "On hiatus",
+   "line": "Chung Myung, The 13th Disciple of the Mount Hua Sect, One of the 3 Great Swordsmen, Plum…",
+   "about": "Chung Myung, The 13th Disciple of the Mount Hua Sect, One of the 3 Great Swordsmen, Plum Blossom Sword Saint, defeated Chun Ma, who has brought destruction and disarray onto the world. \r\n\r\nAfter the battle, he breathes his last breath on top of the headquarter mountain of the Heavenly Demon Sect. \r\n\r\nHe is reborn after 100 years in the body of a child. ……What? The Mount Hua Sect has fallen? What kind of nonsense is that!?\r\n\r\n---\r\n\r\n**Links:**\r\n- [Animated PV](https://www.youtube.com/watch?v=ZHTcZsg975A)\r\n- [Official Traditional Chinese…",
+   "genres": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Fantasy",
+    "Shounen",
+    "Adaptation",
+    "Long Strip"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://comix.li/",
+   "credit": "Return of the Blossoming Blade © Comix",
+   "statedAt": "https://comix.li/title/9nej6-return-of-the-blossoming-blade",
+   "web": "https://comix.li/title/9nej6-return-of-the-blossoming-blade",
+   "rev": "comix-return-of-the-blossoming-blade-2026-12-27",
+   "mature": false,
+   "chapters": 192,
+   "bytes": 576000000,
+   "cover": {
+    "file": "covers/comix-return-of-the-blossoming-blade-6352af1b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/comix-return-of-the-blossoming-blade-236f6ef8.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 6,
+    "pageStrength": 0.077,
+    "lamp": 6,
+    "lampStrength": 0.04
+   },
+   "artist": "LICO",
+   "layout": "strip"
+  },
+  {
+   "id": "mangafire-all-class-awakening-god-slayer",
+   "title": "All-Class Awakening: God Slayer",
+   "place": "mangafire",
+   "at": "ro8ro",
+   "also": [
+    "5(All) Elements",
+    "Full-Time Awakening",
+    "Omni-Class: Unlimited Awakening",
+    "Omni-Classe: Despertar Sem Limites",
+    "Toàn Chức Giác Tỉnh",
+    "ผู้ปลุกพลังไร้ขีดจำกัด",
+    "オールエレメンツ～無限覚醒～",
+    "全职觉醒"
+   ],
+   "authors": [
+    "绘世TONY"
+   ],
+   "publisher": "MangaFire",
+   "status": "Ongoing",
+   "line": "From Webtoon: Elias Bai, Captain of God's Legion, stood as the world's strongest…",
+   "about": "From Webtoon: Elias Bai, Captain of God's Legion, stood as the world's strongest Awakener until a brutal betrayal claimed his entire squad. Dying as a mere pawn of the ruling elite, he suddenly wakes up twenty years in the past back in middle school, long before his awakening. With his loved ones still alive, Elias refuses to let history repeat itself. To save his team, exact vengeance on the traitor, and overthrow the corrupt system, he must walk a lonely road to unrivaled power. Original Webtoon Official Translations: English: LINE Webtoon ( S1 , S2 ), Tapas , Tappytoon , Webcomics ,…",
+   "genres": [
+    "Action",
+    "Fantasy",
+    "Shounen",
+    "Monsters",
+    "Long Strip",
+    "Web Comic",
+    "Full Color"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://mangafire.to/",
+   "credit": "All-Class Awakening: God Slayer © MangaFire",
+   "statedAt": "https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer",
+   "web": "https://mangafire.to/title/ro8ro-all-class-awakening-god-slayer",
+   "rev": "mangafire-all-class-awakening-god-slayer-2026-12-27",
+   "mature": false,
+   "chapters": 177,
+   "bytes": 531000000,
+   "cover": {
+    "file": "covers/mangafire-all-class-awakening-god-slayer-4c5f2aad.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mangafire-all-class-awakening-god-slayer-16d44f26.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 276,
+    "pageStrength": 0.099,
+    "lamp": 218,
+    "lampStrength": 0.125
+   },
+   "artist": "绘世TONY, Drag Co.",
+   "layout": "strip"
+  },
+  {
+   "id": "mangafire-blue-lock",
+   "title": "Blue Lock",
+   "place": "mangafire",
+   "at": "kw9j9",
+   "also": [
+    "ブルーロック",
+    "蓝色监狱",
+    "蓝色禁区",
+    "藍色監獄",
+    "Көк қамал",
+    "BLUE LOCK ขังดวลแข้ง",
+    "Mavi Kilit",
+    "Блу лок"
+   ],
+   "authors": [
+    "Kaneshiro Muneyuki"
+   ],
+   "publisher": "MangaFire",
+   "status": "Ongoing",
+   "line": "Yoichi Isagi lost the opportunity to go to the national high school championships…",
+   "about": "Yoichi Isagi lost the opportunity to go to the national high school championships because he passed to his teammate who missed instead of shooting himself. Isagi is one of 300 U-18 strikers chosen by Jinpachi Ego, a man who was hired by the Japan Football Association after the 2018 FIFA World Cup, to guide Japan to winning the World Cup by destroying Japanese football. Ego's plan is to isolate the 300 strikers into a prison-like institution called \"Blue Lock\", in order to create the world's biggest \"egotist\"/striker, which has been lacking in Japanese football. ___ Notes: - Won the 45th…",
+   "genres": [
+    "Action",
+    "Drama",
+    "Sports",
+    "Psychological",
+    "Tragedy",
+    "Shounen",
+    "Award Winning"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://mangafire.to/",
+   "credit": "Blue Lock © MangaFire",
+   "statedAt": "https://mangafire.to/title/kw9j9-blue-lockk",
+   "web": "https://mangafire.to/title/kw9j9-blue-lockk",
+   "rev": "mangafire-blue-lock-2026-12-27",
+   "mature": false,
+   "chapters": 373,
+   "bytes": 1119000000,
+   "cover": {
+    "file": "covers/mangafire-blue-lock-e33a0c80.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mangafire-blue-lock-12b6a373.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 261,
+    "pageStrength": 0.125,
+    "lamp": 132,
+    "lampStrength": 0.155
+   },
+   "artist": "Nomura Yuusuke",
+   "layout": "right to left"
+  },
+  {
+   "id": "mangafire-the-beginning-after-the-end",
+   "title": "The Beginning After the End",
+   "place": "mangafire",
+   "at": "6v55p",
+   "also": [
+    "El comienzo después del fin",
+    "La Vida después de la Muerte",
+    "O Começo Depois do Fim",
+    "Sondan Sonraki Başlangıç",
+    "TBATE",
+    "Ánh sáng cuối con đường",
+    "آغاز پس از پایان",
+    "البداية بعد النهاية"
+   ],
+   "authors": [
+    "TurtleMe"
+   ],
+   "publisher": "MangaFire",
+   "status": "Ongoing",
+   "line": "From Yen Press: King Grey is a remarkable ruler with a prosperous reign, and yet…",
+   "about": "From Yen Press: King Grey is a remarkable ruler with a prosperous reign, and yet opulence and success cannot bury emptiness and solitude. His time as king, however, comes to an abrupt end, and he reincarnates as Arthur Leywin. A baby born in a world of magic and monsters. Equipped with memories of his previous life and the desire to protect the newfound warmth surrounding him, Art begins his journey of becoming a strong warrior once again. Sword training, mana coreformation, magic studies. Art does it all in order to be as powerful as can be! But will it be enough to repel the dangerous…",
+   "genres": [
+    "Action",
+    "Drama",
+    "Romance",
+    "Adventure",
+    "Fantasy",
+    "Shounen",
+    "Magic",
+    "Monsters"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://mangafire.to/",
+   "credit": "The Beginning After the End © MangaFire",
+   "statedAt": "https://mangafire.to/title/6v55p-the-beginning-after-the-endd",
+   "web": "https://mangafire.to/title/6v55p-the-beginning-after-the-endd",
+   "rev": "mangafire-the-beginning-after-the-end-2026-12-27",
+   "mature": false,
+   "chapters": 259,
+   "bytes": 777000000,
+   "cover": {
+    "file": "covers/mangafire-the-beginning-after-the-end-94837838.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mangafire-the-beginning-after-the-end-fb2d0eca.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 159,
+    "pageStrength": 0.045,
+    "lamp": 85,
+    "lampStrength": 0.125
+   },
+   "artist": "Eginhardt, Fuyuki23, LiLi, XUANSHAN",
+   "layout": "strip"
+  },
+  {
+   "id": "mangafire-the-devil-butler",
+   "title": "The Devil Butler",
+   "place": "mangafire",
+   "at": "ykp3x",
+   "also": [
+    "Demon Magic Emperor",
+    "Demonic Emperor",
+    "Der Diener des Dämonenkönigs",
+    "Emperador Demoniaco",
+    "Housekeeper Is the Magic Emperor",
+    "How the Demon Emperor became a Butler",
+    "Imperador Demoníaco",
+    "Imperador Mágico"
+   ],
+   "authors": [
+    "Ye Xiao",
+    "Wuer Manhua"
+   ],
+   "publisher": "MangaFire",
+   "status": "Ongoing",
+   "line": "Evil, bossy and relentless, he's an authentic demon king!",
+   "about": "Evil, bossy and relentless, he's an authentic demon king! He transmigrated into a ruthless housekeeper who is more merciless than the enemies! To steal the ancient demon emperor's power from him, the devil king, Zhuo Yifan, was betrayed by the people he once trusted. After reincarnation, he lost his powers and was haunted by his inner demons, which left him no choice but to be a butler of the young lady from a declining family. Downgraded from a devil king to a butler, how would he deal with this young lady and bring himself together with this declining family back to the pinnacle in this…",
+   "genres": [
+    "Action",
+    "Drama",
+    "Romance",
+    "Adventure",
+    "Fantasy",
+    "Wuxia",
+    "Shounen",
+    "Magic"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://mangafire.to/",
+   "credit": "The Devil Butler © MangaFire",
+   "statedAt": "https://mangafire.to/title/ykp3x-the-devil-butler",
+   "web": "https://mangafire.to/title/ykp3x-the-devil-butler",
+   "rev": "mangafire-the-devil-butler-2026-12-27",
+   "mature": false,
+   "chapters": 954,
+   "bytes": 2862000000,
+   "cover": {
+    "file": "covers/mangafire-the-devil-butler-773e4d81.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mangafire-the-devil-butler-7159231b.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 36,
+    "pageStrength": 0.097,
+    "lamp": 112,
+    "lampStrength": 0.139
+   },
+   "artist": "Wuer Manhua",
+   "layout": "strip"
+  },
+  {
+   "id": "mangafire-kagurabachi",
+   "title": "Kagurabachi",
+   "place": "mangafire",
+   "at": "v92q7",
+   "also": [
+    "カグラバチ",
+    "Kagura-bachi",
+    "קאגורהבאצ'י",
+    "Кагурабати",
+    "Kagura Bowl",
+    "카구라바치",
+    "KGB",
+    "كاجوراباتشي"
+   ],
+   "authors": [
+    "Hokazono Takeru"
+   ],
+   "publisher": "MangaFire",
+   "status": "Ongoing",
+   "line": "Young Chihiro spends his days training under his famous swordsmith father.",
+   "about": "Young Chihiro spends his days training under his famous swordsmith father. One day he hopes to become a great sword-maker himself. The goofy father and the serious son--they thought these days would last forever. But suddenly, tragedy strikes. A dark day soaked in blood. Chihiro and his blade now live only for revenge.",
+   "genres": [
+    "Action",
+    "Drama",
+    "Fantasy",
+    "Crime",
+    "Mature",
+    "Shounen",
+    "Mafia",
+    "Magic"
+   ],
+   "moods": [
+    "Dark",
+    "Far away"
+   ],
+   "language": "en",
+   "finished": false,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://mangafire.to/",
+   "credit": "Kagurabachi © MangaFire",
+   "statedAt": "https://mangafire.to/title/v92q7-kagurabachii",
+   "web": "https://mangafire.to/title/v92q7-kagurabachii",
+   "rev": "mangafire-kagurabachi-2026-12-27",
+   "mature": false,
+   "chapters": 144,
+   "bytes": 432000000,
+   "cover": {
+    "file": "covers/mangafire-kagurabachi-158bd1d8.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mangafire-kagurabachi-ba984580.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 32,
+    "pageStrength": 0.125,
+    "lamp": 32,
+    "lampStrength": 0.04
+   },
+   "layout": "right to left"
+  },
+  {
+   "id": "mangafire-aoashi",
+   "title": "Aoashi",
+   "place": "mangafire",
+   "at": "j704",
+   "also": [
+    "Ao Ashi - Tân Binh Sân Cỏ",
+    "AOASHI แข้งเด็กหัวใจนักสู้ (SIC)",
+    "Blue Feet",
+    "القدم الزرقاء",
+    "او اوشي",
+    "アオアシ",
+    "アオアシ ジュニア版",
+    "青之芦苇"
+   ],
+   "authors": [
+    "Kobayashi Yuugo",
+    "UENO Naohiko"
+   ],
+   "publisher": "MangaFire",
+   "status": "Completed",
+   "line": "From Shogakukan: Ashito Aoi is a young, aspiring soccer player from a backwater town in…",
+   "about": "From Shogakukan: Ashito Aoi is a young, aspiring soccer player from a backwater town in Japan. His hopes of getting into a high school with a good soccer club are dashed when he causes an incident during a critical match for his team, which results in their loss and elimination from the tournament. Nevertheless, he catches the eye of someone important who happened to be visiting from Tokyo. How will things turn out for Ashito? Note: Winner of the 65th Shogakukan Manga Award for \"Best General Manga\" category in 2019. Nominated for the 2017 Manga Taishou Award.",
+   "genres": [
+    "Drama",
+    "Sports",
+    "Seinen",
+    "School Life",
+    "Award Winning"
+   ],
+   "moods": [
+    "Dark",
+    "Funny"
+   ],
+   "language": "en",
+   "finished": true,
+   "permission": "creator",
+   "license": "Used with permission",
+   "licenseUrl": "https://mangafire.to/",
+   "credit": "Aoashi © MangaFire",
+   "statedAt": "https://mangafire.to/title/j704-ao-ashi",
+   "web": "https://mangafire.to/title/j704-ao-ashi",
+   "rev": "mangafire-aoashi-2026-12-27",
+   "mature": false,
+   "chapters": 410,
+   "bytes": 1230000000,
+   "cover": {
+    "file": "covers/mangafire-aoashi-3e4c052b.webp",
+    "x": 0.5,
+    "y": 0.5,
+    "width": 480,
+    "height": 720
+   },
+   "scene": {
+    "file": "covers/mangafire-aoashi-52e5fe22.webp",
+    "x": 0.5,
+    "y": 0.35,
+    "width": 1080,
+    "height": 1620
+   },
+   "light": {
+    "rule": 1,
+    "page": 55,
+    "pageStrength": 0.085,
+    "lamp": 102,
+    "lampStrength": 0.145
+   },
+   "artist": "Kobayashi Yuugo",
+   "layout": "right to left"
   }
  ],
  "elsewhere": [
@@ -6369,5 +7231,5 @@
    ]
   }
  ],
- "made": "2026-12-26T17:00:00Z"
+ "made": "2026-12-27T12:00:00Z"
 }
