@@ -39,6 +39,7 @@ import io.github.abuctf.yomu.data.PageNote
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.downloads.download
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -601,6 +602,17 @@ class BackgroundTest {
         phone.hardware.net.value = Net(online = true)
         lookAndCatchUp()
         assertThat(graph.library.chapters(id).first()).hasSize(7)
+    }
+
+    @Test
+    fun `a look that begins as the phone gets another network knows that one already`() = test {
+        val chapter = graph.library.chaptersNow(take()).first().download!!
+        repeat(50) {
+            phone.hardware.net.value = onMobile
+            assertThat(graph.downloads.hasToWait to graph.downloads.canCome(chapter)).isEqualTo(true to false)
+            phone.hardware.net.value = Net(online = true)
+            assertThat(graph.downloads.hasToWait to graph.downloads.canCome(chapter)).isEqualTo(false to true)
+        }
     }
 
     @Test

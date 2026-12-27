@@ -2,6 +2,8 @@ package yomu.sources.catalog
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -499,7 +501,8 @@ class Catalog(private val folder: File?, partners: List<Listed>, private val clo
                 val all = listOf(HEAD) + values.map { (name, value) -> line("s", name, value) } + rows.values.map(::text) + byWord.map { (word, ids) -> line("g", word, *ids.toTypedArray()) } +
                     (if (barred.isEmpty()) emptyList() else listOf(line("b", *barred.toTypedArray())))
                 part.bufferedWriter().use { out -> for (line in all) out.append(line).append('\n') }
-                if (part.renameTo(file)) lines = all.size else part.delete()
+                Files.move(part.toPath(), file.toPath(), ATOMIC_MOVE)
+                lines = all.size
             } catch (_: IOException) {
                 part.delete()
             }

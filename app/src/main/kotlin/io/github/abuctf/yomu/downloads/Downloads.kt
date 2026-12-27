@@ -177,8 +177,12 @@ class Downloads(
     val mobileOnce = MutableStateFlow(false)
 
     /** The downloader stays off a connection that costs something, so to say yes means to tell it that this one doesn't. */
-    private val net: StateFlow<Net> = combine(hardware.net, prefs, mobileOnce) { net, chosen, once -> net.copy(metered = net.metered && chosen.onlyWifi && !once) }
-        .stateIn(scope, SharingStarted.Eagerly, hardware.net.value.let { it.copy(metered = it.metered && prefs.value.onlyWifi) })
+    private val net: StateFlow<Net> = combine(hardware.net, prefs, mobileOnce, ::allowed).stateIn(scope, SharingStarted.Eagerly, allowed(hardware.net.value, prefs.value, false))
+
+    /** The same, but [net] only hears of another network a moment later. A look for new chapters often begins just then. */
+    private val netNow: Net get() = allowed(hardware.net.value, prefs.value, mobileOnce.value)
+
+    private fun allowed(net: Net, chosen: Prefs, once: Boolean) = net.copy(metered = net.metered && chosen.onlyWifi && !once)
 
     /**
      * Chapters that have left the line, for as long as somebody can take that back. The downloader still has them, with their
@@ -386,7 +390,7 @@ class Downloads(
     fun progress(chapter: Chapter): Flow<Status?> = chapter.download.let { key -> status.map { it[key] }.distinctUntilChanged() }
 
     /** The same as [waitsForWifi], for whoever only wants to know it now. */
-    val hasToWait: Boolean get() = net.value.let { it.online && it.metered }
+    val hasToWait: Boolean get() = netNow.let { it.online && it.metered }
 
     /** There is only mobile data, and it isn't to be used. */
     val waitsForWifi: Flow<Boolean> = net.map { it.online && it.metered }.distinctUntilChanged()
@@ -404,7 +408,7 @@ class Downloads(
      * and everything else one that costs nothing, unless somebody has said yes to more.
      */
     fun canCome(key: ChapterKey): Boolean {
-        val line = net.value
+        val line = netNow
         return when {
             isInside(key) -> true
             sources[key.source]?.limits?.local == true && !line.leadsHome -> line.wifi
