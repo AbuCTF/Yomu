@@ -59,10 +59,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import yomu.source.ChapterSource
 import yomu.sources.ServerKind
+import yomu.sources.release.Releases
 
 /** The app with a graph that a test gives it. */
 class TestApp : YomuApp() {
@@ -78,16 +80,16 @@ class TestApp : YomuApp() {
 
 /** The whole app on a phone of any size, with the comics that are in [card]. */
 @OptIn(ExperimentalRoborazziApi::class)
-class Phone(private val compose: ComposeTestRule, val card: File, private vararg val sources: ChapterSource, free: (String) -> java.io.InputStream? = { null }, isReal: Boolean = false) : Closeable {
+class Phone(private val compose: ComposeTestRule, val card: File, private vararg val sources: ChapterSource, private val releases: ((OkHttpClient) -> Releases)? = null, free: (String) -> java.io.InputStream? = { null }, isReal: Boolean = false) : Closeable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val db = Db.inMemory(context)
     val hardware = TestHardware(File(card.parentFile, "chapters").apply { mkdirs() })
     val lookup = TestLookup()
-    val graph = if (isReal) insideGraph(context, db, scope, hardware) else testGraph(context, db, scope, hardware, *sources, lookup = lookup, free = free)
+    val graph = if (isReal) insideGraph(context, db, scope, hardware) else testGraph(context, db, scope, hardware, *sources, lookup = lookup, releases = releases, free = free)
 
     /** As it is when Android has ended Yomu and it starts anew: only what was written down is there. */
-    fun anew(): Graph = testGraph(context, db, scope, hardware, *sources)
+    fun anew(): Graph = testGraph(context, db, scope, hardware, *sources, releases = releases)
 
     private var scenario: ActivityScenario<MainActivity>? = null
 

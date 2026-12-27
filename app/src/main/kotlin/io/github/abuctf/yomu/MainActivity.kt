@@ -99,6 +99,7 @@ import io.github.abuctf.yomu.search.ServerScreen
 import io.github.abuctf.yomu.search.SourceScreen
 import io.github.abuctf.yomu.search.TitleScreen
 import io.github.abuctf.yomu.settings.CreditsScreen
+import io.github.abuctf.yomu.settings.NewerScreen
 import io.github.abuctf.yomu.settings.SettingsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -127,6 +128,9 @@ import yomu.source.SeriesKey
 
 /** From another app into this one. */
 @Serializable data object ToMoving : NavKey
+
+/** What is different in a newer Yomu. */
+@Serializable data object ToNewer : NavKey
 
 /** What to do about a phone that stops downloads. */
 @Serializable data object ToKeepGoing : NavKey
@@ -415,6 +419,14 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     if (hasRoomFor(ToMoving) && graph.movingIn.now.value?.isLooking == false) notices.show(Notice("Yomu has looked for your comics", "Show") { go(ToMoving) })
                 }
             }
+            LaunchedEffect(graph) {
+                combine(graph.newer.release, graph.isSeen) { release, seen -> release.takeIf { seen } }.distinctUntilChanged().collectLatest { release ->
+                    if (release == null || !withContext(Dispatchers.IO) { graph.newer.isUntold(release) }) return@collectLatest
+                    val isNews = hasRoomFor(ToNewer)
+                    graph.newer.told(release)
+                    if (isNews) notices.show(Notice("Yomu ${release.version} is out", "What’s new") { go(ToNewer) })
+                }
+            }
             LaunchedEffect(searches) { searches.collect { if (ToSearch in stack) while (stack.last() != ToSearch) stack.removeAt(stack.lastIndex) else toSearch() } }
             val toSeries = { id: Long -> go(ToSeries(id)) }
             val sheets = rememberSaveable(saver = OpenSheets.Saver) { OpenSheets() }
@@ -499,7 +511,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                             onDiscover = toDiscover, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show, comesBack = key.comesBack,
                         )
                     }
-                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onSource = { go(ToSource(it)) }, onCredits = { go(ToCredits) }, onMoveIn = { go(ToMoving) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onSource = { go(ToSource(it)) }, onCredits = { go(ToCredits) }, onMoveIn = { go(ToMoving) }, onNewer = { go(ToNewer) }, onBack = { back() }, onNotice = notices::show) }
                     shows<ToMoving> {
                         MovingScreen(
                             graph, toSeries,
@@ -510,6 +522,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                             toServer, onLibrary = { choose(Tab.LIBRARY) }, onBack = { back() }, onNotice = notices::show,
                         )
                     }
+                    shows<ToNewer> { NewerScreen(graph, onBack = { back() }) }
                     shows<ToCredits> { CreditsScreen(graph, onBack = { back() }) }
                     shows<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     shows<ToNight> { NightScreen(graph, onBack = { back() }) }

@@ -109,7 +109,8 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
         newer.chunked(500).forEach { some -> dao.save(some.map { Progress(it.series, it.chapter, it.page.coerceAtLeast(0), it.inPage, it.part, it.finished, it.at) }) }
         val comics = content.library.filter { isForEverybody(it.source) && it.series.isNotBlank() && it.chapters.isNotEmpty() }.mapNotNullTo(LinkedHashSet()) { comic -> db.withTransaction { putBack(comic) } }
         val there = dao.allKeys().toHashSet()
-        if (withSettings) content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, titles = now.titles, askedForNotes = now.askedForNotes, savedAt = now.savedAt, kept = now.kept) } }
+        // An older file doesn't know of new versions, and then says yes. Whoever doesn't want that question to be asked on this phone has said so here.
+        if (withSettings) content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, titles = now.titles, askedForNotes = now.askedForNotes, savedAt = now.savedAt, kept = now.kept, tellsNewer = now.tellsNewer && chosen.tellsNewer) } }
         return Result.Done(newer.size, content.places.size, comics, wait = dao.hasSeries() && newer.any { it.series !in there })
     }
 

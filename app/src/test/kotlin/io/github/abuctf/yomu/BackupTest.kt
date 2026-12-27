@@ -105,6 +105,26 @@ class BackupTest {
     }
 
     @Test
+    fun `no file brings back the question for new versions on a phone where somebody has turned it off`() = test {
+        val phone = phone()
+        val file = phone.file().decodeToString()
+        assertThat(file).contains("\"tellsNewer\":true")
+        // One from before Yomu had that switch.
+        val older = file.replace(Regex(""""tellsNewer":true,|,"tellsNewer":true"""), "").also { assertThat(it).doesNotContain("tellsNewer") }
+        phone.settings.change { it.copy(tellsNewer = false) }
+        val off = phone.file()
+        for (one in listOf(older, file)) {
+            assertThat(phone.backup.bringBack(one.byteInputStream()).words()).contains("Your settings are back")
+            assertThat(phone.settings.prefs.value.tellsNewer).isFalse()
+        }
+        phone.settings.change { it.copy(tellsNewer = true) }
+        phone.backup.bringBack(older.byteInputStream())
+        assertThat(phone.settings.prefs.value.tellsNewer).isTrue()
+        phone.backup.bringBack(off.inputStream())
+        assertThat(phone.settings.prefs.value.tellsNewer).isFalse()
+    }
+
+    @Test
     fun `places whose comics aren't on this phone say what they wait for`() = test {
         val old = phone()
         old.read("The Lantern Courier", 1, 2)

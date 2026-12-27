@@ -110,7 +110,7 @@ import kotlinx.coroutines.withContext
 private enum class Ask { NOTHING, BACKDROP, KEEP, FILES, SERVERS, BACKUP }
 
 @Composable
-fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onCredits: () -> Unit, onMoveIn: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit, onKeepGoing: () -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onCredits: () -> Unit, onMoveIn: () -> Unit, onNewer: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val roots by graph.library.roots.collectAsStateWithLifecycle(null)
     val unchecked by graph.library.unchecked.collectAsStateWithLifecycle(0)
@@ -119,6 +119,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
     val servers by produceState<List<Server>?>(null, graph) { withContext(Dispatchers.IO) { graph.downloads.sources.servers }.collect { value = it } }
     val stoppedAt by graph.background.beat.trial.stoppedAt.collectAsStateWithLifecycle()
     val moving by graph.movingIn.now.collectAsStateWithLifecycle()
+    val newer by graph.newer.release.collectAsStateWithLifecycle()
     val add = rememberAdd(graph, onSeries, onNotice)
     val backup = rememberBackup(graph, onNotice)
     var ask by remember { mutableStateOf(Ask.NOTHING) }
@@ -151,6 +152,10 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                     LinkRow("Your own server", value = servers?.let { if (it.isEmpty()) "Connect" else it.singleOrNull()?.name ?: countWords(it.size, "server") }) { if (servers.isNullOrEmpty()) onServer(null) else ask = Ask.SERVERS }
                     LinkRow("Backup file", value = savedWords(prefs)) { ask = Ask.BACKUP }
                     LinkRow("Move in from Mihon or Tachiyomi", value = moving.shortWords(), onClick = onMoveIn)
+                }
+                Section("Yomu") {
+                    newer?.let { LinkRow("Yomu ${it.version} is out", value = sizeWords(it.bytes), onClick = onNewer) }
+                    if (graph.newer.canAsk) SwitchRow("Tell me about new versions", prefs.tellsNewer, more = "Yomu asks GitHub once a day, and says nothing about you or this phone") { on -> change { it.copy(tellsNewer = on) } }
                     LinkRow("Credits and licenses", onClick = onCredits)
                 }
                 Text("Yomu ${BuildConfig.VERSION_NAME}. No account, no ads, no tracking.", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 24.dp), align = TextAlign.Center)

@@ -57,6 +57,7 @@ import yomu.sources.open.AsuraScansSource
 import yomu.sources.open.MgekoSource
 import yomu.sources.open.PepperCarrotSource
 import yomu.sources.open.ThunderscansSource
+import yomu.sources.release.Releases
 import yomu.sources.search.KnownTitle
 import yomu.sources.search.TitleLookup
 import yomu.sources.shelf.Inside
@@ -273,10 +274,10 @@ class TestLookup : TitleLookup {
 }
 
 /** @param free what is inside the app: the list of free comics, and their covers. Never the real list, because that leads to the internet. */
-fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup(), free: (String) -> InputStream? = { null }): Graph {
+fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup(), releases: ((OkHttpClient) -> Releases)? = null, free: (String) -> InputStream? = { null }): Graph {
     val inside = Inside(free)
     phone.http = phone.http.newBuilder().addInterceptor(inside).build()
-    return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { Shelf(it, live = sources.toList(), inside = inside, addresses = emptyList()) }, lookup = { lookup })
+    return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { Shelf(it, live = sources.toList(), inside = inside, addresses = emptyList()) }, lookup = { lookup }, releases = releases)
 }
 
 /** The comics as they really are, but only what is inside the app. Whatever isn't gets no answer. */

@@ -89,6 +89,10 @@ Whoever left in the middle of a chapter is back in it when the app opens again w
 
 It goes along when Android moves the apps from one phone straight to the next, from Android 9 on. It is left out of Android's backup on Google's servers, so uninstalling Yomu deletes it.
 
+## A new version
+
+`Releases` asks GitHub for the last release, and only if that is newer for the list of those before it. The question has no version and nothing else about the phone in it, so the phone itself finds out which of them are new to it. The changes come from the notes of the releases, without those that are only about the code. `Newer` asks once a day at most while somebody has the app open, keeps the answer on the phone and tells of each version once. The browser downloads the file and Android installs it, so Yomu needs no permission for that. A build that isn't a release never asks, because none of them takes its place.
+
 ## Tests
 
 `comic/` has plain tests, among them thousands of files broken at random: each must give a result, never a crash. `app/` runs the real app on the PC with Robolectric, on a stand-in for the phone's storage. Downloads come from a small server in the test, over a real connection that the test can slow down, cut and refuse. One test does all of that in a random order and closes the app in between, and in the end every page has to be the one that the source has. The tests whose names end in `ShotsTest`, and `NewScreensTest`, take a picture of every screen for a person to look at.

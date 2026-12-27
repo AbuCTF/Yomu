@@ -49,6 +49,8 @@ data class Prefs(
     val useMobile: Boolean = false,
     /** Ask MangaBaka as well when searching. It gets the typed words. */
     val lookup: Boolean = true,
+    /** Ask GitHub once a day whether there is a newer Yomu. */
+    val tellsNewer: Boolean = true,
     /** What was searched for, the last one first. */
     val searches: List<String> = emptyList(),
     /** The popular titles whose official page was opened, the last one first, by their ids in Yomu's list. */
@@ -93,6 +95,7 @@ class Settings(context: Context) {
             putInt("stayAhead", new.stayAhead)
             putBoolean("useMobile", new.useMobile)
             putBoolean("lookup", new.lookup)
+            putBoolean("tellsNewer", new.tellsNewer)
             putString("searches", new.searches.joinToString("\n"))
             putString("titles", new.titles.joinToString("\n"))
             putBoolean("askedForNotes", new.askedForNotes)
@@ -147,6 +150,7 @@ class Settings(context: Context) {
             stayAhead = store.getInt("stayAhead", if (store.getString("keep", null) == Keep.NEXT.name) store.getInt("ahead", base.stayAhead) else base.stayAhead),
             useMobile = store.getBoolean("useMobile", base.useMobile),
             lookup = store.getBoolean("lookup", base.lookup),
+            tellsNewer = store.getBoolean("tellsNewer", base.tellsNewer),
             searches = store.getString("searches", null).orEmpty().split('\n').filter { it.isNotEmpty() },
             titles = store.getString("titles", null).orEmpty().split('\n').filter { it.isNotEmpty() },
             askedForNotes = store.getBoolean("askedForNotes", false),

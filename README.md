@@ -68,6 +68,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
 | **Backup file** | Takes your places, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 | **Moving in** | Bring your library from Mihon or Tachiyomi with the backup file it makes. Yomu looks for your comics at the partners, keeps your place in each, and lists those it couldn't find |
+| **New versions** | Yomu says once when a new one is out, what is different and how large it is. One switch turns that off |
 
 ### Sources
 
@@ -131,6 +132,7 @@ own license does not cover them.
 |------|---------------|
 | The words you search for | To your own servers, the partner catalogs, and [MangaBaka](https://mangabaka.org) when it is on. MangaBaka knows other names and official links, and one switch turns it off |
 | The titles in a backup file of Mihon or Tachiyomi | To the partner catalogs and your own servers, when you pick such a file. The file itself stays on your phone |
+| The question whether there is a newer Yomu | To GitHub, once a day at most while the app is open. It is the same question from every phone, and doesn't say which version you have. One switch turns it off |
 | A look for a newer list of free comics | To GitHub, or jsDelivr's copy of it, when you open the search. Twice a day at most |
 | Requests for the pages of free comics and partner titles | To the comics' own sites and to the partner sites. The first chapters of three comics are in the app |
 | Requests for covers | To GitHub, jsDelivr's copy of it, or the partner sites. Some covers are in the app |

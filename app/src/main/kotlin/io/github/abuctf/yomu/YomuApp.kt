@@ -25,6 +25,7 @@ import io.github.abuctf.yomu.moving.MovingIn
 import io.github.abuctf.yomu.search.Finder
 import io.github.abuctf.yomu.search.ServerLists
 import io.github.abuctf.yomu.search.SourcePictures
+import io.github.abuctf.yomu.settings.Newer
 import io.github.abuctf.yomu.widget.Widgets
 import java.io.File
 import java.io.IOException
@@ -49,6 +50,7 @@ import yomu.sources.open.AsuraScansSource
 import yomu.sources.open.MgekoSource
 import yomu.sources.open.PepperCarrotSource
 import yomu.sources.open.ThunderscansSource
+import yomu.sources.release.Releases
 import yomu.sources.search.MangaBakaLookup
 import yomu.sources.search.TitleLookup
 import yomu.sources.shelf.Inside
@@ -68,6 +70,8 @@ class Graph(
     inside: Inside = Inside(),
     shelf: (OkHttpClient) -> Shelf = { http -> File(context.filesDir, "shelf").let { Shelf(http, it, live = listOf(PepperCarrotSource(http, inside = inside, folder = it), ThunderscansSource(http), MgekoSource(http), AsuraScansSource(http)), inside = inside) } },
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
+    /** Only what was released is replaced by the next release. A build for tests lies beside it. */
+    releases: ((OkHttpClient) -> Releases)? = if (BuildConfig.APPLICATION_ID == "io.github.abuctf.yomu") { http -> Releases(http) } else null,
 ) {
     /** Something couldn't be written, because the phone is full. Whoever started it doesn't have to think of that. */
     val isFull = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -106,6 +110,7 @@ class Graph(
     val isReading = MutableStateFlow(false)
     val known = Known(library, db.downloads(), { this.shelf }, isSeen, isReading, this.scope)
     val asks = Asks(db.downloads(), db.library(), settings, isSeen, isReading, this.scope)
+    val newer = Newer(context, settings, isSeen, this.scope, releases?.let { make -> { make(http) } })
     val background by lazy { Background(context, this) }
     val widgets by lazy { Widgets(context, this) }
 
