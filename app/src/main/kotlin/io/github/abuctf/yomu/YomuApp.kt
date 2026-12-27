@@ -26,6 +26,7 @@ import io.github.abuctf.yomu.search.Finder
 import io.github.abuctf.yomu.search.ServerLists
 import io.github.abuctf.yomu.search.SourcePictures
 import io.github.abuctf.yomu.settings.Newer
+import io.github.abuctf.yomu.widget.Shortcuts
 import io.github.abuctf.yomu.widget.Widgets
 import java.io.File
 import java.io.IOException
@@ -113,6 +114,7 @@ class Graph(
     val newer = Newer(context, settings, isSeen, this.scope, releases?.let { make -> { make(http) } })
     val background by lazy { Background(context, this) }
     val widgets by lazy { Widgets(context, this) }
+    val shortcuts by lazy { Shortcuts(context, this) }
 
     init {
         files.downloads = { downloads.pages(it) }

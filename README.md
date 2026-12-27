@@ -69,6 +69,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Backup file** | Takes your places, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 | **Moving in** | Bring your library from Mihon or Tachiyomi with the backup file it makes. Yomu looks for your comics at the partners, keeps your place in each, and lists those it couldn't find |
 | **New versions** | Yomu says once when a new one is out, what is different and how large it is. One switch turns that off |
+| **Home screen** | One widget goes on where you left off, one has your last five comics, and one shows what arrives. A long press on Yomu's icon has your last comics too |
 
 ### Sources
 

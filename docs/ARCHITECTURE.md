@@ -89,6 +89,12 @@ Whoever left in the middle of a chapter is back in it when the app opens again w
 
 It goes along when Android moves the apps from one phone straight to the next, from Android 9 on. It is left out of Android's backup on Google's servers, so uninstalling Yomu deletes it.
 
+## Outside of the app
+
+`Widgets` draws each widget as one picture in the light of its comic, because the home screen has none of the app's letters, and only the second line and the buttons are real ones. The widget with five comics has a part over each cover that can be pressed. A tap there doesn't lead to a certain chapter but to the one that is next by then, since a phone can freeze the app for hours and the widget with it. `Shortcuts` does the same for the icon, whenever somebody leaves the app. A comic that may not be cut stands whole in both.
+
+Everything that leads into the app carries a secret of this phone, and nothing without it leads anywhere.
+
 ## A new version
 
 `Releases` asks GitHub for the last release, and only if that is newer for the list of those before it. The question has no version and nothing else about the phone in it, so the phone itself finds out which of them are new to it. The changes come from the notes of the releases, without those that are only about the code. `Newer` asks once a day at most while somebody has the app open, keeps the answer on the phone and tells of each version once. The browser downloads the file and Android installs it, so Yomu needs no permission for that. A build that isn't a release never asks, because none of them takes its place.

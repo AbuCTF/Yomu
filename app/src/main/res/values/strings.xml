@@ -4,6 +4,8 @@
     <string name="open_in_yomu">Read in Yomu</string>
     <string name="widget_continue_name">Continue</string>
     <string name="widget_continue_about">Opens the chapter you’re in, at your place</string>
+    <string name="widget_last_name">Last read</string>
+    <string name="widget_last_about">Your last five comics, each at your place in it</string>
     <string name="widget_arriving_name">Arriving</string>
     <string name="widget_arriving_about">The chapters on their way to your phone</string>
 </resources>

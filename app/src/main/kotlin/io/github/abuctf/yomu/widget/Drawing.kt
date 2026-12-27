@@ -15,6 +15,7 @@ import android.util.LruCache
 import android.util.TypedValue
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
@@ -55,12 +56,12 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Where everything stands in a widget that is [width] by [height], all of it in dp. The second line is a real text and is only measured here. */
-internal class Places(context: Context, val face: Face, val width: Float, val height: Float) {
+internal class Places(context: Context, val face: Face, val width: Float, val height: Float, /** False if there is only room for its pictures. */ val hasWords: Boolean = true) {
     private val density = context.resources.displayMetrics.density
-    val hasTiles = face.art is Art.Tiles || face.art is Art.Filling
+    val hasTiles = face.art is Art.Tiles || face.art is Art.Filling || face.art is Art.Row
 
     /** A narrow one has no room for words beside a button. All of it can be pressed anyway. */
-    val hasButton = face.sign != null && width >= 230 && height >= 76
+    val hasButton = face.sign != null && hasWords && width >= 230 && height >= 76
     private val button = if (hasTiles) 14 + 48 else 16 + 56
 
     /** How far the words stay away from both sides. */
@@ -98,10 +99,25 @@ internal class Drawing(private val context: Context) {
     /** The pages of a chapter come one after the other, and all the others in the picture are the same as before. */
     private val cuts = LruCache<String, Bitmap>(12)
 
+    private fun density(scale: Float) = Density(scale, context.resources.configuration.fontScale)
+    private fun measurer(density: Density) = TextMeasurer(fonts, LocaleList.current, density, LayoutDirection.Ltr, 0)
+
+    /** Where everything goes. A widget that is too low for a row of comics and the words leaves out the words, because the covers say more. */
+    fun places(face: Face, width: Float, height: Float, scale: Float): Places = Places(context, face, width, height).let { at ->
+        if (face.art is Art.Row && face.art.all.isNotEmpty() && density(scale).let { it.shelf(at, measurer(it)) } == null) Places(context, face, width, height, hasWords = false) else at
+    }
+
+    /** Where each comic of a row stands, in dp. In a narrow widget there are fewer of them. */
+    fun row(at: Places, scale: Float): List<Rect> {
+        val density = density(scale)
+        val room = if (at.hasWords) density.shelf(at, measurer(density)) ?: return emptyList() else Size(at.width - 28, (at.height - 28).coerceAtLeast(1f))
+        return share(room).map { it.translate(14f, 14f) }
+    }
+
     fun draw(at: Places, dim: Boolean, scale: Float): Bitmap {
         val bitmap = createBitmap((at.width * scale).roundToInt().coerceAtLeast(1), (at.height * scale).roundToInt().coerceAtLeast(1))
-        val density = Density(scale, context.resources.configuration.fontScale)
-        val measurer = TextMeasurer(fonts, LocaleList.current, density, LayoutDirection.Ltr, 0)
+        val density = density(scale)
+        val measurer = measurer(density)
         val canvas = android.graphics.Canvas(bitmap)
         CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(canvas), Size(bitmap.width.toFloat(), bitmap.height.toFloat())) {
             val shine = at.face.light.shine(dim)
@@ -116,6 +132,10 @@ internal class Drawing(private val context: Context) {
                 is Art.Filling -> {
                     filling(art, at, shine, measurer)
                     smallName(at, measurer)
+                }
+                is Art.Row -> {
+                    for ((i, place) in row(at, scale).withIndex()) book(art.all.getOrNull(i), place, shine, dim, measurer)
+                    if (at.hasWords) smallName(at, measurer)
                 }
             }
         }
@@ -170,7 +190,7 @@ internal class Drawing(private val context: Context) {
     }
 
     /** What is above the words, or nothing if that is too low for a picture. */
-    private fun DrawScope.shelf(at: Places, measurer: TextMeasurer): Size? {
+    private fun Density.shelf(at: Places, measurer: TextMeasurer): Size? {
         val words = measurer.measure("X", Type.name.copy(fontSize = Type.name.fontSize * minOf(1f, 1.3f / fontScale))).lastBaseline.toDp().value + 6.3f
         val high = at.lineTop - words - 14 - 12
         return if (high >= 48) Size(at.width - 28, minOf(high, at.height - 82)) else null
@@ -195,14 +215,46 @@ internal class Drawing(private val context: Context) {
             val picture = tile.shot?.let { if (art.whole) wholeOf(it.file, size.width.toInt(), 1) else pageOf(it, size) }
             when {
                 picture == null -> outline(corner, size, shine, tile.number, measurer)
-                art.whole -> {
-                    val fit = minOf(size.width / picture.width, size.height / picture.height)
-                    val own = IntSize((picture.width * fit).roundToInt(), (picture.height * fit).roundToInt())
-                    drawImage(picture.asImageBitmap(), dstOffset = IntOffset((corner.x + (size.width - own.width) / 2).roundToInt(), (corner.y + (size.height - own.height) / 2).roundToInt()), dstSize = own, filterQuality = FilterQuality.Medium)
-                }
+                art.whole -> whole(picture, corner, size)
                 else -> rounded(corner, size) { drawImage(picture.asImageBitmap(), dstOffset = IntOffset(corner.x.toInt(), corner.y.toInt()), dstSize = IntSize(ceil(size.width).toInt() + 1, ceil(size.height).toInt() + 1), filterQuality = FilterQuality.Medium) }
             }
         }
+    }
+
+    /** In the middle of its place, as it is. */
+    private fun DrawScope.whole(picture: Bitmap, corner: Offset, size: Size) {
+        val fit = minOf(size.width / picture.width, size.height / picture.height)
+        val own = IntSize((picture.width * fit).roundToInt(), (picture.height * fit).roundToInt())
+        drawImage(picture.asImageBitmap(), dstOffset = IntOffset((corner.x + (size.width - own.width) / 2).roundToInt(), (corner.y + (size.height - own.height) / 2).roundToInt()), dstSize = own, filterQuality = FilterQuality.Medium)
+    }
+
+    /** One comic of a row, or the place where one will be. */
+    private fun DrawScope.book(book: Book?, place: Rect, shine: Shine, dim: Boolean, measurer: TextMeasurer) {
+        val corner = Offset(place.left.dp.toPx(), place.top.dp.toPx())
+        val size = Size(place.width.dp.toPx(), place.height.dp.toPx())
+        if (book == null) return outline(corner, size, shine, null, measurer)
+        val own = book.light.shine(dim)
+        val picture = book.shot?.let { if (book.whole) wholeOf(it.file, size.width.toInt(), 1) else coverOf(it, size) }
+        // Not even its corners are cut.
+        if (picture != null && book.whole) return whole(picture, corner, size)
+        rounded(corner, size) {
+            // The first one has the light of the whole widget, and would be lost in it.
+            drawRect(Color(if (own.page == shine.page) own.card else own.page), corner, size)
+            if (picture == null) {
+                val (side, room) = 6.dp.toPx() to size.width - 12.dp.toPx()
+                val name = fit(measurer, Type.big, book.title, IN_A_ROW, null, 0.95f, TextAlign.Start, room.toInt().coerceAtLeast(1), (size.height - 2 * side).toInt().coerceAtLeast(1))
+                drawText(name, Color(own.lamp), corner + Offset(side, side))
+            } else {
+                val fit = maxOf(size.width / picture.width, size.height / picture.height)
+                val shown = IntSize(ceil(picture.width * fit).toInt(), ceil(picture.height * fit).toInt())
+                drawImage(picture.asImageBitmap(), dstOffset = IntOffset((corner.x + (size.width - shown.width) / 2).roundToInt(), (corner.y + (size.height - shown.height) / 2).roundToInt()), dstSize = shown, filterQuality = FilterQuality.Medium)
+            }
+        }
+    }
+
+    private fun coverOf(shot: Shot, size: Size): Bitmap? {
+        val key = "cover $shot $size"
+        return cuts[key] ?: cutOut(shot.file, size.width.toInt(), size.height.toInt(), 0.3f)?.also { cuts.put(key, it) }
     }
 
     /** A long strip shows its best part, and a page its upper one. */
@@ -250,5 +302,25 @@ internal class Drawing(private val context: Context) {
 
     private companion object {
         val LARGE = listOf(38, 34, 30, 26, 22)
+        val IN_A_ROW = listOf(30, 26, 22, 19, 16, 13, 11)
     }
+}
+
+private const val GAP = 20 / 3f
+
+/**
+ * How [ROW] covers share a [room] so that they are as large as can be, all of it in dp: in one row, or in several if the room is high.
+ * None is too narrow for a finger, so in a small room there are fewer of them.
+ */
+internal fun share(room: Size): List<Rect> {
+    var best: List<Rect> = emptyList()
+    for (columns in 1..ROW) for (rows in 1..(ROW + columns - 1) / columns) {
+        val high = minOf((room.height - (rows - 1) * GAP) / rows, (room.width - (columns - 1) * GAP) / columns * 2)
+        // As a cover stands. Only if there is one row and little room above it, it may be a square.
+        val wide = minOf((room.width - (columns - 1) * GAP) / columns, high * if (rows == 1) 1.1f else 0.85f)
+        if (columns * rows > 1 && (wide < 44 || high < 44)) continue
+        val all = List(minOf(columns * rows, ROW)) { i -> Rect(Offset(i % columns * (wide + GAP), i / columns * (high + GAP)), Size(wide, high)) }
+        if (all.size > best.size || all.size == best.size && wide * high > best[0].width * best[0].height) best = all
+    }
+    return best
 }

@@ -78,7 +78,7 @@
             android:name=".background.Press"
             android:exported="false" />
 
-        <!-- Only Android itself has something to say to these two, and it can do so without "exported". -->
+        <!-- Only Android itself has something to say to these, and it can do so without "exported". -->
         <receiver
             android:name=".widget.ContinueWidget"
             android:exported="false"
@@ -87,6 +87,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_continue" />
+        </receiver>
+        <receiver
+            android:name=".widget.LastWidget"
+            android:exported="false"
+            android:label="@string/widget_last_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_last" />
         </receiver>
         <receiver
             android:name=".widget.ArrivingWidget"

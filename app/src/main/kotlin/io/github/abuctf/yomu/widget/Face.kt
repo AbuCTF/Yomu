@@ -39,6 +39,9 @@ internal data class Face(val name: String, val line: String, val light: ComicLig
 internal sealed interface Goes {
     data class Read(val series: Long, val chapter: Long) : Goes
     data class Comic(val series: Long) : Goes
+
+    /** Into the chapter that comes next when somebody taps, whichever that is by then. */
+    data class ReadOn(val series: Long) : Goes
     data object Library : Goes
     data object Discover : Goes
 
@@ -66,22 +69,29 @@ internal sealed interface Art {
 
     /** A chapter that comes as one file has no pages yet. Its picture fills from the left. */
     data class Filling(val shot: Shot?, val comic: String, val part: Float, val waits: Boolean) : Art
+
+    /** Several comics side by side. Each has a tap of its own. */
+    data class Row(val all: List<Book>) : Art
 }
+
+/** One comic of several, and what a screen reader says for it. Without a [shot] it stands there with its name. A [whole] one may not be cut. */
+internal data class Book(val series: Long, val title: String, val said: String, val light: ComicLight, val shot: Shot?, val whole: Boolean)
 
 /** Without a [shot] only an outline, with a [number] if it is a page that isn't here yet. */
 internal data class Tile(val shot: Shot? = null, val number: Int? = null)
 
 private val FIND = Sign(R.drawable.widget_discover, "Find something to read", Goes.Discover)
 
-/** As in the library: the comic somebody has read last, and before that the one that was added last. One where all is read only if there is no other. */
-internal fun goOnWith(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): SeriesRow? =
-    shelf.sortedWith(compareByDescending<SeriesRow> { it.series.openedAt }.thenByDescending { it.series.addedAt }).let { all -> all.firstOrNull { it.series.id in nexts } ?: all.firstOrNull() }
+/** As in the library: the comic somebody has read last comes first, and before that the one that was added last. Those where all is read come after all the others. */
+internal fun lastRead(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): List<SeriesRow> =
+    shelf.sortedWith(compareBy<SeriesRow> { it.series.id !in nexts }.thenByDescending { it.series.openedAt }.thenByDescending { it.series.addedAt })
+
+internal fun goOnWith(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): SeriesRow? = lastRead(shelf, nexts).firstOrNull()
 
 /** The chapter that somebody is in the middle of. */
 internal suspend fun Graph.goOnFace(): Face {
     val nexts = library.nexts.first()
-    val row = goOnWith(library.shelf.first(), nexts)
-        ?: return Face("Nothing to continue yet", FIND.words, ComicLight.PEPPER_AND_CARROT, Art.Melting(null, 0.4f), Goes.Discover, FIND)
+    val row = goOnWith(library.shelf.first(), nexts) ?: return nothingYet(Art.Melting(null, 0.4f))
     val series = row.series
     val covers = library.covers
     val next = nexts[series.id]
@@ -90,17 +100,40 @@ internal suspend fun Graph.goOnFace(): Face {
     // The place belongs to a chapter that was begun. The next one has nothing to do with it.
     val place = if (next?.isStarted == true) covers.place(series.id).shot()?.let { Art.Melting(it, 0.4f) } else null
     val art = if (row.mayCrop) place ?: scene ?: cover ?: Art.Name(series.title) else Art.Name(series.title)
-    if (next == null) return Face(series.title, "You’ve read ${if (row.total == 1) "it" else "all ${row.total} chapters"}", series.light, art, Goes.Comic(series.id), FIND)
+    if (next == null) return Face(series.title, row.words(null), series.light, art, Goes.Comic(series.id), FIND)
     val chapter = next.chapter
     val isNumbered = chapter.number != null || chapter.volume != null
     // The name of the chapter. Without one, a number says nothing until the comic stands beside it.
     val name = chapter.title?.takeIf { isNumbered } ?: series.title
-    val how = next.placeWords(series) ?: if (chapter.state == State.AWAY || chapter.state == State.GONE) "not on this phone" else "on this phone"
     val goes = Goes.Read(series.id, chapter.id)
-    return Face(
-        name, "${chapter.label()}, $how", series.light, art, goes,
-        Sign(R.drawable.widget_play, if (next.isStarted || row.read > 0) "Continue" else "Read ${chapter.lowLabel()}", goes), said = if (name == series.title) name else "${series.title}, $name",
-    )
+    return Face(name, row.words(next), series.light, art, goes, row.sign(next), said = if (name == series.title) name else "${series.title}, $name")
+}
+
+private fun nothingYet(art: Art) = Face("Nothing to continue yet", FIND.words, ComicLight.PEPPER_AND_CARROT, art, Goes.Discover, FIND)
+
+/** Where somebody is in this comic: "Chapter 13, 42% read". */
+private fun SeriesRow.words(next: ChapterRow?): String {
+    if (next == null) return "You’ve read ${if (total == 1) "it" else "all $total chapters"}"
+    val how = next.placeWords(series) ?: if (next.chapter.state == State.AWAY || next.chapter.state == State.GONE) "not on this phone" else "on this phone"
+    return "${next.chapter.label()}, $how"
+}
+
+private fun SeriesRow.sign(next: ChapterRow) = Sign(R.drawable.widget_play, if (next.isStarted || read > 0) "Continue" else "Read ${next.chapter.lowLabel()}", Goes.Read(series.id, next.chapter.id))
+
+/** How many comics stand in a row. */
+internal const val ROW = 5
+
+/** The comics that somebody has read last, side by side. The words are about the first of them. */
+internal suspend fun Graph.lastFace(): Face {
+    val nexts = library.nexts.first()
+    val rows = lastRead(library.shelf.first(), nexts).take(ROW)
+    val first = rows.firstOrNull() ?: return nothingYet(Art.Row(emptyList()))
+    val books = rows.map { row ->
+        val series = row.series
+        Book(series.id, series.title, "${series.title}, ${row.words(nexts[series.id])}", series.light, library.covers.run { cover(series.id).shot() ?: scene(series.id).shot() }, whole = !row.mayCrop)
+    }
+    val next = nexts[first.series.id]
+    return Face(first.series.title, first.words(next), first.series.light, Art.Row(books), Goes.Library, if (next == null) FIND else first.sign(next))
 }
 
 /** "42% read" in a long strip, and "5 of 12 pages read" in one that is read page by page. */

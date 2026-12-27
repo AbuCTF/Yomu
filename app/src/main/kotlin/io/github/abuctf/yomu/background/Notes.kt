@@ -157,11 +157,15 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
     private fun read(chapter: Chapter) = Notification.Action.Builder(null, "Read ${chapter.lowLabel()}", open(4) { putExtra(SERIES, chapter.seriesId).putExtra(CHAPTER, chapter.id) }).build()
 
     /** [Intent.filterEquals] doesn't look at extras, so each kind needs a number, and each series and chapter an address. */
-    fun open(kind: Int, extras: Intent.() -> Intent): PendingIntent {
+    fun open(kind: Int, extras: Intent.() -> Intent): PendingIntent =
+        PendingIntent.getActivity(context, kind, intent(extras), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /** Only for something that no other app can look into, because of what stands in it. */
+    fun intent(extras: Intent.() -> Intent): Intent {
         val intent = Intent(context, MainActivity::class.java).setAction("open").extras().putExtra(SECRET, secret).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val series = intent.getLongExtra(SERIES, 0)
         if (series != 0L) intent.setAction("open $series ${intent.getLongExtra(CHAPTER, 0)}")
-        return PendingIntent.getActivity(context, kind, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return intent
     }
 
     private fun action(label: String, what: String, extras: Intent.() -> Intent = { this }) = Notification.Action.Builder(null, label, press(what, extras)).build()
@@ -176,7 +180,11 @@ class Notes(private val context: Context, private val lamp: () -> Int = { ComicL
         const val DOWNLOADS = "downloads"
         const val DISCOVER = "discover"
         const val LIBRARY = "library"
+        const val SEARCH = "search"
         const val GO_ON = "yomu.go on"
+
+        /** In the chapter of a [SERIES] that comes next by then. */
+        const val READ_ON = "yomu.read on"
         const val SERIES = "yomu.series"
         const val CHAPTER = "yomu.chapter"
         const val CHAPTERS = "yomu.chapters"

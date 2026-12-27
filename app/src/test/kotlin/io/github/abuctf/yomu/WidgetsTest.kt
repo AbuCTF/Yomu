@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutManager
+import android.graphics.BitmapFactory
 import android.view.View
 import android.widget.TextView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -16,14 +18,20 @@ import io.github.abuctf.yomu.background.Notes
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.downloads.clockWords
+import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.widget.ArrivingWidget
 import io.github.abuctf.yomu.widget.Art
+import io.github.abuctf.yomu.widget.Book
 import io.github.abuctf.yomu.widget.ContinueWidget
+import io.github.abuctf.yomu.widget.Drawing
 import io.github.abuctf.yomu.widget.Goes
+import io.github.abuctf.yomu.widget.LastWidget
 import io.github.abuctf.yomu.widget.Places
 import io.github.abuctf.yomu.widget.Widget
 import io.github.abuctf.yomu.widget.arrivingFace
 import io.github.abuctf.yomu.widget.goOnFace
+import io.github.abuctf.yomu.widget.iconOf
+import io.github.abuctf.yomu.widget.lastFace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -41,7 +49,7 @@ import org.xmlpull.v1.XmlPullParser
 import yomu.comic.Shape
 import yomu.engine.Net
 
-/** What the two widgets say, and when. */
+/** What the widgets say, and when, and what the icon of the app offers. */
 @RunWith(AndroidJUnit4::class)
 class WidgetsTest {
     @get:Rule(order = 0) val temporary = TemporaryFolder()
@@ -96,9 +104,14 @@ class WidgetsTest {
     }
 
     @Test
-    fun `before anything is in the library, both lead to something to read`() = test {
+    fun `before anything is in the library, each leads to something to read`() = test {
         val both = listOf(place(ContinueWidget::class.java), place(ArrivingWidget::class.java))
-        until { both.all { line(it) != null } }
+        val last = place(LastWidget::class.java)
+        until { (both + last).all { line(it) != null } }
+        assertThat(line(last)).isEqualTo("Find something to read")
+        assertThat(books(last)).isEmpty()
+        for (height in listOf(80f, 100f, 200f)) assertWithMessage("where no comic says anything, the words stay").that(Drawing(context).places(graph.lastFace(), 336f, height, 2f).hasWords).isTrue()
+        assertThat(leadsTo(last).getStringExtra(Notes.TO)).isEqualTo(Notes.DISCOVER)
         assertThat(both.map { name(it) to line(it) }).containsExactly("Nothing to continue yet" to "Find something to read", "Nothing is downloading" to "Chapters you download arrive here").inOrder()
         for (id in both) assertThat(leadsTo(id).getStringExtra(Notes.TO)).isEqualTo(Notes.DISCOVER)
         phone.start()
@@ -141,6 +154,151 @@ class WidgetsTest {
         until { line(widget) == "You’ve read all 5 chapters" }
         leadsTo(widget).let { assertThat(it.getLongExtra(Notes.SERIES, 0) to it.getLongExtra(Notes.CHAPTER, 0)).isEqualTo(id to 0L) }
         assertThat(leadsTo(widget, R.id.widget_button).getStringExtra(Notes.TO)).isEqualTo(Notes.DISCOVER)
+    }
+
+    /** What a screen reader says for each cover. */
+    private fun books(id: Int): List<String> = BOOKS.map { home.getViewFor(id).findViewById<View>(it) }.filter { (it.parent as View).visibility == View.VISIBLE }.map { it.contentDescription.toString() }
+
+    @Test
+    fun `the last five comics stand side by side, and each goes on where somebody is by then`() = test {
+        val names = List(6) { "Harbor Tales ${it + 1}" }
+        for (name in names) source.put(name, *List(3) { "${it + 1}. Tale ${it + 1}" to samplePages("The last letter").map { page -> page.named("$name $it") } }.toTypedArray())
+        val ids = names.associateWith { name ->
+            takeAll(name).also {
+                phone.read(name, 0, page = 5, part = 1.0, finished = true)
+                delay(5)
+            }
+        }
+        val widget = place(LastWidget::class.java)
+        until { line(widget) != null }
+        assertThat(books(widget)).containsExactlyElementsIn(names.drop(1).reversed().map { "$it, Chapter 2, on this phone" }).inOrder()
+        assertThat(name(widget) to line(widget)).isEqualTo("Harbor Tales 6" to "Chapter 2, on this phone")
+        assertThat(leadsTo(widget).getStringExtra(Notes.TO)).isEqualTo(Notes.LIBRARY)
+        assertThat(home.getViewFor(widget).findViewById<View>(android.R.id.background).contentDescription.toString()).isEqualTo("Open Library")
+        leadsTo(widget, R.id.widget_button).let { assertThat(it.getLongExtra(Notes.SERIES, 0) to it.getLongExtra(Notes.CHAPTER, 0)).isEqualTo(ids["Harbor Tales 6"] to phone.chapters("Harbor Tales 6")[1].id) }
+
+        // The phone has frozen Yomu, and the widget doesn't know yet that somebody has read on.
+        val tap = leadsTo(widget, R.id.widget_book_3)
+        assertThat(tap.getLongExtra(Notes.SERIES, 0)).isEqualTo(ids["Harbor Tales 4"])
+        phone.start()
+        phone.read("Harbor Tales 4", 1, page = 5, part = 1.0, finished = true)
+        phone.send(tap)
+        assertThat(isReading()).isEqualTo(phone.chapters("Harbor Tales 4")[2].id)
+        phone.back()
+
+        // One where all is read makes room for the others.
+        phone.read("Harbor Tales 4", 2, page = 5, part = 1.0, finished = true)
+        assertThat((graph.lastFace().art as Art.Row).all.map { it.title }).containsExactly("Harbor Tales 6", "Harbor Tales 5", "Harbor Tales 3", "Harbor Tales 2", "Harbor Tales 1").inOrder()
+        graph.library.remove(ids.getValue("Harbor Tales 6"))
+        assertThat((graph.lastFace().art as Art.Row).all.last().said).isEqualTo("Harbor Tales 4, You’ve read all 3 chapters")
+    }
+
+    @Test
+    fun `in every size as many comics as a finger can tell apart, and none lies over the words or another one`() = test {
+        for (text in listOf(1f, 2f)) {
+            phone.size(360, 800, text = text)
+            val face = graph.lastFace().copy(art = Art.Row(List(5) { Book(it + 1L, "Harbor Tales", "Harbor Tales", ComicLight.of("Harbor Tales"), null, whole = false) }))
+            for ((width, height) in listOf(336 to 182, 336 to 220, 276 to 200, 360 to 420, 560 to 300, 150 to 150, 110 to 80, 336 to 80, 336 to 100, 700 to 110)) {
+                val drawing = Drawing(context)
+                val at = drawing.places(face, width.toFloat(), height.toFloat(), 2f)
+                val row = drawing.row(at, 2f)
+                val what = "$width by $height with text of $text"
+                assertWithMessage(what).that(row.size).isEqualTo(if (width >= 276) 5 else if (width == 150) (if (at.hasWords) 2 else 4) else 1)
+                for ((i, one) in row.withIndex()) {
+                    assertWithMessage(what).that(minOf(one.width, one.height)).isAtLeast(44f)
+                    assertWithMessage(what).that(one.left >= 13.9f && one.top >= 13.9f && one.right <= width - 13.9f && one.bottom <= (if (at.hasWords) at.lineTop - 12 else height - 13.9f)).isTrue()
+                    assertWithMessage(what).that(row.drop(i + 1).none { it.overlaps(one) }).isTrue()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a cover that nobody may cut keeps its corners in the row too`() = test {
+        takeAll()
+        until { (graph.lastFace().art as Art.Row).all.single().shot != null }
+        val face = graph.lastFace()
+        val book = (face.art as Art.Row).all.single()
+        fun corner(whole: Boolean): Boolean {
+            val drawing = Drawing(context)
+            val at = drawing.places(face.copy(art = Art.Row(listOf(book.copy(whole = whole)))), 336f, 220f, 4f)
+            val place = drawing.row(at, 4f).first()
+            val own = BitmapFactory.decodeFile(book.shot!!.file.path)
+            val fit = minOf(place.width / own.width, place.height / own.height)
+            val (x, y) = if (whole) place.left + (place.width - own.width * fit) / 2 to place.top + (place.height - own.height * fit) / 2 else place.left to place.top
+            return drawing.draw(at, dim = false, 4f).getPixel((x * 4).toInt() + 3, (y * 4).toInt() + 3) != face.light.shine(false).page
+        }
+        assertThat(corner(whole = false) to corner(whole = true)).isEqualTo(false to true)
+    }
+
+    /** The chapter that is open now. */
+    private suspend fun isReading(): Long? {
+        until { graph.isReading.value }
+        phone.settle()
+        phone.leave()
+        return graph.settings.leftOpen?.first
+    }
+
+    private val icon get() = context.getSystemService(ShortcutManager::class.java)
+
+    @Test
+    fun `the icon offers the comics that were read last, and the search`() = test {
+        source.put("Moss Kingdom", "1. The gate" to samplePages("The last letter").map { it.named("moss") })
+        val (moss, salt) = take("moss") to take("salt")
+        phone.read("Salt Tower", 0, page = 5, part = 1.0, finished = true)
+        graph.shortcuts.draw()
+        assertThat(icon.dynamicShortcuts.sortedBy { it.rank }.map { "${it.shortLabel}" }).containsExactly("Salt Tower", "Moss Kingdom", "Search").inOrder()
+        val (first, _, search) = icon.dynamicShortcuts.sortedBy { it.rank }
+        phone.start()
+        phone.send(search.intent!!)
+        until { phone.sees("Search for a title") }
+        phone.send(first.intent!!)
+        assertWithMessage("the first one is read").that(isReading()).isEqualTo(phone.chapters("Salt Tower")[1].id)
+        phone.back()
+
+        // Somebody has put it on the home screen as well, and then takes the comic out of the library.
+        icon.requestPinShortcut(first, null)
+        assertThat(icon.pinnedShortcuts.map { it.id }).containsExactly("comic $salt")
+        graph.library.remove(salt)
+        graph.shortcuts.draw()
+        assertThat(icon.dynamicShortcuts.map { "${it.shortLabel}" }).containsExactly("Moss Kingdom", "Search")
+        assertThat(icon.dynamicShortcuts.first { it.id != "search" }.id).isEqualTo("comic $moss")
+    }
+
+    @Test
+    fun `a comic on the home screen is switched off when it is taken out, also if the icon offers the same as before`() = test {
+        val names = List(4) { "Harbor Tales ${it + 1}" }
+        for (name in names) source.put(name, *List(2) { "${it + 1}. Tale ${it + 1}" to samplePages("The last letter").map { page -> page.named("$name $it") } }.toTypedArray())
+        val ids = names.map { name ->
+            take(name).also {
+                phone.read(name, 0, page = 5, part = 1.0, finished = true)
+                delay(5)
+                graph.shortcuts.draw()
+                if (name == names[0]) icon.requestPinShortcut(icon.dynamicShortcuts.first { one -> one.id == "comic $it" }, null)
+            }
+        }
+        // This one doesn't say so by itself. But nothing can be made any more of one that is switched off.
+        fun isOn() = try {
+            icon.createShortcutResultIntent(icon.pinnedShortcuts.single { it.id == "comic ${ids[0]}" })
+            true
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        fun offered() = icon.dynamicShortcuts.sortedBy { it.rank }.map { "${it.shortLabel}" }
+        assertThat(isOn() to offered()).isEqualTo(true to listOf("Harbor Tales 4", "Harbor Tales 3", "Harbor Tales 2", "Search"))
+        graph.library.remove(ids[0])
+        graph.shortcuts.draw()
+        assertThat(isOn() to offered()).isEqualTo(false to listOf("Harbor Tales 4", "Harbor Tales 3", "Harbor Tales 2", "Search"))
+    }
+
+    @Test
+    fun `a picture for the icon fills it, unless nobody may cut that comic`() = test {
+        take("salt")
+        val row = graph.library.shelf.first().single()
+        until { graph.library.covers.cover(row.series.id).exists() }
+        val ground = row.series.light.shine().page
+        assertThat(graph.iconOf(row, 216).run { Triple(width, height, getPixel(108, 1) == ground) }).isEqualTo(Triple(216, 216, false))
+        for (at in listOf(0 to 0, 215 to 0, 0 to 215, 215 to 215)) assertThat(graph.iconOf(row.copy(mayCrop = false), 216).getPixel(at.first, at.second)).isEqualTo(ground)
     }
 
     @Test
@@ -233,9 +391,9 @@ class WidgetsTest {
     }
 
     @Test
-    fun `the phone finds both widgets, with a name, a size and a picture for its list`() {
+    fun `the phone finds all widgets, with a name, a size and a picture for its list`() {
         val found = context.packageManager.queryBroadcastReceivers(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setPackage(context.packageName), PackageManager.GET_META_DATA).map { it.activityInfo }
-        assertThat(found.map { it.name to it.loadLabel(context.packageManager).toString() }).containsExactly(ContinueWidget::class.java.name to "Continue", ArrivingWidget::class.java.name to "Arriving")
+        assertThat(found.map { it.name to it.loadLabel(context.packageManager).toString() }).containsExactly(ContinueWidget::class.java.name to "Continue", LastWidget::class.java.name to "Last read", ArrivingWidget::class.java.name to "Arriving")
         for (one in found) context.resources.getXml(one.metaData.getInt(AppWidgetManager.META_DATA_APPWIDGET_PROVIDER)).use { xml ->
             while (xml.next() != XmlPullParser.START_TAG) Unit
             for (what in listOf("minWidth", "minHeight", "previewImage", "initialLayout", "description")) assertWithMessage(what).that(xml.getAttributeValue("http://schemas.android.com/apk/res/android", what)).isNotNull()
@@ -243,6 +401,7 @@ class WidgetsTest {
     }
 
     private companion object {
+        val BOOKS = listOf(R.id.widget_book_1, R.id.widget_book_2, R.id.widget_book_3, R.id.widget_book_4, R.id.widget_book_5)
         val NAMES = listOf("First light", "High water", "The lamp", "Low tide", "The bridge")
     }
 }

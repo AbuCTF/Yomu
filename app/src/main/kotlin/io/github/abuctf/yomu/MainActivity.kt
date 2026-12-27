@@ -263,7 +263,10 @@ fun Yomu(graph: Graph, keys: Keys, handedOver: Uri?, onOpened: () -> Unit, sentT
             isEmpty = graph.library.isEmpty()
         }
         // What the version before has drawn on the home screen may lead nowhere in this one.
-        if (withContext(Dispatchers.IO) { context.hasOpened() }) graph.scope.launch { graph.widgets.draw() }
+        if (withContext(Dispatchers.IO) { context.hasOpened() }) graph.scope.launch {
+            graph.widgets.draw()
+            graph.shortcuts.draw()
+        }
     }
     val lights = remember(graph) { Lights(graph.settings.shade ?: FIRST) }
     val look by remember(graph) { graph.settings.prefs.map { it.look } }.collectAsStateWithLifecycle(remember(graph) { graph.settings.prefs.value.look })
@@ -302,6 +305,11 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
             // The reader itself says what is open in it.
             if (stack.lastOrNull() !is ToReader) graph.settings.leftOpen = null
             graph.scope.launch { graph.widgets.follow() }
+            graph.scope.launch {
+                // The reader writes down its place in the same moment.
+                delay(1000)
+                graph.shortcuts.draw()
+            }
             graph.scope.launch {
                 delay(20_000)
                 work.cancel()
@@ -345,14 +353,15 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
     LaunchedEffect(sentTo) {
         val intent = sentTo ?: return@LaunchedEffect
         val series = intent.getLongExtra(Notes.SERIES, 0)
-        val chapter = intent.getLongExtra(Notes.CHAPTER, 0)
         // The series may be gone since the note was written.
         val there = series != 0L && graph.library.seriesNow(series)?.hidden == false
+        val chapter = if (there && intent.getBooleanExtra(Notes.READ_ON, false)) graph.library.nexts.first()[series]?.chapter?.id ?: 0L else intent.getLongExtra(Notes.CHAPTER, 0)
         if (there || series == 0L) {
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
             val to = if (there) ToSeries(series) else when (intent.getStringExtra(Notes.TO)) {
                 Notes.DISCOVER -> ToDiscover
                 Notes.LIBRARY -> ToLibrary
+                Notes.SEARCH -> ToSearch.also { graph.finder.type("") }
                 else -> ToDownloads
             }
             if (stack.last() != to) stack += to

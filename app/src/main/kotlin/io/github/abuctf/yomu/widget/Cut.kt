@@ -7,14 +7,18 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Build
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.downloads.download
 import java.io.File
+import java.text.BreakIterator
+import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -32,6 +36,29 @@ suspend fun Graph.squareOf(series: Series, chapter: Chapter?, size: Int): Bitmap
         ?: chapter?.download?.let { downloads.pages(chapter.place).take(3).mapNotNull { page -> page.file } }?.let { bestOf(it, size) }
         ?: cutOut(covers.scene(series.id), size, size, 0.35f) ?: cutOut(covers.cover(series.id), size, size, 0.3f)
     picture?.let { square(size, it, ground = null) }
+}
+
+/** The comic as a picture for an icon of [size] pixels. The home screen cuts its own shape out of that, so one that may not be cut stands in the middle of its light, small enough to stay whole. */
+internal fun Graph.iconOf(row: SeriesRow, size: Int): Bitmap {
+    val covers = library.covers
+    val id = row.series.id
+    val picture = if (row.mayCrop) cutOut(covers.cover(id), size, size, 0.3f) ?: cutOut(covers.scene(id), size, size, 0.35f) else wholeOf(covers.cover(id), size / 2, 1)
+    val shine = row.series.light.shine()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    return createBitmap(size, size).applyCanvas {
+        drawColor(shine.page)
+        if (picture == null) {
+            paint.apply { color = shine.lamp; textSize = size * 0.36f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+            // An emoji or a letter with a sign on it is more than one of what a text is made of.
+            val first = row.series.title.trim().let { title -> BreakIterator.getCharacterInstance().apply { setText(title) }.run { next().takeIf { it > 0 }?.let { title.substring(0, it) } } }.orEmpty()
+            drawText(first.uppercase(), size / 2f, size / 2f - (paint.ascent() + paint.descent()) / 2, paint)
+            return@applyCanvas
+        }
+        // Every shape that Android knows leaves a circle in the middle of it, with 66 of the 108 parts.
+        val fit = if (row.mayCrop) size / picture.width.toFloat() else size * 66 / 108 / hypot(picture.width.toFloat(), picture.height.toFloat())
+        val (left, top) = (size - picture.width * fit) / 2 to (size - picture.height * fit) / 2
+        drawBitmap(picture, null, RectF(left, top, size - left, size - top), paint)
+    }
 }
 
 /** Without a [ground] it fills the square. With one it stands in the middle, as it is. */

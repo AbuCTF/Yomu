@@ -54,6 +54,9 @@ class ContinueWidget : Widget()
 /** What arrives, and how far it has come. */
 class ArrivingWidget : Widget()
 
+/** The five comics that were read last, each of them one tap away. */
+class LastWidget : Widget()
+
 abstract class Widget : AppWidgetProvider() {
     /** Also after the phone was started again, and after an update of the app. */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = draw(context) { it.forget(ids) }
@@ -78,7 +81,7 @@ abstract class Widget : AppWidgetProvider() {
     }
 }
 
-/** Draws both widgets anew when something has changed that is to be seen in them. Without a widget on the home screen it does nothing. */
+/** Draws the widgets anew when something has changed that is to be seen in them. Without a widget on the home screen it does nothing. */
 class Widgets(private val context: Context, private val graph: Graph) {
     private val manager = AppWidgetManager.getInstance(context)
     private val drawing by lazy { Drawing(context) }
@@ -93,6 +96,7 @@ class Widgets(private val context: Context, private val graph: Graph) {
     private val kinds = listOf(
         Kind(ContinueWidget::class.java, R.layout.widget_continue, SizeF(336f, 220f)) { goOnFace() },
         Kind(ArrivingWidget::class.java, R.layout.widget_arriving, SizeF(336f, 182f)) { arrivingFace() },
+        Kind(LastWidget::class.java, R.layout.widget_last, SizeF(336f, 182f)) { lastFace() },
     )
 
     private fun placed(kind: Kind): IntArray = manager?.getAppWidgetIds(ComponentName(context, kind.provider)) ?: IntArray(0)
@@ -216,7 +220,7 @@ class Widgets(private val context: Context, private val graph: Graph) {
         // Android takes no widget whose pictures have more than one and a half times the pixels of the screen.
         val room = 1.3f * screen.widthPixels * screen.heightPixels / sizes.distinct().sumOf { (it.width * it.height).toDouble() }.toFloat() / if (both) 2 else 1
         val scale = minOf(screen.density, 3f, sqrt(room))
-        val all = sizes.distinct().associateWith { view(layout, Places(context, face, it.width, it.height), dim, both, scale) }
+        val all = sizes.distinct().associateWith { view(layout, drawing.places(face, it.width, it.height, scale), dim, both, scale) }
         return when {
             all.size == 1 -> all.values.single()
             Build.VERSION.SDK_INT >= 31 -> RemoteViews(all)
@@ -232,11 +236,26 @@ class Widgets(private val context: Context, private val graph: Graph) {
             setIcon(R.id.widget_picture, "setImageIcon", Icon.createWithBitmap(drawing.draw(at, false, scale)), Icon.createWithBitmap(drawing.draw(at, true, scale)))
         } else setImageViewBitmap(R.id.widget_picture, drawing.draw(at, dim, scale))
         setContentDescription(R.id.widget_picture, face.said)
-        setTextViewText(R.id.widget_line, face.line)
+        setTextViewText(R.id.widget_line, if (at.hasWords) face.line else "")
         setTextViewTextSize(R.id.widget_line, TypedValue.COMPLEX_UNIT_PX, at.textSize * density)
         setInt(R.id.widget_line, "setMaxLines", at.lines)
         setViewPadding(R.id.widget_line, at.left.px(), 0, at.right.px(), at.below.px())
         setOnClickPendingIntent(android.R.id.background, open(face.goes))
+        if (face.art is Art.Row) {
+            // The rest of it leads to the library, and the words in it are about a comic. A home screen keeps the last ones if there are none.
+            setContentDescription(android.R.id.background, if (face.goes == Goes.Library) "Open Library" else null)
+            // Each lies over its cover in the picture, in a room as large as the widget.
+            val places = drawing.row(at, scale)
+            for ((i, ids) in BOOKS.withIndex()) {
+                val (room, cover) = ids
+                val (book, place) = face.art.all.getOrNull(i) to places.getOrNull(i)
+                setViewVisibility(room, if (book == null || place == null) View.GONE else View.VISIBLE)
+                if (book == null || place == null) continue
+                setViewPadding(room, place.left.px(), place.top.px(), (at.width - place.right).px(), (at.height - place.bottom).px())
+                setContentDescription(cover, book.said)
+                setOnClickPendingIntent(cover, open(Goes.ReadOn(book.series)))
+            }
+        }
         val sign = face.sign.takeIf { at.hasButton }
         setViewVisibility(R.id.widget_button, if (sign == null) View.GONE else View.VISIBLE)
         if (sign == null) return@apply
@@ -256,6 +275,7 @@ class Widgets(private val context: Context, private val graph: Graph) {
         when (goes) {
             is Goes.Read -> open(8) { putExtra(Notes.SERIES, goes.series).putExtra(Notes.CHAPTER, goes.chapter) }
             is Goes.Comic -> open(8) { putExtra(Notes.SERIES, goes.series) }
+            is Goes.ReadOn -> open(13) { putExtra(Notes.SERIES, goes.series).putExtra(Notes.READ_ON, true) }
             is Goes.Downloads -> open(if (goes.andGoOn) 9 else 10) { putExtra(Notes.TO, Notes.DOWNLOADS).putExtra(Notes.GO_ON, goes.andGoOn) }
             Goes.Discover -> open(11) { putExtra(Notes.TO, Notes.DISCOVER) }
             Goes.Library -> open(12) { putExtra(Notes.TO, Notes.LIBRARY) }
@@ -265,5 +285,8 @@ class Widgets(private val context: Context, private val graph: Graph) {
     private companion object {
         const val MOST_SIZES = 6
         const val WHITE = -1
+
+        /** The room of each cover, and the part of it that can be pressed. */
+        val BOOKS = listOf(R.id.widget_room_1 to R.id.widget_book_1, R.id.widget_room_2 to R.id.widget_book_2, R.id.widget_room_3 to R.id.widget_book_3, R.id.widget_room_4 to R.id.widget_book_4, R.id.widget_room_5 to R.id.widget_book_5)
     }
 }

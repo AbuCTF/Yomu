@@ -19,6 +19,7 @@ import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.common.truth.Truth.assertThat
 import io.github.abuctf.yomu.background.Trial
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.State
@@ -28,6 +29,8 @@ import io.github.abuctf.yomu.widget.Face
 import io.github.abuctf.yomu.widget.Goes
 import io.github.abuctf.yomu.widget.arrivingFace
 import io.github.abuctf.yomu.widget.goOnFace
+import io.github.abuctf.yomu.widget.iconOf
+import io.github.abuctf.yomu.widget.lastFace
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -121,7 +124,7 @@ class OutsideShotsTest {
     }
 
     private fun widget(face: Face, width: Int, height: Int, dim: Boolean = false) =
-        picture(graph.widgets.views(if (face.art is Art.Tiles || face.art is Art.Filling) R.layout.widget_arriving else R.layout.widget_continue, face, listOf(android.util.SizeF(width.toFloat(), height.toFloat())), dim), width, height)
+        picture(graph.widgets.views(if (face.art is Art.Row) R.layout.widget_last else if (face.art is Art.Tiles || face.art is Art.Filling) R.layout.widget_arriving else R.layout.widget_continue, face, listOf(android.util.SizeF(width.toFloat(), height.toFloat())), dim), width, height)
 
     private fun shootWidgets(name: String, vararg all: Bitmap) = shoot(name, 0xFF2A3235.toInt(), all.toList())
 
@@ -205,6 +208,34 @@ class OutsideShotsTest {
         shootWidgets("widgets-large", widget(goOn, 336, 220), widget(arriving, 336, 182), widget(goOn, 150, 150))
         phone.size(360, 800, text = 2f)
         shootWidgets("widgets-largest", widget(goOn, 336, 220), widget(arriving, 336, 182), widget(arriving, 336, 260))
+        phone.size(360, 800)
+    }
+
+    @Test
+    fun `the widget with five comics, and the pictures for the icon`() = test {
+        shootWidgets("widget-last-empty", widget(graph.lastFace(), 336, 182))
+        // Their covers were drawn for these tests, so they may stand in the phone's own list of widgets too.
+        val titles = listOf("Kite Season", "Moss Kingdom", "Orbit Club", "Lantern Street", "Salt Tower")
+        for (title in titles) {
+            source.put(title, *Array(3) { i -> "${i + 1}. Part ${i + 1}" to samplePages("First wind").map { it.named("$title $i") } })
+            val id = take(title, 1)
+            val series = graph.library.seriesNow(id)!!
+            graph.library.keepPlace(series, graph.library.chaptersNow(id).first(), 1, 0.4, 0.42, false)
+            graph.library.chooseShape(id, Shape.STRIP)
+            graph.library.opened(id)
+            delay(5)
+        }
+        until { graph.library.shelf.first().let { all -> all.size == 5 && all.all { graph.library.covers.cover(it.series.id).exists() } } }
+        val five = graph.lastFace()
+        val row = five.art as Art.Row
+        assertThat(row.all.map { it.title }).containsExactlyElementsIn(titles.reversed()).inOrder()
+        shootWidgets("widget-last", widget(five, 336, 182), widget(five, 336, 182, dim = true), widget(five, 336, 220), widget(five.copy(art = Art.Row(row.all.take(2))), 336, 182))
+        File("build/shots/widget_last_preview.webp").outputStream().use { widget(five, 336, 182).compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
+        shootWidgets("widget-last-sizes", widget(five, 336, 100), widget(five, 336, 80), widget(five, 150, 150), widget(five, 110, 80), widget(five, 276, 200), widget(five, 360, 420), widget(five, 560, 300))
+        shootWidgets("widget-last-names", widget(five.copy(art = Art.Row(row.all.map { it.copy(shot = null) })), 336, 182), widget(five.copy(art = Art.Row(row.all.map { it.copy(whole = true) })), 336, 182))
+        shootWidgets("shortcut-icons", *graph.library.shelf.first().map { graph.iconOf(it, 216) }.toTypedArray(), graph.iconOf(graph.library.shelf.first().first().let { it.copy(series = it.series.copy(id = 99)) }, 216))
+        phone.size(360, 800, text = 2f)
+        shootWidgets("widget-last-large", widget(five, 336, 182), widget(five, 336, 260))
         phone.size(360, 800)
     }
 
