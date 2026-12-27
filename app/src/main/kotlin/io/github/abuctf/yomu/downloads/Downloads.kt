@@ -484,9 +484,9 @@ class Downloads(
 
     /**
      * Puts the series into the library if it isn't there, and downloads the [picked] chapters. Without a [choice] nothing changes for the series, and a new one only gets these.
-     * Somebody can say right away what they mean to do with it: with [Aim.LATER] and nothing picked it only stands there.
+     * Somebody can say right away what they mean to do with it: with [Aim.LATER] and nothing picked it only stands there. If that is for [onlyNew] ones, a comic that is in the library already stays what it was.
      */
-    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false, aim: Aim? = null): Begun = beginning.withLock { withContext(Dispatchers.IO) {
+    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false, aim: Aim? = null, onlyNew: Boolean = false): Begun = beginning.withLock { withContext(Dispatchers.IO) {
         ready()
         val before = dao.origin(offer.key.source, offer.key.series)
         val (name, home) = findHome(offer.series.card.title, offer.sourceName)
@@ -501,8 +501,9 @@ class Downloads(
         dao.origin(saved.series)?.let { origin -> scope.launch { quietly { saveScene(origin) } } }
         settle(saved)
         val begun = begin(saved.series, picked, choice, onMobile, isNew = there?.hidden != false, before, was)
-        if (aim != null) written { rows.aim(saved.series, aim, now()) }
-        Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null, begun.back, was, aim ?: begun.aim)
+        val means = aim.takeIf { !onlyNew || begun.isNew }
+        if (means != null) written { rows.aim(saved.series, means, now()) }
+        Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null, begun.back, was, means ?: begun.aim)
     } }
 
     /** The same for a series in the library. Nothing that is here or on its way goes because of it. */

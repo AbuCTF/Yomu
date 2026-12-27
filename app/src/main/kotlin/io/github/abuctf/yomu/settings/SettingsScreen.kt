@@ -237,7 +237,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                SheetTitle("Backup file", "It remembers how far you are in every chapter, which comics from Discover are in your library, what you’ve paused or kept for later, what you read on which day, and these settings. It has no pages in it, no servers and no sign-ins.")
+                SheetTitle("Backup file", "It remembers how far you are in every chapter, which comics from Discover are in your library, what you’ve paused or kept for later, what you read on which day, your own lists, and these settings. It has no pages in it, no servers and no sign-ins.")
                 if (prefs.kept.to != null) SwitchRow("Keep it up to date", true, more = "Yomu writes it again when you leave, once a day at most") { graph.keeper.stopSaving() }
                 LinkRow("Save a backup file") {
                     ask = Ask.NOTHING

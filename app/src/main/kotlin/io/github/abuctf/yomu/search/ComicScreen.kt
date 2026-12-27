@@ -48,6 +48,7 @@ import io.github.abuctf.yomu.library.Does
 import io.github.abuctf.yomu.library.Foot
 import io.github.abuctf.yomu.library.Handful
 import io.github.abuctf.yomu.library.Loaded
+import io.github.abuctf.yomu.library.More
 import io.github.abuctf.yomu.library.NewMorePage
 import io.github.abuctf.yomu.library.NextStep
 import io.github.abuctf.yomu.library.OpenSheets
@@ -57,6 +58,7 @@ import io.github.abuctf.yomu.library.PickedButtons
 import io.github.abuctf.yomu.library.SeriesScreen
 import io.github.abuctf.yomu.library.Usual
 import io.github.abuctf.yomu.library.keepForLater
+import io.github.abuctf.yomu.library.keepForLists
 import io.github.abuctf.yomu.library.nextStep
 import io.github.abuctf.yomu.library.rememberPagePlace
 import io.github.abuctf.yomu.library.turned
@@ -135,9 +137,12 @@ fun ComicScreen(graph: Graph, key: SeriesKey, onRead: (Long, Long) -> Unit, onSe
     val mine = found?.takeIf { !wasNew || it.seriesId == complete }
     // The same place in the list, whatever becomes of the comic meanwhile.
     val place = rememberPagePlace(key.toString())
+    // In the library it has a page of its own, and there its lists are open then. Whoever has gone somewhere else meanwhile doesn't find them open later on.
+    val scope = rememberCoroutineScope()
+    val onLists = { id: Long -> scope.launch { sheets.of(id).ask = More.LISTS }; Unit }
     if (mine != null) SeriesScreen(graph, mine.seriesId, onRead = { onRead(mine.seriesId, it) }, onStorage, onServer, onBack, onGone = {}, onNotice, sheets.of(mine.seriesId), place, onDownloads)
-    else if (item != null && origins != null) NewComic(graph, item, place, onRead, onSeries, onServer, onStorage, onBack, onNotice)
-    else if (items != null && origins != null) LiveComic(graph, key, place, onRead, onSeries, onServer, onStorage, onBack, onNotice)
+    else if (item != null && origins != null) NewComic(graph, item, place, onLists, onRead, onSeries, onServer, onStorage, onBack, onNotice)
+    else if (items != null && origins != null) LiveComic(graph, key, place, onLists, onRead, onSeries, onServer, onStorage, onBack, onNotice)
     else Box(Modifier.fillMaxSize().page())
     // It leaves while the comic is already in the library, so it belongs to neither of the two.
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice, of = key)
@@ -155,7 +160,7 @@ private fun InPlace(words: String, button: String?, onClick: () -> Unit) = Colum
 
 /** One that isn't in Yomu's own list: its page is made from what its source says about it. */
 @Composable
-private fun LiveComic(graph: Graph, key: SeriesKey, place: PagePlace, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
+private fun LiveComic(graph: Graph, key: SeriesKey, place: PagePlace, onLists: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit) {
     var tries by remember { mutableIntStateOf(0) }
     val since = remember(tries) { SystemClock.elapsedRealtime() }
     val name = graph.downloads.sources[key.source]?.name ?: "Its site"
@@ -172,7 +177,7 @@ private fun LiveComic(graph: Graph, key: SeriesKey, place: PagePlace, onRead: (L
     val offer = asked?.offer
     if (offer != null) {
         val item = remember(offer) { liveItem(offer) }
-        NewComic(graph, item, place, onRead, onSeries, onServer, onStorage, onBack, onNotice, initial = asked, live = true)
+        NewComic(graph, item, place, onLists, onRead, onSeries, onServer, onStorage, onBack, onNotice, initial = asked, live = true)
     } else {
         Column(Modifier.fillMaxSize().page().padding(safeArea())) {
             TopBar(name, onBack) {}
@@ -200,7 +205,7 @@ private fun liveItem(offer: Offer): ShelfItem = ShelfItem(
 )
 
 @Composable
-private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit, initial: Asked? = null, live: Boolean = false) {
+private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onLists: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit, initial: Asked? = null, live: Boolean = false) {
     val series = item.series
     val pictures = if (live) graph.pictures else graph.shelfPictures
     LitBy(shelfLight(graph, item, pictures))
@@ -332,7 +337,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
         ) { picked?.let { picked = it.turned(row) } ?: read(row) }
     }
     Sheet(Unit.takeIf { asksMore }, onGone = { asksMore = false }) { NewMorePage(
-        series.card.title,
+        series.card.title, isThere = offer?.home != null,
         onChoose = {
             asksMore = false
             picked = emptySet()
@@ -342,6 +347,12 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
             {
                 asksMore = false
                 keepForLater(graph, it, onNotice)
+            }
+        },
+        onList = offer?.let {
+            {
+                asksMore = false
+                keepForLists(graph, it, onNotice, onLists)
             }
         },
         onSite = series.webUrl?.let { { browser.show(it) } }, onLicense = series.rights.licenseUrl?.let { { browser.show(it) } },

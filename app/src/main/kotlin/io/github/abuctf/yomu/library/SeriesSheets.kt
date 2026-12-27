@@ -33,6 +33,7 @@ import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Origin
+import io.github.abuctf.yomu.data.ReadingList
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
@@ -101,7 +102,7 @@ internal fun Looking.words(sourceName: String): String = answer ?: when (waitWor
 
 /** Everything that is done with a comic as a whole. */
 @Composable
-internal fun MorePage(series: Series, aim: Aim, origin: Origin?, rows: List<ChapterRow>, coming: Int, looking: Looking?, onAsk: (More) -> Unit, onChoose: () -> Unit, onLook: () -> Unit, onStop: () -> Unit, onTakeOut: () -> Unit) {
+internal fun MorePage(series: Series, aim: Aim, lists: List<ReadingList>, origin: Origin?, rows: List<ChapterRow>, coming: Int, looking: Looking?, onAsk: (More) -> Unit, onChoose: () -> Unit, onLook: () -> Unit, onStop: () -> Unit, onTakeOut: () -> Unit) {
     @Suppress("NAME_SHADOWING") val origin = held(origin)
     @Suppress("NAME_SHADOWING") val rows = held(rows)
     @Suppress("NAME_SHADOWING") val coming = held(coming)
@@ -112,6 +113,7 @@ internal fun MorePage(series: Series, aim: Aim, origin: Origin?, rows: List<Chap
         if (origin != null) DoRow(Icons.again, "Look for new chapters", looking?.words(origin.sourceName) ?: lookedWords(origin.lookedAt), onLook)
         Spacer(Modifier.height(16.dp))
         DoRow(Icons.mark, "Status", aim.label) { onAsk(More.AIM) }
+        DoRow(Icons.lists, "Lists", held(lists).wordsOf(series)) { onAsk(More.LISTS) }
         if (origin != null) DoRow(Icons.ahead, "Stay ahead", if (aim.isStill && origin.keep != Keep.PICKED) "Nothing comes by itself right now" else origin.keep.words(origin.ahead)) { onAsk(More.KEEP) }
         DoRow(Icons.sliders, "Reading settings", series.lookWords()) { onAsk(More.READING) }
         Spacer(Modifier.height(16.dp))
@@ -124,11 +126,12 @@ internal fun MorePage(series: Series, aim: Aim, origin: Origin?, rows: List<Chap
     }
 }
 
-/** The same button on the page of a comic that isn't in the library. [onLater] is null until its chapters are known. */
+/** The same button on the page of a comic that isn't in the library. [onLater] and [onList] are null until its chapters are known. */
 @Composable
-internal fun NewMorePage(title: String, onChoose: () -> Unit, onLater: (() -> Unit)?, onSite: (() -> Unit)?, onLicense: (() -> Unit)?) = ListPage(title) {
+internal fun NewMorePage(title: String, isThere: Boolean, onChoose: () -> Unit, onLater: (() -> Unit)?, onList: (() -> Unit)?, onSite: (() -> Unit)?, onLicense: (() -> Unit)?) = ListPage(title) {
     DoRow(Icons.choose, "Choose chapters", "Or hold one in the list", onChoose)
     if (onLater != null) DoRow(Icons.mark, "Keep it for later", "It’s in your library, and nothing is downloaded", onLater)
+    if (onList != null) DoRow(Icons.lists, "Put it on a list", if (isThere) "It’s in your library already, and nothing is downloaded" else "It’s in your library for later then", onList)
     if (onSite != null) DoRow(Icons.link, "Its own site", "Opens in your browser", onSite)
     if (onLicense != null) DoRow(Icons.file, "Its license", "What everybody may do with it", onLicense)
 }

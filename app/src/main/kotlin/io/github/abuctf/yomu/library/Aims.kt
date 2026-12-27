@@ -27,6 +27,7 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.rememberTouch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What it is called wherever it stands. */
@@ -124,4 +125,21 @@ internal fun followNew(graph: Graph, series: Series, yes: Boolean, onNotice: (No
 internal fun keepForLater(graph: Graph, offer: Offer, onNotice: (Notice) -> Unit): Job = graph.scope.launch {
     val begun = graph.downloads.begin(offer, emptySet(), null, aim = Aim.LATER)
     onNotice(Notice("${offer.series.card.title} is in your library for later", "Undo") { graph.scope.launch { graph.downloads.takeBack(begun) } })
+}
+
+/** The same for one that goes onto a list. If somebody has files of it already, they read it as before. [onKept] is told its number in the library. */
+internal fun keepForLists(graph: Graph, offer: Offer, onNotice: (Notice) -> Unit, onKept: (Long) -> Unit): Job = graph.scope.launch {
+    val begun = graph.downloads.begin(offer, emptySet(), null, aim = Aim.LATER, onlyNew = true)
+    val key = graph.library.seriesNow(begun.series)?.key
+    suspend fun listed() = graph.library.lists.first().filter { key in it.keys }.map { it.id }
+    val before = listed()
+    onKept(begun.series)
+    val title = offer.series.card.title
+    onNotice(Notice(if (begun.isNew) "$title is in your library for later" else "$title can get its chapters from ${offer.sourceName} now", "Undo") {
+        graph.scope.launch {
+            graph.downloads.takeBack(begun)
+            // It isn't on a list either that somebody has put it on since. Nobody could take it off there any more.
+            if (begun.isNew && key != null) for (list in listed() - before.toSet()) graph.library.takeOff(list, key)
+        }
+    })
 }

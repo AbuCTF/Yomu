@@ -183,6 +183,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val origin = from?.origin
     val aim by remember(id) { library.aim(id) }.collectAsStateWithLifecycle(seed?.row?.aim ?: Aim.READING)
     val time by remember(id) { library.timeIn(id) }.collectAsStateWithLifecycle(seed?.row?.time ?: 0L)
+    val lists = graph.known.lists.collectAsStateWithLifecycle().value.orEmpty()
     var ask by sheet::ask
     var isStarting by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Long?>(null) }
@@ -468,11 +469,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     // One sheet for everything. From one page of it to the next only what is in it changes.
     Sheet(shown, close, page = { it }) { page ->
         // These are only reached from "More", so that is where a step back leads.
-        BackHandler(page.ask == More.AIM || page.ask == More.KEEP || page.ask == More.READING || page.ask == More.UP_TO || page.ask == More.REMOVE) { ask = More.MORE }
+        BackHandler(page.ask == More.AIM || page.ask == More.LISTS || page.ask == More.KEEP || page.ask == More.READING || page.ask == More.UP_TO || page.ask == More.REMOVE) { ask = More.MORE }
         when (page.ask) {
             More.NOTHING -> {}
             More.MORE -> MorePage(
-                now, aim, origin, rows, coming.size, looking,
+                now, aim, lists, origin, rows, coming.size, looking,
                 onAsk = {
                     sheet.going = null
                     ask = it
@@ -504,6 +505,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 close()
                 setAim(graph, now, origin, aim, it, onNotice)
             }
+            // It stays open, because a comic can be on several of them.
+            More.LISTS -> ListsPage(
+                now, lists,
+                onPut = { list, on -> graph.scope.launch { if (on) library.putOn(list.id, listOf(now.key)) else library.takeOff(list.id, now.key) } },
+                onNew = { name -> graph.scope.launch { library.newList(name)?.let { library.putOn(it, listOf(now.key)) } } },
+            )
             More.KEEP -> origin?.let { before ->
                 KeepPage(
                     before, rows.size,
@@ -678,7 +685,7 @@ internal suspend fun removeWay(graph: Graph, id: Long, from: Origin?, way: Remov
     onNotice(Notice(removed.words(), "Undo", onGone = going::finish, removed = removed))
 }
 
-internal enum class More { NOTHING, MORE, AIM, KEEP, READING, UP_TO, DOWNLOAD, REMOVE, CHAPTER }
+internal enum class More { NOTHING, MORE, AIM, LISTS, KEEP, READING, UP_TO, DOWNLOAD, REMOVE, CHAPTER }
 
 /** Which sheet of a series is open, and what somebody has done in it. */
 @Stable

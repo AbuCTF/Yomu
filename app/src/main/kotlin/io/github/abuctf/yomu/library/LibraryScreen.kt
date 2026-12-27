@@ -52,8 +52,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,7 +70,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -82,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
@@ -111,6 +117,7 @@ import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.look.Cover
+import io.github.abuctf.yomu.look.EDGE as MELTING
 import io.github.abuctf.yomu.look.FittedText
 import io.github.abuctf.yomu.look.GoesToTop
 import io.github.abuctf.yomu.look.Heading
@@ -166,10 +173,13 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import yomu.comic.NaturalOrder
 import yomu.source.SeriesKey
 
@@ -238,6 +248,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     val folders by graph.known.lost.collectAsStateWithLifecycle()
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    val own = rememberSaveable(saver = OwnLists.Saver) { OwnLists() }
     var ask by remember { mutableStateOf(Ask.NOTHING) }
     val add = rememberAdd(graph, onSeries, onNotice)
     val list = rememberLazyGridState()
@@ -252,6 +263,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     }
     // Before that is known, nobody can say what is wrong with a file that isn't there.
     val lost = folders ?: return Box(Modifier.fillMaxSize().page())
+    val lists = graph.known.lists.collectAsStateWithLifecycle().value ?: return Box(Modifier.fillMaxSize().page())
 
     val context = LocalContext.current
     val first = remember { Top(context.isOnline()) }
@@ -260,9 +272,11 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     LitBy((now?.row ?: lastOpened).series.light)
     val also = remember(shelf, nexts, now) { shelf.filter { it.series.openedAt > 0 && it.series.id in nexts && it !== now?.row && !it.aim.isStill }.sortedByDescending { it.series.openedAt } }
     val isFew = shelf.size <= FEW
+    val hasFilters = !isFew || lists.isNotEmpty()
+    val mine = lists.firstOrNull { it.id == own.chosen }
     // One that has nothing to show any more is only left when somebody comes back.
     remember { (if (shelf.any { filter.fits(it) }) filter else Filter.ALL).also { filter = it } }
-    val shown = remember(shelf, filter, isFew, prefs.sort) { shelf.filter { isFew || filter.fits(it) }.sortedWith(compareBy<SeriesRow> { it.aim == Aim.DROPPED }.then(prefs.sort.order())) }
+    val shown = remember(shelf, filter, mine, hasFilters, prefs.sort) { shelf.filter { if (mine != null) it.series.key in mine.keys else !hasFilters || filter.fits(it) }.sortedWith(compareBy<SeriesRow> { it.aim == Aim.DROPPED }.then(prefs.sort.order())) }
     val side = LocalLayoutDirection.current
     val (start, end) = edge() + safe.calculateStartPadding(side) to edge() + safe.calculateEndPadding(side)
     val top = safe.calculateTopPadding()
@@ -285,8 +299,8 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                             RoundButton(Icons.gear, "Settings", onPicture = true, onClick = onSettings)
                         }
                     }
-                    if (isFew) Spacer(Modifier.height(28.dp)) else {
-                        if (also.isNotEmpty()) {
+                    if (!hasFilters) Spacer(Modifier.height(28.dp)) else {
+                        if (also.isNotEmpty() && !isFew) {
                             Heading("Also reading", modifier = Modifier.padding(start = start, end = end, top = 24.dp, bottom = 12.dp))
                             LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(gap())) {
                                 items(also, key = { it.series.id }) { row ->
@@ -299,15 +313,53 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = if (mine == null) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                             val chips = rememberScrollState()
+                            // The chosen list stays in sight, also when it is new or stands somewhere else now. This is from where to where, counted from the side on which the row begins.
+                            var stands by remember { mutableStateOf(0 to 0) }
+                            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                            val sizes by rememberUpdatedState(with(LocalDensity.current) { start.roundToPx() to MELTING.roundToPx() })
+                            val order = listOf(lists.map { it.id }, mine?.id, LocalWindowInfo.current.containerDpSize.width, LocalDensity.current.fontScale)
+                            // Whoever comes back to the library finds the row as they have left it.
+                            val before = remember { arrayOf(order) }
+                            LaunchedEffect(order) {
+                                if (before[0] == order) return@LaunchedEffect
+                                before[0] = order
+                                if (mine == null) return@LaunchedEffect
+                                withFrameNanos {}
+                                // A phone that is turned gets its new sizes one after the other.
+                                withTimeoutOrNull(1_000) {
+                                    snapshotFlow { Triple(stands, sizes, chips.viewportSize) }.collectLatest { (stands, sizes, wide) ->
+                                        val (first, room) = sizes
+                                        // Only the row moves, and never the page. It isn't under the edge either, where it would melt away.
+                                        val (from, to) = first + stands.first - room to first + stands.second + room
+                                        if (from < chips.value) chips.animateScrollTo(from) else if (to > chips.value + wide) chips.animateScrollTo(minOf(from, to - wide))
+                                    }
+                                }
+                            }
+                            val placed = Modifier.onPlaced { at ->
+                                val (left, right) = at.positionInParent().x.roundToInt().let { it to it + at.size.width }
+                                val wide = at.parentLayoutCoordinates?.size?.width ?: 0
+                                stands = if (isRtl) wide - right to wide - left else left to right
+                            }
                             Row(Modifier.weight(1f).edges(end = { if (chips.canScrollForward) 1f else 0f }).horizontalScroll(chips).padding(start = start, end = 8.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
-                                for (choice in Filter.entries) if (choice == Filter.ALL || choice == filter || shelf.any { choice.fits(it) }) Chip(choice.words(shelf), filter == choice) { filter = choice }
+                                val word = @Composable { choice: Filter ->
+                                    if (choice == Filter.ALL || choice == filter || shelf.any { choice.fits(it) }) Chip(choice.words(shelf), mine == null && filter == choice) {
+                                        own.chosen = null
+                                        filter = choice
+                                    }
+                                }
+                                word(Filter.ALL)
+                                word(Filter.NEW)
+                                for (one in lists) key(one.id) { Chip(one.name, one == mine, Modifier.widthIn(max = 220.dp).then(if (one == mine) placed else Modifier)) { own.chosen = one.id } }
+                                for (choice in Filter.entries) if (choice != Filter.ALL && choice != Filter.NEW) word(choice)
+                                NewListButton { own.ask = OwnLists.Ask.NEW }
                             }
                             // Its sign ends where the covers do.
                             IconButton(Icons.sort, "Sort", Modifier.padding(end = end - 12.5.dp)) { ask = Ask.SORT }
                         }
                     }
+                    if (mine != null) ListLine(shown.size, Modifier.padding(start = start, end = end - 12.dp, bottom = 4.dp)) { own.ask = OwnLists.Ask.MORE }
                     Files(graph, shelf, lost, away, Modifier.padding(start = start, end = end), onSeries, onNotice)
                     DamageRow(graph, Modifier.padding(start = start, end = end, bottom = 16.dp))
                     BackRow(graph, Modifier.padding(start = start, end = end, bottom = 16.dp))
@@ -316,13 +368,20 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
             items(shown, key = { it.series.id }, contentType = { "comic" }) { row ->
                 SeriesCell(graph, row, nexts[row.series.id], isLarge, lost.isNotEmpty(), Modifier.animateItem().padding(bottom = 20.dp)) { onSeries(row.series.id) }
             }
+            if (shown.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
+                if (mine == null) Text(filter.none, color = light.soft, modifier = Modifier.padding(vertical = 16.dp))
+                else Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
+                    Text(if (mine.keys.isEmpty()) "Nothing is on this list yet" else awayWords(mine.keys.size), color = light.soft)
+                    Button("Choose its comics", kind = ButtonKind.QUIET, side = 32.dp) { own.ask = OwnLists.Ask.COMICS }
+                }
+            }
             if (shelf.size == 1) item(key = "free", span = { GridItemSpan(maxLineSpan) }) { FreeRow(graph, start, end, onComic) }
-            if (shown.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) { Text(filter.none, color = light.soft, modifier = Modifier.padding(vertical = 16.dp)) }
         }
         val density = LocalDensity.current
         TopEdge(top) { if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset.toFloat().let { scrolled -> with(density) { comesIn(top.toPx(), titleTop.intValue - scrolled, scrolled) } } }
     }
 
+    ListsSheet(graph, own, lists, shelf, onNotice)
     Sheet(prefs.sort.takeIf { ask == Ask.SORT }, onGone = { ask = Ask.NOTHING }) { chosen ->
         Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
             SheetTitle("Sort by")
@@ -400,7 +459,7 @@ internal fun Sort.order(): Comparator<SeriesRow> {
 }
 
 /** "Étoile" stands with E and not after "Zorro". Only Latin letters lose their marks, because in other scripts these are letters too. */
-private fun String.plain(): String = Normalizer.normalize(this, Normalizer.Form.NFD).replace(MARKS, "").map { OTHER_LETTERS[it] ?: "$it" }.joinToString("")
+internal fun String.plain(): String = Normalizer.normalize(this, Normalizer.Form.NFD).replace(MARKS, "").map { OTHER_LETTERS[it] ?: "$it" }.joinToString("")
 
 private val MARKS = Regex("[\\u0300-\\u036f]+")
 

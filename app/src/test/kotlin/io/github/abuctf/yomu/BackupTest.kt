@@ -418,6 +418,26 @@ class BackupTest {
     }
 
     @Test
+    fun `somebody's own lists come back, and one that this phone has too takes in what is on it`() = test {
+        val old = other("old")
+        val train = old.library.newList("For the train")!!
+        old.library.putOn(train, listOf("salt tower", "kite season"))
+        old.library.newList("Empty")
+        old.library.putFirst(old.library.newList("Weekend")!!)
+        val file = old.file()
+
+        val new = other("new")
+        new.library.putOn(new.library.newList("for the Train")!!, listOf("orbit club", "salt tower"))
+        repeat(2) { new.backup.bringBack(file.inputStream()) }
+        assertThat(new.library.lists.first().map { it.name to it.keys }).containsExactly("for the Train" to setOf("orbit club", "salt tower", "kite season"), "Weekend" to emptySet<String>(), "Empty" to emptySet<String>()).inOrder()
+
+        val odd = """{"yomu":1,"savedAt":1,"places":[],"lists":[{"name":"  "},{"name":" two\nlines ","series":["a",""]}]}"""
+        val empty = other("empty")
+        assertThat(empty.backup.bringBack(odd.byteInputStream())).isInstanceOf(Backup.Result.Done::class.java)
+        assertThat(empty.library.lists.first().map { it.name to it.keys }).containsExactly("two lines" to setOf("a"))
+    }
+
+    @Test
     fun `a comic from a phone whose clock was ahead comes back with a time that has come`() = test {
         val ahead = System.currentTimeMillis() + 40 * DAY
         val phone = other("new")

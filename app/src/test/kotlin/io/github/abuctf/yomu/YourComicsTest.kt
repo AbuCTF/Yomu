@@ -199,8 +199,7 @@ class YourComicsTest {
         for (title in TITLES) take(title)
         until { all -> all.size == TITLES.size && all.all { it.ready == 4 } }
         phone.waitFor("All 5")
-        assertThat(phone.sees("New")).isFalse()
-        assertThat(phone.sees("Finished")).isFalse()
+        for (words in listOf("New 1", "New 5", "Finished")) assertWithMessage(words).that(phone.sees(words)).isFalse()
         phone.grow("Salt Tower")
         graph.library.setRead(phone.series("Orbit Club"), phone.chapters("Orbit Club"), read = true)
         phone.waitFor("New 1")

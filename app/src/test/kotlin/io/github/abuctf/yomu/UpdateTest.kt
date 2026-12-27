@@ -11,6 +11,8 @@ import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Details
 import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.Listed
+import io.github.abuctf.yomu.data.OwnList
 import io.github.abuctf.yomu.data.Purpose
 import io.github.abuctf.yomu.data.Sitting
 import io.github.abuctf.yomu.data.State
@@ -63,6 +65,7 @@ class UpdateTest {
                 db.execSQL("UPDATE Chapter SET aside = 1 WHERE id = 2")
                 db.execSQL("INSERT INTO Purpose (seriesKey, aim, at) VALUES ('salt tower', 'PAUSED', 5)")
             }
+            if (version >= 11) db.execSQL("INSERT INTO Sitting (day, seriesKey, chapterKey, title, chapter, time, at) VALUES (20000, 'salt tower', '1', 'Salt Tower', 'Chapter 1', 60000, 9)")
             if (version >= 7) {
                 db.execSQL("UPDATE Series SET sceneOf = 'tower.jpg', spotChapter = 1, spotPage = 4, spotInPage = 0.25, earlierAsked = 1 WHERE id = 7")
                 db.execSQL("UPDATE Chapter SET isListed = 1 WHERE id = 2")
@@ -168,6 +171,24 @@ class UpdateTest {
             assertThat(everything(10) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
             assertThat(db.library().allSittings()).containsExactly(Sitting(dayOf(at), "salt tower", "1", "Salt Tower", "Chapter 1", 0, at))
             assertThat(db.library().dayTimes().first()).isEmpty()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `the update that brings lists changes nothing else, and begins with none`() = test {
+        write(11, "lists.db")
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("lists.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(11) { db.rawQuery(it, null) } }
+        assertThat(schema(11).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "lists.db")
+        try {
+            assertThat(everything(11) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
+            assertThat(db.library().lists()).isEmpty()
+            val id = db.library().insert(OwnList(name = "Weekend", position = 1))
+            db.library().putOn(listOf(Listed(id, "salt tower", 12)))
+            db.library().deleteList(id)
+            assertThat(db.library().listed()).isEmpty()
         } finally {
             db.close()
         }

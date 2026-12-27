@@ -9,6 +9,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -206,6 +207,17 @@ data class Sitting(
     /** When they last read in it on that day. */
     val at: Long,
 )
+
+/** A reading list of somebody's own. It says nothing about what is downloaded, and nothing that is on it has to be on this phone. */
+@Entity
+data class OwnList(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val position: Int)
+
+/** That a comic is on a list. By its key as in [Progress], so it is on it again when it comes back into the library. */
+@Entity(
+    primaryKeys = ["list", "seriesKey"], indices = [Index("seriesKey")],
+    foreignKeys = [ForeignKey(OwnList::class, ["id"], ["list"], onDelete = ForeignKey.CASCADE)],
+)
+data class Listed(val list: Long, val seriesKey: String, val at: Long)
 
 /** How long somebody has read on one day. */
 data class DayTime(val day: Long, val time: Long)
@@ -639,6 +651,43 @@ interface LibraryDao {
     @Query("UPDATE OR REPLACE Sitting SET seriesKey = :newSeries, chapterKey = :newChapter WHERE seriesKey = :series AND chapterKey = :chapter")
     suspend fun putSittings(series: String, chapter: String, newSeries: String, newChapter: String)
 
+    @Query("SELECT * FROM OwnList ORDER BY position, id")
+    fun listsFlow(): Flow<List<OwnList>>
+
+    @Query("SELECT * FROM OwnList ORDER BY position, id")
+    suspend fun lists(): List<OwnList>
+
+    @Query("SELECT * FROM Listed")
+    fun listedFlow(): Flow<List<Listed>>
+
+    @Query("SELECT * FROM Listed ORDER BY at, seriesKey")
+    suspend fun listed(): List<Listed>
+
+    @Insert
+    suspend fun insert(list: OwnList): Long
+
+    @Query("UPDATE OwnList SET name = :name WHERE id = :id")
+    suspend fun renameList(id: Long, name: String)
+
+    @Query("UPDATE OwnList SET position = (SELECT MIN(position) FROM OwnList) - 1 WHERE id = :id")
+    suspend fun firstList(id: Long)
+
+    /** What is on it goes with it, and nothing else does. */
+    @Query("DELETE FROM OwnList WHERE id = :id")
+    suspend fun deleteList(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun putOn(listed: List<Listed>)
+
+    @Query("DELETE FROM Listed WHERE list = :list AND seriesKey = :series")
+    suspend fun takeOff(list: Long, series: String)
+
+    @Query("INSERT OR IGNORE INTO Listed (list, seriesKey, at) SELECT list, :new, at FROM Listed WHERE seriesKey = :old")
+    suspend fun alsoListed(old: String, new: String)
+
+    @Query("UPDATE OR REPLACE Listed SET seriesKey = :new WHERE seriesKey = :old")
+    suspend fun moveListed(old: String, new: String)
+
     /** The comics whose new chapters wait for each other. */
     @Query("SELECT s.id FROM Series s JOIN Purpose m ON m.seriesKey = s.`key` WHERE m.aim = 'GATHERS' AND NOT s.hidden")
     suspend fun gathering(): List<Long>
@@ -1023,14 +1072,14 @@ interface DownloadDao {
 
 private fun String?.ids(): Set<Long> = orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { it.toLongOrNull() }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class, Sitting::class], version = 11)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class, Sitting::class, OwnList::class, Listed::class], version = 12)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes, addSittings).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes, addSittings, addLists).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -1121,6 +1170,14 @@ abstract class Db : RoomDatabase() {
                         arrayOf<Any>(dayOf(rows.getLong(2)), rows.getString(0), rows.getString(1), rows.getString(3), chapterLabel(text(4), text(5), text(6), rows.getString(7)), rows.getLong(2)),
                     )
                 }
+            }
+        }
+
+        private val addLists = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS OwnList (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS Listed (list INTEGER NOT NULL, seriesKey TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(list, seriesKey), FOREIGN KEY(list) REFERENCES OwnList(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_Listed_seriesKey ON Listed (seriesKey)")
             }
         }
 

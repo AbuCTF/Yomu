@@ -443,6 +443,9 @@ class Library(
         val at: Long,
     ) {
         val pickedFolders = roots.mapTo(HashSet()) { seriesKey(readSeriesName(it.name)) }
+
+        /** Where the files of a comic went that somebody has divided: the keys of the others, by the number of the one before. */
+        val heirs = HashMap<Long, HashSet<String>>()
         val claimed = claims.values.mapTo(HashSet()) { it.id }
         val filesOf = known.groupBy { it.seriesId }
 
@@ -604,7 +607,15 @@ class Library(
         }
         if (changed.isNotEmpty()) dao.update(changed.values.toList())
         if (new.isNotEmpty()) dao.insert(new)
-        for (other in left) if (dao.deleteIfEmpty(other) > 0) covers.forget(other)
+        for (other in left) {
+            val was = dao.series(other)?.key ?: continue
+            val heirs = round.heirs.getOrPut(other, ::HashSet).also { it += key }
+            if (dao.deleteIfEmpty(other) == 0) continue
+            covers.forget(other)
+            // Nothing of it is left, so this one stands where it stood, and so do others that have got some of it just now.
+            for (heir in heirs - key) dao.alsoListed(was, heir)
+            dao.moveListed(was, key)
+        }
         putInOrder(id)
         return Saved(old, id, new.size)
     }
@@ -649,6 +660,7 @@ class Library(
         dao.moveProgress(series.key, key)
         dao.movePurpose(series.key, key)
         dao.moveSittings(series.key, key)
+        dao.moveListed(series.key, key)
         dao.rename(id, key, item.title)
         return dao.series(id)
     }
@@ -1170,6 +1182,46 @@ class Library(
         })
     }
 
+    // Lists
+
+    /** Somebody's own lists in their order. A comic that leaves the library is on them again when it comes back. */
+    val lists: Flow<List<ReadingList>> = combine(dao.listsFlow(), dao.listedFlow()) { lists, listed ->
+        val keys = listed.groupBy({ it.list }, { it.seriesKey })
+        lists.map { ReadingList(it.id, it.name, keys[it.id].orEmpty().toHashSet()) }
+    }.distinctUntilChanged()
+
+    /** If there is one with this name already, it is that one. Null for a name with nothing in it. */
+    suspend fun newList(name: String): Long? {
+        val clean = name.listName() ?: return null
+        return db.withTransaction { dao.lists().let { all -> all.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.id ?: dao.insert(OwnList(name = clean, position = (all.maxOfOrNull { it.position } ?: 0) + 1)) } }
+    }
+
+    /** False if another one has that name, or if there is nothing in it. */
+    suspend fun renameList(id: Long, name: String): Boolean {
+        val clean = name.listName() ?: return false
+        return db.withTransaction { dao.lists().none { it.id != id && it.name.equals(clean, ignoreCase = true) }.also { if (it) dao.renameList(id, clean) } }
+    }
+
+    suspend fun putFirst(list: Long) = dao.firstList(list)
+
+    /** Nothing is downloaded for that, and nothing goes. */
+    suspend fun putOn(list: Long, series: Collection<String>) = db.withTransaction {
+        if (dao.lists().any { it.id == list }) now().let { at -> series.map { Listed(list, it, at) }.chunked(500).forEach { dao.putOn(it) } }
+    }
+
+    suspend fun takeOff(list: Long, series: String) = dao.takeOff(list, series)
+
+    /** The comics on it stay where they are. What went comes back, for "Undo". */
+    suspend fun deleteList(id: Long): GoneList? = db.withTransaction {
+        dao.lists().firstOrNull { it.id == id }?.let { list -> GoneList(list, dao.listed().filter { it.list == id }).also { dao.deleteList(id) } }
+    }
+
+    /** After "Undo". A list that was made with the same name in the meantime takes it in. */
+    suspend fun bringBack(gone: GoneList) = db.withTransaction {
+        val id = dao.lists().firstOrNull { it.name.equals(gone.list.name, ignoreCase = true) }?.id ?: dao.insert(gone.list)
+        gone.listed.map { it.copy(list = id) }.chunked(500).forEach { dao.putOn(it) }
+    }
+
     // History
 
     fun today(): Long = dayOf(now())
@@ -1310,6 +1362,19 @@ internal fun chapterLabel(number: String?, volume: String?, title: String?, file
     volume != null -> "Volume $volume"
     else -> title ?: fileName.withoutComicEnding()
 }
+
+/** One of somebody's own lists, with the keys of the comics on it. Some of them may not be in the library right now. */
+data class ReadingList(val id: Long, val name: String, val keys: Set<String>)
+
+class GoneList(val list: OwnList, val listed: List<Listed>)
+
+/** It has to fit on a button. */
+internal const val LONGEST_NAME = 40
+
+/** In one line and without spaces around it, or null if nothing is left. */
+internal fun String.listName(): String? = trim().replace(SPACES, " ").take(LONGEST_NAME).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }.trimEnd().ifEmpty { null }
+
+private val SPACES = Regex("\\s+")
 
 /** What somebody has read in one comic on one day. [series] is null once there is nothing left of it in the library, and [origin] if it only has files. */
 data class ReadComic(val day: Long, val key: String, val series: Series?, val origin: Origin?, val chapters: List<Sitting>) {

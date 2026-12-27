@@ -297,7 +297,7 @@ private fun HowOrWhich(
 }
 
 @Composable
-private fun isKeyboardOpen(): Boolean {
+internal fun isKeyboardOpen(): Boolean {
     val (keyboard, density) = WindowInsets.ime to LocalDensity.current
     return remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }.value
 }

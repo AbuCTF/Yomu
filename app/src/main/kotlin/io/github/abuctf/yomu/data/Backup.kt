@@ -19,7 +19,7 @@ import yomu.comic.Shape
 import yomu.source.ChapterKey
 
 /**
- * One file with everything that can't be downloaded again: how far somebody is in each chapter, which comics are in the library, what they mean to do with them, what they have read on which day, and what they chose.
+ * One file with everything that can't be downloaded again: how far somebody is in each chapter, which comics are in the library, what they mean to do with them, what they have read on which day, their own reading lists, and what they chose.
  *
  * It names titles, and nothing else that is private: no servers, no sign-ins, nothing that was searched for.
  *
@@ -30,7 +30,7 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
     private val downloads = db.downloads()
 
     @Serializable
-    private class Content(val yomu: Int, val savedAt: Long, val places: List<Place>, val settings: Prefs? = null, val library: List<Comic> = emptyList(), val statuses: List<Status> = emptyList(), val history: List<Read> = emptyList())
+    private class Content(val yomu: Int, val savedAt: Long, val places: List<Place>, val settings: Prefs? = null, val library: List<Comic> = emptyList(), val statuses: List<Status> = emptyList(), val history: List<Read> = emptyList(), val lists: List<Listing> = emptyList())
 
     /** Named after what it means and not after the table, which can change. */
     @Serializable
@@ -43,6 +43,10 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
     /** That somebody has read in a chapter on one day, counted from 1 January 1970, and for so many milliseconds. */
     @Serializable
     private class Read(val day: Long, val series: String, val chapter: String, val title: String = series, val name: String = chapter, val time: Long = 0, val at: Long = 0)
+
+    /** A reading list, and the series on it. */
+    @Serializable
+    private class Listing(val name: String, val series: List<String> = emptyList())
 
     /**
      * A comic that everybody can get from its [source]. Those from a server of one's own aren't in here, because Yomu couldn't ask it: the file
@@ -79,7 +83,9 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
         val library = downloads.origins().filter { isForEverybody(it.source) }.sortedBy { it.seriesId }.mapNotNull { comic(it, read) }
         val statuses = dao.purposes().map { Status(it.seriesKey, it.aim, it.at) }
         val history = dao.allSittings().map { Read(it.day, it.seriesKey, it.chapterKey, it.title, it.chapter, it.time, it.at) }
-        fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library, statuses, history)).encodeToByteArray()
+        val listed = dao.listed().groupBy({ it.list }, { it.seriesKey })
+        val lists = dao.lists().map { Listing(it.name, listed[it.id].orEmpty()) }
+        fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library, statuses, history, lists)).encodeToByteArray()
         Made(file(now), file(0).contentHashCode())
     }
 
@@ -125,11 +131,20 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
         val now = System.currentTimeMillis()
         content.history.filter { it.day in 0..dayOf(now) && it.time.coerceAtLeast(0) > (sat[Triple(it.day, it.series, it.chapter)]?.time ?: -1) }
             .chunked(500).forEach { some -> dao.saveSittings(some.map { Sitting(it.day, it.series, it.chapter, it.title, it.name, it.time.coerceIn(0, DAY), it.at.coerceAtMost(now)) }) }
+        // What is on a list of either phone is on it from now on.
+        for (list in content.lists) putBack(list, now)
         val comics = content.library.filter { isForEverybody(it.source) && it.series.isNotBlank() && it.chapters.isNotEmpty() }.mapNotNullTo(LinkedHashSet()) { comic -> db.withTransaction { putBack(comic) } }
         val there = dao.allKeys().toHashSet()
         // An older file doesn't know of new versions, and then says yes. Whoever doesn't want that question to be asked on this phone has said so here.
         if (withSettings) content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, titles = now.titles, askedForNotes = now.askedForNotes, savedAt = now.savedAt, kept = now.kept, tellsNewer = now.tellsNewer && chosen.tellsNewer) } }
         return Result.Done(newer.size, content.places.size, comics, wait = dao.hasSeries() && newer.any { it.series !in there })
+    }
+
+    private suspend fun putBack(list: Listing, now: Long) = db.withTransaction {
+        val name = list.name.listName() ?: return@withTransaction
+        val all = dao.lists()
+        val id = all.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id ?: dao.insert(OwnList(name = name, position = (all.maxOfOrNull { it.position } ?: 0) + 1))
+        list.series.filter { it.isNotBlank() }.map { Listed(id, it, now) }.chunked(500).forEach { dao.putOn(it) }
     }
 
     /** What was chosen last counts. It says what is downloaded as well, but not of a comic that waits until somebody asks for a chapter. */
