@@ -17,6 +17,7 @@ import io.github.abuctf.yomu.data.OpenException
 import io.github.abuctf.yomu.data.OpenTrouble
 import io.github.abuctf.yomu.data.PageNotes
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Slept
 import io.github.abuctf.yomu.data.Spot
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.check
@@ -41,13 +42,19 @@ import yomu.comic.Place
 import yomu.comic.Shape
 import yomu.comic.shapeOf
 
-/** Where somebody was before they jumped or were carried away: how far into the chapter, and in words. [unread] are chapters that ran through since then without anybody looking. */
-class WayBack(val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList())
+/**
+ * Where somebody was before they jumped or were carried away: how far into the chapter, and in words. [unread] are chapters that ran through since then without anybody looking,
+ * and in the history they have [slept] for so long.
+ */
+class WayBack(val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList(), val slept: List<Slept> = emptyList()) {
+    val ranAlone get() = unread.isNotEmpty() || slept.isNotEmpty()
+}
 
 /** What the reader is showing: the open chapters, and the place in the one that is being read. [clock] counts on while the phone sleeps. */
 @Stable
 class Reader(
     private val library: Library, private val downloads: () -> Downloads, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope, private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val hasHistory: () -> Boolean = { true },
 ) {
     var series by mutableStateOf<Series?>(null)
         private set
@@ -96,6 +103,7 @@ class Reader(
     var askedAt by mutableLongStateOf(0L)
         private set
     private var last: Saved? = null
+    private val watch = Watch(clock)
 
     /** The downloader has heard of this reader, see [hold]. */
     @Volatile private var isKnown = false
@@ -230,6 +238,9 @@ class Reader(
             if (!isContinued && library.shelf.first().none { it.series.openedAt > 0 }) goOnWith(series)
             val old = (open + listOfNotNull(ahead)).filter { it !== loaded }
             last = null
+            watch.begins()
+            // Whoever waits for the page doesn't read yet. Neither does somebody who finds it where it has run to by itself, see [comesBack].
+            if (loaded.isArriving && place.page >= loaded.pages.size || comesBack && wayBack?.ranAlone == true) watch.rests()
             landing = null
             ahead = null
             trouble = null
@@ -427,11 +438,14 @@ class Reader(
         library.copies.moves()
         // A last word from the one before.
         if (chapter !in open) return
+        // Whoever was carried here isn't reading before they go on.
+        if (wayBack?.ranAlone != true) watch.moves()
         if (current !== chapter) {
             // Without a panel between them, this is how somebody goes on.
             if (open.indexOf(chapter) > open.indexOf(current)) leavesFromEnd()
             save()
             last = null
+            watch.begins()
             landing = null
             current = chapter
             val series = series
@@ -456,18 +470,40 @@ class Reader(
         if (wayBack == null) wayBack = from
     }
 
-    /** The chapters that came to their end since somebody last touched the phone. Null if the strip doesn't move by itself. */
-    private var alone: LinkedHashSet<Long>? = null
+    /** What went by since somebody last touched the phone: the chapters that came to their end, and the time that is in the history. */
+    private class Alone {
+        val ended = LinkedHashSet<Long>()
+        val slept = ArrayList<Slept>()
+    }
 
-    /** From now on nobody may be looking. */
+    /** Null if the strip doesn't move by itself. */
+    private var alone: Alone? = null
+
+    /** From now on nobody may be looking. Somebody was until now. */
     fun runsAlone(yes: Boolean) {
-        alone = if (yes) LinkedHashSet() else null
+        if (yes) save()
+        alone = if (yes) Alone() else null
     }
 
     /** It ran for a long time without anybody, up to here. */
     fun ranAlone(way: Double, from: WayBack?) {
         landing = Landing(way, clock())
-        wayBack = from?.run { WayBack(chapter, place, part, words, alone.orEmpty().toList()) }
+        // While it moves nobody asks whether its last chapter is more than a look. If it isn't, that was nobody's time.
+        save()
+        watch.begins()
+        watch.rests()
+        wayBack = from?.run { WayBack(chapter, place, part, words, alone?.ended.orEmpty().toList(), alone?.slept.orEmpty().toList()) }
+    }
+
+    /** Writes down how long somebody has read in the chapter on the screen, unless it is only a look. */
+    private fun sits() {
+        val (series, chapter) = (series ?: return) to (current?.chapter ?: return)
+        if (!isReading) return
+        val time = watch.take()
+        if (time == 0L || !hasHistory()) return
+        val day = library.today()
+        alone?.slept?.add(Slept(day, chapter.id, time))
+        keep.launch { library.sat(series, chapter, time, day) }
     }
 
     /** To the place from before a jump, as if it hadn't been. */
@@ -477,8 +513,9 @@ class Reader(
         wayBack = null
         landing = null
         last = null
+        if (to.ranAlone) watch.begins()
         scope.launch {
-            if (to.unread.isNotEmpty()) library.setRead(series, to.unread.mapNotNull { library.chapterNow(it) }, false)
+            if (to.ranAlone) library.wasNotRead(series, to.unread.mapNotNull { library.chapterNow(it) }, to.slept)
             val chapter = open.firstOrNull { it.chapter.id == to.chapter }
             if (chapter == null) return@launch read(to.chapter, at = to)
             order = Order(order.count + 1, chapter, to.place)
@@ -503,7 +540,8 @@ class Reader(
             lookAhead(now.chapter)
         }
         val finished = now.hasSeenEnd && landing.let { it == null || time - it.at >= LOOKING }
-        if (finished && rows.none { it.chapter.id == now.chapter.id && it.isRead }) alone?.add(now.chapter.id)
+        if (finished && rows.none { it.chapter.id == now.chapter.id && it.isRead }) alone?.ended?.add(now.chapter.id)
+        sits()
         val begins = !hasBegun && (finished || time - openSince >= LOOKING)
         if (begins) {
             hasBegun = true
@@ -521,6 +559,18 @@ class Reader(
                 now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
             }
         }
+    }
+
+    /** Somebody has left the app, or the screen is off. */
+    fun leaves() {
+        watch.leaves()
+        save(withScene = true)
+    }
+
+    /** Somebody looks at it again. Whoever still waits for the page isn't reading yet, nor is somebody who was carried away in their sleep. */
+    fun comesBack() {
+        watch.comesBack()
+        if (last == null || wayBack?.ranAlone == true) watch.rests()
     }
 
     fun tryAgain(page: Page, pictures: Pictures) {

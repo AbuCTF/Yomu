@@ -61,6 +61,8 @@ data class Prefs(
     val savedAt: Long = 0,
     /** Chapters that were read long ago go by themselves when the phone is nearly full. */
     val makesRoom: Boolean = false,
+    /** Write down what is read on which day, and for how long. */
+    val history: Boolean = true,
     /** Only means something on this phone, so it is never in the file. */
     @Transient val kept: Kept = Kept(),
 ) {
@@ -88,6 +90,7 @@ class Settings(context: Context) {
             putBoolean("volumeKeys", new.volumeKeys)
             putBoolean("keepScreenOn", new.keepScreenOn)
             putBoolean("stayUpright", new.stayUpright)
+            putBoolean("history", new.history)
             putFloat("light", new.light)
             putFloat("warmth", new.warmth)
             putInt("rollSpeed", new.rollSpeed)
@@ -142,6 +145,7 @@ class Settings(context: Context) {
             volumeKeys = store.getBoolean("volumeKeys", base.volumeKeys),
             keepScreenOn = store.getBoolean("keepScreenOn", base.keepScreenOn),
             stayUpright = store.getBoolean("stayUpright", base.stayUpright),
+            history = store.getBoolean("history", base.history),
             light = store.getFloat("light", base.light),
             warmth = store.getFloat("warmth", base.warmth),
             rollSpeed = store.getInt("rollSpeed", base.rollSpeed),

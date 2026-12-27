@@ -12,9 +12,12 @@ import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Details
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Purpose
+import io.github.abuctf.yomu.data.Sitting
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Tones
+import io.github.abuctf.yomu.data.dayOf
 import java.io.File
+import java.time.Instant
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import org.junit.Test
@@ -56,6 +59,10 @@ class UpdateTest {
                 db.execSQL("INSERT INTO Note (`key`, value) VALUES ('c/shelf series 7', '{}')")
             }
             if (version >= 9) db.execSQL("UPDATE Origin SET artist = 'Jun Park', status = 'Ongoing', genres = 'Drama', otherTitles = '' WHERE seriesId = 7")
+            if (version >= 10) {
+                db.execSQL("UPDATE Chapter SET aside = 1 WHERE id = 2")
+                db.execSQL("INSERT INTO Purpose (seriesKey, aim, at) VALUES ('salt tower', 'PAUSED', 5)")
+            }
             if (version >= 7) {
                 db.execSQL("UPDATE Series SET sceneOf = 'tower.jpg', spotChapter = 1, spotPage = 4, spotInPage = 0.25, earlierAsked = 1 WHERE id = 7")
                 db.execSQL("UPDATE Chapter SET isListed = 1 WHERE id = 2")
@@ -140,6 +147,27 @@ class UpdateTest {
             assertThat(db.library().shelf().first().single().run { aim to gathered }).isEqualTo(Aim.READING to 0)
             db.library().aim(7, Aim.PAUSED, 12)
             assertThat(db.library().purposes()).containsExactly(Purpose("salt tower", Aim.PAUSED, 12))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `the update that keeps a history knows on which day somebody was last in a chapter, and claims no time`() = test {
+        write(10, "history.db")
+        val at = Instant.parse("2026-12-20T12:00:00Z").toEpochMilli()
+        SQLiteDatabase.openDatabase(context.getDatabasePath("history.db").path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE Progress SET at = $at")
+            // Only marked as read, and one of a comic that nobody knows any more.
+            db.execSQL("INSERT INTO Progress (seriesKey, chapterKey, page, inPage, part, finished, at) VALUES ('salt tower', '2', 0, 0, 1, 1, $at), ('gone', '1', 3, 0.5, 0.5, 0, $at)")
+        }
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("history.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(10) { db.rawQuery(it, null) } }
+        assertThat(schema(10).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "history.db")
+        try {
+            assertThat(everything(10) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
+            assertThat(db.library().allSittings()).containsExactly(Sitting(dayOf(at), "salt tower", "1", "Salt Tower", "Chapter 1", 0, at))
+            assertThat(db.library().dayTimes().first()).isEmpty()
         } finally {
             db.close()
         }

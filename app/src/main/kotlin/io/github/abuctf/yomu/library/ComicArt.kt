@@ -1,7 +1,7 @@
 package io.github.abuctf.yomu.library
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -107,12 +107,13 @@ internal fun Modifier.besideWords(wide: Dp): Modifier = then(NoHeight).width(wid
 
 /**
  * A comic in a list, in its own light: its picture melts toward the words. With large text and on a narrow phone its [size] stands below them, and what
- * is at its [end] does so on every phone. A [part] is how far something has come, as a line below. A [small] one lies beside others.
+ * is at its [end] does so on every phone. A [part] is how far something has come, as a line below. A [small] one lies beside others. [holds] says aloud what
+ * [onHold] is for.
  */
 @Composable
 internal fun ComicRow(
     graph: Graph, series: Series, mayCrop: Boolean, line: String, modifier: Modifier = Modifier, size: String? = null, end: (@Composable () -> Unit)? = null, part: Float? = null, small: Boolean = false,
-    spoken: String? = null, onClick: () -> Unit,
+    spoken: String? = null, onHold: (() -> Unit)? = null, holds: String? = null, onClick: () -> Unit,
 ) = Lit(series.light) {
     val covers = graph.library.covers
     val large = textRoom != TextRoom.USUAL
@@ -121,7 +122,7 @@ internal fun ComicRow(
     val high = if (small) (if (large) 104.dp else 76.dp) else if (large) 116.dp else 76.dp
     Row(
         modifier.then(if (small) Modifier.width(if (large) 308.dp else 242.dp) else Modifier.fillMaxWidth()).heightIn(min = high).height(IntrinsicSize.Min)
-            .clip(Shapes.card).page().edge().clickable(role = Role.Button, onClick = onClick).grows(series.title).then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }),
+            .clip(Shapes.card).page().edge().combinedClickable(role = Role.Button, onLongClick = onHold, onLongClickLabel = holds, onClick = onClick).grows(series.title).then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val wide = if (small) 80.dp else if (large) 88.dp else 104.dp

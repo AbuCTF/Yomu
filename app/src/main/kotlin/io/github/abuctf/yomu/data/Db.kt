@@ -188,6 +188,28 @@ const val GATHER = 10
 @Entity
 data class Purpose(@PrimaryKey val seriesKey: String, val aim: Aim, val at: Long)
 
+/**
+ * That somebody has read in a chapter on one day, and for how long. Kept apart from the files like [Progress], and with the names of that day, because the
+ * comic can be gone by the time somebody looks back.
+ */
+@Entity(primaryKeys = ["day", "seriesKey", "chapterKey"], indices = [Index("seriesKey", "time")])
+data class Sitting(
+    /** As the calendar had it where they were, counted from 1 January 1970. */
+    val day: Long,
+    val seriesKey: String,
+    val chapterKey: String,
+    val title: String,
+    /** "Chapter 44" */
+    val chapter: String,
+    /** In milliseconds. 0 for what was read before Yomu measured it. */
+    val time: Long,
+    /** When they last read in it on that day. */
+    val at: Long,
+)
+
+/** How long somebody has read on one day. */
+data class DayTime(val day: Long, val time: Long)
+
 /** Whether the library is empty, and if so, whether the places of a backup file wait there for their comics. */
 enum class Empty { NO, YES, WAITS }
 
@@ -329,6 +351,8 @@ data class SeriesRow(
     val aim: Aim = Aim.READING,
     /** So many wait for each other, see [Aim.GATHERS]. */
     val gathered: Int = 0,
+    /** How long somebody has read in it, in milliseconds. */
+    val time: Long = 0,
 )
 
 /** Those that somebody goes on with. If all of them stand still, these are better than none. */
@@ -369,7 +393,8 @@ interface LibraryDao {
             IFNULL(SUM(c.state = 'GONE' AND NOT IFNULL(p.finished, 0)), 0) AS gone,
             IFNULL(MAX(CASE WHEN $IS_FRESH THEN c.addedAt END), 0) AS freshAt,
             IFNULL(m.aim, 'READING') AS aim,
-            IFNULL(SUM(m.aim = 'GATHERS' AND c.aside AND c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS gathered
+            IFNULL(SUM(m.aim = 'GATHERS' AND c.aside AND c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS gathered,
+            (SELECT IFNULL(SUM(t.time), 0) FROM Sitting t WHERE t.seriesKey = s.`key`) AS time
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -541,6 +566,78 @@ interface LibraryDao {
 
     @Query("UPDATE OR REPLACE Purpose SET seriesKey = :new WHERE seriesKey = :old")
     suspend fun movePurpose(old: String, new: String)
+
+    @Query("UPDATE Sitting SET time = time + :time, at = :at, title = :title, chapter = :name WHERE day = :day AND seriesKey = :series AND chapterKey = :chapter")
+    suspend fun sitsOn(day: Long, series: String, chapter: String, title: String, name: String, time: Long, at: Long): Int
+
+    @Upsert
+    suspend fun saveSittings(sittings: List<Sitting>)
+
+    @Query("SELECT * FROM Sitting")
+    suspend fun allSittings(): List<Sitting>
+
+    /** The last [days] days on which somebody has read. */
+    @Query("SELECT * FROM Sitting WHERE day >= IFNULL((SELECT MIN(day) FROM (SELECT DISTINCT day FROM Sitting ORDER BY day DESC LIMIT :days)), 0)")
+    fun sittings(days: Int): Flow<List<Sitting>>
+
+    /** Every comic that somebody has read in, also one that has left the library. */
+    @Query("SELECT * FROM Series WHERE `key` IN (SELECT seriesKey FROM Sitting)")
+    fun satWith(): Flow<List<Series>>
+
+    /** Only days on which Yomu has measured it. */
+    @Query("SELECT day, SUM(time) AS time FROM Sitting GROUP BY day HAVING SUM(time) > 0 ORDER BY day")
+    fun dayTimes(): Flow<List<DayTime>>
+
+    @Query("SELECT IFNULL(SUM(t.time), 0) FROM Sitting t JOIN Series s ON s.`key` = t.seriesKey WHERE s.id = :id")
+    fun timeIn(id: Long): Flow<Long>
+
+    @Query("SELECT * FROM Sitting WHERE day = :day AND seriesKey = :series")
+    suspend fun sittingsOf(day: Long, series: String): List<Sitting>
+
+    @Query("DELETE FROM Sitting WHERE day = :day AND seriesKey = :series AND chapterKey IN (:chapters)")
+    suspend fun forgetSittings(day: Long, series: String, chapters: List<String>)
+
+    @Query("DELETE FROM Sitting")
+    suspend fun forgetSittings()
+
+    /** Somebody read for so much less in this chapter on that day, or not at all. */
+    @Transaction
+    suspend fun satLess(day: Long, series: String, chapter: String, time: Long) {
+        forgetSitting(day, series, chapter, most = time)
+        shortenSitting(day, series, chapter, time)
+    }
+
+    @Query("DELETE FROM Sitting WHERE day = :day AND seriesKey = :series AND chapterKey = :chapter AND time <= :most")
+    suspend fun forgetSitting(day: Long, series: String, chapter: String, most: Long)
+
+    @Query("UPDATE Sitting SET time = time - :time WHERE day = :day AND seriesKey = :series AND chapterKey = :chapter")
+    suspend fun shortenSitting(day: Long, series: String, chapter: String, time: Long)
+
+    /** If somebody has read under the new name on the same day as well, both times count. */
+    @Transaction
+    suspend fun moveSittings(old: String, new: String) {
+        addSittings(old, new)
+        putSittings(old, new)
+    }
+
+    @Query("UPDATE Sitting SET time = time + IFNULL((SELECT o.time FROM Sitting o WHERE o.day = Sitting.day AND o.seriesKey = :new AND o.chapterKey = Sitting.chapterKey), 0) WHERE seriesKey = :old")
+    suspend fun addSittings(old: String, new: String)
+
+    @Query("UPDATE OR REPLACE Sitting SET seriesKey = :new WHERE seriesKey = :old")
+    suspend fun putSittings(old: String, new: String)
+
+    /** The same for one chapter. */
+    @Transaction
+    suspend fun moveSittings(series: String, chapter: String, newSeries: String, newChapter: String) {
+        addSittings(series, chapter, newSeries, newChapter)
+        putSittings(series, chapter, newSeries, newChapter)
+    }
+
+    @Query("UPDATE Sitting SET time = time + IFNULL((SELECT o.time FROM Sitting o WHERE o.day = Sitting.day AND o.seriesKey = :newSeries AND o.chapterKey = :newChapter), 0) WHERE seriesKey = :series AND chapterKey = :chapter")
+    suspend fun addSittings(series: String, chapter: String, newSeries: String, newChapter: String)
+
+    @Query("UPDATE OR REPLACE Sitting SET seriesKey = :newSeries, chapterKey = :newChapter WHERE seriesKey = :series AND chapterKey = :chapter")
+    suspend fun putSittings(series: String, chapter: String, newSeries: String, newChapter: String)
 
     /** The comics whose new chapters wait for each other. */
     @Query("SELECT s.id FROM Series s JOIN Purpose m ON m.seriesKey = s.`key` WHERE m.aim = 'GATHERS' AND NOT s.hidden")
@@ -755,6 +852,10 @@ interface DownloadDao {
     @Query("SELECT o.* FROM Origin o JOIN Series s ON s.id = o.seriesId WHERE NOT s.hidden")
     fun originsFlow(): Flow<List<Origin>>
 
+    /** Also of those that have left the library. */
+    @Query("SELECT * FROM Origin")
+    fun allOriginsFlow(): Flow<List<Origin>>
+
     @Upsert
     suspend fun save(origin: Origin)
 
@@ -922,14 +1023,14 @@ interface DownloadDao {
 
 private fun String?.ids(): Set<Long> = orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { it.toLongOrNull() }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class], version = 10)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class, Sitting::class], version = 11)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes, addSittings).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -1004,6 +1105,22 @@ abstract class Db : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE Chapter ADD COLUMN aside INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE TABLE IF NOT EXISTS Purpose (seriesKey TEXT NOT NULL, aim TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(seriesKey))")
+            }
+        }
+
+        private val addSittings = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS Sitting (day INTEGER NOT NULL, seriesKey TEXT NOT NULL, chapterKey TEXT NOT NULL, title TEXT NOT NULL, chapter TEXT NOT NULL, time INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(day, seriesKey, chapterKey))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_Sitting_seriesKey_time ON Sitting (seriesKey, time)")
+                // On which day somebody was last in a chapter is known already, though not for how long. One that they only marked as read has no place in it.
+                val known = "SELECT p.seriesKey, p.chapterKey, p.at, s.title, c.number, c.volume, c.title, c.fileName FROM Progress p JOIN Series s ON s.`key` = p.seriesKey JOIN Chapter c ON c.seriesId = s.id AND c.`key` = p.chapterKey WHERE p.at > 0 AND (p.page > 0 OR p.inPage > 0) GROUP BY p.seriesKey, p.chapterKey"
+                db.query(known).use { rows ->
+                    fun text(column: Int) = if (rows.isNull(column)) null else rows.getString(column)
+                    while (rows.moveToNext()) db.execSQL(
+                        "INSERT OR IGNORE INTO Sitting (day, seriesKey, chapterKey, title, chapter, time, at) VALUES (?, ?, ?, ?, ?, 0, ?)",
+                        arrayOf<Any>(dayOf(rows.getLong(2)), rows.getString(0), rows.getString(1), rows.getString(3), chapterLabel(text(4), text(5), text(6), rows.getString(7)), rows.getLong(2)),
+                    )
+                }
             }
         }
 

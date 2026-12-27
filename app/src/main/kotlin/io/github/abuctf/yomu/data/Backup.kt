@@ -19,7 +19,7 @@ import yomu.comic.Shape
 import yomu.source.ChapterKey
 
 /**
- * One file with everything that can't be downloaded again: how far somebody is in each chapter, which comics are in the library, what they mean to do with them, and what they chose.
+ * One file with everything that can't be downloaded again: how far somebody is in each chapter, which comics are in the library, what they mean to do with them, what they have read on which day, and what they chose.
  *
  * It names titles, and nothing else that is private: no servers, no sign-ins, nothing that was searched for.
  *
@@ -30,7 +30,7 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
     private val downloads = db.downloads()
 
     @Serializable
-    private class Content(val yomu: Int, val savedAt: Long, val places: List<Place>, val settings: Prefs? = null, val library: List<Comic> = emptyList(), val statuses: List<Status> = emptyList())
+    private class Content(val yomu: Int, val savedAt: Long, val places: List<Place>, val settings: Prefs? = null, val library: List<Comic> = emptyList(), val statuses: List<Status> = emptyList(), val history: List<Read> = emptyList())
 
     /** Named after what it means and not after the table, which can change. */
     @Serializable
@@ -39,6 +39,10 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
     /** What somebody means to do with a comic. As with a [Place], that can be one which this phone doesn't know yet. */
     @Serializable
     private class Status(val series: String, val status: Aim = Aim.READING, val at: Long)
+
+    /** That somebody has read in a chapter on one day, counted from 1 January 1970, and for so many milliseconds. */
+    @Serializable
+    private class Read(val day: Long, val series: String, val chapter: String, val title: String = series, val name: String = chapter, val time: Long = 0, val at: Long = 0)
 
     /**
      * A comic that everybody can get from its [source]. Those from a server of one's own aren't in here, because Yomu couldn't ask it: the file
@@ -74,7 +78,8 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
         val read = places.groupBy({ it.series }, { it.chapter }).mapValues { it.value.toHashSet() }
         val library = downloads.origins().filter { isForEverybody(it.source) }.sortedBy { it.seriesId }.mapNotNull { comic(it, read) }
         val statuses = dao.purposes().map { Status(it.seriesKey, it.aim, it.at) }
-        fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library, statuses)).encodeToByteArray()
+        val history = dao.allSittings().map { Read(it.day, it.seriesKey, it.chapterKey, it.title, it.chapter, it.time, it.at) }
+        fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library, statuses, history)).encodeToByteArray()
         Made(file(now), file(0).contentHashCode())
     }
 
@@ -115,6 +120,11 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
         if (newer.isNotEmpty()) withContext(Dispatchers.IO) { downloads.write(listOf(Note(BROUGHT_BACK, "1"))) }
         newer.chunked(500).forEach { some -> dao.save(some.map { Progress(it.series, it.chapter, it.page.coerceAtLeast(0), it.inPage, it.part, it.finished, it.at) }) }
         bringBackStatuses(content.statuses)
+        // The same day of the same chapter can be on both phones already, and then it was still read only once.
+        val sat = dao.allSittings().associateBy { Triple(it.day, it.seriesKey, it.chapterKey) }
+        val now = System.currentTimeMillis()
+        content.history.filter { it.day in 0..dayOf(now) && it.time.coerceAtLeast(0) > (sat[Triple(it.day, it.series, it.chapter)]?.time ?: -1) }
+            .chunked(500).forEach { some -> dao.saveSittings(some.map { Sitting(it.day, it.series, it.chapter, it.title, it.name, it.time.coerceIn(0, DAY), it.at.coerceAtMost(now)) }) }
         val comics = content.library.filter { isForEverybody(it.source) && it.series.isNotBlank() && it.chapters.isNotEmpty() }.mapNotNullTo(LinkedHashSet()) { comic -> db.withTransaction { putBack(comic) } }
         val there = dao.allKeys().toHashSet()
         // An older file doesn't know of new versions, and then says yes. Whoever doesn't want that question to be asked on this phone has said so here.
@@ -183,6 +193,8 @@ class Backup(private val db: Db, private val settings: Settings, private val aim
 
     private companion object {
         const val VERSION = 1
+
+        const val DAY = 86_400_000L
 
         /** No chapter is that long. Somebody may have changed the file. */
         const val MOST_PAGES = 10_000

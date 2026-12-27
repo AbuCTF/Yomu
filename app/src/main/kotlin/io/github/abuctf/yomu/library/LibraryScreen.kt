@@ -232,7 +232,7 @@ private fun rememberOnline(): Boolean {
 }
 
 @Composable
-fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onDownloads: () -> Unit, onMoveIn: () -> Unit, onNotice: (Notice) -> Unit) {
+fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onHistory: () -> Unit, onSettings: () -> Unit, onDiscover: () -> Unit, onSearch: () -> Unit, onServer: () -> Unit, onComic: (SeriesKey) -> Unit, onDownloads: () -> Unit, onMoveIn: () -> Unit, onNotice: (Notice) -> Unit) {
     val library = graph.library
     val loaded by graph.known.library.collectAsStateWithLifecycle()
     val folders by graph.known.lost.collectAsStateWithLifecycle()
@@ -246,7 +246,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     val (shelf, nexts) = loaded ?: return Box(Modifier.fillMaxSize().page())
     val safe = safeArea()
     if (shelf.isEmpty()) {
-        EmptyLibrary(graph, safe, onDiscover, onAdd = { ask = Ask.ADD }, onSettings, onNotice)
+        EmptyLibrary(graph, safe, onDiscover, onAdd = { ask = Ask.ADD }, onHistory, onSettings, onNotice)
         AddSheet(add, onServer, isOpen = ask == Ask.ADD, onMoveIn) { ask = Ask.NOTHING }
         return
     }
@@ -281,6 +281,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                         key(now?.row?.series?.id) { if (now != null) Continue(graph, now, away, isFew, top, titleTop, onSeries, onRead, onDownloads, onNotice) else AllRead(graph, lastOpened, isFew, top, titleTop, onSeries, onDiscover) }
                         Row(Modifier.fillMaxWidth().padding(start = start, end = end, top = top + 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
                             RoundButton(Icons.search, "Search", onPicture = true, onClick = onSearch)
+                            RoundButton(Icons.history, "History", onPicture = true, onClick = onHistory)
                             RoundButton(Icons.gear, "Settings", onPicture = true, onClick = onSettings)
                         }
                     }
@@ -651,14 +652,14 @@ private fun Front(found: Found?, name: String, title: String, small: String?, is
             if (small != null) Text(small, Type.small, light.soft, Modifier.padding(top = 1.dp), lines = 2, align = TextAlign.Center)
         }
         Column(Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 15.dp), horizontalAlignment = Alignment.CenterHorizontally, content = rest)
-        // Beside the two buttons.
-        Box(Modifier.padding(start = EDGE, end = if (beside) 0.dp else EDGE + 116.dp), propagateMinConstraints = true) { if (found != null && found.picture == null) FittedText(name, Modifier.clearAndSetSemantics {}, NAMES, light.lamp) }
+        // Beside the three buttons.
+        Box(Modifier.padding(start = EDGE, end = if (beside) 0.dp else EDGE + 172.dp), propagateMinConstraints = true) { if (found != null && found.picture == null) FittedText(name, Modifier.clearAndSetSemantics {}, NAMES, light.lamp) }
     }, Modifier.fillMaxWidth()) { (behind, words, below, alone), limits ->
         val side = if (beside) 240.dp.roundToPx() else 0
         val loose = limits.copy(minWidth = 0, minHeight = 0, maxWidth = (limits.maxWidth - side).coerceAtLeast(0))
         val text = words.measure(loose)
         val rest = below.measure(loose)
-        // Below the two buttons at the top.
+        // Below the three buttons at the top.
         val lowest = (top + 64.dp).roundToPx()
         if (beside) {
             val total = maxOf((top + 240.dp).roundToPx(), lowest + text.height + rest.height + 8.dp.roundToPx())
@@ -730,7 +731,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge:
 
 /** Before the first comic is in it: something to look at, and the ways to begin. */
 @Composable
-private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onNotice: (Notice) -> Unit) {
+private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Unit, onAdd: () -> Unit, onHistory: () -> Unit, onSettings: () -> Unit, onNotice: (Notice) -> Unit) {
     val waits = graph.known.placesWait.collectAsStateWithLifecycle().value ?: return Box(Modifier.fillMaxSize().page())
     LitBy(ComicLight.PEPPER_AND_CARROT)
     val backup = rememberBackup(graph, onNotice)
@@ -767,7 +768,11 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
             }
             Box(Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(Shapes.round).clickable(role = Role.Button, onClick = backup.bringBack).padding(horizontal = 20.dp), Alignment.Center) { Text("Bring back a backup file", Type.chip) }
         }
-        RoundButton(Icons.gear, "Settings", Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = edge() + safe.calculateEndPadding(side)), onPicture = true, onClick = onSettings)
+        Row(Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = edge() + safe.calculateEndPadding(side)), Arrangement.spacedBy(8.dp)) {
+            // The history outlives its comics.
+            RoundButton(Icons.history, "History", onPicture = true, onClick = onHistory)
+            RoundButton(Icons.gear, "Settings", onPicture = true, onClick = onSettings)
+        }
     }
 }
 

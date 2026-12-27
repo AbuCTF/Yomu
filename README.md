@@ -65,9 +65,10 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Pages** | One by one, right to left, or two side by side |
 | **Lit by the comic** | Every screen takes its colors from the comic on it, and can be dimmed for the night |
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
+| **History** | What you read on each day, and for how long. It never leaves your phone, and you can turn it off or delete it |
 | **Search** | One search over your own sources and partner catalogs, by any of a title's names |
 | **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
-| **Backup file** | Takes your places, your statuses, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
+| **Backup file** | Takes your places, your statuses, your history, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 | **Moving in** | Bring your library from Mihon or Tachiyomi with the backup file it makes. Yomu looks for your comics at the partners, keeps your place in each, and lists those it couldn't find |
 | **New versions** | Yomu says once when a new one is out, what is different and how large it is. One switch turns that off |
 | **Home screen** | One widget goes on where you left off, one has your last five comics, and one shows what arrives. A long press on Yomu's icon has your last comics too |

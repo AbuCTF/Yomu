@@ -69,7 +69,7 @@ Pages, for manga, use the same tiles in a pager. Two side by side are one place 
 
 ## The backup file
 
-It is JSON, with how far somebody is in every chapter, what they mean to do with each comic, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It also says how many pages a chapter had for whoever has read in it, so that one that has more of them on the next phone isn't taken for read. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
+It is JSON, with how far somebody is in every chapter, what they mean to do with each comic, what they have read on which day, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It also says how many pages a chapter had for whoever has read in it, so that one that has more of them on the next phone isn't taken for read. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
 
 After the first save `Keeper` writes it again by itself when somebody leaves the app: once a day at most, only if something is different, and never while the library is empty.
 
@@ -86,6 +86,8 @@ Nothing goes into the library before somebody says so, and each comic can be lef
 ## Your place
 
 `Progress` is apart from the chapter's file. It stays when a series leaves the library or a file disappears, and it is there again when they come back. `Purpose`, what somebody means to do with a comic, is kept in the same way. The place is written when the scroll rests, when the app leaves the screen and when the chapter changes.
+
+How long somebody reads is counted from one movement of the page to the next, at most two minutes of it, and not at all while the app is off the screen. It is written down together with the place, as a `Sitting`: one row for each chapter and day, with the names of that day, so the history outlives the comic. The day is the one of the phone's calendar then. A look into a chapter that isn't reading leaves nothing there.
 
 Whoever left in the middle of a chapter is back in it when the app opens again within two hours, also if Android has ended it. Later it opens on the library.
 

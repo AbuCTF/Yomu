@@ -66,6 +66,7 @@ import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Prefs
+import io.github.abuctf.yomu.data.Slept
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.look.Icons
@@ -109,7 +110,7 @@ private fun OpenReader(
     graph: Graph, seriesId: Long, chapterId: Long, comesBack: Boolean, keys: Keys, onRead: (Long, Long) -> Unit, onDiscover: () -> Unit, onComic: (SeriesKey) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope) }
+    val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope, hasHistory = { graph.settings.prefs.value.history }) }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val home = reader.series?.id ?: seriesId
     // A list of one or none, and null as long as nobody has looked.
@@ -137,8 +138,9 @@ private fun OpenReader(
     }
     LaunchedEffect(reader.isLost) { if (reader.isLost) onBack() }
     DisposableEffect(reader) { onDispose { reader.close() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { reader.comesBack() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        reader.save(withScene = true)
+        reader.leaves()
         graph.settings.leftOpen = reader.current?.let { it.chapter.id to System.currentTimeMillis() }
     }
     // The very first time, the controls stand there already, and leave as soon as somebody reads. So everybody has seen where they are.
@@ -366,8 +368,14 @@ private fun mark(reader: Reader, stage: Stage): Float? {
 
 /** Android can close the app while a way back is still offered. */
 private val WayBackSaver = listSaver<WayBack?, Any>(
-    save = { if (it == null) emptyList() else listOf(it.chapter, it.place.page, it.place.inPage, it.part, it.words) + it.unread },
-    restore = { if (it.isEmpty()) null else WayBack(it[0] as Long, Place(it[1] as Int, it[2] as Double), it[3] as Float, it[4] as String, it.drop(5).map { id -> id as Long }) },
+    save = { if (it == null) emptyList() else listOf(it.chapter, it.place.page, it.place.inPage, it.part, it.words, it.unread.size) + it.unread + it.slept.flatMap { one -> listOf(one.day, one.chapter, one.time) } },
+    restore = {
+        if (it.isEmpty()) null else {
+            val numbers = it.drop(6).map { one -> one as Long }
+            val (unread, slept) = (it[5] as Int).let { count -> numbers.take(count) to numbers.drop(count) }
+            WayBack(it[0] as Long, Place(it[1] as Int, it[2] as Double), it[3] as Float, it[4] as String, unread, slept.chunked(3).map { (day, chapter, time) -> Slept(day, chapter, time) })
+        }
+    },
 )
 
 /** Room for about ten screens of pages, and less on a phone with little memory. */

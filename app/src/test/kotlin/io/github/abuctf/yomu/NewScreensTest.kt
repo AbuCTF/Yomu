@@ -141,6 +141,10 @@ class NewScreensTest {
         phone.tap("Library")
         phone.waitFor("Nothing here yet")
         phone.shoot("library-empty")
+        // It outlives the comics.
+        phone.press("History")
+        phone.waitFor("Nothing read yet")
+        phone.back()
         phone.tap("Find something to read")
         phone.waitFor("Finished, start to end")
         // The covers are inside the app here.

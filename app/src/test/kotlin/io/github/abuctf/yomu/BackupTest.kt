@@ -328,6 +328,32 @@ class BackupTest {
     }
 
     @Test
+    fun `the history comes back on another phone, and a day that both know is counted once`() = test {
+        val old = phone()
+        suspend fun Graph.sits(title: String, chapter: Int, time: Long) = series(title).let { library.sat(it, library.chaptersNow(it.id)[chapter], time) }
+        suspend fun Graph.days() = library.history(30).first().flatMap { it.comics }.flatMap { comic -> comic.chapters.map { Triple(comic.title, it.chapter, it.time) } }
+        old.sits("The Lantern Courier", 0, 90_000)
+        old.sits("The Lantern Courier", 1, 30_000)
+        old.sits("Kite Season", 0, 40_000)
+        val file = old.file()
+        val new = phone()
+        new.sits("Kite Season", 0, 70_000)
+        new.sits("The Lantern Courier", 1, 10_000)
+        repeat(2) { new.backup.bringBack(file.inputStream()) }
+        assertThat(new.days()).containsExactlyElementsIn(old.days().map { if (it.first == "Kite Season") it.copy(third = 70_000) else it })
+        // A comic that this phone doesn't have is in it by its name.
+        val empty = other("new")
+        empty.backup.bringBack(file.inputStream())
+        assertThat(empty.days()).containsExactlyElementsIn(old.days())
+        // Somebody may have changed the file.
+        val odd = """{"yomu":1,"savedAt":1,"places":[],"history":[{"day":99999999999,"series":"a","chapter":"1"},{"day":-5,"series":"b","chapter":"1"},{"day":20000,"series":"c","chapter":"1","time":99999999999,"at":99999999999999}]}"""
+        empty.backup.bringBack(odd.byteInputStream())
+        val last = empty.library.history(30).first().last().comics.single()
+        assertThat(Triple(last.day, last.title, last.time)).isEqualTo(Triple(20_000L, "c", DAY))
+        assertThat(last.at).isAtMost(System.currentTimeMillis())
+    }
+
+    @Test
     fun `a status from the file does what it would do if somebody chose it here`() = test {
         fun days(title: String, count: Int) = source.put(title, *List(count) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(1).map { it.named("$title $i") } }.toTypedArray())
         val titles = listOf("Moss Kingdom", "Orbit Club", "Kite Season")

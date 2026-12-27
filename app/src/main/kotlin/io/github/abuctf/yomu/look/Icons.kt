@@ -43,6 +43,7 @@ object Icons {
     val pause = lines("M8.500 5.500v13M15.500 5.500v13", width = 2.6f)
     val stop = filled("M7.500 7.500h9v9h-9Z")
     val clock = lines("M12 7.500V12l3 2" + ring(12f, 12f, 8f))
+    val history = lines("M5.200 8.200A8 8 0 1 1 4 12M4.500 4v4.500H9M12 7.500V12l3 2")
     val server = lines(box(4.5f) + box(13.5f) + "M8 7.500v.01M8 16.500v.01")
     val bell = lines("M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15ZM10 20.500h4")
     val bin = lines("M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.300 11v5M13.700 11v5")

@@ -71,6 +71,7 @@ import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.needsYou
 import io.github.abuctf.yomu.downloads.removeWithUndo
 import io.github.abuctf.yomu.downloads.sourceWords
+import io.github.abuctf.yomu.downloads.timeWords
 import io.github.abuctf.yomu.downloads.trouble
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.IconButton
@@ -181,6 +182,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val from by produceState(seed?.let { From(it.origin) }, id) { library.origin(id).collect { value = From(it) } }
     val origin = from?.origin
     val aim by remember(id) { library.aim(id) }.collectAsStateWithLifecycle(seed?.row?.aim ?: Aim.READING)
+    val time by remember(id) { library.timeIn(id) }.collectAsStateWithLifecycle(seed?.row?.time ?: 0L)
     var ask by sheet::ask
     var isStarting by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Long?>(null) }
@@ -249,10 +251,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val waiting = remember(rows, origin?.newToo) { rows.count { it.isAside && (it.chapter.aside != Chapter.NEW || origin?.newToo != false) } }
     val about = About(
         now.title, origin?.makers?.takeIf { it.isNotEmpty() } ?: known?.series?.authors?.joinToString(", ").orEmpty(),
-        remember(rows, early, origin, license, aim) {
+        remember(rows, early, origin, license, aim, time) {
             val facts = origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) }
             val gathered = early?.row?.gathered ?: waiting
-            listOfNotNull(facts, aim.factWords(gathered)).joinToString(" ")
+            listOfNotNull(facts, aim.factWords(gathered), "You’ve read it for ${timeWords(time)}.".takeIf { time >= 60_000 }).joinToString(" ")
         },
         license, known?.let { it.series.description ?: it.line } ?: told?.description, known?.mature == true,
         artist = if (known != null) known.series.artist else told?.artist,

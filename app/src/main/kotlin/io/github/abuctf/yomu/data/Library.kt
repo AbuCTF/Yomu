@@ -14,6 +14,8 @@ import io.github.abuctf.yomu.reader.canShow
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -609,6 +611,7 @@ class Library(
 
     /** What was read goes along with the chapter. If something was read at the new place as well, the later one counts. */
     private suspend fun moveProgress(series: String, chapter: String, newSeries: String, newChapter: String) {
+        dao.moveSittings(series, chapter, newSeries, newChapter)
         val read = dao.progress(series, chapter) ?: return
         val there = dao.progress(newSeries, newChapter)
         val later = if (there == null || read.at >= there.at) read else there
@@ -645,6 +648,7 @@ class Library(
         }
         dao.moveProgress(series.key, key)
         dao.movePurpose(series.key, key)
+        dao.moveSittings(series.key, key)
         dao.rename(id, key, item.title)
         return dao.series(id)
     }
@@ -1166,6 +1170,59 @@ class Library(
         })
     }
 
+    // History
+
+    fun today(): Long = dayOf(now())
+
+    /** Somebody has read for so long in it, since this was written down the last time. */
+    suspend fun sat(series: Series, chapter: Chapter, time: Long, day: Long = today()) {
+        if (time > 0) db.withTransaction {
+            // As in [keepPlace].
+            val row = dao.chapter(chapter.id)
+            val home = row?.let { dao.series(it.seriesId) }
+            val (comic, one) = if (home == null) series to chapter else home to row
+            val at = now()
+            if (dao.sitsOn(day, comic.key, one.key, comic.title, one.label(), time, at) == 0) dao.saveSittings(listOf(Sitting(day, comic.key, one.key, comic.title, one.label(), time, at)))
+        }
+    }
+
+    /** The last [days] days on which somebody has read, the newest first, and on each the comic they came to last. */
+    fun history(days: Int): Flow<List<ReadDay>> = combine(dao.sittings(days), dao.satWith(), db.downloads().allOriginsFlow()) { sittings, comics, origins ->
+        val byKey = comics.associateBy { it.key }
+        val from = origins.associateBy { it.seriesId }
+        sittings.groupBy { it.day }.map { (day, all) ->
+            ReadDay(day, all.groupBy { it.seriesKey }.map { (key, some) -> ReadComic(day, key, byKey[key], from[byKey[key]?.id], some.sortedBy { it.at }) }.sortedByDescending { it.at })
+        }.sortedByDescending { it.day }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    /** For each day on which Yomu has measured it, the first one first. */
+    val dayTimes: Flow<List<DayTime>> = dao.dayTimes()
+
+    /** How long somebody has read in it so far, as far as Yomu has measured that. */
+    fun timeIn(seriesId: Long): Flow<Long> = dao.timeIn(seriesId).distinctUntilChanged()
+
+    /** This was never read, as far as anybody else has to know. What went comes back, for "Undo". How far somebody is stays as it is. */
+    suspend fun forget(comic: ReadComic): List<Sitting> = db.withTransaction {
+        dao.sittingsOf(comic.day, comic.key).also { all -> all.chunked(500).forEach { some -> dao.forgetSittings(comic.day, comic.key, some.map { it.chapterKey }) } }
+    }
+
+    suspend fun forgetHistory(): List<Sitting> = db.withTransaction { dao.allSittings().also { dao.forgetSittings() } }
+
+    /** After "Undo". What was read in the meantime counts too. */
+    suspend fun remember(sittings: List<Sitting>) = db.withTransaction {
+        val since = dao.allSittings().associateBy { Triple(it.day, it.seriesKey, it.chapterKey) }
+        sittings.map { old -> since[Triple(old.day, old.seriesKey, old.chapterKey)]?.let { it.copy(time = it.time + old.time) } ?: old }.chunked(500).forEach { dao.saveSittings(it) }
+    }
+
+    /** The strip went through these by itself, and nobody has read them after all. Whatever somebody has read in them before that is still in the history, without what they have [slept]. */
+    suspend fun wasNotRead(series: Series, chapters: List<Chapter>, slept: List<Slept>) = db.withTransaction {
+        setRead(series, chapters, false)
+        for ((where, some) in slept.groupBy { it.day to it.chapter }) {
+            val chapter = dao.chapter(where.second) ?: continue
+            dao.satLess(where.first, dao.series(chapter.seriesId)?.key ?: continue, chapter.key, some.sumOf { it.time })
+        }
+    }
+
     /** Chapters that a strip went through by itself, as long as "Back to" can say that nobody has read them. Kept, because nothing may take them away until then. */
     suspend fun ranAlone(chapters: List<Long>) = withContext(Dispatchers.IO) { if (chapters != ranAlone()) db.downloads().write(listOf(Note(RAN_ALONE, chapters.joinToString(",")))) }
 
@@ -1246,11 +1303,30 @@ fun List<ChapterRow>.place(): Int = next()?.takeIf { it.isStarted }?.let(::index
 fun List<ChapterRow>.unread(): List<ChapterRow> = drop(place()).filter { !it.isRead }
 
 /** "Chapter 44", "Volume 3", or its name if it has no number. */
-fun Chapter.label(): String = when {
+fun Chapter.label(): String = chapterLabel(number, volume, title, fileName)
+
+internal fun chapterLabel(number: String?, volume: String?, title: String?, fileName: String): String = when {
     number != null -> "Chapter $number"
     volume != null -> "Volume $volume"
     else -> title ?: fileName.withoutComicEnding()
 }
+
+/** What somebody has read in one comic on one day. [series] is null once there is nothing left of it in the library, and [origin] if it only has files. */
+data class ReadComic(val day: Long, val key: String, val series: Series?, val origin: Origin?, val chapters: List<Sitting>) {
+    val title: String get() = series?.title ?: chapters.last().title
+    val time: Long get() = chapters.sumOf { it.time }
+    val at: Long get() = chapters.last().at
+}
+
+data class ReadDay(val day: Long, val comics: List<ReadComic>) {
+    val time: Long get() = comics.sumOf { it.time }
+}
+
+/** So much of the [time] that was written down for a [chapter] on that [day] went by without anybody. */
+class Slept(val day: Long, val chapter: Long, val time: Long)
+
+/** The day of the calendar, where the phone is now. */
+internal fun dayOf(at: Long): Long = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
 /** "Chapter 44" in the middle of a sentence. */
 fun Chapter.lowLabel(): String = if (number != null || volume != null) label().replaceFirstChar { it.lowercase() } else label()

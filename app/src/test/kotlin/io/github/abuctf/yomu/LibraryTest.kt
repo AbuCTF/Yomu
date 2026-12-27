@@ -24,6 +24,7 @@ import io.github.abuctf.yomu.data.Progress
 import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
+import io.github.abuctf.yomu.data.Sitting
 import io.github.abuctf.yomu.data.Sort
 import io.github.abuctf.yomu.data.Spot
 import io.github.abuctf.yomu.data.State
@@ -1016,6 +1017,39 @@ class LibraryTest {
         assertThat(checked().map { it.series.title }).containsExactly("Moss Kingdom")
         assertThat(chapters("Moss Kingdom").map { Triple(it.chapter.number, it.chapter.fileName, it.page) })
             .containsExactly(Triple("1", "01.cbz", 3), Triple("2", "2.cbz", null), Triple("3", "3.cbz", null), Triple("7", "7.cbz", null)).inOrder()
+    }
+
+    @Test
+    fun `the history of a chapter moves with it, also if nothing else is known of it, and a day under both names keeps both times`() = test {
+        for (i in 1..2) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i)))
+        card.putCbz("Moss Kingdom/7.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val (salt, moss) = library.shelf.first().map { it.series }.let { all -> all.first { it.title == "Salt Tower" } to all.first { it.title == "Moss Kingdom" } }
+        val one = chapters("Salt Tower").first().chapter
+        fun sat(day: Long, series: Series, time: Long) = Sitting(day, series.key, one.key, series.title, "Chapter 1", time, day * 86_400_000)
+        library.remember(listOf(sat(20_000, salt, 60_000), sat(20_001, salt, 5_000), sat(20_001, moss, 30_000)))
+        File(card, "Salt Tower/1.cbz").renameTo(File(card, "Moss Kingdom/1.cbz"))
+        library.lookAgain()
+        checked()
+        assertThat(library.history(9).first().map { day -> day.comics.map { it.title to it.time } }).containsExactly(listOf("Moss Kingdom" to 35_000L), listOf("Moss Kingdom" to 60_000L)).inOrder()
+        assertThat(library.timeIn(moss.id).first()).isEqualTo(95_000)
+        assertThat(library.timeIn(salt.id).first()).isEqualTo(0)
+    }
+
+    @Test
+    fun `the history still knows where a comic came from that has left the library`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        checked()
+        val salt = library.shelf.first().single().series
+        db.downloads().save(Origin(salt.id, "shelf", "salt", "Open Shelf", licenseUrl = "https://creativecommons.org/licenses/by-nd/4.0/"))
+        library.sat(salt, chapters("Salt Tower").single().chapter, 60_000)
+        library.remove(salt.id)
+        val comic = library.history(9).first().single().comics.single()
+        assertThat(comic.series!!.hidden).isTrue()
+        assertThat(comic.origin!!.series).isEqualTo("salt")
+        assertWithMessage("nobody may crop its cover").that(comic.origin!!.mayCrop).isFalse()
     }
 
     @Test

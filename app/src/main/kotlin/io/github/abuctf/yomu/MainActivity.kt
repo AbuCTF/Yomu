@@ -64,6 +64,7 @@ import io.github.abuctf.yomu.downloads.DownloadsScreen
 import io.github.abuctf.yomu.downloads.Stand
 import io.github.abuctf.yomu.downloads.StorageScreen
 import io.github.abuctf.yomu.downloads.unsavedWords
+import io.github.abuctf.yomu.library.HistoryScreen
 import io.github.abuctf.yomu.library.LibraryScreen
 import io.github.abuctf.yomu.library.OpenFile
 import io.github.abuctf.yomu.library.OpenSheets
@@ -122,6 +123,9 @@ import yomu.source.SeriesKey
 @Serializable data object ToDownloads : NavKey
 @Serializable data object ToSettings : NavKey
 @Serializable data object ToStorage : NavKey
+
+/** What was read on which day. */
+@Serializable data object ToHistory : NavKey
 
 /** Whose work is in the app. */
 @Serializable data object ToCredits : NavKey
@@ -471,7 +475,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                 entryProvider = entryProvider {
                     shows<ToLibrary> {
                         left.SaveableStateProvider(Tab.LIBRARY.name) {
-                            LibraryScreen(graph, toSeries, toRead, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onDownloads = { choose(Tab.DOWNLOADS) }, onMoveIn = { go(ToMoving) }, onNotice = notices::show)
+                            LibraryScreen(graph, toSeries, toRead, onHistory = { go(ToHistory) }, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onDownloads = { choose(Tab.DOWNLOADS) }, onMoveIn = { go(ToMoving) }, onNotice = notices::show)
                         }
                     }
                     shows<ToDiscover> {
@@ -535,6 +539,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     shows<ToCredits> { CreditsScreen(graph, onBack = { back() }) }
                     shows<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     shows<ToNight> { NightScreen(graph, onBack = { back() }) }
+                    shows<ToHistory> { HistoryScreen(graph, toSeries, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show) }
                     shows<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = notices::show) }
                 },
             )
