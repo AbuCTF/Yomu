@@ -50,6 +50,12 @@ class Plan(
         return unread.takeWhile { it in chosen || chapters[it].here }.size
     }
 
+    /** What is here already, or on its way, of all that can be read once the next [count] of [left] have come. */
+    fun hereAmong(count: Int): Set<ChapterKey> {
+        val last = leftAt.getOrNull(count - 1) ?: chapters.lastIndex
+        return unread.takeWhile { it <= last }.map(chapters::get).filter { it.here }.mapNotNullTo(HashSet()) { it.key }
+    }
+
     private val known = chapters.filter { it.bytes > 0 }
     private val usual = if (known.isEmpty()) 0L else known.sumOf { it.bytes } / known.size
     private val usualPage = known.filter { it.pages > 0 }.run { if (isEmpty()) 0L else sumOf { it.bytes } / sumOf { it.pages } }

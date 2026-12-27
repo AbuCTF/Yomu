@@ -262,6 +262,9 @@ data class Origin(
     /** False if the license allows no changes. Then its cover is shown whole. */
     val mayCrop: Boolean get() = licenseUrl?.contains("-nd/") != true
 
+    /** Whoever reads on gets its next chapters without asking for them. One for later goes on as soon as somebody reads it, and one that is paused or dropped doesn't. */
+    fun comesByItself(aim: Aim): Boolean = keep != Keep.PICKED && aim != Aim.PAUSED && aim != Aim.DROPPED
+
     /** Who made it, or nothing if nobody knows. Up to v0.1.50 a partner site stood in [authors] itself then, and in backup files it still does. */
     val makers: String get() = if (authors == PARTNERS[source]) "" else authors
 }
@@ -1005,8 +1008,8 @@ interface DownloadDao {
     @Query("SELECT * FROM Chapter WHERE place IN (:places)")
     suspend fun chaptersAt(places: List<String>): List<Chapter>
 
-    /** Every page of it is on the phone. Now Yomu looks at them the same way as at any other file. */
-    @Query("UPDATE Chapter SET state = 'NEW', bytes = :bytes, tries = 0, dropped = 0, aside = 0 WHERE place = :place AND kind = 'DOWNLOAD'")
+    /** Every page of it is on the phone. Now Yomu looks at them the same way as at any other file. One that was removed, and is only here to be read, still counts as removed. */
+    @Query("UPDATE Chapter SET state = 'NEW', bytes = :bytes, tries = 0 WHERE place = :place AND kind = 'DOWNLOAD'")
     suspend fun arrived(place: String, bytes: Long)
 
     @Query("UPDATE Chapter SET state = 'AWAY', tries = 0 WHERE place IN (:places) AND kind = 'DOWNLOAD'")

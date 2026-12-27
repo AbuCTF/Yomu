@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.downloads.Passing
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Backdrop
 import io.github.abuctf.yomu.data.Chapter
@@ -111,7 +112,7 @@ private fun OpenReader(
     graph: Graph, seriesId: Long, chapterId: Long, comesBack: Boolean, keys: Keys, onRead: (Long, Long) -> Unit, onDiscover: () -> Unit, onComic: (SeriesKey) -> Unit, onBack: () -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope, hasHistory = { graph.settings.prefs.value.history }) }
+    val reader = remember(seriesId) { Reader(graph.library, { graph.downloads }, seriesId, scope, graph.scope, hasHistory = { graph.settings.prefs.value.history }, keepsOpened = { graph.settings.prefs.value.keepsOpened }) }
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val home = reader.series?.id ?: seriesId
     // A list of one or none, and null as long as nobody has looked.
@@ -360,22 +361,29 @@ private fun BoxScope.Controls(around: Around, stage: Stage, prefs: Prefs, chapte
                 stage.close()
                 if (toOthers) out.share(make) else out.save(make)
             }
-        } else ReadingChoices(
-            held(shape), reader.series?.rightToLeft == true, prefs, stage,
-            onShape = {
-                reader.stayHere()
-                reader.choose(it)
-            },
-            onDirection = reader::choose,
-            onPrefs = graph.settings::change,
-            onRoll = held(stage.below?.roll)?.let { roll ->
-                {
-                    stage.open = Open.NOTHING
-                    roll()
-                }
-            },
-            onPage = held(stage.below?.picked())?.let { picked -> { stage.pick(picked) } },
-        )
+        } else {
+            val opened = held(chapter?.takeIf { it.isOnlyOpened }?.chapter?.id)
+            // Who only has files needs no downloader.
+            val passing = if (opened == null) Passing() else graph.downloads.passing.collectAsStateWithLifecycle().value
+            ReadingChoices(
+                held(shape), reader.series?.rightToLeft == true, prefs, stage,
+                onShape = {
+                    reader.stayHere()
+                    reader.choose(it)
+                },
+                onDirection = reader::choose,
+                onPrefs = graph.settings::change,
+                stays = opened?.let { it !in passing },
+                onStay = { yes -> opened?.let { graph.scope.launch { if (yes) graph.downloads.keep(listOf(it)) else graph.downloads.letPass(it, isTheirs = true) } } },
+                onRoll = held(stage.below?.roll)?.let { roll ->
+                    {
+                        stage.open = Open.NOTHING
+                        roll()
+                    }
+                },
+                onPage = held(stage.below?.picked())?.let { picked -> { stage.pick(picked) } },
+            )
+        }
     }
 }
 

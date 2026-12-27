@@ -76,6 +76,7 @@ internal val Status.isWorthALook get() = (state == yomu.engine.State.WANTED || s
 class Reader(
     private val library: Library, private val downloads: () -> Downloads, seriesId: Long, private val scope: CoroutineScope, private val keep: CoroutineScope, private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val hasHistory: () -> Boolean = { true },
+    private val keepsOpened: () -> Boolean = { true },
 ) {
     var series by mutableStateOf<Series?>(null)
         private set
@@ -469,6 +470,14 @@ class Reader(
             }
         }
         try {
+            // Whoever keeps none of what they read goes on like that.
+            val before = current?.chapter?.id
+            downloads().run {
+                if (!isAskedFor(chapter) || chapter.id in passing.value) onlyOpened += chapter.id
+                loaded.isOnlyOpened = chapter.id in onlyOpened
+                // What comes by itself also stays.
+                if ((!keepsOpened() || before != null && before in passing.value) && library.origin(chapter.seriesId).first()?.comesByItself(library.aim(chapter.seriesId).first()) == false) letPass(chapter.id)
+            }
             if (isAsked) downloads().open(chapter, loaded, loaded.wanted)
             look()
         } catch (e: Exception) {
@@ -531,7 +540,7 @@ class Reader(
                 val pages = now.slots.size + if (now.cut) 1 else 0
                 val notes = known?.takeIf { it.size == pages } ?: now.measure()
                 library.shapeSeen(chapter.seriesId, notes, now.info)
-                LoadedChapter(chapter, now, notes)
+                LoadedChapter(chapter, now, notes).also { if (chapter.kind == Kind.DOWNLOAD) it.isOnlyOpened = downloads().run { chapter.id in onlyOpened || chapter.id in passing.value } }
             }
         } catch (e: OpenException) {
             e.trouble

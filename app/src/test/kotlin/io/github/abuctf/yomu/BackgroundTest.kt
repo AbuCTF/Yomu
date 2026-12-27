@@ -201,6 +201,44 @@ class BackgroundTest {
     }
 
     @Test
+    fun `Undo on that note leaves a chapter that is only read as it was, removed or not`() = test {
+        source.most = 0
+        val working = launch { graph.downloads.work() }
+        val id = graph.downloads.take(graph.downloads.look(source.search("salt").items.single()), Keep.PICKED, newToo = false)
+        val (first, second) = graph.library.chaptersNow(id)
+        graph.downloads.get(id, listOf(second))
+        graph.downloads.stop(id)
+        graph.downloads.undoIsOver()
+        suspend fun removed() = graph.library.chaptersNow(id).filter { it.dropped }.map { it.id }
+        for (one in listOf(first, second)) {
+            graph.downloads.letPass(one.id)
+            graph.downloads.open(one, loaded = 1)
+        }
+        fun coming() = graph.downloads.status.value.values.count { it.state == yomu.engine.State.WANTED }
+        until { coming() == 2 }
+        assertThat(removed()).containsExactly(second.id)
+        press(Notification.Action.Builder(null, "Stop", graph.background.notes.press(Press.STOP)).build())
+        until { shown().keys.any { "stopped" in it } }
+        assertThat(removed()).containsExactly(first.id, second.id)
+        press(note("stopped").actions.single())
+        until { coming() == 2 }
+        withTimeout(60_000) { while (removed() != listOf(second.id)) delay(20) }
+        assertThat(graph.downloads.passing.value.left.keys).containsExactly(first.id, second.id)
+
+        // Now somebody closes the reader before they press it.
+        press(Notification.Action.Builder(null, "Stop", graph.background.notes.press(Press.STOP)).build())
+        until { shown().keys.any { "stopped" in it } }
+        graph.downloads.close(second, loaded = 1)
+        until { second.id !in graph.downloads.passing.value }
+        press(note("stopped").actions.single())
+        until { coming() == 2 }
+        until { coming() == 1 && second.id !in graph.downloads.passing.value }
+        assertThat(removed()).containsExactly(second.id)
+        assertThat(graph.downloads.passing.value.left.keys).containsExactly(first.id)
+        working.cancel()
+    }
+
+    @Test
     fun `when the Wi-Fi goes, the job ends at once and wants to come back`() = test {
         source.speed = 30_000
         take()

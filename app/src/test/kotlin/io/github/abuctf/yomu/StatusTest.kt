@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Aim
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Keep
@@ -460,6 +461,144 @@ class StatusTest {
         assertThat(shelf(id).let { it.aim to it.gathered }).isEqualTo(Aim.GATHERS to 3)
         assertThat(downloads.origin(id).first()!!.newToo).isTrue()
         assertWithMessage("nothing to tell if the status stays").that(downloads.followNew(id, true)).isNull()
+    }
+
+    @Test
+    fun `a new chapter that waits for others can be read, and comes with them all the same`() = test {
+        start()
+        source.put("Salt Tower", *chapters(1))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        ready(id, 1)
+        downloads.aim(id, Aim.GATHERS)
+        grow("Salt Tower", 4)
+        downloads.passingStays = 200
+        val second = rows(id)[1].chapter
+        suspend fun open() {
+            downloads.letPass(second.id)
+            downloads.open(second, loaded = 1)
+            ready(id, 1, 2)
+        }
+        open()
+        downloads.close(second, loaded = 1)
+        ready(id, 1)
+        withTimeout(60_000) { library.shelf.first { it.single().gathered == 3 } }
+
+        // It is open while there are enough of the others, and then it stays.
+        open()
+        grow("Salt Tower", 12)
+        ready(id, *IntArray(12) { it + 1 })
+        assertThat(downloads.passing.value.left).isEmpty()
+        downloads.close(second, loaded = 1)
+        delay(500)
+        rests(id, *IntArray(12) { it + 1 })
+    }
+
+    @Test
+    fun `a chapter of a paused comic can be read, and comes with the others once it goes on`() = test {
+        start()
+        source.put("Salt Tower", *chapters(1))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        ready(id, 1)
+        downloads.aim(id, Aim.PAUSED)
+        grow("Salt Tower", 3)
+        downloads.passingStays = 200
+        val second = rows(id)[1].chapter
+        downloads.letPass(second.id)
+        downloads.open(second, loaded = 1)
+        ready(id, 1, 2)
+        downloads.close(second, loaded = 1)
+        ready(id, 1)
+        rests(id, 1)
+        downloads.aim(id, Aim.READING)
+        ready(id, 1, 2, 3)
+    }
+
+    @Test
+    fun `a chapter of a paused comic that was never in the line isn't taken for a removed one after it was read`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+        downloads.aim(id, Aim.PAUSED)
+        withContext(Dispatchers.IO) { db.downloads().choose(id, Keep.ALL, false) }
+        downloads.passingStays = 200
+        val first = rows(id).first().chapter
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        ready(id, 1)
+        downloads.close(first, loaded = 1)
+        ready(id)
+        assertThat(rows(id).none { it.chapter.dropped }).isTrue()
+    }
+
+    @Test
+    fun `a chapter that stood in the line stays with the others if its comic goes on while somebody reads it`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        source.most = 0
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+        downloads.get(id, rows(id).map { it.chapter })
+        downloads.aim(id, Aim.PAUSED)
+        source.most = Int.MAX_VALUE
+        val first = rows(id).first().chapter
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        ready(id, 1)
+        assertThat(downloads.passing.value.left.keys).containsExactly(first.id)
+        downloads.aim(id, Aim.READING)
+        ready(id, 1, 2, 3)
+        assertThat(downloads.passing.value.left).isEmpty()
+        downloads.passingStays = 200
+        downloads.close(first, loaded = 1)
+        delay(500)
+        rests(id, 1, 2, 3)
+    }
+
+    @Test
+    fun `a chapter that was read to its end goes again, although the others of its paused comic come`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        source.most = 0
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+        downloads.get(id, rows(id).map { it.chapter })
+        downloads.aim(id, Aim.PAUSED)
+        source.most = Int.MAX_VALUE
+        val first = rows(id).first().chapter
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        ready(id, 1)
+        library.keepPlace(library.seriesNow(id)!!, first, 0, 1.0, 1.0, finished = true)
+        downloads.aim(id, Aim.READING)
+        ready(id, 1, 2, 3)
+        assertThat(downloads.passing.value.left.keys).containsExactly(first.id)
+        downloads.passingStays = 200
+        downloads.close(first, loaded = 1)
+        ready(id, 2, 3)
+    }
+
+    @Test
+    fun `neither mobile data nor a stop that was taken back takes a chapter away from those that it waits with`() = test {
+        start()
+        source.put("Salt Tower", *chapters(1))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        ready(id, 1)
+        downloads.aim(id, Aim.GATHERS)
+        grow("Salt Tower", 4)
+        source.most = 0
+        val second = rows(id)[1].chapter
+        downloads.letPass(second.id)
+        downloads.open(second, loaded = 1)
+        downloads.useMobile(id, listOf(second))
+        assertThat(rows(id).map { it.chapter.aside }).containsExactly(0, Chapter.NEW, Chapter.NEW, Chapter.NEW).inOrder()
+        downloads.getBack(id, downloads.stop(id))
+        assertThat(rows(id).map { it.chapter.aside }).containsExactly(0, Chapter.NEW, Chapter.NEW, Chapter.NEW).inOrder()
+        assertThat(rows(id).none { it.chapter.dropped }).isTrue()
+        source.most = Int.MAX_VALUE
+        ready(id, 1, 2)
+        downloads.passingStays = 200
+        downloads.close(second, loaded = 1)
+        ready(id, 1)
+        grow("Salt Tower", 12)
+        ready(id, *IntArray(12) { it + 1 })
     }
 
     @Test

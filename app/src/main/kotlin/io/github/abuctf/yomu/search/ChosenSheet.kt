@@ -36,6 +36,7 @@ import io.github.abuctf.yomu.downloads.Said
 import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.asksWhich
 import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.Sheet
@@ -81,6 +82,7 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
         val waits = !wish.onMobile && downloads.waitsForWifi.first()
         val isOffline = !isLocal && downloads.isOffline.first()
         val begun = start(wish)
+        if (wish.here.isNotEmpty()) downloads.keep(graph.library.chaptersNow(begun.series).filter { it.download in wish.here }.map { it.id })
         // A second tap on the same button has begun nothing, and would take away the line with "Undo".
         if (begun.chapters.isEmpty() && !begun.isNew && wish.choice == null) {
             // They were about to go, and the line that says so isn't true any more.
@@ -92,8 +94,10 @@ fun begin(graph: Graph, wish: Wish, isLocal: Boolean, onNotice: (Notice) -> Unit
         val open = onSeries?.takeIf { begun.isNew }?.let { to -> "Open" to { to(begun.series) } }
         // Who chose to wait in the sheet has just said so.
         val hurry = if (waits && (!isLocal || downloads.connection.value.leadsHome) && wish.choice == null) "Use mobile data" to { graph.scope.launch { downloads.useMobile(begun.series, begun.chapters) }; Unit } else null
-        val isInside = wish.picked.all { downloads.sources[it.source]?.isInside(it) == true }
-        val words = beginning(downloads.connection.value, waits, isLocal, isInside) + countWords(wish.picked.size, "chapter") + title?.let { " of $it" }.orEmpty()
+        // One that was here when the sheet was opened can have gone since then, and comes as well.
+        val asked = wish.picked + begun.chapters.mapNotNull { it.download }
+        val isInside = asked.all { downloads.sources[it.source]?.isInside(it) == true }
+        val words = beginning(downloads.connection.value, waits, isLocal, isInside) + countWords(asked.size, "chapter") + title?.let { " of $it" }.orEmpty()
         // What came with the app is here before a phone could stop it. And nothing opens over a chapter that somebody reads.
         if (begun.chapters.size > 1 && !isLocal && !isInside && !graph.isReading.value) withContext(Dispatchers.IO) { graph.background.beat.trial.offer() }
         onNotice(Notice(words, "Undo", other = hurry ?: open) {
@@ -136,21 +140,27 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
         if (offer != null && finder.chosen.value != null) {
             finder.drop()
             how.isTaken = true
-            begin(graph, wish, isLocal, onNotice, now.card.title.takeIf { !isNamed }, onSeries.takeIf { !isNamed }) { graph.downloads.begin(offer, it.picked, it.choice, it.onMobile) }
+            begin(graph, wish, isLocal, onNotice, now.card.title.takeIf { !isNamed }, onSeries.takeIf { !isNamed }) { graph.downloads.begin(offer, it.all, it.choice, it.onMobile) }
         }
     }
     val isOpen = chosen != null
     val atOnce = plan?.takeIf { isOpen && shelf != null && !isMature && now.cards.size == 1 && it.isFew(room.left) }
-    LaunchedEffect(atOnce) { if (atOnce != null) take(Wish(atOnce.left.mapNotNullTo(HashSet()) { it.key }, null, onMobile = false)) }
+    LaunchedEffect(atOnce) { if (atOnce != null) take(Wish(atOnce.left.mapNotNullTo(HashSet()) { it.key }, null, onMobile = false, atOnce.hereAmong(atOnce.left.size))) }
     val hasAll = isOpen && offer != null && now.cards.size == 1 && plan?.chapters?.all { it.here } == true
     LaunchedEffect(hasAll) {
         if (!hasAll) return@LaunchedEffect
         finder.drop()
         val home = offer.home
-        if (home != null) return@LaunchedEffect onNotice(Notice("Every chapter is on this phone or on its way", "Open".takeIf { !isNamed }) { onSeries(home) })
+        // Also one that is only here to be read.
+        suspend fun keepAll(series: Long) = graph.downloads.keep(graph.library.chaptersNow(series).map { it.id })
+        if (home != null) {
+            graph.scope.launch { keepAll(home) }
+            return@LaunchedEffect onNotice(Notice("Every chapter is on this phone or on its way", "Open".takeIf { !isNamed }) { onSeries(home) })
+        }
         // It was taken out of the library, and its files are still there.
         graph.scope.launch {
             val back = graph.downloads.begin(offer, emptySet(), null)
+            keepAll(back.series)
             onNotice(Notice("${now.card.title} is in your library again", "Undo", other = if (isNamed) null else "Open" to { onSeries(back.series) }) { graph.scope.launch { graph.downloads.takeBack(back) } })
         }
     }

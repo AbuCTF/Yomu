@@ -156,7 +156,7 @@ internal fun nearestOf(all: List<String?>, typed: String, near: Int): Int? {
 
 /** "Which chapters?": from here to there, or one by one. It begins with the chapters [from] one to another. What is here can't be picked. Without a way back it is the first that somebody sees, and then the [title] and [more] are here. */
 @Composable
-internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, room: Room, waits: Boolean, onBack: (() -> Unit)?, onStorage: () -> Unit, title: String?, more: @Composable () -> Unit, onTake: (Set<ChapterKey>) -> Unit) {
+internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, room: Room, waits: Boolean, onBack: (() -> Unit)?, onStorage: () -> Unit, title: String?, more: @Composable () -> Unit, onTake: (picked: Set<ChapterKey>, here: Set<ChapterKey>) -> Unit) {
     val all = plan.chapters
     val places = remember(all) { HashMap<String, Int>().apply { all.forEachIndexed { i, item -> putIfAbsent(item.id, i) } } }
     // These read what is so now, and not what was drawn: a tap on a chapter also ends the typing, and that can have moved something.
@@ -297,7 +297,11 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
         when {
             chosen.isEmpty() -> Button("Pick a chapter first", end, kind = ButtonKind.QUIET) {}
             isTooMuch -> Button("Open Storage", end, onClick = onStorage)
-            else -> Button("Download ${countWords(chosen.size, "chapter")}", end) { onTake(chosen.mapNotNullTo(HashSet()) { it.key }) }
+            else -> Button("Download ${countWords(chosen.size, "chapter")}", end) {
+                // What lies between the two ends was meant as well.
+                val here = if (picking.byOne) emptyList() else endsNow().run { first..second }.map { all[it] }.filter { it.here }
+                onTake(chosen.mapNotNullTo(HashSet()) { it.key }, here.mapNotNullTo(HashSet()) { it.key })
+            }
         }
     }
 }

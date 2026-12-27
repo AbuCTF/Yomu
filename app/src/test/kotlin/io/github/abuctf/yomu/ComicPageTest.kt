@@ -409,6 +409,68 @@ class ComicPageTest {
     }
 
     @Test
+    fun `whoever keeps nothing they open doesn't keep what they read from Discover either`() = test {
+        phone.size(360, 800)
+        phone.start()
+        phone.graph.settings.change { it.copy(keepsOpened = false) }
+        phone.tap("Discover")
+        phone.tap("Read chapter 1", first = true)
+        compose.waitUntil(60_000) { runBlocking { phone.graph.library.shelf.first().size == 1 && phone.graph.isReading.value } }
+        val id = phone.graph.library.shelf.first().single().series.id
+        withTimeout(60_000) { phone.graph.library.chapters(id).first { it.first().chapter.state == State.READY } }
+        assertThat(phone.graph.library.chapters(id).first().first().chapter.id in phone.graph.downloads.passing.value).isTrue()
+        phone.graph.downloads.passingStays = 200
+        phone.back()
+        withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.all { it.chapter.state == State.AWAY } } }
+
+        // The comic is in the library now, and that changes nothing.
+        phone.graph.downloads.passingStays = 600_000
+        phone.settle()
+        phone.tap("Read chapter 1", first = true)
+        withTimeout(60_000) { phone.graph.library.chapters(id).first { it.first().chapter.state == State.READY } }
+        assertThat(phone.graph.library.chapters(id).first().first().chapter.id in phone.graph.downloads.passing.value).isTrue()
+    }
+
+    @Test
+    fun `who downloads a comic from Discover also gets the chapter that was only here to be read`() = test {
+        phone.size(360, 800)
+        phone.start()
+        phone.tap("Discover")
+        phone.settle()
+        val downloads = phone.graph.downloads
+        val library = phone.graph.library
+        suspend fun card(title: String) = shelf.search(title).items.single { it.title == title }
+        /** With so many [others] in the library, somebody has the first chapter open. */
+        suspend fun read(title: String, others: Int): Chapter {
+            val offer = downloads.look(card(title))
+            val id = downloads.begin(offer, offer.list.chapters.drop(1).take(others).mapTo(HashSet()) { it.key }, null).series
+            val first = library.chaptersNow(id).first()
+            downloads.letPass(first.id)
+            downloads.open(first, loaded = 1)
+            withTimeout(60_000) { library.chapters(id).first { rows -> rows.count { it.chapter.state == State.READY } == others + 1 } }
+            return first
+        }
+        val whole = read("Winter Line", others = 2)
+        card("Winter Line").let { phone.graph.finder.choose(it, listOf(it)) }
+        phone.wasSaid("Every chapter is on this phone or on its way")
+        withTimeout(60_000) { downloads.passing.first { whole.id !in it } }
+
+        // This one goes while the sheet is open, which has counted it as here.
+        val first = read("Salt Tower", others = 0)
+        card("Salt Tower").let { phone.graph.finder.choose(it, listOf(it)) }
+        phone.waitFor("How many chapters?")
+        downloads.passingStays = 1
+        downloads.close(first, loaded = 1)
+        withTimeout(60_000) { library.chapters(first.seriesId).first { it.first().chapter.state == State.AWAY } }
+        downloads.passingStays = 600_000
+        phone.tap("All 7")
+        phone.tap("Download 7 chapters")
+        phone.wasSaid("Downloading 8 chapters")
+        withTimeout(60_000) { library.chapters(first.seriesId).first { rows -> rows.all { it.chapter.state == State.READY } } }
+        assertThat(downloads.passing.value.left).isEmpty()
+    }
+
+    @Test
     fun `the page of a comic never shows the sheet of another one`() = test {
         open("Salt Tower")
         phone.waitFor("to download")
@@ -491,7 +553,7 @@ class ComicPageTest {
         phone.waitFor("Show 2 read")
         fun acts(chapter: String) = compose.onNode(hasContentDescription(chapter, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Chapter 7, ", substring = true))
-        assertThat(acts("Chapter 7, ").map { it.label }).containsExactly("Download this chapter", "Mark as read", "Choose this chapter", "More about this chapter").inOrder()
+        assertThat(acts("Chapter 7, ").map { it.label }).containsExactly("Download this chapter", "Read it without keeping it", "Mark as read", "Choose this chapter", "More about this chapter").inOrder()
         assertThat(acts("Chapter 5, ").map { it.label }).containsExactly("Mark as read", "Choose this chapter", "More about this chapter").inOrder()
         compose.runOnUiThread { acts("Chapter 5, ").first().action() }
         withTimeout(60_000) { phone.graph.library.chapters(id).first { it[4].isRead } }

@@ -135,6 +135,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 Section("Downloads") {
                     SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers, search and the look for new chapters still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
                     LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
+                    SwitchRow("Keep chapters you open", prefs.keepsOpened, more = "Without this, one that you haven’t downloaded goes again after you read it.") { on -> change { it.copy(keepsOpened = on) } }
                     LinkRow("When Yomu is closed", value = goingWords(stoppedAt), onClick = onKeepGoing)
                     LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
                 }

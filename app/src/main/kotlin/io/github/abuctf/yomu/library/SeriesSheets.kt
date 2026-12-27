@@ -238,10 +238,14 @@ internal fun UpToPage(rows: List<ChapterRow>, onRead: (List<ChapterRow>) -> Unit
 
 /** What is rarely needed, for one chapter. With [onTakeOut] its file is gone for good. The last one can only go with its comic. */
 @Composable
-internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boolean, sourceName: String?, elsewhere: Pair<String, () -> Unit>?, onFirst: () -> Unit, onRepair: () -> Unit, onLook: () -> Unit, onUpTo: (List<ChapterRow>) -> Unit, onTakeOut: (() -> Unit)?) {
+internal fun ChapterPage(
+    row: ChapterRow, all: List<ChapterRow>, isComing: Boolean, passes: Boolean, sourceName: String?, elsewhere: Pair<String, () -> Unit>?, onFirst: () -> Unit, onOpen: (() -> Unit)?, onKeep: () -> Unit,
+    onRepair: () -> Unit, onLook: () -> Unit, onUpTo: (List<ChapterRow>) -> Unit, onTakeOut: (() -> Unit)?,
+) {
     @Suppress("NAME_SHADOWING") val row = held(row)
     @Suppress("NAME_SHADOWING") val all = held(all)
     @Suppress("NAME_SHADOWING") val isComing = held(isComing)
+    @Suppress("NAME_SHADOWING") val passes = held(passes)
     val canGo = held(onTakeOut)
     val site = held(elsewhere)
     val chapter = row.chapter
@@ -254,8 +258,10 @@ internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boole
             for (trouble in chapter.troubles()) Text(trouble, Type.small, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), align = TextAlign.Center)
         }
         val isHere = chapter.state != State.AWAY
-        if (isComing) DoRow(Icons.download, "Download it next", "Before all the others", onFirst)
+        if (isComing && !passes) DoRow(Icons.download, "Download it next", "Before all the others", onFirst)
         if (site != null) DoRow(Icons.link, site.first, onClick = site.second)
+        if (passes) DoRow(Icons.download, "Keep it on this phone", "Otherwise it goes again after you read it", onKeep)
+        if (!isComing && !isHere && chapter.kind == Kind.DOWNLOAD && onOpen != null) DoRow(Icons.play, "Read it without keeping it", "It goes again a few minutes after you close it", onOpen)
         if (chapter.kind == Kind.DOWNLOAD && isHere && chapter.state != State.READY && chapter.state != State.NEW) DoRow(Icons.download, "Get the missing pages again", onClick = onRepair)
         val before = all.take(all.indexOfFirst { it.chapter.id == chapter.id } + 1).filter { !it.isRead }
         if (before.size > 1) DoRow(Icons.markRead, "Mark everything up to here as read", countWords(before.size, "chapter")) { onUpTo(before) }

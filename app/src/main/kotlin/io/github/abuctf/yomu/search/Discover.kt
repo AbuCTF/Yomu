@@ -647,14 +647,11 @@ private suspend fun nextOf(graph: Graph, item: ShelfItem): Pair<Long, Long>? {
     val mine = downloads.origins.first().firstOrNull { it.source == item.key.source && it.series == item.key.series }?.seriesId
     val rows = if (mine == null) emptyList() else graph.library.chapters(mine).first()
     val next: ChapterRow? = rows.next() ?: rows.firstOrNull()
-    if (mine != null && next != null) {
-        val key = next.chapter.download
-        if (next.chapter.state == State.AWAY && key != null && downloads.status.value[key]?.state != Stage.WANTED) downloads.begin(mine, setOf(key), null)
-        return mine to next.chapter.id
-    }
+    // If it isn't here, the reader asks for it itself.
+    if (mine != null && next != null) return mine to next.chapter.id
     val offer = downloads.look(item.series.card)
     // Once it is written down, all of it is, or the comic would be in the library with nothing on its way. Only the reader doesn't open any more.
-    val begun = withContext(NonCancellable) { downloads.begin(offer, setOf(offer.list.chapters.first().key), null) }
+    val begun = withContext(NonCancellable) { downloads.beginToRead(offer, offer.list.chapters.first().key) }
     // Not from what has begun. That leaves out what is here already.
     return graph.library.chaptersNow(begun.series).firstOrNull()?.let { begun.series to it.id }
 }

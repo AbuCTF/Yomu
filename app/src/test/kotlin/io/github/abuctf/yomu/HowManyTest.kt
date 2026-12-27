@@ -101,6 +101,21 @@ class HowManyTest {
     }
 
     @Test
+    fun `what is here already belongs to a choice that begins before it`() = test {
+        source.put("Moss Kingdom", *chapters(20))
+        val offer = offer()
+        val some = offer.list.chapters.filterIndexed { i, _ -> i in listOf(0, 2, 5, 9) }.mapTo(HashSet()) { it.key }
+        val id = downloads.begin(offer, some, null).series
+        ready(id, 4)
+        library.setRead(library.seriesNow(id)!!, listOf(rows(id).first().chapter), true)
+        val plan = plan(id)
+        fun numbers(keys: Set<ChapterKey>) = plan.chapters.filter { it.key in keys }.map { it.number }
+        assertWithMessage("2, 4 and 5").that(numbers(plan.hereAmong(3))).containsExactly("3")
+        assertWithMessage("2, 4, 5 and 7").that(numbers(plan.hereAmong(4))).containsExactly("3", "6").inOrder()
+        assertWithMessage("all of them, but not what is read").that(numbers(plan.hereAmong(plan.left.size))).containsExactly("3", "6", "10").inOrder()
+    }
+
+    @Test
     fun `counting ahead stops at the first gap`() = test {
         source.put("Moss Kingdom", *chapters(20))
         val offer = offer()

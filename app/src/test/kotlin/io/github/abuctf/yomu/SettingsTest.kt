@@ -24,7 +24,7 @@ class SettingsTest {
             look = Look.DIMMED, sort = Sort.TITLE, newestFirst = true, flow = true, backdrop = Backdrop.DARK_GREY, tapToMove = true, twoPages = true, volumeKeys = true,
             keepScreenOn = false, stayUpright = false, light = 0.5f, warmth = 0.25f, rollSpeed = 4, onlyWifi = false, stayAhead = 20, useMobile = true, lookup = false, tellsNewer = false,
             searches = listOf("salt", "kite"), titles = listOf("a", "b"), askedForNotes = true, savedAt = 5, makesRoom = true, history = false,
-            listOrder = Order.BEST, hidesOwn = true, showsMature = true,
+            keepsOpened = false, listOrder = Order.BEST, hidesOwn = true, showsMature = true,
             kept = Kept("somewhere", byItself = true, failedSince = 7, what = 8, soughtAt = 9),
         )
         val fields = Prefs::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }.onEach { it.isAccessible = true }

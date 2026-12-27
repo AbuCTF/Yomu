@@ -569,6 +569,291 @@ class DownloadsTest {
         assertThat(allReady(id)).hasSize(5)
     }
 
+    private suspend fun here(id: Long) = rows(id).filter { it.chapter.state == State.READY }.map { it.chapter.number }
+
+    /** A comic of which nothing is here and nothing comes by itself. */
+    private suspend fun pick(count: Int): Long {
+        source.put("Salt Tower", *chapters(count))
+        return downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+    }
+
+    @Test
+    fun `a chapter that was only opened to be read goes again by itself`() = test {
+        start()
+        val id = pick(3)
+        val first = rows(id).first().chapter
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        until(id) { it.first().chapter.state == State.READY }
+        downloads.passingStays = 300
+        delay(900)
+        assertWithMessage("somebody has it open").that(here(id)).containsExactly("1")
+        downloads.close(first, loaded = 1)
+        until(id) { it.first().chapter.state == State.AWAY }
+        withTimeout(60_000) { downloads.passing.first { first.id !in it } }
+        assertThat(stagedPages()).isEqualTo(0)
+        assertThat(source.asked.toSet()).hasSize(2)
+        assertWithMessage("nobody has removed it").that(db.library().chapter(first.id)!!.dropped).isFalse()
+
+        // One that was read to its end doesn't have to come again.
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 2)
+        until(id) { it.first().chapter.state == State.READY }
+        library.setRead(library.seriesNow(id)!!, listOf(first), true)
+        downloads.close(first, loaded = 2)
+        until(id) { it.first().chapter.state == State.AWAY }
+        assertThat(db.library().chapter(first.id)!!.dropped).isTrue()
+    }
+
+    @Test
+    fun `a chapter that was only opened stays when somebody wants all of the comic`() = test {
+        start()
+        val id = pick(3)
+        val (first, second) = rows(id).map { it.chapter }
+        suspend fun open(chapter: Chapter) {
+            downloads.letPass(chapter.id)
+            downloads.open(chapter, loaded = 1)
+            until(id) { rows -> rows.first { it.chapter.id == chapter.id }.chapter.state == State.READY }
+        }
+        open(first)
+        downloads.choose(id, Keep.ALL, newToo = false)
+        assertThat(downloads.passing.value.left).isEmpty()
+        downloads.choose(id, Keep.PICKED, newToo = false)
+        downloads.remove(listOf(second))
+        until(id) { it[1].chapter.state == State.AWAY }
+        open(second)
+        downloads.begin(id, rows(id).mapNotNullTo(HashSet()) { it.chapter.download }, Choice(Keep.ALL, newToo = false, count = 1))
+        assertThat(downloads.passing.value.left).isEmpty()
+        downloads.passingStays = 100
+        for (chapter in listOf(first, second)) downloads.close(chapter, loaded = 1)
+        allReady(id)
+        delay(500)
+        assertThat(here(id)).containsExactly("1", "2", "3")
+    }
+
+    @Test
+    fun `whoever keeps nothing they open gets only the next one, also after a chapter that they have downloaded`() = test {
+        start()
+        graph.settings.change { it.copy(keepsOpened = false) }
+        val id = pick(4)
+        val (first, second) = rows(id).map { it.chapter }
+        downloads.get(id, listOf(first))
+        until(id) { it.first().chapter.state == State.READY }
+        downloads.open(first, loaded = 1)
+        downloads.reading(id, first.id)
+        until(id) { it[1].chapter.state == State.READY }
+        assertThat(downloads.passing.value.left.keys).containsExactly(second.id)
+        assertThat(downloads.onlyOpened).containsExactly(second.id)
+        downloads.get(id, listOf(second))
+        assertWithMessage("asked for by hand").that(downloads.onlyOpened).isEmpty()
+        assertThat(source.asked.none { "day-3" in it }).isTrue()
+    }
+
+    @Test
+    fun `a chapter that was only opened stays if somebody keeps it or downloads it`() = test {
+        start()
+        val id = pick(3)
+        val (first, second) = rows(id).map { it.chapter }
+        for (chapter in listOf(first, second)) {
+            downloads.letPass(chapter.id)
+            downloads.open(chapter, loaded = 1)
+        }
+        until(id) { rows -> rows.take(2).all { it.chapter.state == State.READY } }
+        downloads.keep(listOf(first.id))
+        downloads.get(id, listOf(second))
+        assertThat(downloads.passing.value.left).isEmpty()
+        downloads.passingStays = 100
+        for (chapter in listOf(first, second)) downloads.close(chapter, loaded = 1)
+        delay(700)
+        assertThat(here(id)).containsExactly("1", "2")
+    }
+
+    @Test
+    fun `mobile data for a chapter that is only read doesn't keep it, and neither does a stop that was taken back`() = test {
+        start()
+        val id = pick(2)
+        val first = rows(id).first().chapter
+        source.most = 0
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        downloads.useMobile(id, listOf(first))
+        assertThat(downloads.passing.value.left.keys).containsExactly(first.id)
+        downloads.getBack(id, downloads.stop(id))
+        assertThat(downloads.passing.value.left.keys).containsExactly(first.id)
+        source.most = Int.MAX_VALUE
+        until(id) { it.first().chapter.state == State.READY }
+        downloads.passingStays = 200
+        downloads.close(first, loaded = 1)
+        until(id) { it.first().chapter.state == State.AWAY }
+    }
+
+    @Test
+    fun `a chapter far ahead that was only read goes, still comes when it is its turn, and stays if that is now`() = test {
+        start()
+        source.put("Salt Tower", *chapters(8))
+        val id = downloads.take(offer("salt"), Keep.NEXT, newToo = false, ahead = 2)
+        until(id) { rows -> rows.count { it.chapter.state == State.READY } == 2 }
+        downloads.passingStays = 200
+        val all = rows(id).map { it.chapter }
+        suspend fun open(chapter: Chapter) {
+            downloads.letPass(chapter.id)
+            downloads.open(chapter, loaded = 1)
+            until(id) { rows -> rows.first { it.chapter.id == chapter.id }.chapter.state == State.READY }
+        }
+        suspend fun read(count: Int) {
+            library.setRead(library.seriesNow(id)!!, all.take(count), true)
+            downloads.readOn(id)
+        }
+        open(all[4])
+        downloads.close(all[4], loaded = 1)
+        until(id) { it[4].chapter.state == State.AWAY }
+        assertWithMessage("nobody has removed it").that(db.library().chapter(all[4].id)!!.dropped).isFalse()
+        read(4)
+        until(id) { rows -> rows.slice(4..5).all { it.chapter.state == State.READY } }
+
+        open(all[7])
+        read(6)
+        until(id) { it[6].chapter.state == State.READY }
+        downloads.close(all[7], loaded = 1)
+        withTimeout(60_000) { downloads.passing.first { it.left.isEmpty() } }
+        delay(300)
+        assertWithMessage("it would come by now").that(here(id)).containsAtLeast("7", "8")
+    }
+
+    @Test
+    fun `a chapter that was removed can be read once more, and then it is removed as before`() = test {
+        start()
+        source.put("Salt Tower", *chapters(4))
+        val id = downloads.take(offer("salt"), Keep.NEXT, newToo = false, ahead = 3)
+        until(id) { rows -> rows.count { it.chapter.state == State.READY } == 3 }
+        val second = rows(id)[1].chapter
+        suspend fun open() {
+            downloads.letPass(second.id)
+            downloads.open(second, loaded = 1)
+            until(id) { it[1].chapter.state == State.READY }
+        }
+        downloads.remove(listOf(second))
+        until(id) { it[1].chapter.state == State.AWAY }
+        open()
+        downloads.passingStays = 200
+        downloads.close(second, loaded = 1)
+        until(id) { it[1].chapter.state == State.AWAY }
+        assertThat(rows(id)[1].chapter.dropped).isTrue()
+
+        // Whoever keeps it after all has asked for it.
+        downloads.passingStays = 600_000
+        open()
+        downloads.keep(listOf(second.id))
+        assertThat(rows(id)[1].chapter.dropped).isFalse()
+        assertThat(downloads.passing.value.left).isEmpty()
+    }
+
+    @Test
+    fun `a chapter that was left before it was whole doesn't go on before those that wait for Wi-Fi`() = test {
+        start()
+        source.put("Salt Tower", *chapters(3))
+        source.letThrough("Salt Tower", 1, pages = 1)
+        phone.net.value = Net(online = true, metered = true, wifi = false)
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+        val (first, second, third) = rows(id).map { it.chapter }
+        downloads.get(id, listOf(second, third))
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        downloads.useMobile(id, listOf(first))
+        withTimeout(60_000) { downloads.status.first { it[first.download]?.done == 1 } }
+        downloads.close(first, loaded = 1)
+        withTimeout(60_000) { downloads.passing.first { first.id !in it } }
+        assertWithMessage("the downloader knows nothing of it any more").that(downloads.engine.chapters.value.keys).containsExactly(second.download, third.download)
+        source.most = Int.MAX_VALUE
+        delay(100)
+        val asked = source.asked.size
+        delay(500)
+        assertThat(source.asked).hasSize(asked)
+        phone.net.value = Net(online = true)
+        until(id) { rows -> rows.drop(1).all { it.chapter.state == State.READY } }
+        assertThat(here(id)).containsExactly("2", "3")
+    }
+
+    @Test
+    fun `only a chapter that nobody has asked for is here for a while`() = test {
+        start()
+        val id = pick(3)
+        val (first, second) = rows(id).map { it.chapter }
+        downloads.get(id, listOf(first))
+        until(id) { it.first().chapter.state == State.READY }
+        source.most = 0
+        downloads.get(id, listOf(second))
+        for (chapter in rows(id).take(2)) downloads.letPass(chapter.chapter.id)
+        assertThat(downloads.passing.value.left).isEmpty()
+        // The one that somebody begins a comic with is asked for by the reader itself.
+        downloads.letPass(second.id, isTheirs = true)
+        assertThat(downloads.passing.value.left.keys).containsExactly(second.id)
+    }
+
+    @Test
+    fun `a chapter that was left before it was whole isn't loaded any further`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        source.letThrough("Salt Tower", 1, pages = 1)
+        val id = downloads.take(offer("salt"), Keep.PICKED, newToo = false)
+        val first = rows(id).first().chapter
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        withTimeout(60_000) { downloads.status.first { it[first.download]?.done == 1 } }
+        downloads.close(first, loaded = 1)
+        withTimeout(60_000) { downloads.passing.first { first.id !in it } }
+        withTimeout(60_000) { downloads.status.first { it.isEmpty() } }
+        source.most = Int.MAX_VALUE
+        delay(100)
+        val asked = source.asked.size
+        delay(500)
+        assertThat(source.asked).hasSize(asked)
+        assertThat(here(id)).isEmpty()
+    }
+
+    @Test
+    fun `what was only opened also goes if the app ended in between`() = test {
+        start()
+        val id = pick(2)
+        val first = rows(id).first().chapter
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        until(id) { it.first().chapter.state == State.READY }
+        shutDown()
+        start()
+        downloads.passingStays = 200
+        downloads.start()
+        assertThat(downloads.passing.value.left.keys).containsExactly(first.id)
+        until(id) { it.first().chapter.state == State.AWAY }
+        withTimeout(60_000) { downloads.passing.first { it.left.isEmpty() } }
+    }
+
+    @Test
+    fun `while a chapter is only read the next one comes too, and stays until that was read`() = test {
+        start()
+        val id = pick(4)
+        val (first, second) = rows(id).map { it.chapter }
+        var needs = listOf(first.id)
+        downloads.keepFor(this) { needs }
+        downloads.letPass(first.id)
+        downloads.open(first, loaded = 1)
+        until(id) { it.first().chapter.state == State.READY }
+        downloads.reading(id, first.id)
+        until(id) { it[1].chapter.state == State.READY }
+        assertThat(downloads.passing.value.left.keys).containsExactly(first.id, second.id)
+        downloads.passingStays = 200
+        // Somebody goes on, and what they have read is over.
+        downloads.open(second, loaded = 2)
+        needs = listOf(second.id)
+        downloads.close(first, loaded = 1)
+        until(id) { it.first().chapter.state == State.AWAY }
+        assertThat(here(id)).containsExactly("2")
+        downloads.close(second, loaded = 2)
+        downloads.keepNoMoreFor(this)
+        until(id) { rows -> rows.all { it.chapter.state == State.AWAY } }
+        assertWithMessage("nobody has asked for more").that(source.asked.none { "day-3" in it || "day-4" in it }).isTrue()
+    }
+
     /** What somebody sees of the line, such as "Moss Kingdom 1". */
     private fun line() = downloads.status.value.values.filter { it.state == Stage.WANTED }.sortedWith(compareBy({ it.lane }, { it.place })).map { "${it.label.seriesTitle} ${it.label.number}" }
     private fun stagedPages() = phone.folder.walk().count { it.extension == "jpg" }

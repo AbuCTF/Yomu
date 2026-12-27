@@ -119,8 +119,11 @@ class Room(val free: Long, val bytesPerSecond: Long, val waitsForWifi: Boolean =
     val left: Long get() = free - promised
 }
 
-/** What somebody has decided in the sheet. Who picks exact chapters makes no [choice] for the series. */
-class Wish(val picked: Set<ChapterKey>, val choice: Choice?, val onMobile: Boolean)
+/** What somebody has decided in the sheet. Who picks exact chapters makes no [choice] for the series. What is [here] already was meant too, and stays even if it was only opened to be read. */
+class Wish(val picked: Set<ChapterKey>, val choice: Choice?, val onMobile: Boolean, val here: Set<ChapterKey> = emptySet()) {
+    /** One that was here when the sheet was opened can be gone by now, and then it comes too. */
+    val all: Set<ChapterKey> get() = picked + here
+}
 
 /** What somebody has done in the sheet so far. It lives outside of it, because a sheet is made anew when the phone is turned or the size of the text changes. */
 @Stable
@@ -230,7 +233,7 @@ private fun HowOrWhich(
         val start = plan.leftAt.take(now).ifEmpty { listOf(plan.chapters.indexOfFirst { !it.here }.coerceAtLeast(0)) }
         // Who hasn't seen the question about mobile data hasn't said yes to it.
         val onMobile = asks && state.saidMobile && canGoBack
-        WhichChapters(plan, state.picking, start.first() to start.last(), room, waits = asks && !onMobile, onBack = { isPicking = false }.takeIf { canGoBack }, onStorage, title, more) { onTake(Wish(it, null, onMobile)) }
+        WhichChapters(plan, state.picking, start.first() to start.last(), room, waits = asks && !onMobile, onBack = { isPicking = false }.takeIf { canGoBack }, onStorage, title, more) { some, here -> onTake(Wish(some, null, onMobile, here)) }
     } else {
         val chosen = remember(plan, now) { plan?.left.orEmpty().take(now) }
         val stays = costStays()
@@ -289,7 +292,7 @@ private fun HowOrWhich(
                 else Button("Download ${countWords(now, "chapter")}", end) {
                     val keep = if (now == plan.left.size) Keep.ALL else if (stay ?: plan.chosen?.first ?: whole) Keep.NEXT else Keep.PICKED
                     // A finished series has no switch for it, and never gets any. Whoever is asked about mobile data sees no switches at all.
-                    onTake(Wish(chosen.mapNotNullTo(HashSet()) { it.key }, Choice(keep, newToo ?: plan.chosen?.second ?: (whole && !plan.finished), now, isSeen = !asks), asks && useMobile))
+                    onTake(Wish(chosen.mapNotNullTo(HashSet()) { it.key }, Choice(keep, newToo ?: plan.chosen?.second ?: (whole && !plan.finished), now, isSeen = !asks), asks && useMobile, plan.hereAmong(now)))
                 }
             }
         }

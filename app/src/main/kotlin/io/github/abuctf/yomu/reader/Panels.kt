@@ -469,7 +469,7 @@ internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, nigh
         // The next one can come in below this panel while somebody looks at it, and then nothing is pulled up any more. The room of the line stays, or the panel would get smaller under their eyes.
         var hadPull by remember { mutableStateOf(false) }
         if (pull != null) SideEffect { hadPull = true }
-        if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, next, pull, stage.goesOnIn.takeIf { !isAlone }, onNext)
+        if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, chapter, next, pull, stage.goesOnIn.takeIf { !isAlone }, onNext)
         val name = next.chapter.lowLabel()
         Rising(
             chapterPicture(around, next.chapter), series.title.takeIf { !around.mayCrop || next.chapter.picture <= 0 },
@@ -482,7 +482,8 @@ internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, nigh
             val count = stage.goesOnIn?.takeIf { it > 0 && !isAlone }
             Button(if (count != null) next.chapter.inWords(count) else "${word ?: "Read"} $name", Modifier.padding(top = 12.dp).then(sight).fillMaxWidth(), Icons.play.takeIf { word == null }, if (word == null) ButtonKind.MAIN else ButtonKind.QUIET, onClick = onNext)
             if (!isAlone) EndlessOffer(around, stage, chapter, onNext)
-            around.origin?.let { GetNext(around, it) }
+            around.origin?.let { GetNext(around, it, chapter) }
+            KeepThis(around, chapter)
             // The same goes for one that has been asked for.
             if (pull != null || hadPull) Box(Modifier.alpha(if (pull != null && word == null) 1f else 0f)) { PullLine("Pull up to read $name", "Let go to read $name", pull == true) }
         }
@@ -562,6 +563,7 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
                 }
                 if (!origin.tellNew || !canTell || aim.isStill) Button("Tell me when one is out", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = hear)
             }
+            KeepThis(around, chapter, Modifier.fillMaxWidth())
             Button("Go back to the chapters", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = around.onBack)
             around.moreBy?.let { (name, key) ->
                 Box(Modifier.clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), role = Role.Button) { around.onComic(key) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.Center) { Text("More by $name", Type.chip) }
@@ -578,12 +580,16 @@ private fun Chapter.inWords(seconds: Int) = "${if (number != null || volume != n
  * [goesOnIn] when a strip that moves by itself goes on, see [Stage.goesOnIn].
  */
 @Composable
-private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boolean?, goesOnIn: Int?, onNext: () -> Unit) {
+private fun NextAway(around: Around, series: Series, read: LoadedChapter, next: ChapterRow, pull: Boolean?, goesOnIn: Int?, onNext: () -> Unit) {
     val graph = around.graph
     val chapter = next.chapter
     val (status, left) = coming(graph, chapter)
     val waited by graph.background.waitedFor.collectAsStateWithLifecycle()
     val now = status?.takeIf { it.state == yomu.engine.State.WANTED || it.state == yomu.engine.State.READY }
+    val passing by graph.downloads.passing.collectAsStateWithLifecycle()
+    val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
+    val aim by remember(series.id) { graph.library.aim(series.id) }.collectAsStateWithLifecycle(Aim.READING)
+    val passes = (read.chapter.id in passing || !prefs.keepsOpened) && around.origin?.comesByItself(aim) == false
     val isThere = now?.state == yomu.engine.State.READY
     // It is rounded up to whole minutes.
     val isSoon = isThere || now?.active == true && left != null && left <= 60_000
@@ -597,16 +603,18 @@ private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boo
             // The count ends as a finger comes down. So it is one button with other words, or the finger would lift from one that it never touched.
             val (words, sign) = when {
                 goesOnIn != null && goesOnIn > 0 -> chapter.inWords(goesOnIn) to Icons.play
+                now == null && passes -> "Read ${chapter.lowLabel()}" to Icons.play
                 now == null -> "Download and read it" to Icons.download
                 isThere -> "Read ${chapter.lowLabel()}" to Icons.play
                 pages > 0 -> "Read the ${countWords(pages, "page").removePrefix("1 ")} now" to Icons.play
                 else -> "Go to ${chapter.lowLabel()}" to null
             }
             Button(words, first, sign, onClick = onNext)
-            if (now == null) around.origin?.let { GetNext(around, it) } else if (!isThere) {
+            if (now == null) around.origin?.let { GetNext(around, it, read) } else if (!isThere) {
                 Box(Modifier.below(8.dp)) { PushOn(graph, now, onMobile = graph.mobileFor(chapter)) }
                 if (!isSoon || chapter.id in waited) Box(Modifier.padding(top = 8.dp)) { TellMe(graph, chapter.id in waited) { on -> graph.background.tellOf(chapter.id, on) } }
             }
+            KeepThis(around, read)
             val rest = if (now == null) "It isn’t on this phone yet" else if (isThere) null else restWords(now, left, graph.stopping(now, around.sourceName))
             val line = if (goesOnIn == 0) listOfNotNull(rest, "It goes on by itself once there is something to read").joinToString(". ") else rest
             if (pull == true) PullLine("", "Let go to open ${chapter.lowLabel()}", true) else if (line != null) Text(line, Type.small, light.soft, Modifier.padding(top = 12.dp), align = TextAlign.Center)
@@ -621,12 +629,27 @@ private fun TellMe(graph: Graph, on: Boolean, onChange: (Boolean) -> Unit) {
     Button(if (on) "Yomu will tell you" else "Tell me when it’s ready", Modifier.fillMaxWidth(), if (on) Icons.check else Icons.bell, ButtonKind.QUIET) { if (on) onChange(false) else ask() }
 }
 
+/** Whoever has liked a chapter that would go again can still keep it. */
+@Composable
+private fun KeepThis(around: Around, chapter: LoadedChapter, modifier: Modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) {
+    val graph = around.graph
+    if (chapter.chapter.kind != Kind.DOWNLOAD) return
+    val passing by graph.downloads.passing.collectAsStateWithLifecycle()
+    val name = chapter.chapter.lowLabel()
+    if (chapter.chapter.id in passing) Button("Keep $name on this phone", modifier, Icons.download, ButtonKind.QUIET) {
+        graph.scope.launch {
+            graph.downloads.keep(listOf(chapter.chapter.id))
+            around.onNotice(Notice("${chapter.chapter.label()} stays on this phone"))
+        }
+    }
+}
+
 /** So many more chapters are one tap away at the end of each. */
 private const val MORE = 10
 
-/** The next chapters that are neither here nor on their way. Once asked for, it says so for as long as they come, and doesn't offer the ten after them. */
+/** The next chapters after this one [read] that are neither here nor on their way. Once asked for, it says so for as long as they come, and doesn't offer the ten after them. */
 @Composable
-private fun GetNext(around: Around, origin: Origin) {
+private fun GetNext(around: Around, origin: Origin, read: LoadedChapter) {
     val graph = around.graph
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val coming by remember { graph.downloads.status.map { all -> all.filterValues { it.state == yomu.engine.State.WANTED }.keys }.distinctUntilChanged() }.collectAsStateWithLifecycle(null)
@@ -644,7 +667,9 @@ private fun GetNext(around: Around, origin: Origin) {
     Button(if (some.size == 1) "Get the next one$size" else "Get the next ${some.size}$size", below, kind = ButtonKind.QUIET) {
         val keys = some.mapNotNullTo(HashSet()) { it.key }
         asked = keys
-        begin(graph, Wish(keys, null, onMobile = false), isLocal, around.onNotice) { graph.downloads.begin(origin.seriesId, it.picked, it.choice, it.onMobile) }
+        // The next one may be here only to be read. Whoever wants ten more wants that one too, but nothing is said about the one they have just read.
+        val here = plan.hereAmong(some.size) - setOfNotNull(read.chapter.download)
+        begin(graph, Wish(keys, null, onMobile = false, here), isLocal, around.onNotice) { graph.downloads.begin(origin.seriesId, it.all, it.choice, it.onMobile) }
     }
 }
 

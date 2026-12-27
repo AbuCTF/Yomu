@@ -46,6 +46,8 @@ data class Prefs(
     val onlyWifi: Boolean = true,
     /** How many chapters a new series starts with. */
     val stayAhead: Int = 10,
+    /** A chapter that somebody opens without having downloaded it stays on the phone. */
+    val keepsOpened: Boolean = true,
     /** What was chosen the last time there was only mobile data. */
     val useMobile: Boolean = false,
     /** Ask MangaBaka as well when searching. It gets the typed words. */
@@ -105,6 +107,7 @@ class Settings(context: Context) {
             putInt("rollSpeed", new.rollSpeed)
             putBoolean("onlyWifi", new.onlyWifi)
             putInt("stayAhead", new.stayAhead)
+            putBoolean("keepsOpened", new.keepsOpened)
             putBoolean("useMobile", new.useMobile)
             putBoolean("lookup", new.lookup)
             putBoolean("tellsNewer", new.tellsNewer)
@@ -169,6 +172,7 @@ class Settings(context: Context) {
             onlyWifi = store.getBoolean("onlyWifi", base.onlyWifi),
             // Up to v0.1.18 the number only meant something next to this word, and everybody else had 20 without having chosen it.
             stayAhead = store.getInt("stayAhead", if (store.getString("keep", null) == Keep.NEXT.name) store.getInt("ahead", base.stayAhead) else base.stayAhead),
+            keepsOpened = store.getBoolean("keepsOpened", base.keepsOpened),
             useMobile = store.getBoolean("useMobile", base.useMobile),
             lookup = store.getBoolean("lookup", base.lookup),
             tellsNewer = store.getBoolean("tellsNewer", base.tellsNewer),

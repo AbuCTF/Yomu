@@ -55,11 +55,11 @@ class Usual(val chapter: Long, val page: Long) {
 
 /**
  * What stands below the name of a chapter: which one it is, and what is with it. In a list that is [isPlain] its number stands beside it already. [waitsFor] is better than what only the name of a source can say about it.
- * One that [isLost] is in a folder that Yomu can't look into. That is said once for all of them, and nothing is wrong with its file.
+ * One that [isLost] is in a folder that Yomu can't look into. That is said once for all of them, and nothing is wrong with its file. One that [passes] is only here to be read, and goes again.
  */
-internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false, waitsFor: String? = null, isLost: Boolean = false): String {
+internal fun lineWords(row: ChapterRow, waits: Status? = null, sourceName: String = "", isNextUp: Boolean = false, usual: Usual = Usual.NONE, isPlain: Boolean = false, waitsFor: String? = null, isLost: Boolean = false, passes: Boolean = false): String {
     val chapter = row.chapter
-    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual), waitsFor) else stateWords(row, sizeWords(chapter, usual), isPlain, isLost)
+    val words = if (waits != null) waitWords(waits, sourceName, isNextUp, sizeWords(chapter, usual), waitsFor) else stateWords(row, sizeWords(chapter, usual), isPlain, isLost, passes)
     // Without a title its number is the name already.
     if (isPlain && chapter.number ?: chapter.volume != null || chapter.title == null || chapter.number == null && chapter.volume == null) return words
     return "${chapter.label()}, ${words.low(sourceName)}"
@@ -79,11 +79,11 @@ internal fun sizeWords(some: List<Chapter>, usual: Usual): String? {
     }
 }
 
-private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean, isLost: Boolean): String {
+private fun stateWords(row: ChapterRow, size: String?, isPlain: Boolean, isLost: Boolean, passes: Boolean): String {
     val chapter = row.chapter
     val place = row.readWords()
     return when (chapter.state) {
-        State.READY -> place ?: "On this phone"
+        State.READY -> place ?: if (passes) "On this phone for now" else "On this phone"
         State.NEW -> place ?: "Checking its pages"
         State.FLAWED -> listOfNotNull(place, chapter.troubles().firstOrNull()).joinToString(", ")
         State.BROKEN -> if (chapter.pages == 0) "Can’t be opened" else "None of its pages can be shown"

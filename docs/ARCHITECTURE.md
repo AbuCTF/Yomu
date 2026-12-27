@@ -52,6 +52,8 @@ A page of a strip can be many screens tall. The one that somebody waits for, and
 
 "Only on Wi-Fi" also holds for a chapter that somebody opened. The panel offers mobile data instead.
 
+A chapter can also be read without keeping it. It comes in the same way as any other, with the same checks, and goes ten minutes after it was closed, or after a few seconds if it wasn't whole by then. `Passing` says which chapters these are and since when nobody has them open. It is written down, so they also go if the app ended in between. The next chapter comes along for the same reason once somebody reads, and only that one. A chapter that somebody has downloaded is never one of them. Whoever keeps one, or asks for it anywhere else, takes it off that list. One that was put `aside`, or that somebody had removed, still counts as that while it is read. Without "Keep chapters you open", in the settings, every chapter that is opened before anybody has asked for it is read like that. Only what a comic gets by itself stays, and one that is paused or dropped gets nothing by itself.
+
 ## While nobody looks
 
 Someone who opens the app gets everything there, so the downloads run in the app itself for as long as it is on the screen. For the time after that, `Background` asks Android as soon as there is something to do, because it only says yes while the app is open. From Android 14 on it is a transfer job, which may take as long as it needs, before that a worker with a notification. When there is nothing left to do for now, both end at once, and a plain worker comes back when the source can be asked again or the Wi-Fi is there.

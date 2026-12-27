@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -25,12 +26,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Arriving
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.PageFile
 import io.github.abuctf.yomu.data.PageNote
+import io.github.abuctf.yomu.data.Settings
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.reader.LoadedChapter
@@ -1364,6 +1367,175 @@ class ArrivingTest {
         assertThat(phone.sees("internet")).isFalse()
         // It lasts, so it's worth a word.
         phone.waitFor("internet")
+    }
+
+    @Test
+    fun `a chapter can be read without keeping it, and kept after all`() = test {
+        take("lantern", Keep.PICKED)
+        phone.start()
+        phone.tap(courier, first = true)
+        phone.settle()
+        compose.onAllNodesWithText("The last letter", substring = true)[0].performTouchInput { longClick() }
+        phone.waitFor("1 chosen")
+        phone.press("More about this chapter")
+        phone.waitFor("Read it without keeping it")
+        phone.shoot("passing-sheet")
+        phone.tap("Read it without keeping it")
+        until { state(courier, 1) == State.READY && state(courier, 2) == State.READY }
+        phone.waitFor(" percent")
+        assertWithMessage("the next one is here for the same reason").that(graph.downloads.passing.value.left.keys).containsExactly(chapter(courier, 1).id, chapter(courier, 2).id)
+        assertThat(state(courier, 3)).isEqualTo(State.AWAY)
+
+        touchMiddle()
+        phone.press("Reading settings")
+        phone.waitFor("Keep this chapter")
+        phone.waitFor("It goes again a few minutes after you close it")
+        phone.shoot("passing-settings")
+        phone.tap("Keep this chapter")
+        phone.waitFor("It stays on this phone")
+        until { chapter(courier, 1).id !in graph.downloads.passing.value }
+        phone.tap("Keep this chapter")
+        phone.waitFor("It goes again a few minutes after you close it")
+        until { chapter(courier, 1).id in graph.downloads.passing.value }
+        phone.closeSheet()
+
+        // One press too many would open the next chapter.
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        for (press in 1..3) if (!isInSight("Keep chapter 1 on this phone")) down()
+        phone.shoot("passing-end")
+        phone.tap("Keep chapter 1 on this phone")
+        phone.wasSaid("Chapter 1 stays on this phone")
+        until { chapter(courier, 1).id !in graph.downloads.passing.value }
+        phone.settle()
+        assertThat(phone.sees("Keep chapter 1 on this phone")).isFalse()
+        graph.downloads.passingStays = 300
+        phone.back()
+        assertWithMessage("nobody is choosing chapters any more").that(phone.sees("1 chosen")).isFalse()
+        until { state(courier, 2) == State.AWAY }
+        assertThat(state(courier, 1)).isEqualTo(State.READY)
+    }
+
+    @Test
+    fun `whoever wants to be told of a chapter that was only to be read keeps it`() = test {
+        take("kite", Keep.PICKED)
+        phone.start()
+        val chapter = chapter("Kite Season", 1)
+        source.most = 0
+        graph.downloads.letPass(chapter.id)
+        graph.downloads.open(chapter, loaded = 1)
+        graph.background.tellOf(chapter.id, true)
+        until { chapter.id !in graph.downloads.passing.value }
+        graph.downloads.close(chapter, loaded = 1)
+        source.most = Int.MAX_VALUE
+        until { state("Kite Season", 1) == State.READY }
+    }
+
+    @Test
+    fun `a chapter that is only here to be read stays if somebody downloads others around it`() = test {
+        source.put("Salt Tower", *listOf("Salt", "Tide", "Rope", "Bell").mapIndexed { i, name -> "${i + 1}. $name" to samplePages("First wind").map { it.named("$i") } }.toTypedArray())
+        for (title in listOf("lantern", "salt")) take(title, Keep.PICKED)
+        phone.start()
+        val firsts = listOf(chapter(courier, 1), chapter("Salt Tower", 1))
+        for (first in firsts) {
+            graph.downloads.letPass(first.id)
+            graph.downloads.open(first, loaded = 1)
+        }
+        until { listOf(courier, "Salt Tower").all { state(it, 1) == State.READY } }
+
+        // "How many chapters?" counts from the first one that isn't read, and that is this one.
+        phone.tap(courier, first = true)
+        phone.press("Choose how many chapters to download")
+        phone.tap("Download 1 chapter")
+        until { firsts[0].id !in graph.downloads.passing.value }
+        phone.back()
+
+        // And in the list it was chosen together with the next one.
+        phone.tap("Salt Tower", first = true)
+        phone.waitFor("Chapter 1, on this phone for now")
+        phone.settle()
+        phone.shoot("passing-row")
+        compose.onAllNodesWithText("Salt")[0].performTouchInput { longClick() }
+        phone.waitFor("1 chosen")
+        phone.tap("Tide", first = true)
+        phone.waitFor("2 chosen")
+        assertThat(firsts[1].id in graph.downloads.passing.value).isTrue()
+        phone.tap("Download 1")
+        until { firsts[1].id !in graph.downloads.passing.value }
+        graph.downloads.passingStays = 100
+        for (first in firsts) graph.downloads.close(first, loaded = 1)
+        until { state("Salt Tower", 2) == State.READY }
+        delay(500)
+        assertThat(listOf(state(courier, 1), state("Salt Tower", 1))).containsExactly(State.READY, State.READY)
+    }
+
+    @Test
+    fun `whoever gets the next chapters at the end of one also keeps the one that has come in below`() = test {
+        source.put("Salt Tower", *List(5) { i -> "${i + 1}. Wind ${i + 1}" to samplePages("The last letter").map { it.named("$i") } }.toTypedArray())
+        // Nothing of the second one, before somebody is at the end of the first.
+        source.letThrough("Salt Tower", 1, pages = 50)
+        val id = take("salt", Keep.PICKED)
+        graph.library.chooseShape(id, Shape.STRIP)
+        graph.settings.change { it.copy(keepsOpened = false, flow = true) }
+        phone.start()
+        phone.tap("Salt Tower", first = true)
+        phone.tap("Read chapter 1")
+        until { state("Salt Tower", 1) == State.READY }
+        phone.settle()
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        down()
+        source.most = Int.MAX_VALUE
+        until { state("Salt Tower", 2) == State.READY }
+        phone.settle(12)
+        phone.shoot("passing-next-below")
+        phone.tap("Get the next 3", first = true)
+        until { chapter("Salt Tower", 2).id !in graph.downloads.passing.value }
+        assertWithMessage("nothing was said about this one").that(chapter("Salt Tower", 1).id in graph.downloads.passing.value).isTrue()
+        until { (3..5).all { state("Salt Tower", it) == State.READY } }
+    }
+
+    @Test
+    fun `whoever keeps no chapter they open can go on reading all the same`() = test {
+        take("kite", Keep.PICKED)
+        phone.start()
+        graph.settings.change { it.copy(keepsOpened = false) }
+        phone.tap("Kite Season", first = true)
+        phone.tap("Read chapter 1")
+        until { state("Kite Season", 1) == State.READY && state("Kite Season", 2) == State.READY }
+        assertThat(graph.downloads.passing.value.left).hasSize(2)
+        assertWithMessage("it is written down").that(Settings(context).prefs.value.keepsOpened).isFalse()
+        graph.downloads.passingStays = 300
+        phone.waitFor("Page 1 of 8")
+        delay(900)
+        assertWithMessage("not under somebody's eyes").that(state("Kite Season", 1)).isEqualTo(State.READY)
+        phone.back()
+        until { (1..2).all { state("Kite Season", it) == State.AWAY } }
+    }
+
+    @Test
+    fun `whoever keeps nothing they open also keeps nothing of a paused comic that stays ahead otherwise`() = test {
+        source.put("Salt Tower", *List(3) { i -> "${i + 1}. Wind ${i + 1}" to samplePages("The last letter").map { it.named("$i") } }.toTypedArray())
+        source.most = 0
+        val id = take("salt", Keep.NEXT)
+        graph.library.chooseShape(id, Shape.STRIP)
+        phone.start()
+        graph.downloads.aim(id, Aim.PAUSED)
+        source.most = Int.MAX_VALUE
+        graph.settings.change { it.copy(keepsOpened = false) }
+        phone.tap("Salt Tower", first = true)
+        phone.tap("Read chapter 1")
+        until { state("Salt Tower", 1) == State.READY }
+        assertThat(graph.downloads.passing.value.left.keys).containsExactly(chapter("Salt Tower", 1).id)
+        until {
+            toEnd()
+            phone.sees("Read chapter 2")
+        }
+        phone.tap("Read chapter 2")
+        until { state("Salt Tower", 2) == State.READY }
+        assertThat(chapter("Salt Tower", 2).id in graph.downloads.passing.value).isTrue()
+        graph.downloads.passingStays = 200
+        phone.back()
+        until { (1..2).all { state("Salt Tower", it) == State.AWAY } }
+        assertWithMessage("nobody has removed the second one").that(chapter("Salt Tower", 2).dropped).isFalse()
     }
 
     @Test

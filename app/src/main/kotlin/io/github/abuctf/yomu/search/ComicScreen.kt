@@ -259,7 +259,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onLists: (
         graph.finder.drop()
         graph.scope.launch {
             try {
-                val begun = graph.downloads.begin(from, setOfNotNull(wanted), null)
+                val begun = graph.downloads.beginToRead(from, wanted)
                 // One that is here already wasn't begun, but it can be read all the same.
                 val chapter = begun.chapters.firstOrNull() ?: graph.library.chapters(begun.series).first().firstOrNull { it.chapter.key == row.chapter.key }?.chapter
                 if (chapter != null) withContext(Dispatchers.Main) { if (opens) onRead(begun.series, chapter.id) }

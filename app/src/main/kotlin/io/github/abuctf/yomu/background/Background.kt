@@ -90,6 +90,8 @@ class Background(private val context: Context, private val graph: Graph) {
     fun tellOf(chapter: Long, yes: Boolean) {
         val now = _waitedFor.updateAndGet { if (yes) it + chapter else it - chapter }
         store.edit { putStringSet(WAITED, now.mapTo(HashSet()) { "$it" }) }
+        // Who waits for it wants to find it here later on.
+        if (yes) graph.scope.launch { graph.downloads.keep(listOf(chapter)) }
     }
 
     /** Who has stopped a chapter or removed it doesn't wait for it any more, however it comes later. */
@@ -369,7 +371,9 @@ class Background(private val context: Context, private val graph: Graph) {
             }
             // What came while the app was open was seen there.
             if (isSeen.value) old[origin.seriesId] = rows.filter { it.chapter.isHere }.mapTo(HashSet()) { it.chapter.id }
-            val came = rows.filter { it.chapter.isHere && !it.isRead && it.chapter.id !in old[origin.seriesId].orEmpty() && (isOver || it.chapter.id in named) }
+            // What is only here to be read isn't news to whoever has opened it.
+            val passing = downloads.passing.value
+            val came = rows.filter { it.chapter.isHere && !it.isRead && it.chapter.id !in old[origin.seriesId].orEmpty() && it.chapter.id !in passing && (isOver || it.chapter.id in named) }
             if (came.isEmpty()) {
                 if (isOver) news.remove(origin.seriesId)
             } else {
@@ -473,18 +477,22 @@ class Background(private val context: Context, private val graph: Graph) {
     /** From the button on the note about what is arriving. */
     suspend fun stop() {
         stopped.value = downloads.origins.first().mapTo(HashSet()) { it.seriesId }
+        val passing = downloads.passing.value
         val gone = downloads.stopAll().filter { it.second.isNotEmpty() }
-        val chapters = gone.flatMap { it.second }.map { it.id }
-        sayAgain(chapters.toSet())
+        val chapters = gone.flatMap { it.second }
+        val ids = chapters.mapTo(HashSet()) { it.id }
+        sayAgain(ids)
         // The note stays longer than anything can wait for it, so it says itself whom somebody waited for.
-        if (gone.isNotEmpty()) notes.stopped(chapters, waitedFor.value intersect chapters.toSet(), gone.singleOrNull()?.let { (series, chapters) -> sightOf(series, chapters.first()) })
+        if (gone.isNotEmpty()) notes.stopped(chapters, waitedFor.value intersect ids, ids.filterTo(HashSet()) { it in passing }, gone.singleOrNull()?.let { (series, chapters) -> sightOf(series, chapters.first()) })
     }
 
-    /** And from the one that says so. */
-    suspend fun undoStop(chapters: List<Long>, waited: List<Long> = emptyList()) {
+    /** And from the one that says so. By now all of them count as removed, so it also knows which ones were [removed] before, and how each of them stood [aside]. Those that were only [passing] do so again, also if somebody has closed them since then. */
+    suspend fun undoStop(chapters: List<Long>, waited: List<Long> = emptyList(), passing: List<Long> = emptyList(), removed: List<Long> = emptyList(), aside: List<Int> = emptyList()) {
         notes.forgetStopped()
         stopped.value = emptySet()
-        for ((series, some) in chapters.mapNotNull { graph.library.chapterNow(it) }.groupBy { it.seriesId }) downloads.getBack(series, some)
+        for (id in passing) downloads.letPass(id)
+        val before = chapters.mapIndexedNotNull { i, id -> graph.library.chapterNow(id)?.copy(dropped = id in removed, aside = aside.getOrElse(i) { 0 }) }
+        for ((series, some) in before.groupBy { it.seriesId }) downloads.getBack(series, some)
         // Only now, because a new start of the downloader first finishes what was stopped, and forgets who waits for it.
         for (id in waited) tellOf(id, true)
         later(Rest(null))
@@ -594,7 +602,10 @@ class Press : BroadcastReceiver() {
             PAUSE -> soon(graph) { graph.background.pause(true) }
             GO_ON -> soon(graph) { graph.background.pause(false) }
             STOP -> soon(graph) { graph.background.stop() }
-            UNDO -> soon(graph) { graph.background.undoStop(intent.getLongArrayExtra(Notes.CHAPTERS)?.toList().orEmpty(), intent.getLongArrayExtra(Notes.WAITED)?.toList().orEmpty()) }
+            UNDO -> soon(graph) {
+                fun some(name: String) = intent.getLongArrayExtra(name)?.toList().orEmpty()
+                graph.background.undoStop(some(Notes.CHAPTERS), some(Notes.WAITED), some(Notes.PASSING), some(Notes.REMOVED), intent.getIntArrayExtra(Notes.ASIDE)?.toList().orEmpty())
+            }
             MOBILE -> graph.background.useMobileOnce()
             GET, GET_ON_MOBILE -> soon(graph) { graph.background.getOut(intent.getLongExtra(Notes.SERIES, 0), intent.getLongArrayExtra(Notes.CHAPTERS)?.toSet().orEmpty(), onMobile = intent.action == GET_ON_MOBILE) }
         }

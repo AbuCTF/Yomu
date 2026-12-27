@@ -294,10 +294,14 @@ fun Sheet(onClose: () -> Unit, scrim: Float = 0.5f, content: @Composable () -> U
 @Composable
 fun Modifier.meltsBelow(scroll: ScrollableState): Modifier = edges(scroll)
 
-/** [onRoll] begins to move a strip by itself, and [onPage] asks what to do with the page that is on the screen. */
+/**
+ * [onRoll] begins to move a strip by itself, and [onPage] asks what to do with the page that is on the screen. [stays] says if a chapter that was only opened stays on the phone, and is
+ * null for one that was downloaded.
+ */
 @Composable
 internal fun ReadingChoices(
     shape: Shape, rightToLeft: Boolean, prefs: Prefs, stage: Stage, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit, onPrefs: ((Prefs) -> Prefs) -> Unit, onRoll: (() -> Unit)?, onPage: (() -> Unit)?,
+    stays: Boolean?, onStay: (Boolean) -> Unit,
 ) {
     val night = stage.night
     val scroll = rememberScrollState()
@@ -306,7 +310,8 @@ internal fun ReadingChoices(
     Column(Modifier.edges(bottom = { if (scroll.canScrollForward) stage.others else 0f }).verticalScroll(scroll).padding(bottom = 20.dp)) {
         Column(leaves) {
             Heading("Reading settings", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), align = TextAlign.Center)
-            Part("For this comic", 6.dp)
+            if (stays != null) SwitchRow("Keep this chapter", stays, more = if (stays) "It stays on this phone" else "It goes again a few minutes after you close it", onChange = onStay)
+            Part("For this comic", if (stays == null) 6.dp else 16.dp)
             Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 Choice(listOf(Triple(Shape.STRIP, "Long strip", null), Triple(Shape.PAGES, "Page by page", null)), shape, even = true, onChoose = onShape)
                 if (shape == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), rightToLeft, even = true, onChoose = onDirection)

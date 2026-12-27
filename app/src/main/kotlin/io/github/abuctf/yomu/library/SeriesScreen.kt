@@ -221,9 +221,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     // Who only has files needs no downloader.
     val reach = if (origin != null) graph.downloads.reach.collectAsStateWithLifecycle().value else Reach.NONE
     val isOffline = if (origin != null) remember { graph.downloads.isOffline }.collectAsStateWithLifecycle(false).value else false
+    fun List<ChapterRow>.keys() = mapNotNullTo(HashSet()) { it.chapter.download }
     /** Loose ones. They say nothing about what should happen with the others. */
-    fun getSome(some: List<ChapterRow>, tells: Boolean = false) = begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice, tells = tells) { graph.downloads.begin(id, it.picked, null) }
-    val start = { wish: Wish -> begin(graph, wish, isLocal, onNotice) { graph.downloads.begin(id, it.picked, it.choice, it.onMobile) } }
+    fun getSome(some: List<ChapterRow>, tells: Boolean = false, here: List<ChapterRow> = emptyList()) = begin(graph, Wish(some.keys(), null, onMobile = false, here.keys()), isLocal, onNotice, tells = tells) { graph.downloads.begin(id, it.all, null) }
+    val start = { wish: Wish -> begin(graph, wish, isLocal, onNotice) { graph.downloads.begin(id, it.all, it.choice, it.onMobile) } }
     // The library knows it already, whatever the list was the last time. Unless the comic has only just come into it, and what is next in it hasn't yet.
     val next = if (seed != null && !isNew && (seed.next != null || loaded == null || seed.row.read >= seed.row.total)) seed.next else rows.next()
     // What is above the next one when the page is opened is folded away. It stays that way, so nothing moves while somebody reads on.
@@ -282,6 +283,15 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         newest = around.newest(null, origin?.finished),
     )
     val open = { row: ChapterRow -> onRead(row.chapter.id) }
+    val passing by graph.downloads.passing.collectAsStateWithLifecycle()
+
+    /** To read it, and not to keep it. */
+    fun openOnly(row: ChapterRow) {
+        graph.scope.launch {
+            graph.downloads.letPass(row.chapter.id)
+            withContext(Dispatchers.Main) { open(row) }
+        }
+    }
     val cards = remember(rows) { Cards.of(rows) }
     // The first of those that wait only for their turn.
     val nextUp = rows.firstOrNull { row -> statusOf(row).let { it != null && !it.active && it.why == null } }?.chapter?.id
@@ -296,9 +306,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 val plan = Plan.of(origin ?: return@launch, rows, prefs.stayAhead, isLocal) { statusIn(truth, it) }
                 val free = withContext(Dispatchers.IO) { graph.downloads.free() } - graph.downloads.promised.first()
                 when {
-                    plan.chapters.all { it.here } -> onNotice(Notice("Every chapter is on this phone or on its way"))
+                    plan.chapters.all { it.here } -> {
+                        onNotice(Notice("Every chapter is on this phone or on its way"))
+                        graph.downloads.keep(rows.map { it.chapter.id })
+                    }
                     plan.isFew(free) -> {
-                        start(Wish(plan.left.mapNotNullTo(HashSet()) { it.key }, null, onMobile = false)).join()
+                        start(Wish(plan.left.mapNotNullTo(HashSet()) { it.key }, null, onMobile = false, plan.hereAmong(plan.left.size))).join()
                         delay(1000)
                     }
                     else -> {
@@ -345,7 +358,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         val why = status?.why?.takeIf { it.needsYou && !status.active }
         if (why != null) add((if (why == Why.SIGN_IN) Help.SIGN_IN else if (why == Why.SOURCE_MISSING) Help.CONNECT else Help.RETRY).words to { help(row, why) })
         if (status != null) add("Don’t download it" to { graph.scope.launch { drop(listOf(row.chapter)) }; Unit })
-        else if (row.chapter.kind == Kind.DOWNLOAD && row.chapter.state == State.AWAY) add("Download this chapter" to { getSome(listOf(row)); Unit })
+        else if (row.chapter.kind == Kind.DOWNLOAD && row.chapter.state == State.AWAY) {
+            add("Download this chapter" to { getSome(listOf(row)); Unit })
+            add("Read it without keeping it" to { openOnly(row) })
+        }
+        if (row.chapter.id in passing) add("Keep it on this phone" to { graph.scope.launch { graph.downloads.keep(listOf(row.chapter.id)) }; Unit })
         add((if (row.isRead) "Mark as not read" else "Mark as read") to { graph.scope.launch { mark(listOf(row), !row.isRead) }; Unit })
         add("Choose this chapter" to { hold(row) })
         add("More about this chapter" to { chosen = row.chapter.id })
@@ -399,7 +416,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 some, bottom,
                 onGet = {
                     picked = null
-                    getSome(some.away)
+                    getSome(some.away, here = some.here + some.coming)
                 },
                 onRemove = {
                     picked = null
@@ -462,7 +479,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         ChapterCard(
             row, cards, modifier, statusOf(row), isNextUp = row.chapter.id == nextUp, origin?.sourceName.orEmpty(), usual, picked?.contains(row.chapter.id), waitsFor = statusOf(row)?.let { graph.trouble(it, origin?.sourceName.orEmpty(), reach = reach) }?.line,
             onGet = { getSome(listOf(row)) }, onHelp = { help(row, it) }, onHold = { hold(row) }, does = "Read", acts = { acts(row) },
-            isLost = row.chapter.state == State.GONE && folders?.any { it.holds(row.chapter.place) } != false,
+            isLost = row.chapter.state == State.GONE && folders?.any { it.holds(row.chapter.place) } != false, passes = row.chapter.id in passing,
         ) {
             picked?.let { picked = it.turned(row) } ?: open(row)
         }
@@ -608,9 +625,17 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                 }
                 val color = light.page
                 ChapterPage(
-                    row, rows, isComing = chapter.id in coming, origin?.sourceName,
+                    row, rows, isComing = chapter.id in coming, passes = chapter.id in passing, origin?.sourceName,
                     elsewhere = statusOf(row)?.let { status -> graph.pageElsewhere(status)?.let { page -> graph.elsewhereWords(status.label.source) to { context.openOfficial(page, color) } } },
                     onFirst = { act { graph.downloads.first(id, listOf(chapter)) } },
+                    onOpen = {
+                        if (chosen == chapter.id) {
+                            chosen = null
+                            picked = null
+                            openOnly(row)
+                        }
+                    },
+                    onKeep = { act { graph.downloads.keep(listOf(chapter.id)) } },
                     onRepair = {
                         act {
                             graph.downloads.repair(chapter)

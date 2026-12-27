@@ -63,6 +63,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Stay ahead** | Finish a chapter and the next one downloads, while you read or do something else |
 | **Later, Paused, Dropped** | One tap says what you mean to do with a comic, and the downloads follow. Or let ten new chapters come at once, over Wi-Fi. What is on the phone stays |
 | **Bad internet** | A page that was cut goes on where it stopped, and a tall one shows from its top while it loads. The first pages can be read while the rest arrives, and whoever jumps ahead gets that page next |
+| **Read without keeping** | Read a chapter now, and it goes again a few minutes after you close it. Or keep it after all |
 | **Background downloads** | They go on when the app is closed. If the phone stopped them, the app says so and what helps |
 | **Long strips** | A webtoon scrolls as one piece without seams |
 | **Auto-scroll** | One tap and the strip moves by itself, in five speeds. At the end it counts to five and goes on in the next chapter, unless you touch the screen |

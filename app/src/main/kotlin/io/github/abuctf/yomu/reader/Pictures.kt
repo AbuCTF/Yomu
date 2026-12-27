@@ -54,6 +54,9 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
         private set
     private var total by mutableIntStateOf(0)
 
+    /** Nobody had asked for it before it was opened, so whoever reads it can still say if it stays. */
+    var isOnlyOpened by mutableStateOf(false)
+
     /** The page that somebody has gone to before it was here, counted from 0. */
     var wanted by mutableIntStateOf(0)
 

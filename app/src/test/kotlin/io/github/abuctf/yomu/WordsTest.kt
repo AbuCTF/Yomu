@@ -155,6 +155,9 @@ class WordsTest {
         // Its folder has to be picked again, and nothing is wrong with the file.
         assertThat(lineWords(row(9, State.GONE, "The Remedy"), isLost = true)).isEqualTo("Chapter 9, 12 pages")
         assertThat(lineWords(row(9, State.GONE, part = 0.4), isLost = true)).isEqualTo("4 of 12 pages read")
+        // It is only here to be read.
+        assertThat(lineWords(row(9, State.READY, "The Remedy"), passes = true)).isEqualTo("Chapter 9, on this phone for now")
+        assertThat(lineWords(row(9, State.READY, "The Remedy"))).isEqualTo("Chapter 9, on this phone")
         // The number stands beside it.
         assertThat(line(row(3, bytes = 21_000_000), plain = true)).isEqualTo("21 MB to download")
         assertThat(line(row(3, State.READY, "Salt"), plain = true)).isEqualTo("On this phone")
