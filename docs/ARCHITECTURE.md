@@ -12,6 +12,18 @@
 4. While a chapter is open for that, Yomu makes a small picture of its art, and for the first chapter also a large one that stands for the series. `stretchOf` looks for the longest piece of a page without empty space, and pages with only words give none. Nothing is cut out of a comic whose license doesn't allow changes. The pictures stay when the chapter is removed from the phone.
 5. Each time someone comes back to the app, it looks into the picked folders again. A folder that can't be reached, such as a memory card that is out, changes nothing. What is gone is marked before anything new is added. A folder that somebody sends away is written down first, because the others are looked through before it goes, and the app may end in between. Its comics leave with it, and are back with their places once it is picked again.
 
+## The partners' lists
+
+`Catalog` in `sources/` keeps the whole lists of Thunderscans EN, Mgeko and Asura Scans on the phone: for each comic its title, genres, type, number of chapters, rating and the date of the newest chapter, close to 9,000 comics in about 2 MB. Filters, sorting, similar comics and the search while somebody types all work on that, so they answer at once and need no internet.
+
+`PartnerLists` decides when a site is asked. It takes one page after the other with a pause between them, only while Yomu is open and nobody reads, and the pace of the site's source holds on top of it. So the longest list, 298 pages, is there after some twenty minutes, and the comics with the newest chapters come first. Later only the first pages are asked for again, twelve hours after the last look, until one has nothing new. If that takes 40 pages, or 20 on mobile data, they become the beginning of a whole new pass. Once a week each genre of Thunderscans EN is asked for what is new in it. Once a month all of it comes again, to find what has gone: a comic that was in neither of the last two passes, because one that gets a chapter meanwhile can slip through a single one. On mobile data it stops after 20 pages of a list, unless somebody asks for more. A site that doesn't answer rests for a minute, and then three times as long each time, up to two hours. One that says for how long it wants to be left alone is left alone for so long.
+
+The file has one line for each fact, and a later line counts more, so a page is added at its end without writing all of it again. What the page of a comic says about its genres and dates goes into it too. Nothing of it is in a backup, because all of it can be asked for again.
+
+Each site writes its genres in its own way, and `Genres` gives them one name. It also says which comics are for adults. Those are left out until somebody turns them on, in the lists and in the search, and the search says how many it left out. Some have no place in Yomu at all. The list of Thunderscans EN says no genres. So those that decide this are asked for before the list itself, and a comic that is new there stays out of sight until they were asked for again. `Downloads.look` stands before every way into the library, and refuses a comic whose own page has such a genre.
+
+The app reads the lists from the phone as it starts, and asks nobody for that. Only Discover, the search, the lists themselves and the page of a partner's comic let it ask the sites.
+
 ## From a source to Ready
 
 A chapter from a source is a row in the library like any other. Its state is AWAY until all of it is on the phone. `Downloads` brings the two sides together: the engine knows which page of which chapter is here, and the library knows the series and what was read.

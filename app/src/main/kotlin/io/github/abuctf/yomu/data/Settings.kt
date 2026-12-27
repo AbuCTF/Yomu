@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import yomu.sources.catalog.Order
 
 enum class Sort { LAST_READ, TITLE, MOST_READY, ADDED }
 
@@ -63,6 +64,12 @@ data class Prefs(
     val makesRoom: Boolean = false,
     /** Write down what is read on which day, and for how long. */
     val history: Boolean = true,
+    /** What stands first in the lists of the partners' comics. */
+    val listOrder: Order = Order.NEWEST,
+    /** Those lists leave out what is in the library. */
+    val hidesOwn: Boolean = false,
+    /** They also have the comics that aren't for children. */
+    val showsMature: Boolean = false,
     /** Only means something on this phone, so it is never in the file. */
     @Transient val kept: Kept = Kept(),
 ) {
@@ -104,6 +111,9 @@ class Settings(context: Context) {
             putBoolean("askedForNotes", new.askedForNotes)
             putLong("savedAt", new.savedAt)
             putBoolean("makesRoom", new.makesRoom)
+            putString("listOrder", new.listOrder.name)
+            putBoolean("hidesOwn", new.hidesOwn)
+            putBoolean("showsMature", new.showsMature)
             putString("savedTo", new.kept.to)
             putBoolean("savedByItself", new.kept.byItself)
             putLong("notSavedSince", new.kept.failedSince)
@@ -160,6 +170,9 @@ class Settings(context: Context) {
             askedForNotes = store.getBoolean("askedForNotes", false),
             savedAt = store.getLong("savedAt", 0),
             makesRoom = store.getBoolean("makesRoom", base.makesRoom),
+            listOrder = pick("listOrder", base.listOrder),
+            hidesOwn = store.getBoolean("hidesOwn", base.hidesOwn),
+            showsMature = store.getBoolean("showsMature", base.showsMature),
             kept = Kept(store.getString("savedTo", null), store.getBoolean("savedByItself", false), store.getLong("notSavedSince", 0), store.getInt("savedWhat", 0), store.getLong("soughtAt", 0)),
         ).sane()
     }

@@ -91,6 +91,7 @@ import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.moving.MovingScreen
 import io.github.abuctf.yomu.reader.Keys
 import io.github.abuctf.yomu.reader.ReaderScreen
+import io.github.abuctf.yomu.search.CatalogScreen
 import io.github.abuctf.yomu.search.ComicScreen
 import io.github.abuctf.yomu.search.ComicsScreen
 import io.github.abuctf.yomu.search.DiscoverScreen
@@ -116,6 +117,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import yomu.source.SeriesKey
+import yomu.sources.catalog.Listed
 
 @Serializable data object ToLibrary : NavKey
 @Serializable data object ToDiscover : NavKey
@@ -145,9 +147,14 @@ import yomu.source.SeriesKey
 
 /** All the series of one source. */
 @Serializable data class ToSource(val id: String) : NavKey
+
+/** Everything that the partners have, or that one of them has, with filters. [genre] is what somebody came for. Each [visit] begins with that, and not with the filters of the one before. */
+@Serializable data class ToCatalog(val partner: String? = null, val genre: String? = null, val visit: Long = 0) : NavKey
 @Serializable data class ToTitle(val id: String) : NavKey
 @Serializable data class ToComics(val mood: String? = null, val freeOnly: Boolean = false, val all: Boolean = false) : NavKey
-@Serializable data class ToComic(val source: String, val series: String) : NavKey
+
+/** The page of one comic. Each [visit] begins at its top, and "back" leads to where somebody was. */
+@Serializable data class ToComic(val source: String, val series: String, val visit: Long = 0) : NavKey
 
 /** A new server, or signing in to one again. */
 @Serializable data class ToServer(val id: String? = null) : NavKey
@@ -155,13 +162,32 @@ import yomu.source.SeriesKey
 /** [handedOver] is when another app handed the file over. So the same file once more is a new reader. With [comesBack] it was open when Yomu left the screen, and goes on right there. */
 @Serializable data class ToReader(val seriesId: Long, val chapterId: Long, val handedOver: Long = 0, val comesBack: Boolean = false) : NavKey
 
+/** The same screen about the same thing, whenever somebody came there. */
+private fun NavKey.isLike(other: NavKey) = withoutVisit() == other.withoutVisit()
+private fun NavKey.withoutVisit() = when (this) {
+    is ToCatalog -> copy(visit = 0)
+    is ToComic -> copy(visit = 0)
+    else -> this
+}
+
+/**
+ * Puts [to] on top. From one comic to a similar one, and from that back to the first, or to the comics of its genre: each of them is there once,
+ * and so every way back has an end.
+ */
+internal fun MutableList<NavKey>.lead(to: NavKey) {
+    if (to is ToComic || to is ToCatalog) removeAll { it.isLike(to) }
+    // What was between two that are the same is gone, and nobody wants to go back from a screen to itself.
+    for (i in lastIndex downTo 1) if (this[i] == this[i - 1]) removeAt(i)
+    add(to)
+}
+
 /** What a screen is called, here and in everything that keeps something for it. The library has a name of its own for it, and that one is a secret. */
 private fun nameOf(screen: NavKey): Any = screen.toString()
 private val READER = nameOf(ToReader(0, 0)).toString().substringBefore('(') + "("
 private val Any.isReader get() = toString().startsWith(READER)
 
 /** Three of them have a tab, and on those that belong to one the tabs are still there. */
-private val NavKey?.hasTabs get() = tab != null || this == ToSearch || this is ToComics
+private val NavKey?.hasTabs get() = tab != null || this == ToSearch || this is ToComics || this is ToCatalog
 
 /** At the side of the screen the tabs are in nobody's way. Only what is read has all of it, and what stays on all night. */
 private val NavKey?.hasRail get() = this !is ToReader && this != ToNight
@@ -290,7 +316,10 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
     // It goes with the screen too, and nobody can press it any more.
     DisposableEffect(notices) { onDispose { notices.now?.let(notices::end) } }
     // The list of free comics is read while nobody waits for it.
-    LaunchedEffect(graph) { withContext(Dispatchers.IO) { graph.shelf.sources } }
+    LaunchedEffect(graph) {
+        withContext(Dispatchers.IO) { graph.shelf.sources }
+        graph.lists.open()
+    }
     LaunchedEffect(graph) { graph.isFull.collect { notices.show(Notice(unsavedWords(withContext(Dispatchers.IO) { graph.library.files.free() }))) } }
     LifecycleStartEffect(graph) {
         graph.scope.launch { graph.library.lookNow() }
@@ -403,10 +432,10 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
             }
             // A quick second tap still reaches the screen below.
             fun go(to: NavKey) {
-                if (stack.last() == to) return
+                if (stack.last().isLike(to)) return
                 // The page of a comic comes out of the card that was touched.
                 if (to is ToSeries || to is ToComic || to is ToTitle) growth.open(nameOf(to), nameOf(stack.last())) else growth.end()
-                stack += to
+                stack.lead(to)
             }
             // The tab that the app began with is below the other two. So "back" leads there first, and then out of the app.
             fun choose(tab: Tab) {
@@ -445,7 +474,8 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
             val sheets = rememberSaveable(saver = OpenSheets.Saver) { OpenSheets() }
             val toRead = { series: Long, chapter: Long -> go(ToReader(series, chapter)) }
             val toServer = { id: String? -> go(ToServer(id)) }
-            val toComic = { key: SeriesKey -> go(ToComic(key.source, key.series)) }
+            val toComic = { key: SeriesKey -> go(ToComic(key.source, key.series, SystemClock.elapsedRealtime())) }
+            fun toCatalog(partner: String? = null, genre: String? = null) = go(ToCatalog(partner, genre, SystemClock.elapsedRealtime()))
             // The three tabs lie side by side and not on top of each other, so nothing moves between them. Everywhere else the one is gone before the other comes, because two texts on one ground can't be read.
             val tabs = setOf(ToLibrary, ToDiscover, ToDownloads).mapTo(HashSet(), ::nameOf)
             val (search, discover) = nameOf(ToSearch) to nameOf(ToDiscover)
@@ -475,17 +505,17 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                 entryProvider = entryProvider {
                     shows<ToLibrary> {
                         left.SaveableStateProvider(Tab.LIBRARY.name) {
-                            LibraryScreen(graph, toSeries, toRead, onHistory = { go(ToHistory) }, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { go(ToComic(it.source, it.series)) }, onDownloads = { choose(Tab.DOWNLOADS) }, onMoveIn = { go(ToMoving) }, onNotice = notices::show)
+                            LibraryScreen(graph, toSeries, toRead, onHistory = { go(ToHistory) }, onSettings = { go(ToSettings) }, toDiscover, toSearch, onServer = { toServer(null) }, onComic = { toComic(it) }, onDownloads = { choose(Tab.DOWNLOADS) }, onMoveIn = { go(ToMoving) }, onNotice = notices::show)
                         }
                     }
                     shows<ToDiscover> {
-                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onSource = { go(ToSource(it)) }, onComics = { go(ToComics(it)) }, onFreeComics = { go(ToComics(freeOnly = true)) }, onNotice = notices::show) }
+                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onPartner = { id -> if (id == null || graph.shelf.sources.any { it.id == id && it is Listed }) toCatalog(id) else go(ToSource(id)) }, onComics = { go(ToComics(it)) }, onFreeComics = { go(ToComics(freeOnly = true)) }, onNotice = notices::show) }
                     }
                     shows<ToSearch> {
-                        SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics(all = true)) }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, besideDiscover = (if (stack.last() == ToSearch) stack.getOrNull(stack.size - 2) else stack.last()) == ToDiscover)
+                        SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics(all = true)) }, onCatalog = { toCatalog() }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, besideDiscover = (if (stack.last() == ToSearch) stack.getOrNull(stack.size - 2) else stack.last()) == ToDiscover)
                     }
                     shows<ToDownloads> {
-                        left.SaveableStateProvider(Tab.DOWNLOADS.name) { DownloadsScreen(graph, toSeries, toRead, toDiscover, onComic = { go(ToComic(it.source, it.series)) }, toServer, onStorage = { go(ToStorage) }, onSettings = { go(ToSettings) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = notices::show) }
+                        left.SaveableStateProvider(Tab.DOWNLOADS.name) { DownloadsScreen(graph, toSeries, toRead, toDiscover, onComic = { toComic(it) }, toServer, onStorage = { go(ToStorage) }, onSettings = { go(ToSettings) }, onKeepGoing = { go(ToKeepGoing) }, onNight = { go(ToNight) }, onNotice = notices::show) }
                     }
                     shows<ToSeries> { key ->
                         LaunchedEffect(key.id) { sheets.only(key.id) }
@@ -493,11 +523,12 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     }
                     shows<ToTitle> { key -> TitleScreen(graph, key.id, toComic, onBack = { back() }) }
                     shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }, freeOnly = key.freeOnly, all = key.all) }
+                    shows<ToCatalog> { key -> CatalogScreen(graph, key.partner, key.genre, toComic, toSearch, onBack = { back() }) }
                     shows<ToComic> { key ->
                         // The comic is written down before it opens, and somebody can have gone back meanwhile.
                         ComicScreen(graph, SeriesKey(key.source, key.series), onRead = { series, chapter -> if (stack.last() == key) toRead(series, chapter) }, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, sheets, onDownloads = { choose(Tab.DOWNLOADS) })
                     }
-                    shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, onComic = { go(ToComic(it.source, it.series)) }) }
+                    shows<ToSource> { key -> SourceScreen(graph, key.id, toSeries, toServer, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, onComic = { toComic(it) }) }
                     shows<ToServer> { key ->
                         ServerScreen(
                             graph, key.id,
@@ -521,7 +552,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                                 stack.remove(key)
                                 go(ToReader(series, chapter))
                             },
-                            onDiscover = toDiscover, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show, comesBack = key.comesBack,
+                            onDiscover = toDiscover, onComic = { toComic(it) }, onBack = { back() }, onNotice = notices::show, comesBack = key.comesBack,
                         )
                     }
                     shows<ToSettings> { SettingsScreen(graph, toSeries, onStorage = { go(ToStorage) }, onKeepGoing = { go(ToKeepGoing) }, toServer, onSource = { go(ToSource(it)) }, onCredits = { go(ToCredits) }, onMoveIn = { go(ToMoving) }, onNewer = { go(ToNewer) }, onBack = { back() }, onNotice = notices::show) }
@@ -539,7 +570,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                     shows<ToCredits> { CreditsScreen(graph, onBack = { back() }) }
                     shows<ToKeepGoing> { KeepGoingScreen(graph, onNight = { go(ToNight) }, onBack = { back() }) }
                     shows<ToNight> { NightScreen(graph, onBack = { back() }) }
-                    shows<ToHistory> { HistoryScreen(graph, toSeries, onComic = { go(ToComic(it.source, it.series)) }, onBack = { back() }, onNotice = notices::show) }
+                    shows<ToHistory> { HistoryScreen(graph, toSeries, onComic = { toComic(it) }, onBack = { back() }, onNotice = notices::show) }
                     shows<ToStorage> { StorageScreen(graph, onBack = { back() }, onNotice = notices::show) }
                 },
             )

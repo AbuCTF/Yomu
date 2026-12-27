@@ -93,6 +93,7 @@ import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.source.whole
+import yomu.sources.catalog.Genres
 
 /**
  * What a source has of a series, for someone to choose from. [here] are its chapters that need no download, by their names at the source, and [read] the ones that were read.
@@ -459,6 +460,9 @@ class Downloads(
         val (found, list) = source.whole(card.key)
         // Some catalogs don't repeat the title, or the cover, when the series itself is opened.
         val series = found.copy(card = found.card.copy(title = card.title.ifBlank { found.card.title }, cover = found.card.cover ?: card.cover))
+        onSaid(card.key, series, list)
+        // Only its own page may say what kind of comic it is, and every way to a comic leads through here.
+        if (Genres.read(series.genres).barred) throw SourceException(Problem.NOT_ALLOWED, "This comic has no place in Yomu")
         if (!series.rights.mayDownload) throw SourceException(Problem.NOT_ALLOWED, "Its maker hasn’t said that it may be downloaded")
         if (list.chapters.isEmpty()) throw SourceException(Problem.GONE, "There are no chapters to download")
         val (name, home) = findHome(series.card.title, source.name)
@@ -1135,6 +1139,7 @@ class Downloads(
             true
         } ?: throw IOException("too slow")
         val found = list?.takeIf { it.chapters.isNotEmpty() }
+        if (found != null) onSaid(SeriesKey(origin.source, origin.series), null, found)
         val at = now()
         var saved: Saved? = null
         written {
@@ -1363,6 +1368,9 @@ class Downloads(
 
     /** Hears of chapters that are out of the line or removed, once nobody can take that back any more. */
     var onGone: (Set<Long>) -> Unit = {}
+
+    /** Hears what a source says about one comic. If only its chapters were asked for, there is no series. */
+    var onSaid: (SeriesKey, OfferedSeries?, ChapterList) -> Unit = { _, _, _ -> }
 
     /** What was about to go when the app ended. */
     private suspend fun finishLast() {

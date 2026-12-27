@@ -3,9 +3,12 @@ package io.github.abuctf.yomu
 import android.content.Context
 import io.github.abuctf.yomu.downloads.Hardware
 import io.github.abuctf.yomu.downloads.Vault
+import io.github.abuctf.yomu.search.PartnerLists
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -53,6 +56,11 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.Kind
+import yomu.sources.catalog.ListPage
+import yomu.sources.catalog.Listed
+import yomu.sources.catalog.Stand
 import yomu.sources.open.AsuraScansSource
 import yomu.sources.open.MgekoSource
 import yomu.sources.open.PepperCarrotSource
@@ -77,6 +85,9 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
 
     /** The comics that somebody wanted to know more about, each time. */
     val described = CopyOnWriteArrayList<String>()
+
+    /** When a chapter came, by its id, where the source says that. */
+    val published = ConcurrentHashMap<String, Instant>()
 
     /** Pages that come with an error, or only the first half of them, by "chapter/number". */
     val refused = ConcurrentHashMap<String, Int>()
@@ -173,7 +184,8 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         series[title] = chapters.map { (name, pages) -> Item("$title $name".replace(' ', '-').lowercase(), name.substringBefore(". ").takeIf { it.toDoubleOrNull() != null }, name.substringAfter(". "), pages) }
     }
 
-    private fun card(title: String) = SeriesCard(SeriesKey(id, title), title, otherTitles[title].orEmpty(), PageRef(server.url("/covers/cover/$title").toString()), series[title]?.size)
+    fun cover(title: String) = PageRef(server.url("/covers/cover/$title").toString())
+    private fun card(title: String) = SeriesCard(SeriesKey(id, title), title, otherTitles[title].orEmpty(), cover(title), series[title]?.size)
 
     override suspend fun series(key: SeriesKey): Series {
         described += key.series
@@ -189,7 +201,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         val items = series[key.series].orEmpty()
         fun count(item: Item) = promised[item.id] ?: item.pages.size
         val now = items.joinToString { "${it.id} ${count(it)}" }
-        return if (now == marker) null else ChapterList(items.map { Chapter(key.chapter(it.id), it.title, it.number, pageCount = count(it), bytes = it.pages.sumOf { page -> page.size.toLong() }) }, now)
+        return if (now == marker) null else ChapterList(items.map { Chapter(key.chapter(it.id), it.title, it.number, pageCount = count(it), bytes = it.pages.sumOf { page -> page.size.toLong() }, published = published[it.id]) }, now)
     }
 
     /** The titles on each page of its list, and what leads to the next. */
@@ -216,6 +228,41 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
         letGo()
         server.close()
     }
+}
+
+/** A partner whose whole list goes on the phone, [size] comics at a time. What can be read of them is on [shelf]. */
+class TestPartner(private val shelf: TestSource, private val size: Int = 10) : ChapterSource by shelf, Listed {
+    override val id get() = shelf.id
+    override val name get() = shelf.name
+
+    /** The one with the newest chapter first. */
+    val list = CopyOnWriteArrayList<Entry>()
+
+    /** Each page of the list that somebody asked for. */
+    val asked = CopyOnWriteArrayList<Int>()
+
+    /** What its site says instead of a page of the list. */
+    @Volatile var silence: Exception? = null
+
+    /** Adds one that came after all others. */
+    fun list(title: String, vararg genres: String, chapters: Int = 12, days: Long = 1, stand: Stand? = Stand.GOES_ON, kind: Kind? = Kind.MANHWA, rating: Float? = null, mature: Boolean = false) {
+        list += Entry(SeriesKey(id, title), title, cover = title, chapters = chapters, newest = Instant.now() - Duration.ofDays(days), stand = stand, kind = kind, genres = genres.toSet(), mature = mature, rating = rating)
+    }
+
+    /** What its site finds, as soon as it answers. Otherwise that is what it has. */
+    @Volatile var finds: (suspend (String) -> List<SeriesCard>)? = null
+
+    override suspend fun search(query: String, cursor: String?) = finds?.let { Paged(it(query)) } ?: shelf.search(query, cursor)
+
+    override suspend fun listed(cursor: String?): ListPage {
+        val page = cursor?.toInt() ?: 1
+        asked += page
+        silence?.let { throw it }
+        val pages = (list.size + size - 1) / size
+        return ListPage(list.drop((page - 1) * size).take(size), if (page < pages) "${page + 1}" else null, pages)
+    }
+
+    override fun cover(address: String) = shelf.cover(address)
 }
 
 /** The same picture as a file of its own. A server that sends one file for many pages looks to the downloader as if it had only an error picture left. */
@@ -281,8 +328,11 @@ class TestLookup : TitleLookup {
 fun testGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware, vararg sources: ChapterSource, lookup: TitleLookup = TestLookup(), releases: ((OkHttpClient) -> Releases)? = null, free: (String) -> InputStream? = { null }): Graph {
     val inside = Inside(free)
     phone.http = phone.http.newBuilder().addInterceptor(inside).build()
-    return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { Shelf(it, live = sources.toList(), inside = inside, addresses = emptyList()) }, lookup = { lookup }, releases = releases)
+    return Graph(context, db, scope, graphicsMemory = false, hardware = { phone.hardware }, vault = TestVault(), inside = inside, shelf = { Shelf(it, live = sources.toList(), inside = inside, addresses = emptyList()) }, lookup = { lookup }, releases = releases, pauses = QUICK)
 }
+
+/** No test waits as long between two pages of a list as a site would like it. */
+private val QUICK = PartnerLists.Pauses(usual = 10, watched = 10, idle = 200, failed = 100, refused = 200, longest = 400)
 
 /** The comics as they really are, but only what is inside the app. Whatever isn't gets no answer. */
 fun insideGraph(context: Context, db: io.github.abuctf.yomu.data.Db, scope: CoroutineScope, phone: TestHardware): Graph {

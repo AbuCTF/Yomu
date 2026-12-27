@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.withTimeoutOrNull
+import yomu.source.SeriesKey
+import yomu.sources.catalog.Own
 import yomu.sources.shelf.Shelf
 import yomu.sources.shelf.ShelfItem
 
@@ -54,6 +57,10 @@ class Known(own: Library, downloads: DownloadDao, shelf: () -> Shelf, isSeen: St
 
     /** Somebody's own reading lists. */
     val lists: StateFlow<List<ReadingList>?> = own.lists.known()
+
+    /** Where all of them are from, and what they are called. The two above are new with every page that somebody reads, and this one is only new when it is something else. */
+    val owned: StateFlow<Own?> = combine(origins.filterNotNull(), comics.filterNotNull()) { from, rows -> from.mapTo(HashSet()) { SeriesKey(it.source, it.series) } to rows.mapTo(HashSet()) { it.series.title } }
+        .distinctUntilChanged().map { (keys, titles) -> Own(keys, titles) }.flowOn(Dispatchers.Default).known()
 
     /** The folders that Yomu may not look into anymore. */
     val lost: StateFlow<List<Root>?> = own.lost.known()

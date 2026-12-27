@@ -51,9 +51,11 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | Feature | Description |
 |---------|-------------|
 | **Partner catalogs** | Live manga and manhwa from Thunderscans EN, Mgeko, Asura Scans, Comix and MangaFire, with browse, search and a row for each partner on Discover |
+| **Filters and sorting** | The comics of Thunderscans EN, Mgeko and Asura Scans in one list on your phone: with or without a genre, by partner, type, length, finished or not, and in four orders. It also works without internet |
 | **New chapters** | A comic in your library that got new ones is at the top of Discover, until you read in it |
 | **Continue reading** | What else you already started comes right after, with the next chapter and your progress |
 | **Every title has a page** | Author, artist, publisher, status, genres, alternative titles, license, credit, description and chapters — for curated and source-only titles alike |
+| **More like this** | The genres of a comic lead to others, and comics close to it are one tap away. The date of the newest chapter says whether it still goes on |
 | **Free comics** | Twenty openly licensed comics with their own page, separate from the partner catalog |
 | **Ready means ready** | Every page of a chapter is opened before it says Ready. A missing or broken one is found before you sit down to read, and named |
 | **Any number of chapters** | The next 10, all, 12 to 30, or single ones, with the room and time they need shown before you start |
@@ -67,7 +69,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
 | **Your own lists** | Put any comic on lists of your own, such as "For the train". A list never downloads or removes anything |
 | **History** | What you read on each day, and for how long. It never leaves your phone, and you can turn it off or delete it |
-| **Search** | One search over your own sources and partner catalogs, by any of a title's names |
+| **Search** | One search over your own sources and partner catalogs, by any of a title's names. The comics in that list are found while you type, also without internet and with a spelling mistake |
 | **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
 | **Backup file** | Takes your places, your statuses, your lists, your history, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 | **Moving in** | Bring your library from Mihon or Tachiyomi with the backup file it makes. Yomu looks for your comics at the partners, keeps your place in each, and lists those it couldn't find. Your categories and your history come along, and so does what you have paused, dropped or planned on a tracker such as AniList |
@@ -143,6 +145,7 @@ own license does not cover them.
 | The question whether there is a newer Yomu | To GitHub, once a day at most while the app is open. It is the same question from every phone, and doesn't say which version you have. One switch turns it off |
 | A look for a newer list of free comics | To GitHub, or jsDelivr's copy of it, when you open the search. Twice a day at most |
 | Requests for the pages of free comics and partner titles | To the comics' own sites and to the partner sites. The first chapters of three comics are in the app |
+| A look for the partners' lists of comics | To the partner sites, one page at a time, while Yomu is open and nobody reads. All of it once a month, the genres of Thunderscans EN once a week, and what is new twice a day at most |
 | Requests for covers | To GitHub, jsDelivr's copy of it, or the partner sites. Some covers are in the app |
 
 what you read stays with you. It isn't in Google's backup either.

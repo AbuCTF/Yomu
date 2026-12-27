@@ -161,6 +161,7 @@ import yomu.engine.State as Stage
 import yomu.source.Permission
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.catalog.Listed
 import yomu.sources.open.PARTNERS
 import yomu.sources.shelf.ShelfItem
 
@@ -272,7 +273,7 @@ internal fun moodsOf(items: List<ShelfItem>): List<String> = MOODS.map { it.name
 @Composable
 fun DiscoverScreen(
     graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onComic: (SeriesKey) -> Unit,
-    onSource: (String) -> Unit, onComics: (mood: String?) -> Unit, onFreeComics: () -> Unit, onNotice: (Notice) -> Unit,
+    onPartner: (String?) -> Unit, onComics: (mood: String?) -> Unit, onFreeComics: () -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val all = freeComics(graph)
     val onPhone = comicsOnPhone(graph)
@@ -280,7 +281,10 @@ fun DiscoverScreen(
     val (new, begun) = remember(library) { library?.let { (rows, nexts) -> toReadOn(rows, nexts) } ?: (emptyList<ToReadOn>() to emptyList()) }
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
-    LaunchedEffect(graph) { graph.scope.launch { graph.shelf.refresh() } }
+    LaunchedEffect(graph) {
+        graph.lists.begin()
+        graph.scope.launch { graph.shelf.refresh() }
+    }
     // Not before all is there. What comes later would push what is already shown out of sight.
     if (all == null) return Box(Modifier.fillMaxSize().page())
     val partners = remember(all) { all.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES } }
@@ -360,8 +364,16 @@ fun DiscoverScreen(
             if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
             item(key = "partners") {
                 Section("All titles from our partners")
-                // A list, and not three more buttons among the others.
-                Wide { CompositionLocalProvider(LocalSide provides 18.dp) { Group(it) { for ((id, name) in PARTNERS) LinkRow(name) { onSource(id) } } } }
+                val showsMature = graph.settings.prefs.collectAsStateWithLifecycle().value.showsMature
+                // As many as somebody finds there.
+                val sites = graph.lists.state.collectAsStateWithLifecycle().value?.sites.orEmpty().filter { it.isWhole }.associate { it.id to countWords(if (showsMature) it.count else it.count - it.mature, "comic") }
+                // A list, and not four more buttons among the others.
+                Wide { CompositionLocalProvider(LocalSide provides 18.dp) { Group(it) {
+                    // Not every partner has a list that can be kept here.
+                    val listed = remember(graph) { graph.shelf.sources.filter { it is Listed }.map { it.name } }
+                    if (listed.isNotEmpty()) LinkRow("Filter and sort", more = "For ${listed.inWords()}, also without internet") { onPartner(null) }
+                    for ((id, name) in PARTNERS) LinkRow(name, value = sites[id]) { onPartner(id) }
+                } } }
             }
             if (shared.isNotEmpty()) item(key = "shared") {
                 Section("Free comics", bottom = 4.dp)
@@ -393,7 +405,7 @@ private fun ContinueCard(graph: Graph, row: SeriesRow, next: ChapterRow, modifie
 
 /** Of a cover in a row. Its name below it needs more room when the text is large. */
 @Composable
-private fun coverWidth() = Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f))
+internal fun coverWidth() = Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f))
 
 /** A button as wide as the screen. On a tablet it is as wide as on a phone, and begins where the title above it does. */
 @Composable

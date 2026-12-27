@@ -23,6 +23,7 @@ import io.github.abuctf.yomu.downloads.Sources
 import io.github.abuctf.yomu.downloads.Vault
 import io.github.abuctf.yomu.moving.MovingIn
 import io.github.abuctf.yomu.search.Finder
+import io.github.abuctf.yomu.search.PartnerLists
 import io.github.abuctf.yomu.search.ServerLists
 import io.github.abuctf.yomu.search.SourcePictures
 import io.github.abuctf.yomu.settings.Newer
@@ -47,6 +48,8 @@ import okhttp3.OkHttpClient
 import yomu.engine.Clock
 import yomu.engine.FileDisk
 import yomu.engine.HttpFetcher
+import yomu.sources.catalog.Catalog
+import yomu.sources.catalog.Listed
 import yomu.sources.open.AsuraScansSource
 import yomu.sources.open.ComixSource
 import yomu.sources.open.MangaFireSource
@@ -77,6 +80,7 @@ class Graph(
     lookup: (OkHttpClient) -> TitleLookup = { MangaBakaLookup(it) },
     /** Only what was released is replaced by the next release. A build for tests lies beside it. */
     releases: ((OkHttpClient) -> Releases)? = if (BuildConfig.APPLICATION_ID == "io.github.abuctf.yomu") { http -> Releases(http) } else null,
+    pauses: PartnerLists.Pauses = PartnerLists.Pauses(),
 ) {
     /** Something couldn't be written, because the phone is full. Whoever started it doesn't have to think of that. */
     val isFull = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -93,7 +97,10 @@ class Graph(
     /** The comics that Yomu knows from the start. The first look at it reads the list, so not on the main thread. */
     val shelf by lazy { shelf(http) }
     val downloads: Downloads by lazy {
-        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, this.scope, hardware(http)).also { it.onGone = { gone -> background.forget(gone) } }
+        Downloads(db, library, Sources(db.downloads(), vault, http, { this.shelf.sources }), settings.prefs, this.scope, hardware(http)).also {
+            it.onGone = { gone -> background.forget(gone) }
+            it.onSaid = { key, series, list -> lists.learn(key, series, list) }
+        }
     }
 
     val finder by lazy { Finder(downloads, settings, this.scope, lookup(http), ServerLists(File(context.filesDir, "servers"))) { this.shelf.elsewhere.value } }
@@ -113,6 +120,9 @@ class Graph(
 
     /** Somebody has a chapter open. */
     val isReading = MutableStateFlow(false)
+
+    /** Everything that the partners have. Kept on the phone and left out of every backup, because it can be asked for again. */
+    val lists = PartnerLists({ Catalog(File(context.filesDir, "catalog"), this.shelf.sources.filterIsInstance<Listed>()) }, this.scope, isSeen, isReading, { downloads.connection }, pauses)
     val known = Known(library, db.downloads(), { this.shelf }, isSeen, isReading, this.scope)
     val asks = Asks(db.downloads(), db.library(), settings, isSeen, isReading, this.scope)
     val newer = Newer(context, settings, isSeen, this.scope, releases?.let { make -> { make(http) } })

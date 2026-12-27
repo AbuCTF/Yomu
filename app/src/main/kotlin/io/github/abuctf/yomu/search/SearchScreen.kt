@@ -113,11 +113,14 @@ import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.upTo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import yomu.source.Permission
 import yomu.source.Problem
 import yomu.source.SeriesCard
@@ -128,8 +131,8 @@ import yomu.sources.search.Place
 import yomu.sources.search.SearchState
 import yomu.sources.shelf.ShelfItem
 
-/** What the list shows for [words]. So many better ones are [waiting] until nobody's finger is on it any more. */
-private class Page(val words: String, val rows: List<Hit>, val waiting: Int, val isGuess: Boolean)
+/** What the list shows for [words]. So many better ones are [waiting] until nobody's finger is on it any more, and so many are [hidden] because they are for adults. If nobody knew of those before the list stood still, they are [late]. */
+private class Page(val words: String, val rows: List<Hit>, val waiting: Int, val isGuess: Boolean, val hidden: Int, val late: Int)
 
 /**
  * One search over everything: the library, the servers, the free comics, and the names of what is published elsewhere. With
@@ -137,7 +140,7 @@ private class Page(val words: String, val rows: List<Hit>, val waiting: Int, val
  */
 @Composable
 fun SearchScreen(
-    graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onComics: () -> Unit, onKnown: (String) -> Unit, onStorage: () -> Unit, onBack: () -> Unit,
+    graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onSource: (String) -> Unit, onComic: (SeriesKey) -> Unit, onComics: () -> Unit, onCatalog: () -> Unit, onKnown: (String) -> Unit, onStorage: () -> Unit, onBack: () -> Unit,
     onNotice: (Notice) -> Unit, besideDiscover: Boolean = false,
 ) {
     val finder = graph.finder
@@ -157,14 +160,31 @@ fun SearchScreen(
     val known = if (free == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
     val typed = text.text.trim()
     // Null for as long as nobody knows what is on this phone. That isn't the same as nothing.
-    val home = remember(shelf, origins, free, known) { shelf?.let { rows -> origins?.let { from -> free?.let { lazy { AtHome(rows, from, it, known) } } } } }
+    LaunchedEffect(graph) { graph.lists.begin() }
+    val lists by graph.lists.state.collectAsStateWithLifecycle()
+    // Not anew with every page of them that comes while somebody types.
+    val partners = remember(typed.isEmpty(), lists == null) { lists }
+    val home = remember(shelf, origins, free, known, partners, prefs.showsMature) { shelf?.let { rows -> origins?.let { from -> free?.let { lazy { AtHome(rows, from, it, known, partners, prefs.showsMature, graph.lists::cover) } } } } }
+    // The first search in thousands of titles has more to do than the others, so that is done while somebody still types.
+    LaunchedEffect(partners) { withContext(Dispatchers.Default) { partners?.prepare() } }
     var isFrozen by remember(typed) { mutableStateOf(false) }
     val page by produceState<Page?>(null, typed, home, state, isFrozen) {
         val before = value?.takeIf { it.words == typed }
-        value = if (typed.isEmpty()) null else if (home == null) return@produceState else withContext(Dispatchers.Default) {
-            val answers = home.value.answers(typed, state)
-            val (rows, waiting) = settle(before?.rows.orEmpty(), answers.hits, isFrozen) { it.id }
-            Page(typed, rows, waiting, answers.isGuess)
+        fun made(answers: Answers): Page {
+            val (rows, waiting) = settle(before?.rows.orEmpty().filter { it.id !in answers.gone }, answers.hits, isFrozen) { it.id }
+            // The line about them would push what is below it away. So one that comes later is at the end, where nothing else comes any more.
+            val hidden = before?.hidden?.takeIf { isFrozen && before.rows.isNotEmpty() }
+            return Page(typed, rows, waiting, answers.isGuess, hidden ?: answers.hidden, if (hidden == 0 && state?.words == typed && state?.done == true) answers.hidden else 0)
+        }
+        if (typed.isEmpty()) value = null
+        else if (home != null) coroutineScope {
+            val all = async(Dispatchers.Default) { home.value.answers(typed, state) }
+            // On a slow phone, what is in the library doesn't wait for what the partners have. But whoever comes back to a place further down would lose it in a shorter list.
+            if (before == null && list.firstVisibleItemIndex == 0) withContext(Dispatchers.Default) {
+                if (withTimeoutOrNull(SLOW) { all.join() } == null) home.value.answers(typed, state, withLists = false).takeIf { it.hits.isNotEmpty() } else null
+            }?.let { value = made(it) }
+            // Written here, where it ends as soon as somebody types on. Or an old answer could come after a new one.
+            value = made(all.await())
         }
     }
     val hasRows = page?.let { it.words == typed && it.rows.isNotEmpty() } == true
@@ -250,7 +270,11 @@ fun SearchScreen(
                     graph, now, answered, line, isOffline = !connection.online, prefs.lookup, free.orEmpty(), onSeries, onServer, onComic, onOpenKnown = {
                         finder.remember()
                         onKnown(it)
-                    }, onAdd = { adding = true },
+                    }, onAdd = { adding = true }, onMature = {
+                        graph.settings.change { it.copy(showsMature = true) }
+                        // They belong between the others, and somebody has just asked for that.
+                        isFrozen = false
+                    },
                 ) else if (free != null && servers != null) { // Not before all is there. What comes later would push what is already shown out of sight.
                     val opened = prefs.titles.mapNotNull { id -> known.firstOrNull { it.id == id } }
                     if (prefs.searches.isNotEmpty() || opened.isNotEmpty()) {
@@ -279,6 +303,7 @@ fun SearchScreen(
                         Box(Modifier.clip(Shapes.card).background(light.card)) { IconRow(Icons.server, server.name, if (isOpen) "${server.kind.label}, ${server.host}" else "Sign in again", ground = light.button, needsYou = !isOpen) { if (isOpen) look(server.id) else onServer(server.id) } }
                     }
                     if (free.isNotEmpty()) line("all") { Box(Modifier.padding(top = 16.dp), Alignment.CenterStart) { Button("See all ${free.size} comics", Modifier.widthIn(max = 400.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onComics) } }
+                    line("partners") { Box(Modifier, Alignment.CenterStart) { Button("Filter and sort partner comics", Modifier.widthIn(max = 400.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onCatalog) } }
                     if (!isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 16.dp)) }
                 }
             }
@@ -358,7 +383,7 @@ internal fun Section(title: String, top: Dp = 32.dp, bottom: Dp = 12.dp, side: D
     Heading(title, modifier = Modifier.padding(start = side, end = side, top = top, bottom = bottom))
 
 private fun LazyGridScope.results(
-    graph: Graph, page: Page, state: SearchState?, above: String, isOffline: Boolean, asks: Boolean, free: List<ShelfItem>, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onComic: (SeriesKey) -> Unit, onOpenKnown: (String) -> Unit, onAdd: () -> Unit,
+    graph: Graph, page: Page, state: SearchState?, above: String, isOffline: Boolean, asks: Boolean, free: List<ShelfItem>, onSeries: (Long) -> Unit, onServer: (String?) -> Unit, onComic: (SeriesKey) -> Unit, onOpenKnown: (String) -> Unit, onAdd: () -> Unit, onMature: () -> Unit,
 ) {
     fun choose(cards: List<SeriesCard>) {
         graph.finder.remember()
@@ -372,9 +397,9 @@ private fun LazyGridScope.results(
     items(cards, key = { it.id }) { hit ->
         when (hit) {
             is Hit.Own -> OwnCard(graph, hit) { onSeries(hit.row.series.id) }
-            // One that Yomu knows from the start has a page about it, with its license. Whoever has more than one place for it is asked for one.
+            // One that Yomu knows from the start has a page about it, with its license. Whoever has more than one place for it is asked for one, but without internet none of them can say anything.
             is Hit.Free -> FreeCard(graph, hit, onOpen = {
-                if (hit.cards.size > 1) choose(hit.cards) else {
+                if (hit.cards.size > 1 && !isOffline) choose(hit.cards) else {
                     graph.finder.remember()
                     onComic(hit.item.key)
                 }
@@ -387,6 +412,14 @@ private fun LazyGridScope.results(
             is Hit.Official -> {}
         }
     }
+    val hidden: @Composable (Int) -> Unit = { count ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            Text(hiddenWords(count), Type.small, light.soft, align = TextAlign.Center)
+            Button("Show comics for adults", kind = ButtonKind.QUIET, height = 48.dp, onClick = onMature)
+        }
+    }
+    // Before what is only published elsewhere, because this can be read here.
+    if (page.hidden > 0 && page.rows.isNotEmpty()) line("hidden") { hidden(page.hidden) }
     if (official.isNotEmpty()) {
         line("elsewhere") { Section("On their official sites", top = if (cards.isEmpty()) 0.dp else 24.dp, bottom = 4.dp, side = 0.dp) }
         items(official.filterIsInstance<Hit.Official>(), key = { it.id }, span = { GridItemSpan(if (it.hasPage) 1 else maxLineSpan) }) { hit ->
@@ -411,6 +444,7 @@ private fun LazyGridScope.results(
             }
             val partners = free.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
             val some = firstOf(partners.ifEmpty { free })
+            if (page.hidden > 0) line("hidden") { hidden(page.hidden) }
             if (some.isNotEmpty()) line("free") {
                 Column {
                     Section(if (partners.isNotEmpty()) "From our partners" else "Free to read in Yomu", side = 0.dp)
@@ -424,6 +458,7 @@ private fun LazyGridScope.results(
     }
     else items(failed, key = { "x ${it.source}" }, span = { GridItemSpan(maxLineSpan) }) { one -> FailedRow(one, hasLinks = one.source == null && official.isNotEmpty(), onSignIn = { onServer(one.source) }, onRetry = graph.finder::again) }
     state?.credit?.takeIf { asks && it.isNotEmpty() && official.any { hit -> hit.isCredited } }?.let { credit -> line("credit") { Text(credit, Type.tiny, light.soft, Modifier.padding(vertical = 8.dp)) } }
+    if (page.late > 0) line("late") { hidden(page.late) }
 }
 
 /** What stands above the answers: who is asked right now, or how good they are. */
@@ -477,14 +512,19 @@ private fun spoken(page: Page, state: SearchState?, line: String, isAsking: Bool
         state?.done != true -> if (isAsking) line else ""
         page.rows.isNotEmpty() -> listOf("${countWords(page.rows.size, "comic")} found", line, silent?.sentence().orEmpty()).filter { it.isNotEmpty() }.joinToString(". ")
         state.isShort -> SHORT
-        else -> noneWords(state.words, silent, isOffline).toList().joinToString(". ")
+        else -> (noneWords(state.words, silent, isOffline).toList() + listOfNotNull(hiddenWords(page.hidden).takeIf { page.hidden > 0 })).joinToString(". ")
     }
 }
+
+private fun hiddenWords(count: Int) = if (count == 1) "1 comic for adults isn’t shown." else "$count comics for adults aren’t shown."
 
 private fun closerWords(count: Int) = "$count closer ${if (count == 1) "match" else "matches"}"
 
 private val SearchState.isShort get() = words.codePointCount(0, words.length) < 2
 private const val SHORT = "Type at least two letters"
+
+/** In milliseconds. Whoever types doesn't notice that much. */
+private const val SLOW = 150L
 
 /** Who matters most of those who didn't answer. */
 private fun List<Failed>.silent() = firstOrNull { it.source != null } ?: firstOrNull()
@@ -496,7 +536,7 @@ private fun noneWords(words: String, silent: Failed?, isOffline: Boolean) = when
     else -> "No match for “$words”" to "Try fewer words, or open files you already have."
 }
 
-private fun List<String>.inWords() = if (size < 2) joinToString() else "${dropLast(1).joinToString(", ")} and ${last()}"
+internal fun List<String>.inWords() = if (size < 2) joinToString() else "${dropLast(1).joinToString(", ")} and ${last()}"
 
 @Composable
 private fun Get(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) = RoundButton(Icons.download, "Download $title", modifier, onClick = onClick)

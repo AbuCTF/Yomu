@@ -170,19 +170,24 @@ internal fun ShelfCover(graph: Graph, item: ShelfItem, modifier: Modifier, touch
  * A cover with its name below it, and a [line] about it. With [rows] there is always room for a name of two lines, so that nothing jumps when others come into sight.
  */
 @Composable
-internal fun NamedCover(graph: Graph, item: ShelfItem, isReady: Boolean?, modifier: Modifier, name: TextStyle = Type.name, rows: Boolean = false, line: String = if (isReady != null) "In your library" else item.amount(), onOpen: (SeriesKey) -> Unit) {
+internal fun NamedCover(graph: Graph, item: ShelfItem, isReady: Boolean?, modifier: Modifier, name: TextStyle = Type.name, rows: Boolean = false, line: String = if (isReady != null) "In your library" else item.amount(), onOpen: (SeriesKey) -> Unit) =
+    NamedCover(item.title, line, isReady, modifier, name, rows, onOpen = { onOpen(item.key) }) { ShelfCover(graph, item, Modifier.fillMaxWidth(), it) }
+
+/** The same for any [cover], which shows where it is touched. If nobody knows whether it is on this phone, it [saysWhere] with nothing. */
+@Composable
+internal fun NamedCover(title: String, line: String, isReady: Boolean?, modifier: Modifier, name: TextStyle = Type.name, rows: Boolean = false, saysWhere: Boolean = true, onOpen: () -> Unit, cover: @Composable (MutableInteractionSource) -> Unit) {
     val touches = remember { MutableInteractionSource() }
-    Column(modifier.clickable(touches, null, role = Role.Button) { onOpen(item.key) }) {
-        ShelfCover(graph, item, Modifier.fillMaxWidth(), touches)
+    Column(modifier.clickable(touches, null, role = Role.Button, onClick = onOpen)) {
+        cover(touches)
         Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
             if (rows) Column(Modifier.clearAndSetSemantics {}) {
                 Text("", name, lines = 2, least = 2)
                 Text("", Type.small)
             }
             Column {
-                Text(item.title, name, lines = if (rows) 2 else 3, isName = true)
+                Text(title, name, lines = if (rows) 2 else 3, isName = true)
                 Text(line, Type.small, light.soft, lines = if (rows) 1 else 2)
-                Spacer(Modifier.semantics { text = AnnotatedString(spoken(isReady)) })
+                if (saysWhere) Spacer(Modifier.semantics { text = AnnotatedString(spoken(isReady)) })
             }
         }
     }
@@ -207,9 +212,9 @@ internal fun edge(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 8
 @Composable
 internal fun gap(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 800.dp) 12.dp else 8.dp
 
-/** A page of many things, with its [title] and what it is about in the middle. The way back and the search stay while it is scrolled. */
+/** A page of many things, with its [title] and what it is about in the middle, and room for more [below] the chips. The way back and the search stay while it is scrolled, and so does what is [beside] the search. What is [over] the list comes at its top. */
 @Composable
-internal fun WallScreen(title: String, about: String, list: LazyListState, onBack: () -> Unit, onSearch: () -> Unit, chips: @Composable () -> Unit, content: LazyListScope.() -> Unit) {
+internal fun WallScreen(title: String, about: String, list: LazyListState, onBack: () -> Unit, onSearch: () -> Unit, chips: @Composable () -> Unit, below: @Composable () -> Unit = {}, beside: @Composable () -> Unit = {}, over: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit) {
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().semantics { paneTitle = title }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
@@ -218,17 +223,24 @@ internal fun WallScreen(title: String, about: String, list: LazyListState, onBac
         Row(Modifier.fillMaxWidth().padding(start = edge(), end = edge(), top = 8.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             RoundButton(Icons.back, "Back", onClick = onBack)
             if (isLying) BigText(title, Modifier.weight(1f).padding(horizontal = 16.dp), listOf(40, 36, 30), line = 0.9f, lines = 1)
-            RoundButton(Icons.search, "Search", onClick = onSearch)
-        }
-        LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = 24.dp + listEnd()), verticalArrangement = Arrangement.spacedBy(gap())) {
-            item(key = "head") {
-                Column(Modifier.fillMaxWidth().padding(top = if (isLying) 0.dp else 4.dp, bottom = 16.dp - gap()), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (!isLying) BigText(title, Modifier.padding(horizontal = 16.dp), listOf(60, 52) + HEADLINE.drop(1), line = 0.9f, lines = 1)
-                    Text(about, color = light.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = if (isLying) 0.dp else 4.dp).widthIn(max = if (isWide()) 560.dp else 300.dp), align = TextAlign.Center)
-                    Row(Modifier.padding(top = if (isLying) 12.dp else 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = edge()).selectableGroup(), Arrangement.spacedBy(8.dp)) { chips() }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                beside()
+                RoundButton(Icons.search, "Search", onClick = onSearch)
             }
-            content()
+        }
+        Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+            LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(bottom = 24.dp + listEnd()), verticalArrangement = Arrangement.spacedBy(gap())) {
+                item(key = "head") {
+                    Column(Modifier.fillMaxWidth().padding(top = if (isLying) 0.dp else 4.dp, bottom = 16.dp - gap()), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (!isLying) BigText(title, Modifier.padding(horizontal = 16.dp), listOf(60, 52) + HEADLINE.drop(1), line = 0.9f, lines = 1)
+                        Text(about, color = light.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = if (isLying) 0.dp else 4.dp).widthIn(max = if (isWide()) 560.dp else 300.dp), align = TextAlign.Center)
+                        Row(Modifier.padding(top = if (isLying) 12.dp else 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = edge()).selectableGroup(), Arrangement.spacedBy(8.dp)) { chips() }
+                        below()
+                    }
+                }
+                content()
+            }
+            over()
         }
     }
 }
