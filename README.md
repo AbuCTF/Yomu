@@ -64,6 +64,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Bad internet** | A cut costs no page that was already here. The first pages can be read while the rest arrives |
 | **Background downloads** | They go on when the app is closed. If the phone stopped them, the app says so and what helps |
 | **Long strips** | A webtoon scrolls as one piece without seams, also by itself |
+| **One endless strip** | If you like, chapters follow each other without a stop, down and back up, also one that is still downloading. A look back up doesn’t lose your place |
 | **Pages** | One by one, right to left, or two side by side |
 | **Lit by the comic** | Every screen takes its colors from the comic on it, and can be dimmed for the night |
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |

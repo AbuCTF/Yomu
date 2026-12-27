@@ -87,6 +87,15 @@ class HistoryTest {
         withTimeout(60_000) { while (current?.chapter?.id != row.id) delay(10) }
     }
 
+    /** The one before it as well. */
+    private suspend fun Reader.opensAbove() = withTimeout(60_000) {
+        while (open.size < 2) {
+            prepareBefore(goesUp = true)
+            delay(10)
+        }
+        open
+    }
+
     private fun Reader.at(part: Double, end: Boolean = false) = isAt(current!!, Place(0, part), part, end, part * 10)
 
     @Test
@@ -211,6 +220,49 @@ class HistoryTest {
             until { it == 40_000L }
         }
         assertThat(phone.progress("The Lantern Courier", 0)!!.part).isWithin(0.01).of(0.2)
+    }
+
+    @Test
+    fun `a look at the chapter above is in no history, and the one that somebody reads goes on counting after it`() = test {
+        reads("The Lantern Courier") { reader, wait ->
+            reader.opens("The Lantern Courier", 1)
+            wait(30)
+            reader.at(0.2)
+            val (above, second) = reader.opensAbove()
+            fun looksUp() = reader.isAt(above, Place(0, 0.9), 0.95, hasSeenEnd = true, way = 9.5)
+            wait(10)
+            looksUp()
+            wait(8)
+            reader.isAt(second, Place.Start, 0.0, hasSeenEnd = false, way = 0.0)
+            wait(5)
+            reader.save()
+            until { it == 45_000L }
+            // This time they go on up there, and then all of it was reading.
+            looksUp()
+            wait(15)
+            reader.isAt(above, Place(0, 0.5), 0.5, hasSeenEnd = false, way = 5.0)
+            wait(5)
+            reader.save()
+            until { it == 65_000L }
+        }
+        assertThat(all().map { it.chapter to it.time }).containsExactly("Chapter 1" to 20_000L, "Chapter 2" to 45_000L)
+    }
+
+    @Test
+    fun `what somebody has read for a few seconds before a look up counts once they read on`() = test {
+        reads("The Lantern Courier") { reader, wait ->
+            // Neither begun nor the next one.
+            reader.opens("The Lantern Courier", 2)
+            val (above, third) = reader.opensAbove()
+            wait(8)
+            reader.at(0.1)
+            reader.isAt(above, Place(0, 0.9), 0.95, hasSeenEnd = true, way = 9.5)
+            wait(3)
+            reader.isAt(third, Place.Start, 0.0, hasSeenEnd = false, way = 0.0)
+            wait(6)
+            reader.save()
+        }
+        assertThat(all().map { it.chapter to it.time }).containsExactly("Chapter 3" to 14_000L)
     }
 
     @Test

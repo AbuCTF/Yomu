@@ -159,9 +159,10 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
 
     fun screen(): Bitmap {
         settle()
-        val file = File("build/shots/check.png")
+        // Several test programs run in this folder at once.
+        val file = File.createTempFile("check", ".png")
         captureScreenRoboImage(file.path)
-        return BitmapFactory.decodeFile(file.path)
+        return BitmapFactory.decodeFile(file.path).also { file.delete() }
     }
 
     fun open(file: Uri) {
@@ -444,6 +445,22 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
         settle()
     }
+
+    private fun strip() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+    private fun place() = strip().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+
+    /** How many pixels of the strip in the reader are above the screen, and below it. A chapter that comes in above changes only the first one, and one that comes in below only the other. */
+    fun above(): Float = place().value()
+    fun below(): Float = place().run { maxValue() - value() }
+
+    /** Moves the strip by exactly so many pixels. A finger loses some at the start. */
+    fun scroll(by: Float) {
+        strip().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        settle()
+    }
+
+    /** The words of the button that leads back, if it is there. The arrow at the top begins with the same ones. */
+    fun wayBack(): String? = compose.onAllNodesWithText("Back to ", substring = true).fetchSemanticsNodes().firstOrNull()?.config?.get(SemanticsProperties.Text)?.joinToString { it.text }
 
     /** What a movement looks like so many milliseconds after [start]. */
     fun film(name: String, at: List<Int> = listOf(0, 50, 100, 200, 300, 400), start: () -> Unit) {

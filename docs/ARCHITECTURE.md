@@ -77,6 +77,8 @@ A webtoon chapter can be 100,000 pixels high. `StripLayout` knows the height of 
 
 Whoever scrolls fast comes to pages that aren't decoded yet. They show a soft copy of themselves, 100 pixels wide, until the sharp tiles are there. `SoftCopies` makes one small file of them for each chapter, in the background after the check, and none if the phone is nearly full.
 
+With "One endless strip" the next chapter is put below three screens before the open ones end, and the one before above as long as somebody is less than three screens below their start. What is above the screen changes the height of the strip and its place by the same number of pixels, in the same picture, so nothing on the screen moves, also in the middle of a stroke. A chapter whose beginning is more than six screens above the screen lets go of what is before it, and more than one chapter ahead isn't kept beyond seven screens. The next chapter can still be on its way: it comes in with its first page. The one before has to be all here, and a file that a storage app may have to fetch first is only opened for it once somebody goes up. Between two chapters is a line with the name of the next one. If somebody is looking at the end of a chapter when the next one comes in, that end stays what it is until it is out of sight.
+
 Pages, for manga, use the same tiles in a pager. Two side by side are one place in it, a `Spread`. The cover, a page that is wide already and one that can't be shown stay alone. A chapter that still arrives has single pages, or the one that somebody looks at would change its side with every page that comes.
 
 ## The backup file
@@ -108,6 +110,8 @@ For the history Mihon keeps only the last time somebody read a chapter, and how 
 Somebody's own reading lists are an `OwnList` each, with a `Listed` for every comic on it. They hang on the comic in the same way, so one that leaves the library is on its lists again when it comes back. They know nothing of downloads, and `Downloads` knows nothing of them. When a backup file brings lists, those with the same name become one, and nothing leaves it.
 
 How long somebody reads is counted from one movement of the page to the next, at most two minutes of it, and not at all while the app is off the screen. It is written down together with the place, as a `Sitting`: one row for each chapter and day, with the names of that day, so the history outlives the comic. The day is the one of the phone's calendar then. A look into a chapter that isn't reading leaves nothing there.
+
+Whoever scrolls up into the chapter before only looks at first. Nothing is written down for that one, and their place is still the one below. After three screens there, or 20 seconds, they read it.
 
 Whoever left in the middle of a chapter is back in it when the app opens again within two hours, also if Android has ended it. Later it opens on the library.
 

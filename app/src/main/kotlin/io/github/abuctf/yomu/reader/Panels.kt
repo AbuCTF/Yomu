@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
@@ -58,6 +61,7 @@ import io.github.abuctf.yomu.data.OpenTrouble
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.Series
+import io.github.abuctf.yomu.data.Settings
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
@@ -275,12 +279,15 @@ internal fun ArrivingPanel(around: Around, chapter: LoadedChapter, night: Night?
     val here = now?.pageWords()?.let { "$it ${if (now.done == 1 && now.total == 1) "is" else "are"} here" }
     // How long it takes is said by the line. Only what stops it needs words.
     val stopped = graph.stopping(now, around.sourceName)?.line.let { if (now != null && paused) "Downloads are paused" else it }
+    // Somebody has taken it off the list, or removed it while it was open here.
+    val isGivenUp = now == null && chapter.isStopped
     Column(Modifier.night(night).fillMaxWidth().page().heightIn(min = high).padding(horizontal = 16.dp, vertical = 32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        BigText("Page $missing is coming", Modifier.widthIn(max = 280.dp), listOf(60, 46, 36, 30), line = 0.9f)
-        Text(listOfNotNull(here, stopped).joinToString(". ").let { if (stopped != null) "$it." else it }.ifEmpty { "It’s about to start" }, color = light.soft, modifier = Modifier.widthIn(max = 440.dp).padding(top = 12.dp), align = TextAlign.Center)
+        BigText(if (isGivenUp) "Page $missing isn’t here" else "Page $missing is coming", Modifier.widthIn(max = 280.dp), listOf(60, 46, 36, 30), line = 0.9f)
+        Text(listOfNotNull(here, stopped).joinToString(". ").let { if (stopped != null) "$it." else it }.ifEmpty { if (isGivenUp) "The rest of this chapter isn’t on its way" else "It’s about to start" }, color = light.soft, modifier = Modifier.widthIn(max = 440.dp).padding(top = 12.dp), align = TextAlign.Center)
         if (now != null && now.total > 0) ArrivedLine(chapter, now.part)
         Column(Modifier.below(20.dp).width(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
             if (now != null) PushOn(graph, now, paused, onMobile = graph.mobileFor(chapter.chapter))
+            if (isGivenUp) Button("Download the rest", Modifier.fillMaxWidth(), Icons.download, side = 32.dp) { around.reader.ask(chapter) }
             if (awaited != null && chapter.pages.isNotEmpty()) Button("Start at page 1", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, side = 32.dp, onClick = around.reader::startOver)
         }
     }
@@ -443,6 +450,9 @@ internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, nigh
     Box(Modifier.night(night)) {
         val next = reader.next(chapter) ?: return@Box LastEnd(around, series, chapter)
         val pull = if (isAlone || !mayPull) null else isPulledFar
+        // The next one can come in below this panel while somebody looks at it, and then nothing is pulled up any more. The room of the line stays, or the panel would get smaller under their eyes.
+        var hadPull by remember { mutableStateOf(false) }
+        if (pull != null) SideEffect { hadPull = true }
         if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, next, pull, onNext)
         val name = next.chapter.lowLabel()
         Rising(
@@ -454,10 +464,34 @@ internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, nigh
             val word = openingWord(reader).takeIf { reader.nowOpening?.chapter?.id == id }
             val sight = Modifier.onVisibilityChanged { if (it) stage.nextInSight = id else if (stage.nextInSight == id) stage.nextInSight = null }
             Button("${word ?: "Read"} $name", Modifier.padding(top = 12.dp).then(sight).fillMaxWidth(), Icons.play.takeIf { word == null }, if (word == null) ButtonKind.MAIN else ButtonKind.QUIET, onClick = onNext)
+            if (!isAlone) EndlessOffer(around, stage, chapter, onNext)
             around.origin?.let { GetNext(around, it) }
-            // It has been asked for, so there is nothing to pull up. Its room stays, or the button would move.
-            if (pull != null) Box(Modifier.alpha(if (word == null) 1f else 0f)) { PullLine("Pull up to read $name", "Let go to read $name", pull) }
+            // The same goes for one that has been asked for.
+            if (pull != null || hadPull) Box(Modifier.alpha(if (pull != null && word == null) 1f else 0f)) { PullLine("Pull up to read $name", "Let go to read $name", pull == true) }
         }
+    }
+}
+
+/**
+ * Whoever comes to the end of a chapter and has never had one endless strip gets it from here with one tap, and goes on reading in it. They see it at the end of a few chapters
+ * and never again. A screen with little room is for the next chapter.
+ */
+@Composable
+private fun EndlessOffer(around: Around, stage: Stage, chapter: LoadedChapter, onNext: () -> Unit) {
+    val settings = around.graph.settings
+    val prefs by settings.prefs.collectAsStateWithLifecycle()
+    val id = chapter.chapter.id
+    val hasRoom = LocalWindowInfo.current.containerDpSize.height >= 300.dp * LocalDensity.current.fontScale
+    // What comes below it doesn't move while somebody looks at it, so this is said only once.
+    val isOffered = remember { hasRoom && !prefs.flow && (settings.stripOffers < Settings.OFFERS || id in stage.offered) }
+    if (!isOffered) return
+    var high by remember { mutableIntStateOf(0) }
+    if (prefs.flow) return Spacer(Modifier.height(with(LocalDensity.current) { high.toDp() }))
+    val sight = Modifier.onVisibilityChanged { if (it && stage.offered.add(id)) settings.stripOffers++ }
+    Button("Make it one endless strip", Modifier.onSizeChanged { high = it.height }.padding(top = 8.dp).then(sight).fillMaxWidth(), kind = ButtonKind.QUIET) {
+        settings.change { it.copy(flow = true) }
+        around.onNotice(Notice("One endless strip is on, for every comic", "Undo") { settings.change { it.copy(flow = false) } })
+        onNext()
     }
 }
 

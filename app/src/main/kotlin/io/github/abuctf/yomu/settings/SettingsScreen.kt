@@ -139,7 +139,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                     LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
                 }
                 Section("Reading") {
-                    SwitchRow("Go to the next chapter by itself", prefs.flow) { on -> change { it.copy(flow = on) } }
+                    SwitchRow("One endless strip", prefs.flow, more = "Chapters follow each other, down and up") { on -> change { it.copy(flow = on) } }
                     SwitchRow("Volume keys move the page", prefs.volumeKeys) { on -> change { it.copy(volumeKeys = on) } }
                     SwitchRow("Keep the screen on", prefs.keepScreenOn) { on -> change { it.copy(keepScreenOn = on) } }
                     LinkRow("Background", value = if (prefs.backdrop == Backdrop.BLACK) "Black" else "Dark grey") { ask = Ask.BACKDROP }

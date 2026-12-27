@@ -129,6 +129,9 @@ internal class Stage(val night: Night) {
     /** The next chapter, as long as the button that leads to it is on the screen. That says itself how far it is. */
     var nextInSight by mutableStateOf<Long?>(null)
 
+    /** The chapters at whose end somebody has seen the offer of [EndlessOffer] since the reader is open. */
+    val offered = HashSet<Long>()
+
     /** Where a finger holds the slider. */
     var seeking by mutableStateOf<Float?>(null)
 

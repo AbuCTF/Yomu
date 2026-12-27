@@ -315,7 +315,7 @@ internal fun ReadingChoices(
         Column(leaves) {
             SwitchRow(if (shape == Shape.STRIP) "Tap to move down" else "Tap the sides to turn the page", prefs.tapToMove, more = if (prefs.tapToMove) "A tap in the middle shows the controls" else "Off: a tap only shows the controls") { on -> onPrefs { it.copy(tapToMove = on) } }
             // Pages have a place of their own between two chapters, and nothing goes past it by itself.
-            if (shape == Shape.STRIP) SwitchRow("Go to the next chapter by itself", prefs.flow) { on -> onPrefs { it.copy(flow = on) } }
+            if (shape == Shape.STRIP) SwitchRow("One endless strip", prefs.flow, more = "Chapters follow each other, down and up") { on -> onPrefs { it.copy(flow = on) } }
             SwitchRow("Keep the screen on", prefs.keepScreenOn, more = "For 5 minutes after your last touch") { on -> onPrefs { it.copy(keepScreenOn = on) } }
             SwitchRow("Don’t rotate the screen", prefs.stayUpright) { on -> onPrefs { it.copy(stayUpright = on) } }
         }

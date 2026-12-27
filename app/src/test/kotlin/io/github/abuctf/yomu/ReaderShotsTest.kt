@@ -242,6 +242,21 @@ class ReaderShotsTest {
     }
 
     @Test
+    fun `where two chapters of one endless strip meet`() = test {
+        phone.graph.settings.change { it.copy(flow = true) }
+        phone.start()
+        download(pepper, 3)
+        read(pepper, 0, 1, 0.3)
+        until {
+            phone.settle(1)
+            phone.below() > 5000
+        }
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        phone.scroll(900f)
+        phone.shootAll("reader-seam")
+    }
+
+    @Test
     fun `the end of a chapter whose next one is on its way`() = test {
         phone.start()
         source.letThrough(pepper, 1, 9)

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.KeyEvent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -53,7 +54,9 @@ import io.github.abuctf.yomu.library.nowOf
 import io.github.abuctf.yomu.library.sign
 import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.reader.LoadedChapter
+import io.github.abuctf.yomu.reader.Pictures
 import io.github.abuctf.yomu.reader.Reader
+import io.github.abuctf.yomu.reader.WayBack
 import io.github.abuctf.yomu.widget.goOnWith
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -838,13 +841,17 @@ class YourComicsTest {
 
     private suspend fun waitUntil(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
 
-    /** A reader without a screen. All that it does happens on this thread, one after the other. It is an hour later whenever it asks, so nobody only looks into a chapter. */
-    private suspend fun withReader(seriesId: Long, block: suspend (Reader) -> Unit) {
+    private fun hours(): () -> Long {
+        var hour = 0L
+        return { ++hour * 3_600_000 }
+    }
+
+    /** A reader without a screen. All that it does happens on this thread, one after the other. Without another [clock] it is an hour later whenever it asks, so nobody only looks into a chapter. */
+    private suspend fun withReader(seriesId: Long, clock: () -> Long = hours(), block: suspend (Reader) -> Unit) {
         val job = SupervisorJob()
         val scope = CoroutineScope(currentCoroutineContext() + job)
-        var hour = 0L
         try {
-            block(Reader(graph.library, { graph.downloads }, seriesId, scope, scope, clock = { ++hour * 3_600_000 }))
+            block(Reader(graph.library, { graph.downloads }, seriesId, scope, scope, clock = clock))
         } finally {
             job.cancelAndJoin()
         }
@@ -928,6 +935,270 @@ class YourComicsTest {
             val second = reader.opens(days[1])
             waitUntil { !second.isArriving }
             assertThat(second.canBeRead()).isTrue()
+        }
+    }
+
+    /** Five chapters of one comic, all here and none of them read. */
+    private suspend fun newRoad(): List<Chapter> {
+        source.put("Long Road", *road(5))
+        phone.start()
+        take("Long Road")
+        until { all -> all.any { it.ready == 5 } }
+        return phone.chapters("Long Road")
+    }
+
+    private suspend fun Reader.opensBefore(): LoadedChapter {
+        val first = open.first()
+        waitUntil {
+            if (open.first() === first) prepareBefore()
+            open.first() !== first
+        }
+        return open.first()
+    }
+
+    /** Somebody is so many screens from the start of a chapter. It is ten screens long. */
+    private fun Reader.isIn(chapter: LoadedChapter, way: Double) = isAt(chapter, Place(if (way < 5) 0 else 1, 0.0), way / 10, hasSeenEnd = way >= 9, way)
+
+    @Test
+    fun `a look into the chapter before reads nothing, and whoever goes further up or stays there reads it`() = test {
+        val days = newRoad()
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            val fifth = reader.opens(days[4])
+            reader.isIn(fifth, 0.5)
+            val fourth = reader.opensBefore()
+            assertThat(fourth.chapter.id).isEqualTo(days[3].id)
+            now += 60_000
+            reader.save()
+            waitUntil { phone.progress("Long Road", 4) != null }
+
+            reader.isIn(fourth, 9.5)
+            assertWithMessage("the screen says where they are").that(reader.current).isSameInstanceAs(fourth)
+            assertWithMessage("and this is what they read").that(reader.readIn()).isSameInstanceAs(fifth)
+            reader.isIn(fourth, 8.0)
+            // Making the page larger or turning the phone moves nobody.
+            reader.turned(2.0)
+            reader.isIn(fourth, 1.8)
+            reader.leaves()
+            now += 8 * 3_600_000
+            reader.comesBack()
+            assertWithMessage("after a night in which Yomu wasn't on the screen").that(reader.readIn()).isSameInstanceAs(fifth)
+            reader.isIn(fifth, 0.2)
+            assertThat(reader.current).isSameInstanceAs(fifth)
+            reader.save()
+            waitUntil { phone.progress("Long Road", 4)!!.part == 0.02 }
+            assertThat(phone.progress("Long Road", 3)).isNull()
+
+            reader.isIn(fourth, 9.5)
+            now += 21_000
+            assertWithMessage("after 20 seconds without a movement").that(reader.readIn()).isSameInstanceAs(fourth)
+            reader.isIn(fifth, 0.2)
+            waitUntil { phone.progress("Long Road", 3)?.finished == true }
+
+            val third = reader.opensBefore()
+            reader.isIn(fourth, 0.5)
+            reader.isIn(third, 9.5)
+            reader.isIn(third, 6.0)
+            assertWithMessage("three screens further up").that(reader.readIn()).isSameInstanceAs(third)
+            reader.save()
+            waitUntil { phone.progress("Long Road", 2)?.part == 0.6 }
+        }
+    }
+
+    @Test
+    fun `whoever looks up so far that their own chapter is closed still only looks`() = test {
+        val days = newRoad()
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            reader.isIn(reader.opens(days[4]), 0.5)
+            val fourth = reader.opensBefore()
+            val third = reader.opensBefore()
+            now += 60_000
+            reader.isIn(fourth, 9.5)
+            reader.isIn(third, 9.5)
+            reader.keep(listOf(third, fourth))
+            assertThat(reader.open).hasSize(2)
+            reader.isIn(fourth, 0.5)
+            assertThat(reader.readIn()?.chapter?.id).isEqualTo(days[4].id)
+            reader.opensNext()
+            val fifth = reader.goOn()!!
+            reader.isIn(fifth, 0.3)
+            assertThat(reader.current).isSameInstanceAs(fifth)
+            reader.save()
+            waitUntil { phone.progress("Long Road", 4)?.part == 0.03 }
+            for (i in 2..3) assertThat(phone.progress("Long Road", i)).isNull()
+        }
+    }
+
+    @Test
+    fun `whoever only looked up when Yomu left the screen has read nothing there, also if Android closes it hours later`() = test {
+        val days = newRoad()
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            val fifth = reader.opens(days[4])
+            reader.isIn(fifth, 0.5)
+            val fourth = reader.opensBefore()
+            now += 60_000
+            reader.isIn(fourth, 9.5)
+            reader.leaves()
+            waitUntil { phone.progress("Long Road", 4)?.part == 0.05 }
+            now += 8 * 3_600_000
+            reader.close()
+            delay(300)
+            assertThat(phone.progress("Long Road", 3)).isNull()
+        }
+    }
+
+    @Test
+    fun `whoever turns a strip into a book during a look still only looks`() = test {
+        val days = newRoad()
+        withReader(days[0].seriesId, clock = { 0 }) { reader ->
+            val fifth = reader.opens(days[4])
+            reader.isIn(fifth, 0.5)
+            val fourth = reader.opensBefore()
+            reader.isIn(fourth, 9.5)
+            reader.stayHere()
+            // A book counts pages, and a strip screens.
+            reader.isAt(fourth, Place(1, 0.0), 1.0, hasSeenEnd = true, way = 1.0)
+            assertThat(reader.readIn()).isSameInstanceAs(fifth)
+            reader.isAt(fourth, Place(1, 0.0), 1.0, hasSeenEnd = true, way = 4.0)
+            assertWithMessage("from there every page counts").that(reader.readIn()).isSameInstanceAs(fourth)
+        }
+    }
+
+    @Test
+    fun `whoever only looks into a chapter hasn't read there because they jumped and went back`() = test {
+        val days = newRoad()
+        phone.read("Long Road", 1, 0, 0.4)
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            val fifth = reader.opens(days[4])
+            fun jumpsAndGoesBack() {
+                reader.landed(6.0, WayBack(days[4].id, Place(0, 0.1), 0.05f, "5%"))
+                reader.goBack()
+            }
+            reader.isIn(fifth, 0.5)
+            jumpsAndGoesBack()
+            delay(300)
+            assertThat(phone.progress("Long Road", 4)).isNull()
+            assertThat(graph.library.nexts.first()[days[0].seriesId]?.chapter?.id).isEqualTo(days[1].id)
+            now += 21_000
+            reader.isIn(fifth, 0.6)
+            reader.save()
+            waitUntil { phone.progress("Long Road", 4)?.inPage == 0.0 }
+            jumpsAndGoesBack()
+            waitUntil { phone.progress("Long Road", 4)?.inPage == 0.1 }
+        }
+    }
+
+    @Test
+    fun `a missing page that comes after all is shown to whoever looks into its chapter, where they are`() = test {
+        source.put("Long Road", *road(5))
+        source.refused["${source.series.getValue("Long Road")[3].id}/2"] = 404
+        phone.hardware.second = 1_000
+        phone.start()
+        take("Long Road")
+        waitUntil { phone.chapters("Long Road").map { it.state } == List(5) { if (it == 3) State.FLAWED else State.READY } }
+        val days = phone.chapters("Long Road")
+        withReader(days[0].seriesId, clock = { 0 }) { reader ->
+            reader.isIn(reader.opens(days[4]), 0.5)
+            val fourth = reader.opensBefore()
+            reader.isIn(fourth, 9.5)
+            source.refused.clear()
+            reader.tryAgain(fourth.pages[1], Pictures(CoroutineScope(currentCoroutineContext()), 1_000_000, inGraphicsMemory = false, workers = 0))
+            waitUntil {
+                Snapshot.sendApplyNotifications()
+                reader.current.let { it !== fourth && it?.chapter?.id == days[3].id }
+            }
+            assertThat(reader.order.place).isEqualTo(Place(1, 0.0))
+            assertThat(reader.current!!.canBeRead()).isTrue()
+        }
+    }
+
+    @Test
+    fun `a chapter that couldn't be opened ahead comes in by itself again once somebody has opened it`() = test {
+        phone.card.putCbz("Moss/Moss 1.cbz", *numbered(samplePages("First wind").take(2)))
+        phone.card.putCbz("Moss/Moss 2.cbz", *numbered(samplePages("First wind").drop(2).take(2)))
+        phone.addComics()
+        val (first, second) = phone.chapters("Moss")
+        withReader(first.seriesId) { reader ->
+            reader.opens(first)
+            TestStorage.endsEarly += "Moss 2.cbz"
+            waitUntil {
+                reader.prepareNext()
+                TestStorage.endsEarly.isEmpty()
+            }
+            graph.library.rest()
+            waitUntil { phone.chapters("Moss")[1].state == State.READY }
+            delay(300)
+            assertThat(reader.ahead).isNull()
+            reader.opens(second)
+            reader.opens(first)
+            reader.opensNext()
+            assertThat(reader.ahead!!.chapter.id).isEqualTo(second.id)
+        }
+    }
+
+    @Test
+    fun `whoever only looks up from the very beginning of a chapter still goes on with that one`() = test {
+        val days = newRoad()
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            val fifth = reader.opens(days[4])
+            reader.isIn(fifth, 0.0)
+            val fourth = reader.opensBefore()
+            now += 60_000
+            reader.isIn(fourth, 9.8)
+            reader.leaves()
+            waitUntil { phone.progress("Long Road", 4) != null }
+            assertThat(graph.library.nexts.first()[days[0].seriesId]?.chapter?.id).isEqualTo(days[4].id)
+            assertThat(phone.progress("Long Road", 3)).isNull()
+        }
+    }
+
+    @Test
+    fun `the way back into the chapter above counts at once, whatever the strip still says about where it was`() = test {
+        val days = newRoad()
+        phone.read("Long Road", 3, 0, 0.2)
+        withReader(days[0].seriesId, clock = { 0 }) { reader ->
+            val fifth = reader.opens(days[4])
+            val fourth = reader.opensBefore()
+            reader.isIn(fifth, 1.0)
+            reader.landed(1.0, WayBack(days[3].id, Place(0, 0.25), 0.43f, "43%"))
+            reader.goBack()
+            waitUntil { reader.current === fourth }
+            reader.isIn(fifth, 1.2)
+            assertThat(reader.current).isSameInstanceAs(fourth)
+            assertThat(reader.readIn()).isSameInstanceAs(fourth)
+            waitUntil { phone.progress("Long Road", 3)?.let { Triple(it.page, it.inPage, it.finished) } == Triple(0, 0.25, false) }
+            reader.isIn(fourth, 4.3)
+            reader.isIn(fifth, 0.5)
+            assertWithMessage("from there they go on as always").that(reader.current).isSameInstanceAs(fifth)
+        }
+    }
+
+    @Test
+    fun `a chapter that was removed a moment ago doesn't come in above, and one that is just coming in stays`() = test {
+        val days = longRoad()
+        withReader(days[0].seriesId) { reader ->
+            reader.opens(days[4])
+            val going = graph.downloads.removeSoon(listOf(days[3]))
+            reader.prepareBefore()
+            delay(300)
+            assertThat(reader.open).hasSize(1)
+            going.finish()
+            waitUntil { phone.chapters("Long Road")[3].state == State.AWAY }
+            reader.prepareBefore()
+            delay(300)
+            assertThat(reader.open).hasSize(1)
+        }
+        withReader(days[0].seriesId) { reader ->
+            reader.opens(days[8])
+            reader.prepareBefore()
+            graph.downloads.makeRoom()
+            waitUntil { reader.open.size == 2 }
+            assertThat(gone()).doesNotContain(8)
+            assertThat(reader.open.first().canBeRead()).isTrue()
         }
     }
 

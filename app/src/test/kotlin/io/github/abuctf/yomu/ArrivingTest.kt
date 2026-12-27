@@ -34,6 +34,7 @@ import io.github.abuctf.yomu.downloads.download
 import io.github.abuctf.yomu.reader.LoadedChapter
 import io.github.abuctf.yomu.reader.Part
 import io.github.abuctf.yomu.reader.StripState
+import io.github.abuctf.yomu.reader.partsOf
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -175,6 +176,34 @@ class ArrivingTest {
             state.show(parts())
             assertWithMessage("with $count pages").that(state.offset).isEqualTo(before)
         }
+    }
+
+    @Test
+    fun `a first page that comes late, together with the chapter before, moves nothing`() = with(Strip()) {
+        arrive(6, late = setOf(0))
+        state.show(parts())
+        state.scrollNow(750f)
+        val before = state.top(3)
+        val above = Strip().apply { arrive(6) }.chapter
+        arrive(6)
+        state.show(partsOf(listOf(above, chapter), flow = true))
+        assertThat(state.top(7 + 3)).isEqualTo(before)
+    }
+
+    @Test
+    fun `whoever waits for a page waits at the same place when the chapter before comes in above`() = with(Strip()) {
+        arrive(1)
+        state.show(parts())
+        state.goTo(chapter, Place(4, 0.5))
+        state.scrollNow(100f)
+        val above = Strip().apply { arrive(6) }.chapter
+        state.show(partsOf(listOf(above, chapter), flow = true))
+        assertThat(state.awaited).isEqualTo(4)
+        assertThat(state.top(state.parts.lastIndex)).isEqualTo(-100f)
+        arrive(5)
+        state.show(partsOf(listOf(above, chapter), flow = true))
+        assertThat(state.awaited).isNull()
+        assertThat(state.pageInView()?.number).isEqualTo(5)
     }
 
     @Test
@@ -984,6 +1013,112 @@ class ArrivingTest {
         phone.back()
         until { state("Kite Season", 3) == State.READY }
         until { graph.library.unchecked.first() == 0 }
+    }
+
+    /** The next chapter comes as slowly as a test wants, and somebody is at the end of this one. */
+    private suspend fun readToEnd() {
+        graph.settings.change { it.copy(flow = true) }
+        source.letThrough(courier, 1, pages = 6)
+        take("lantern")
+        phone.start()
+        until { state(courier, 1) == State.READY }
+        phone.tap(courier, first = true)
+        phone.tap("Read chapter 1")
+        phone.waitFor(" percent")
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        // The panel is in sight. It gets higher and lower with what the downloader says, so the middle of the screen is on the last page.
+        phone.scroll(600f)
+    }
+
+    @Test
+    fun `in one endless strip a chapter that is still coming comes in with its first page, and nothing on the screen moves`() = test {
+        readToEnd()
+        phone.waitFor("Go to chapter 2")
+        val (above, below) = phone.above() to phone.below()
+        fun lane() = graph.downloads.status.value[chapter(courier, 2).download!!]?.lane
+        for (count in 1..4) {
+            source.letThrough(courier, 2, pages = count)
+            until { here(courier, 2) == count }
+            until {
+                phone.settle(1)
+                phone.below() > below + count * 1000
+            }
+            assertWithMessage("with $count pages").that(phone.above()).isEqualTo(above)
+        }
+        assertWithMessage("nobody has asked for it yet").that(lane()).isNotEqualTo(yomu.engine.Lane.OPENED)
+        phone.shoot("reader-end-joined")
+        until {
+            phone.scroll(1000f)
+            phone.sees(", chapter 2")
+        }
+        phone.shoot("reader-joined-arriving")
+        until { lane() == yomu.engine.Lane.OPENED }
+        val there = phone.above()
+        source.most = Int.MAX_VALUE
+        until { state(courier, 2) == State.READY }
+        phone.settle(12)
+        // The end of chapter 1 is a line by now, and that is all that has changed above.
+        assertThat(phone.above()).isAtMost(there)
+        assertThat(phone.sees("is coming")).isFalse()
+    }
+
+    @Test
+    fun `a chapter whose first page is late doesn't come in without a page`() = test {
+        val first = source.series.getValue(courier)[1].id + "/1"
+        source.refused[first] = 503
+        readToEnd()
+        source.letThrough(courier, 2, pages = 3)
+        until { here(courier, 2) == 2 }
+        val below = phone.below()
+        phone.settle(20)
+        assertThat(phone.sees("is coming")).isFalse()
+        assertThat(phone.below()).isLessThan(below + 1000)
+        source.refused.clear()
+        graph.downloads.retry(listOf(chapter(courier, 2).download!!))
+        until {
+            phone.settle(1)
+            phone.below() > below + 3000
+        }
+    }
+
+    @Test
+    fun `one endless strip ends where nobody has asked for the next chapter`() = test {
+        val offer = graph.downloads.look(source.search("lantern").items.single())
+        graph.downloads.begin(offer, setOf(offer.list.chapters.first().key), choice = null)
+        graph.settings.change { it.copy(flow = true) }
+        phone.start()
+        until { state(courier, 1) == State.READY }
+        graph.downloads.remove(phone.chapters(courier).drop(1))
+        phone.tap(courier, first = true)
+        phone.tap("Read chapter 1")
+        phone.waitFor(" percent")
+        until {
+            toEnd()
+            phone.sees("Download and read it")
+        }
+        phone.settle(20)
+        assertThat(source.asked.none { "courier-2." in it }).isTrue()
+    }
+
+    @Test
+    fun `whoever is in a chapter that was taken off the list can get the rest of it`() = test {
+        readToEnd()
+        source.letThrough(courier, 2, pages = 3)
+        until { here(courier, 2) == 3 }
+        until {
+            phone.scroll(1500f)
+            phone.sees("Page 4 is coming") && phone.below() < 1
+        }
+        graph.downloads.remove(listOf(chapter(courier, 2)))
+        phone.waitFor("Page 4 isn’t here")
+        phone.shoot("reader-rest-is-gone")
+        source.most = Int.MAX_VALUE
+        phone.tap("Download the rest")
+        until { state(courier, 2) == State.READY }
+        until {
+            phone.settle(1)
+            !phone.sees("Page 4 isn’t here")
+        }
     }
 
     private companion object {

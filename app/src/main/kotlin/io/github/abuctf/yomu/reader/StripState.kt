@@ -105,8 +105,6 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     private val panels = IdentityHashMap<Part, Int>()
     private var sections: List<Pair<LoadedChapter, IntRange>> = emptyList()
 
-
-
     /** Where the strip should be. It holds until someone moves it, because panels further up may still turn out higher. */
     private var wish by mutableStateOf<Wish?>(null)
 
@@ -149,15 +147,20 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
                 is Part.Divider -> old.firstOrNull { it is Part.Divider && it.next === part.next } ?: part
             }
         }
-        // Chapters that were read are taken away above, and nothing on the screen moves because of it.
-        val gone = new.firstOrNull()?.let(old::indexOf) ?: -1
-        if (gone > 0 && layout.count == old.size) {
-            val height = layout.top(gone)
-            val before = layout
+        // Chapters go and come above, and nothing on the screen moves because of it. They are compared by chapter, because a late first page is another part once it is here.
+        val before = layout
+        val gone = old.indexOfFirst { it.sameChapterAs(new.firstOrNull()) }
+        val come = if (gone < 0) new.indexOfFirst { it.sameChapterAs(old.firstOrNull()) } else 0
+        if (gone > 0 && before.count == old.size) {
             old = old.drop(gone)
             layout = StripLayout(IntArray(old.size) { before.heightOf(it + gone) })
-            offset -= height
-            target = target?.minus(height)
+            shift(-before.top(gone))
+        } else if (come > 0 && before.count == old.size) {
+            old = new.take(come) + old
+            layout = StripLayout(IntArray(old.size) { if (it < come) heightOf(old[it]) else before.heightOf(it - come) })
+            shift(layout.top(come))
+            // Whoever pulls at the upper end has something above it now.
+            if (pull < 0) keepPull()
         }
         parts = new
         // The page that was announced there has come, and whoever waited for it sees where it begins.
@@ -187,6 +190,25 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
             target = null
         }
         fulfil()
+        // The same at the lower end.
+        if (pull > 0 && wish == null && foot == null && lowest > offset + 0.5) keepPull()
+        // A line between two chapters knows the next one with all its pages, so what has gone isn't kept.
+        panels.keys.retainAll(new.toHashSet())
+    }
+
+    /** Everything is this much further down in the strip, and at the same place on the screen. */
+    private fun shift(by: Long) {
+        offset += by
+        target = target?.plus(by)
+    }
+
+    /** What was pulled past an end stays where it is, because that isn't the end any more. Whatever moves the strip goes on, and only what would bring it back stops. */
+    private fun keepPull() {
+        back?.cancel()
+        back = null
+        offset = (offset + pull / zoom).coerceIn(highest, lowest)
+        pull = 0f
+        pulled = 0f
     }
 
     private fun Part?.sameChapterAs(other: Part?) = this is Part.OfPage && other is Part.OfPage && page.chapter === other.page.chapter
@@ -211,9 +233,10 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
 
     /** What is at the lower edge once the last page has left it. Null in the middle of a chapter, and as long as nobody has moved. */
     private fun footOfScreen(): Pair<Part, Double>? {
-        if (view.height == 0 || layout.count == 0 || plainOffset <= highest + 0.5) return null
+        if (view.height == 0 || layout.count == 0) return null
+        val section = chapterInView()?.let(::section) ?: return null
         val edge = plainOffset + view.height
-        if (edge <= (chapterInView()?.let(::section) ?: return null).bottom + 0.5) return null
+        if (plainOffset <= startOf(section) + 0.5 || edge <= section.bottom + 0.5) return null
         val i = layout.at(edge - 0.001)
         return parts[i] to ((edge - layout.top(i)) / layout.heightOf(i).coerceAtLeast(1)).coerceAtMost(1.0)
     }
@@ -246,7 +269,9 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
             // Pages that have come begin where it said that they were on their way.
             val announced = before.getOrNull(part).let { it is Part.Arriving || it is Part.OfPage && it.page.isLate }
             val isInstead = announced && parts[part] !== before[part]
-            val moved = if (isInstead || old.heightOf(part) == new.heightOf(part) || old.heightOf(part) == 0) inside else inside / old.heightOf(part) * new.heightOf(part)
+            // A picture gets larger as a whole. A card grows and shrinks at its lower end, and what somebody reads on it stays there. What was a high page until now can be a card that ends above their eyes.
+            val isCard = (parts[part] as? Part.OfPage)?.let { it.page.note.size == null && inside <= new.heightOf(part) } != false
+            val moved = if (isInstead || isCard || old.heightOf(part) == new.heightOf(part) || old.heightOf(part) == 0) inside else inside / old.heightOf(part) * new.heightOf(part)
             layout = new
             // At the very top, new things below it change nothing.
             if (offset > highest) {
@@ -283,11 +308,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         return offset + visibleHeight >= section.bottom - 1
     }
 
+    /** How many screens there are from the top edge of the screen down to that of this chapter, and below 0 if it is above. Null as long as the chapter isn't in here. Like the next two it is the same however large the strip is shown. */
+    fun screensTo(chapter: LoadedChapter): Double? = if (view.height == 0) null else section(chapter)?.let { (it.top - plainOffset) / view.height }
+
     /** How many screens there are between the top edge of this chapter and that of the screen. */
-    fun screensInto(chapter: LoadedChapter): Double = if (view.height == 0) 0.0 else section(chapter)?.let { (offset - it.top) / visibleHeight } ?: 0.0
+    fun screensInto(chapter: LoadedChapter): Double = screensTo(chapter)?.let { -it } ?: 0.0
 
     /** How many screens of this chapter are still to come. */
-    fun screensLeft(chapter: LoadedChapter): Double = if (view.height == 0) Double.MAX_VALUE else section(chapter)?.let { (it.bottom - offset - visibleHeight) / visibleHeight } ?: Double.MAX_VALUE
+    fun screensLeft(chapter: LoadedChapter): Double = if (view.height == 0) Double.MAX_VALUE else section(chapter)?.let { (it.bottom - plainOffset) / view.height - 1 } ?: Double.MAX_VALUE
+
+    /** What stands between two chapters or after the last one, as far as it is on the screen. */
+    fun endsInView(): List<Part> = if (layout.count == parts.size) partsInView().mapNotNull { i -> parts.getOrNull(i)?.takeIf { it is Part.End || it is Part.Divider } } else emptyList()
 
     /** True as long as the place that somebody comes back to isn't here yet. Until then, nothing of this is where they were. */
     val isShortOfPlace: Boolean get() = awaited != null
@@ -468,11 +499,14 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     }
 
     /** Whatever is past an end comes back, or goes there first with [speed] and then comes back. */
-    private suspend fun giveBack(speed: Float = 0f) {
+    private suspend fun giveBack(speed: Float = 0f) = coroutineScope {
         pulled = 0f
         val most = 24 * dp
-        animate(pull, 0f, speed, spring(stiffness = 500f)) { value, _ -> pull = if (speed == 0f) value else value.coerceIn(-most, most) }
+        back = launch { animate(pull, 0f, speed, spring(stiffness = 500f)) { value, _ -> pull = if (speed == 0f) value else value.coerceIn(-most, most) } }
     }
+
+    /** Apart from the rest of a movement, because there may be nothing left to come back from, see [keepPull]. */
+    private var back: Job? = null
 
     /** Gets slower by itself. The answer is how fast it still was when it came to an end, or 0. */
     private suspend fun glide(from: Float, step: (Float) -> Boolean): Float {

@@ -17,12 +17,14 @@ import io.github.abuctf.yomu.data.PageFile
 import io.github.abuctf.yomu.data.PageNote
 import io.github.abuctf.yomu.data.PageTrouble
 import io.github.abuctf.yomu.data.SoftCopy
+import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.asPageTrouble
 import io.github.abuctf.yomu.data.noteOf
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -60,6 +62,15 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
     /** What is to be seen of a page until it is read, if there is any. */
     var soft by mutableStateOf<SoftCopy?>(null)
 
+    /** Waits for that. */
+    var softens: Job? = null
+
+    /** The library has had all of it since this was opened. If it says now that the chapter isn't here, somebody has removed it. */
+    @Volatile var wasHere = chapter.state != State.AWAY
+
+    /** Nobody brings the rest of it any more. */
+    var isStopped by mutableStateOf(false)
+
     /** How much of the chapter is what can be read of it so far. */
     val here: Double get() = if (isArriving) pages.size.toDouble() / maxOf(total, pages.size + 1) else 1.0
 
@@ -80,6 +91,7 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
 
     fun close() {
         closed = true
+        softens?.cancel()
         runCatching { opened?.close() }
     }
 }

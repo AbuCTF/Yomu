@@ -11,9 +11,16 @@ internal class Watch(private val clock: () -> Long) {
     /** The app isn't on the screen. Whatever moves there does so by itself. */
     private var isAway = false
 
-    /** Another chapter is on the screen, and what nobody has [take]n of the last one was only a look. */
-    fun begins() {
-        time = 0
+    /** What nobody has [take]n yet. */
+    val waiting: Long
+        get() {
+            count()
+            return time
+        }
+
+    /** Another chapter is on the screen, and what nobody has [take]n of the last one was only a look. Whoever is back in one goes on with what was [waiting] there. */
+    fun begins(waiting: Long = 0) {
+        time = waiting
         since = clock().takeIf { !isAway }
     }
 

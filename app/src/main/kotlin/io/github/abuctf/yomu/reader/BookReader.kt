@@ -116,7 +116,10 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         }
     }
 
+    // A strip can leave more than one of them open, and a book has only this one and the one behind its end.
+    LaunchedEffect(chapter) { reader.keep(listOf(chapter), isNear = true) }
     LaunchedEffect(order) {
+        reader.hasGone()
         val page = order.place.page
         awaited = missing(page)
         pager.scrollToPage(placeOf(page))

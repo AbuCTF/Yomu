@@ -28,7 +28,7 @@ data class Prefs(
     /** Up to v0.1.25 it was called "sort", and held the last one read for everybody. */
     @SerialName("order") val sort: Sort = Sort.ADDED,
     val newestFirst: Boolean = false,
-    /** Go straight on into the next chapter, without the panel in between. */
+    /** All chapters are one strip: the next one follows and the one before stands above, without the panel in between. */
     val flow: Boolean = false,
     val backdrop: Backdrop = Backdrop.BLACK,
     val tapToMove: Boolean = false,
@@ -84,9 +84,11 @@ class Settings(context: Context) {
     val prefs: StateFlow<Prefs> = state.asStateFlow()
 
     fun change(block: (Prefs) -> Prefs) {
-        val new = block(state.value)
+        val old = state.value
+        val new = block(old)
         state.value = new
         store.edit {
+            if (old.flow || new.flow) putInt("stripOffers", OFFERS)
             putString("lit", new.look.name)
             putString("order", new.sort.name)
             putBoolean("newestFirst", new.newestFirst)
@@ -131,6 +133,11 @@ class Settings(context: Context) {
     var hasRead: Boolean
         get() = store.getBoolean("hasRead", false)
         set(new) = store.edit { putBoolean("hasRead", new) }
+
+    /** At so many ends of a chapter somebody was asked if they want one endless strip. After [OFFERS] of them they know, and so does everybody who has had one. */
+    var stripOffers: Int
+        get() = store.getInt("stripOffers", 0)
+        set(new) = store.edit { putInt("stripOffers", new) }
 
     /** The chapter that was open when Yomu left the screen, and when that was. Null if it was something else. */
     var leftOpen: Pair<Long, Long>?
@@ -177,8 +184,9 @@ class Settings(context: Context) {
         ).sane()
     }
 
-    private companion object {
-        val SHADE = listOf("page", "lamp", "onLamp", "onWhite")
+    companion object {
+        const val OFFERS = 3
+        private val SHADE = listOf("page", "lamp", "onLamp", "onWhite")
     }
 
     private inline fun <reified T : Enum<T>> pick(name: String, other: T): T =

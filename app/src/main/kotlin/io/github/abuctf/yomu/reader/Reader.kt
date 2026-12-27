@@ -3,6 +3,7 @@ package io.github.abuctf.yomu.reader
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +27,7 @@ import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.download
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,14 +43,20 @@ import kotlinx.coroutines.withTimeoutOrNull
 import yomu.comic.Place
 import yomu.comic.Shape
 import yomu.comic.shapeOf
+import yomu.engine.Status
 
 /**
  * Where somebody was before they jumped or were carried away: how far into the chapter, and in words. [unread] are chapters that ran through since then without anybody looking,
- * and in the history they have [slept] for so long.
+ * and in the history they have [slept] for so long. With [reads] they had read there, and not only looked.
  */
-class WayBack(val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList(), val slept: List<Slept> = emptyList()) {
+data class WayBack(
+    val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList(), val slept: List<Slept> = emptyList(), val reads: Boolean = false,
+) {
     val ranAlone get() = unread.isNotEmpty() || slept.isNotEmpty()
 }
+
+/** There are pages of it to read. A chapter that comes as one file has none before it is whole. */
+internal val Status.isWorthALook get() = (state == yomu.engine.State.WANTED || state == yomu.engine.State.READY) && done > 0 && !inMegabytes
 
 /** What the reader is showing: the open chapters, and the place in the one that is being read. [clock] counts on while the phone sleeps. */
 @Stable
@@ -89,8 +97,23 @@ class Reader(
     /** The chapter that someone asked for and that isn't there yet. */
     @Volatile private var askedFor: Long? = null
 
-    /** The one that [prepareNext] is opening right now. */
-    private var preparing: Long? = null
+    /** The one that [prepareNext] or [prepareBefore] is opening right now, and whether that is the one above. */
+    @Volatile private var preparing: Long? = null
+    private var isAbove = false
+
+    /** Goes up whenever something was opened, or couldn't be. Whoever had to wait for that asks again. */
+    var opened by mutableIntStateOf(0)
+        private set
+
+    /** One after the other. */
+    private fun opens(block: suspend CoroutineScope.() -> Unit) {
+        val job = scope.launch(block = block)
+        opening = job
+        job.invokeOnCompletion {
+            if (opening === job) preparing = null
+            opened++
+        }
+    }
 
     /** Somebody waits for this [chapter], and has asked for it at [since]. */
     class Opening(val chapter: Chapter, val since: Long)
@@ -132,15 +155,45 @@ class Reader(
     /** Somebody has read in it since it was opened. */
     private var hasBegun = false
 
-    /** Where somebody has landed who jumped or raced there, in screens or pages from the start of the chapter. */
-    private class Landing(val way: Double, val at: Long)
+    /** How many screens or pages there are from the start of the chapter to where somebody is. */
+    private var way = 0.0
+
+    /** Somebody has jumped or raced to where they are, [at] this time, and has [moved] so far since then. */
+    private class Landing(var at: Long, var moved: Double = 0.0)
     private var landing: Landing? = null
     var wayBack by mutableStateOf<WayBack?>(null)
+
+    /**
+     * Somebody looks at what is above the chapter that they read, [from], since [at]. What was known of them there stays as it is until they are back. Nothing is written down
+     * of where they look. Once they have [moved] far enough or stayed for long enough, they read there.
+     */
+    private class Look(
+        val from: LoadedChapter, val last: Saved?, var isReading: Boolean, val chapterSince: Long, val landing: Landing?, val watched: Long, var at: Long, var moved: Double = 0.0,
+    )
+    private var look by mutableStateOf<Look?>(null)
+
+    /** The chapter where the way back leads, as long as the pages are still somewhere else. What they say about that place means nothing any more. */
+    private var heads: LoadedChapter? = null
+
+    /** When Yomu left the screen. Nobody reads or looks until it is back. */
+    private var awaySince: Long? = null
+
+    /** Pages are counted in another way than screens are, or their size has changed. The next [way] is where they are already, and not how far they have moved. */
+    private var countsAnew = false
+
+    /** What the clock says, or said when Yomu left the screen. */
+    private fun time(): Long = awaySince ?: clock()
 
     /** What the first pages look like of a chapter that isn't whole yet. Only a whole one says it for good. */
     private var guess by mutableStateOf<Shape?>(null)
 
     val shape: Shape get() = series?.let { it.chosenShape ?: it.shape } ?: guess ?: Shape.STRIP
+
+    /**
+     * The chapters that couldn't be opened ahead, as they were then. None is tried again before something about it has changed, see [hears]. The panel at the end says what is wrong
+     * with the next one.
+     */
+    private val failed = ConcurrentHashMap<Long, Chapter>()
 
     init {
         follow(seriesId)
@@ -163,10 +216,28 @@ class Reader(
             library.chapters(id).collect { now ->
                 val reading = current?.chapter?.id
                 val movedTo = if (reading == null || now.any { it.chapter.id == reading }) null else library.chapterNow(reading)?.seriesId
-                if (movedTo != null && movedTo != id) follow(movedTo) else rows = now
+                if (movedTo != null && movedTo != id) follow(movedTo) else {
+                    hears(now)
+                    rows = now
+                }
             }
         }
     }
+
+    /** What the library says of the chapters that are open, and of those that couldn't be opened. */
+    private fun hears(now: List<ChapterRow>) {
+        for (one in open + listOfNotNull(ahead)) if (now.any { it.chapter.id == one.chapter.id && it.chapter.state != State.AWAY }) one.wasHere = true
+        failed.entries.removeAll { (id, was) ->
+            val row = now.firstOrNull { it.chapter.id == id }?.chapter
+            // It is always looked at once more after it couldn't be opened, so that alone means nothing.
+            row == null || row.place != was.place || row.bytes != was.bytes || row.state != was.state && row.state != State.NEW
+        }
+    }
+
+    /** Its files have gone since it was opened. One that was still on its way then is gone once nobody brings the rest any more. */
+    fun isRemoved(one: LoadedChapter): Boolean = isRemoved(one, rows.firstOrNull { it.chapter.id == one.chapter.id }?.chapter)
+
+    private fun isRemoved(one: LoadedChapter, now: Chapter?) = now?.state == State.AWAY && (one.wasHere || one.isStopped)
 
     /**
      * Opens a chapter where it was left. One that was read to the end starts again, unless the reader only [comesBack]
@@ -179,9 +250,10 @@ class Reader(
         val early = opening?.takeIf { it.isActive && preparing == chapterId }
         if (early == null) opening?.cancel()
         preparing = null
+        isAbove = false
         askedFor = chapterId
         val since = clock()
-        opening = scope.launch {
+        opens {
             val now = library.chapterNow(chapterId)?.let { Opening(it, since) }
             nowOpening = now
             try {
@@ -211,13 +283,16 @@ class Reader(
             return
         }
         save()
-        // It may stand below this one already. Somebody may have removed it after it was opened ahead, and then it has to come once more.
-        val prepared = (listOfNotNull(ahead) + open.filter { it !== current }).firstOrNull { it.chapter.id == chapterId }?.takeIf { chapter.state != State.AWAY }
+        // It may stand above or below this one already. Somebody may have removed it after it was opened ahead, and then it has to come once more.
+        val prepared = (listOfNotNull(ahead) + open.filter { it !== current }).firstOrNull { it.chapter.id == chapterId }?.takeIf { !isRemoved(it, chapter) }
         val loaded = prepared ?: load(chapter) { why ->
             // The same page stays there. A file that is gone fails at once, and nobody would see that Yomu has tried again.
             if (trouble?.first?.id == chapterId) delay(since + ONE_TRY - clock())
             trouble = chapter to why
         }?.also(::soften) ?: return
+        failed -= chapterId
+        // Where they are in it, if it is on the screen and only opened anew. That may not have been written down, because they have only looked at it so far.
+        val here = last?.takeIf { comesBack && it.chapter.id == chapterId }?.place
         try {
             // By its own row, because it may have been moved since someone tapped it.
             val now = library.chapterNow(chapterId) ?: chapter
@@ -229,7 +304,7 @@ class Reader(
             val progress = library.progress(series, now)
             // All of it may have been read where it has more pages, see [Library.keepPlace]. Then that place isn't in here.
             val isElsewhere = progress?.finished == true && !loaded.isArriving && progress.page >= loaded.count
-            val place = at?.place ?: if (progress == null || isElsewhere || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
+            val place = at?.place ?: here ?: if (progress == null || isElsewhere || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
             withTimeoutOrNull(250) { getReady?.invoke(loaded, place) }
             this.series = series
             follow(series.id)
@@ -242,17 +317,22 @@ class Reader(
             // Whoever waits for the page doesn't read yet. Neither does somebody who finds it where it has run to by itself, see [comesBack].
             if (loaded.isArriving && place.page >= loaded.pages.size || comesBack && wayBack?.ranAlone == true) watch.rests()
             landing = null
+            look = null
+            heads = null
+            way = 0.0
             ahead = null
             trouble = null
             nowOpening = null
             askedAt = since
             open = listOf(loaded)
             current = loaded
+            // What was known is about the chapter before, and it takes a moment to find out about this one.
+            isReading = false
+            chapterSince = clock()
             order = Order(order.count + 1, loaded, place)
-            at?.let { keepAwaited(series, loaded, it) }
             old.forEach(::close)
             // It is open by now, and the one after it can already be opened ahead.
-            scope.launch { begins(loaded, series, isOpen = chapter.state == State.AWAY) }
+            scope.launch { begins(loaded, series, isOpen = prepared == null && chapter.state == State.AWAY, at) }
         } finally {
             // Another chapter was asked for before this one was there.
             if (loaded !in open && loaded !== ahead) close(loaded)
@@ -268,19 +348,26 @@ class Reader(
         if (isClosed) downloads().keepNoMoreFor(this@Reader)
     }
 
-    private fun needs(): List<Long> = (open + listOfNotNull(ahead)).map { it.chapter.id } + listOfNotNull(askedFor)
+    private fun needs(): List<Long> = (open + listOfNotNull(ahead)).map { it.chapter.id } + listOfNotNull(askedFor, preparing)
 
-    /** This chapter is on the screen now. The page has to come at once, and everything else waits until somebody reads it. */
-    private suspend fun begins(loaded: LoadedChapter, series: Series, isOpen: Boolean) {
+    /** This chapter is on the screen now, for whoever comes back also the place [at] which they were. The page has to come at once, and everything else waits until somebody reads it. */
+    private suspend fun begins(loaded: LoadedChapter, series: Series, isOpen: Boolean, at: WayBack? = null) {
         val chapter = loaded.chapter
         chapterSince = clock()
         val isStarted = library.progress(series, chapter)?.let { it.part > 0 && !it.finished } == true
         val isNext = library.chapters(series.id).first().next()?.chapter?.id == chapter.id
-        if (chapter.kind == Kind.DOWNLOAD && !isOpen) keep.launch { if (!loaded.closed) downloads().open(chapter, loaded) }
-        // Somebody may have gone on to another one meanwhile.
-        if (current !== loaded) return
-        isReading = isStarted || isNext
-        if (isReading) lookAhead(chapter)
+        if (!isOpen) ask(loaded)
+        // Somebody may have gone on to another one meanwhile, or look at the one above.
+        val looks = look
+        val reads = isStarted || isNext || at != null && (at.reads || chapter.id in at.unread)
+        at?.let { keepBack(series, loaded, it, reads) }
+        if (looks?.from === loaded) looks.isReading = reads else if (looks == null && current === loaded) isReading = reads else return
+        if (reads) lookAhead(chapter)
+    }
+
+    /** Whatever is missing of a chapter comes first now, because somebody is in it, or has asked for the rest. */
+    fun ask(loaded: LoadedChapter) {
+        if (loaded.chapter.kind == Kind.DOWNLOAD) keep.launch { if (!loaded.closed) downloads().open(loaded.chapter, loaded) }
     }
 
     /** The next chapters go before all other downloads, so that they are here in time. */
@@ -310,8 +397,8 @@ class Reader(
         if (chapter.chapter.kind == Kind.DOWNLOAD) downloads().close(chapter.chapter, loaded = chapter)
     }
 
-    /** One that isn't whole yet. It goes before everything else now, and its pages come in while somebody reads the first ones. */
-    private suspend fun loadArriving(chapter: Chapter): LoadedChapter {
+    /** One that isn't whole yet. Its pages come in while somebody reads the first ones. If somebody [isAsked] for it, it goes before everything else now, and otherwise this only watches. */
+    private suspend fun loadArriving(chapter: Chapter, isAsked: Boolean): LoadedChapter {
         val loaded = LoadedChapter(chapter)
         suspend fun look() {
             val (now, notes) = withContext(Dispatchers.IO) {
@@ -328,21 +415,24 @@ class Reader(
             }
         }
         try {
-            downloads().open(chapter, loaded)
+            if (isAsked) downloads().open(chapter, loaded)
             look()
         } catch (e: Exception) {
             // Somebody went on to something else before it was open. The downloader has heard of it all the same.
             close(loaded)
             throw e
         }
-        scope.launch { downloads().progress(chapter).takeWhile { !loaded.closed && loaded.isArriving }.collect { if (it != null) look() } }
+        scope.launch { downloads().progress(chapter).takeWhile { !loaded.closed && loaded.isArriving }.collect {
+            loaded.isStopped = it == null
+            if (it != null) look()
+        } }
         return loaded
     }
 
     /** Null if it can't be opened, and [onTrouble] hears why. */
-    private suspend fun load(chapter: Chapter, onTrouble: suspend (OpenTrouble) -> Unit): LoadedChapter? {
+    private suspend fun load(chapter: Chapter, isAsked: Boolean = true, onTrouble: suspend (OpenTrouble) -> Unit): LoadedChapter? {
         if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return try {
-            loadArriving(chapter)
+            loadArriving(chapter, isAsked)
         } catch (_: IOException) {
             onTrouble(OpenTrouble.NOT_NOW)
             null
@@ -381,37 +471,81 @@ class Reader(
         return if (at < 0) null else rows.getOrNull(at + step)
     }
 
-    /** A chapter that couldn't be opened ahead isn't tried again and again. The panel at the end says what is wrong with it. */
-    private var notAhead: Long? = null
+    /** Whether a chapter can be opened without a word. With [mayArrive] one that is on its way counts too, once there is something of it to read. */
+    private fun mayOpen(chapter: Chapter, mayArrive: Boolean = false): Boolean = !failed.containsKey(chapter.id) && when (chapter.state) {
+        State.GONE, State.BROKEN -> false
+        State.AWAY -> mayArrive && chapter.kind == Kind.DOWNLOAD && downloads().status.value[chapter.download]?.isWorthALook == true
+        // Somebody has just removed it, and can still take that back.
+        State.NEW, State.READY, State.FLAWED -> chapter.kind != Kind.DOWNLOAD || chapter.id !in downloads().leaving.value
+    }
 
-    /** Opens the next chapter quietly, if it is on the phone. */
-    fun prepareNext() {
+    /** Opens the next chapter quietly, if it is on the phone, or with [mayArrive] on its way. */
+    fun prepareNext(mayArrive: Boolean = false) {
         val after = open.lastOrNull() ?: return
+        ahead?.let {
+            if (!isRemoved(it)) return
+            ahead = null
+            close(it)
+        }
         val next = next(after)?.chapter ?: return
         // The panel at the end of this one says how far the next one is, if it is still on its way.
-        if (ahead != null || opening?.isActive == true || after.isArriving || next.id == notAhead || next.state == State.GONE || next.state == State.BROKEN || next.state == State.AWAY) return
+        if (after.isArriving || !mayOpen(next, mayArrive)) return
+        if (opening?.isActive == true) {
+            // Whoever reads on comes to this one first.
+            if (!isAbove) return
+            opening?.cancel()
+        }
         askedFor = null
         preparing = next.id
-        opening = scope.launch {
-            val loaded = load(next) { notAhead = next.id } ?: return@launch
+        isAbove = false
+        opens {
+            val loaded = load(next, isAsked = false) { failed[next.id] = next } ?: return@opens
             // Somebody may have gone on to another one while this one was opened.
-            if (open.lastOrNull() === after) ahead = loaded.also(::soften) else close(loaded)
+            if (open.lastOrNull() === after && ahead == null) ahead = loaded.also(::soften) else close(loaded)
+        }
+    }
+
+    /**
+     * Opens the chapter before the first open one quietly and puts it above that, if all of it is on the phone. A storage app may have to fetch the whole file first, so with
+     * one of those that only happens once somebody [goesUp].
+     */
+    fun prepareBefore(goesUp: Boolean = false) {
+        val first = open.firstOrNull() ?: return
+        val before = beside(first, -1)?.chapter ?: return
+        if (opening?.isActive == true || !mayOpen(before) || !goesUp && !library.files.isNear(before)) return
+        askedFor = null
+        preparing = before.id
+        isAbove = true
+        opens {
+            val loaded = load(before, isAsked = false) { failed[before.id] = before } ?: return@opens
+            try {
+                // It could still go until now, and somebody may have gone on to another one.
+                val now = library.chapterNow(before.id)
+                if (open.firstOrNull() !== first || now == null || !mayOpen(now)) return@opens
+                soften(loaded)
+                open = listOf(loaded) + open
+            } finally {
+                if (loaded !in open) close(loaded)
+            }
         }
     }
 
     /** Looks for its small copy. For a chapter that has only just come, that is made a moment later. */
-    private fun soften(chapter: LoadedChapter) = scope.launch {
-        library.copies.made.takeWhile { !chapter.closed && chapter.soft == null }.collect {
-            val state = library.chapterNow(chapter.chapter.id)?.state
-            if (state == State.READY || state == State.FLAWED) chapter.soft = withContext(Dispatchers.IO) { library.copies.read(chapter.chapter.id, SOFT) }
+    private fun soften(chapter: LoadedChapter) {
+        chapter.softens?.cancel()
+        chapter.softens = scope.launch {
+            library.copies.made.takeWhile { !chapter.closed && chapter.soft == null }.collect {
+                val state = library.chapterNow(chapter.chapter.id)?.state
+                if (state == State.READY || state == State.FLAWED) chapter.soft = withContext(Dispatchers.IO) { library.copies.read(chapter.chapter.id, SOFT) }
+            }
         }
     }
 
-    /** Puts the chapter that is [ahead] below the open one. Null if there is none, or if somebody has removed it since. Then [read] gets it once more. */
+    /** Puts the chapter that is [ahead] below the open one. Null if there is none, if there is nothing to read in it yet, or if somebody has removed it since. Then [read] gets it once more. */
     fun goOn(): LoadedChapter? {
         // Somebody waits for it already, and [read] puts it on the screen.
         if (opening?.isActive == true && askedFor == ahead?.chapter?.id) return null
-        val next = ahead?.takeIf { one -> rows.none { it.chapter.id == one.chapter.id && it.chapter.state == State.AWAY } } ?: return null
+        val next = ahead?.takeIf { (!it.isArriving || it.pages.isNotEmpty()) && !isRemoved(it) } ?: return null
         ahead = null
         open = open + next
         return next
@@ -423,11 +557,20 @@ class Reader(
     }
 
     /** The chapters before this one are read, and nobody needs their files anymore. */
-    fun dropBefore(chapter: LoadedChapter) {
-        val read = open.takeWhile { it !== chapter }
-        if (read.isEmpty() || read.size == open.size) return
-        open = open.drop(read.size)
-        read.forEach(::close)
+    fun dropBefore(chapter: LoadedChapter) = keep(open.dropWhile { it !== chapter })
+
+    /** Only [some] of the open chapters stay, which follow each other, and the files of all others are closed. With [isNear] the one after them is kept as the one [ahead]. */
+    fun keep(some: List<LoadedChapter>, isNear: Boolean = false) {
+        val last = open.indexOf(some.lastOrNull() ?: return)
+        if (last < 0 || some.size == open.size) return
+        val next = if (last == open.lastIndex) ahead else open[last + 1].takeIf { isNear && !isRemoved(it) }
+        val gone = (open + listOfNotNull(ahead)).filter { it !in some && it !== next }
+        ahead = next
+        open = some.toList()
+        for (one in gone) {
+            close(one)
+            one.soft = null
+        }
     }
 
     /**
@@ -438,22 +581,20 @@ class Reader(
         library.copies.moves()
         // A last word from the one before.
         if (chapter !in open) return
+        if (heads.let { it != null && it !== chapter && it in open }) return
+        heads = null
         // Whoever was carried here isn't reading before they go on.
         if (wayBack?.ranAlone != true) watch.moves()
-        if (current !== chapter) {
-            // Without a panel between them, this is how somebody goes on.
-            if (open.indexOf(chapter) > open.indexOf(current)) leavesFromEnd()
-            save()
-            last = null
-            watch.begins()
-            landing = null
-            current = chapter
-            val series = series
-            if (series != null) scope.launch { begins(chapter, series, isOpen = false) }
+        if (current !== chapter) comesInto(chapter) else if (!countsAnew) {
+            landing?.run { moved += way - this@Reader.way }
+            look?.run { moved += way - this@Reader.way }
         }
+        countsAnew = false
+        this.way = way
+        if (look?.isOver() == true) readsHere()
         // Whoever has a way back that was kept from before the app was closed has landed here just now.
-        if (landing == null && wayBack != null) landing = Landing(way, clock())
-        if (landing?.let { abs(way - it.way) >= READ_AFTER } == true) {
+        if (landing == null && wayBack != null) landing = Landing(clock())
+        if (landing?.let { abs(it.moved) >= READ_AFTER } == true) {
             landing = null
             wayBack = null
         }
@@ -464,10 +605,109 @@ class Reader(
         last = Saved(chapter.chapter, page, place, part * chapter.here, hasSeenEnd && !chapter.isArriving)
     }
 
+    /** Somebody has scrolled from one of the open chapters into another one. */
+    private fun comesInto(chapter: LoadedChapter) {
+        val series = series
+        if (look?.isOver() == true) readsHere()
+        val looks = look
+        val from = looks?.from ?: current
+        // The one that they read is closed by the time they are far above it.
+        val goesUp = if (from in open) open.indexOf(chapter) < open.indexOf(from) else from != null && rowOf(chapter) < rowOf(from)
+        if (goesUp) {
+            // Looking up is not reading. The place they leave is written down, and stays the one to go on with, also if it is the very beginning.
+            if (looks == null) {
+                last = last?.run { copy(part = part.coerceAtLeast(JUST_BEGUN)) }
+                save()
+                look = current?.let { Look(it, last, isReading, chapterSince, landing, watch.waiting, clock()) }
+            }
+            last = null
+            watch.begins()
+            landing = null
+            current = chapter
+            ask(chapter)
+            return
+        }
+        if (looks != null) {
+            // Back where they were, as if they hadn't looked.
+            look = null
+            watch.begins(looks.watched)
+            isReading = looks.isReading
+            chapterSince = looks.chapterSince
+            landing = looks.landing
+            last = looks.last
+            current = looks.from
+            if (chapter.chapter.id == looks.from.chapter.id) {
+                if (chapter !== looks.from) ask(chapter)
+                current = chapter
+                return
+            }
+        }
+        // Without a panel between them, this is how somebody goes on.
+        if (open.indexOf(chapter) > open.indexOf(current)) leavesFromEnd()
+        save()
+        last = null
+        watch.begins()
+        landing = null
+        current = chapter
+        if (series != null) scope.launch { begins(chapter, series, isOpen = false) }
+    }
+
+    private fun Look.isOver() = abs(moved) >= READ_AFTER || time() - at >= LOOKING
+
+    /** They don't only look any more. */
+    private fun readsHere() {
+        look = null
+        isReading = true
+        current?.let { lookAhead(it.chapter) }
+    }
+
+    /** The chapter that somebody reads, also while they only look at one above it. It asks the clock, so that has to be asked for again. */
+    fun readIn(): LoadedChapter? = look?.takeIf { !it.isOver() }?.from ?: current
+
+    /** Somebody has left the app, or the screen is off. */
+    fun leaves() {
+        watch.leaves()
+        save(withScene = true)
+        awaySince = clock()
+    }
+
+    /**
+     * Somebody looks at it again. Whoever still waits for the page isn't reading yet, nor is somebody who was carried away in their sleep. And whoever only looked somewhere has done
+     * so for no longer than before.
+     */
+    fun comesBack() {
+        watch.comesBack()
+        if (last == null || wayBack?.ranAlone == true) watch.rests()
+        val away = clock() - (awaySince ?: return)
+        awaySince = null
+        landing?.run { at += away }
+        look?.run {
+            at += away
+            landing?.run { at += away }
+        }
+    }
+
+    /** The pages are where the last [order] leads. */
+    fun hasGone() {
+        heads = null
+    }
+
+    /** Everything has another size since the phone turned. Nobody has moved because of that, and they are now [way] screens or pages into the chapter. */
+    fun turned(way: Double) {
+        this.way = way
+    }
+
     /** Somebody jumped or raced to another place, [way] screens or pages into the chapter. [from] is where they were, and the first of several such places counts. */
     fun landed(way: Double, from: WayBack? = null) {
-        landing = Landing(way, clock())
-        if (wayBack == null) wayBack = from
+        this.way = way
+        landing = Landing(clock())
+        val looks = look
+        looks?.run {
+            at = clock()
+            moved = 0.0
+        }
+        // Whoever only looks wants to go back to the chapter that they read.
+        if (wayBack == null) wayBack = from?.let { looks?.last?.run { WayBack(chapter.id, place, part.toFloat(), percent(part.toFloat())) } ?: it }?.copy(reads = looks?.isReading ?: isReading)
     }
 
     /** What went by since somebody last touched the phone: the chapters that came to their end, and the time that is in the history. */
@@ -487,12 +727,13 @@ class Reader(
 
     /** It ran for a long time without anybody, up to here. */
     fun ranAlone(way: Double, from: WayBack?) {
-        landing = Landing(way, clock())
+        this.way = way
+        landing = Landing(clock())
         // While it moves nobody asks whether its last chapter is more than a look. If it isn't, that was nobody's time.
         save()
         watch.begins()
         watch.rests()
-        wayBack = from?.run { WayBack(chapter, place, part, words, alone?.ended.orEmpty().toList(), alone?.slept.orEmpty().toList()) }
+        wayBack = from?.copy(unread = alone?.ended.orEmpty().toList(), slept = alone?.slept.orEmpty().toList(), reads = isReading)
     }
 
     /** Writes down how long somebody has read in the chapter on the screen, unless it is only a look. */
@@ -510,30 +751,54 @@ class Reader(
     fun goBack() {
         val to = wayBack ?: return
         val series = series ?: return
+        if (look?.isOver() == true) readsHere()
+        if (to.ranAlone || look != null) watch.begins() else sits()
+        if (look != null) {
+            // What was known is about the chapter that they read, and not about this one.
+            isReading = to.reads
+            chapterSince = clock()
+        }
         wayBack = null
         landing = null
         last = null
-        if (to.ranAlone) watch.begins()
+        look = null
         scope.launch {
             if (to.ranAlone) library.wasNotRead(series, to.unread.mapNotNull { library.chapterNow(it) }, to.slept)
             val chapter = open.firstOrNull { it.chapter.id == to.chapter }
             if (chapter == null) return@launch read(to.chapter, at = to)
+            val isOther = current !== chapter
+            if (isOther) {
+                heads = chapter
+                current = chapter
+                isReading = false
+                watch.begins()
+            }
+            last = null
             order = Order(order.count + 1, chapter, to.place)
-            keepAwaited(series, chapter, to)
+            if (isOther) begins(chapter, series, isOpen = false, at = to) else keepBack(series, chapter, to, isReading || to.reads || chapter.chapter.id in to.unread)
         }
     }
 
-    /** Nobody sees a page before it is here, so nothing would write down that somebody is back there, and the place from after the jump would stay. */
-    private fun keepAwaited(series: Series, chapter: LoadedChapter, at: WayBack) {
-        if (!chapter.isArriving || at.place.page < chapter.pages.size) return
+    /**
+     * Writes down at once that they are back there. Otherwise the place from after the jump would stay until they move, and longer than that if their page isn't here yet. A chapter
+     * that they had only looked into isn't one that they read because of it.
+     */
+    private fun keepBack(series: Series, chapter: LoadedChapter, at: WayBack, reads: Boolean) {
+        if (!reads && (!chapter.isArriving || at.place.page < chapter.pages.size)) return
         keep.launch { library.keepPlace(series, chapter.chapter, at.place.page, at.place.inPage, at.part.toDouble(), finished = false, chapter.notes()) }
     }
 
     /** Writes down the place. It goes on even when the reader is closed right after it. */
     fun save(withScene: Boolean = false) {
-        val now = last ?: return
         val series = series ?: return
-        val time = clock()
+        look?.let { looks ->
+            if (looks.isOver()) return@let readsHere()
+            // Their place was written down when they began to look, if they read there.
+            if (withScene && looks.isReading) looks.last?.let { keep.launch { keepScene(series, it) } }
+            return
+        }
+        val now = last ?: return
+        val time = time()
         if (!isReading) {
             if (time - chapterSince < minOf(LOOKING, now.page.chapter.pages.size * LOOKING_AT_ONE)) return
             isReading = true
@@ -555,22 +820,13 @@ class Reader(
                 readOn(series.id)
                 makeRoom()
             }
-            if (withScene) withContext(Dispatchers.IO + NonCancellable) {
-                now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
-            }
+            if (withScene) keepScene(series, now)
         }
     }
 
-    /** Somebody has left the app, or the screen is off. */
-    fun leaves() {
-        watch.leaves()
-        save(withScene = true)
-    }
-
-    /** Somebody looks at it again. Whoever still waits for the page isn't reading yet, nor is somebody who was carried away in their sleep. */
-    fun comesBack() {
-        watch.comesBack()
-        if (last == null || wayBack?.ranAlone == true) watch.rests()
+    /** The picture of the place, for the library. */
+    private suspend fun keepScene(series: Series, now: Saved) = withContext(Dispatchers.IO + NonCancellable) {
+        now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
     }
 
     fun tryAgain(page: Page, pictures: Pictures) {
@@ -612,6 +868,7 @@ class Reader(
 
     /** From strip to pages and back, at the same place. A book says itself at which [page], because the place of two side by side is the first of them, and what comes after the last one has none. */
     fun stayHere(page: Int? = null) {
+        countsAnew = true
         val place = if (page == null) (last ?: return).place else Place(page, 0.0)
         order = Order(order.count + 1, current ?: return, place)
     }
@@ -644,6 +901,9 @@ class Reader(
 
         /** So many screens or pages after a jump, somebody has begun to read there. */
         const val READ_AFTER = 3
+
+        /** How much of a chapter counts as read for whoever is still at its beginning, so that it is the one to go on with. */
+        const val JUST_BEGUN = 0.001
 
         /** As much memory as a small copy may take. That is a strip of 200 screens. */
         const val SOFT = 4L shl 20

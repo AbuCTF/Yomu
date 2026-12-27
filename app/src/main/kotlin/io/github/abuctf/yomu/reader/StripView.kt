@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.data.SoftCopy
+import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.night
 import kotlinx.coroutines.FlowPreview
@@ -115,7 +116,14 @@ internal fun StripView(
         }
     }
     // Only once the strip has come to rest, or somebody who listens would hear nothing but numbers.
-    val placeNow by produceState<String?>(null, state) { snapshotFlow { state.chapterInView()?.let { "${Math.round(state.partOf(it) * 100)} percent" } }.debounce(700).collect { value = it } }
+    val placeNow by produceState<String?>(null, state) {
+        var last: LoadedChapter? = null
+        snapshotFlow { state.chapterInView()?.let { it to "${Math.round(state.partOf(it) * 100)} percent" } }.debounce(700).collect { now ->
+            // Without a word between two chapters, 99 percent after 3 would say nothing.
+            value = now?.let { (chapter, part) -> if (last == null || last === chapter) part else "${chapter.chapter.lowLabel()}, $part" }
+            last = now?.first
+        }
+    }
 
     Layout(
         content = {
@@ -183,12 +191,16 @@ internal fun StripView(
             if (part != null && !overPage) state.measured(part, placeable.height)
             Triple(i, placeable, overPage)
         }
+        val shown = state.parts
         layout(view.width, view.height) {
             for ((i, placeable, overPage) in panels) {
                 if (i >= state.layout.count) continue
                 // A note about a page that is there in part sits at the bottom of it.
                 val y = if (overPage) state.bottom(i) - placeable.height * state.zoom else state.top(i)
+                val isBetween = shown.getOrNull(i).let { it is Part.End || it is Part.Divider }
                 placeable.placeWithLayer(state.left.toInt(), y.toInt()) {
+                    // Beside the camera there would be half a line of it left. This is asked again before the panels are, so another part can be at this place by now, or none.
+                    if (head > 0 && isBetween && state.parts === shown && i < state.layout.count) alpha = ((state.bottom(i) - head) / 16.dp.toPx()).coerceIn(0f, 1f)
                     scaleX = state.zoom
                     scaleY = state.zoom
                     transformOrigin = TransformOrigin(0f, 0f)
