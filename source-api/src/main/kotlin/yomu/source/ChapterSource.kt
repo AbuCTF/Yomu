@@ -69,6 +69,8 @@ data class SeriesCard(
     val chapterCount: Int? = null,
     /** Null where the source doesn't say. */
     val finished: Boolean? = null,
+    /** As the source writes them, if it says them in a list already. */
+    val genres: List<String> = emptyList(),
 )
 
 enum class Layout { VERTICAL, LEFT_TO_RIGHT, RIGHT_TO_LEFT }

@@ -2,6 +2,10 @@ package yomu.sources.open
 
 import java.math.BigDecimal
 import java.security.MessageDigest
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -25,6 +29,10 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.Genres
+import yomu.sources.catalog.ListPage
+import yomu.sources.catalog.Listed
 import yomu.sources.net.SourceClient
 
 /**
@@ -38,7 +46,8 @@ class MgekoSource(
     site: HttpUrl = "https://www.mgeko.cc/".toHttpUrl(),
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 2),
     userAgent: String = "Yomu",
-) : ChapterSource {
+    private val clock: Clock = Clock.systemUTC(),
+) : ChapterSource, Listed {
     override val id = "mgeko"
     override val name = "Mgeko"
 
@@ -50,7 +59,7 @@ class MgekoSource(
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         val words = query.trim()
         if (words.isEmpty()) return Paged(emptyList())
-        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).card)) }
+        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).run { card.copy(genres = genres) })) }
         val url = base.newBuilder().addPathSegment("browse-comics").addPathSegment("")
             .apply { if (cursor != null) encodedQuery(cursor.removePrefix("?")) else addQueryParameter("q", words) }
             .build()
@@ -73,9 +82,49 @@ class MgekoSource(
                 SeriesKey(id, slug), item.title.trim(), cover = cover,
                 chapterCount = item.chapters?.toIntOrNull(),
                 finished = item.status?.contains("complete", ignoreCase = true) ?: false,
+                genres = item.genres,
             )
         }, found.next?.takeIf { it.isNotBlank() })
     }
+
+    /** The site leaves out what is only for adults, unless somebody asks it not to. Yomu says it each time, so that this stays so. */
+    override suspend fun listed(cursor: String?): ListPage {
+        val html = page(base.newBuilder().addPathSegment("browse-comics").addPathSegment("").encodedQuery((cursor ?: LATEST).removePrefix("?")).build())
+        val found = listingJson(html)
+        // The list may have become shorter since the page before. Any other page without a comic is a fault, and not the end.
+        val isBeyond = PAGE.find(cursor.orEmpty())?.let { asked -> found?.pages?.let { asked.groupValues[1].toInt() > it } } == true
+        if (found == null || found.results.isEmpty() && !isBeyond) throw SourceException(Problem.BROKEN, "Could not read the list of Mgeko")
+        val now = clock.instant()
+        val barred = HashSet<String>()
+        val entries = found.results.mapNotNull { item ->
+            val slug = item.url.trim('/').split('/').lastOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val title = item.title.replace(SPACES, " ").trim().ifEmpty { return@mapNotNull null }
+            val genres = Genres.read(item.genres)
+            if (genres.barred) {
+                barred += slug
+                return@mapNotNull null
+            }
+            Entry(
+                SeriesKey(id, slug), title,
+                cover = item.cover?.takeIf { it.toHttpUrlOrNull() != null },
+                chapters = item.chapters?.trim()?.toDoubleOrNull()?.toInt(),
+                // Chapter 34.5 is a new one after chapter 34.
+                last = item.chapters?.trim()?.takeIf { it.isNotEmpty() && it.toIntOrNull() == null },
+                newest = item.updated?.let { ago(it, now) },
+                stand = stand(item.status),
+                kind = genres.kind,
+                genres = genres.genres,
+                mature = genres.mature,
+                // Out of five, and zero for one that nobody has said anything about.
+                rating = item.rating?.takeIf { it > 0 }?.times(2)?.toFloat(),
+            )
+        }
+        return ListPage(entries, found.next?.takeIf { it.isNotBlank() && found.results.isNotEmpty() }?.let(::safe), found.pages, barred)
+    }
+
+    override fun cover(address: String): PageRef = client.image(address.toHttpUrl())
+
+    private fun safe(next: String) = if ("safe_mode=1" in next) next else "$next&safe_mode=1"
 
     private suspend fun seriesFromLink(text: String): SeriesKey? {
         val raw = LINK.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '>') ?: return null
@@ -130,16 +179,18 @@ class MgekoSource(
 
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
         val html = page(seriesUrl(key.series).newBuilder().addPathSegment("all-chapters").addPathSegment("").build())
-        val chapters = CHAPTER_LINK.findAll(html).mapNotNull { match ->
+        val links = CHAPTER_LINK.findAll(html).toList()
+        val chapters = links.asSequence().mapIndexedNotNull { i, match ->
             val slug = match.groupValues[1].trim('/')
-            if (slug.isEmpty()) return@mapNotNull null
+            if (slug.isEmpty()) return@mapIndexedNotNull null
             val raw = NUMBER.find(slug)?.groupValues?.get(1) ?: slug.substringAfterLast("chapter-", slug)
             val number = if (raw.startsWith("0-")) "0" else raw.replace('-', '.')
             Chapter(
                 key = key.chapter(slug),
                 title = "Chapter $number",
                 number = number,
-                published = null,
+                // It stands between the link and the next one.
+                published = field(CHAPTER_DATE, html.substring(match.range.last, links.getOrNull(i + 1)?.range?.first ?: html.length))?.let { date(plainText(it)) },
                 revision = null,
                 pageCount = null,
                 bytes = null,
@@ -194,6 +245,13 @@ class MgekoSource(
         }
     }
 
+    /** "Dec. 27, 2026, 8:41 a.m.", as the site writes it. The day is enough, because it doesn't say of which place the hour is. */
+    private fun date(text: String): Instant? {
+        val (month, day, year) = DATE.find(text)?.destructured ?: return null
+        val number = MONTHS.indexOf(month.lowercase().take(3)) + 1
+        return runCatching { LocalDate.of(year.toInt(), number, day.toInt()) }.getOrNull()?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
+    }
+
     private fun field(pattern: Regex, text: String): String? = pattern.find(text)?.groupValues?.get(1)
 
     private fun plainText(html: String): String = unescape(html.replace(TAG, " ")).replace(SPACES, " ").trim()
@@ -218,19 +276,23 @@ class MgekoSource(
         MessageDigest.getInstance("SHA-256").digest(lines.joinToString("\n").encodeToByteArray()).take(9).joinToString("") { "%02x".format(it) }
 
     @Serializable
-    private class Listing(val results: List<Listed> = emptyList(), val next: String? = null)
+    private class Listing(val results: List<Item> = emptyList(), val next: String? = null, val pages: Int? = null)
 
     @Serializable
-    private class Listed(
+    private class Item(
         val url: String = "",
         val title: String = "",
         val cover: String? = null,
         val status: String? = null,
         val chapters: String? = null,
         val genres: List<String> = emptyList(),
+        val updated: String? = null,
+        val rating: Double? = null,
     )
 
     private companion object {
+        const val LATEST = "?sort=latest&safe_mode=1"
+        val PAGE = Regex("""\bpage=(\d+)""")
         val LENIENT = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; isLenient = true }
         val BROWSER_HEADERS = mapOf(
             "Accept-Language" to "en-US,en;q=0.9",
@@ -247,6 +309,9 @@ class MgekoSource(
         val DESCRIPTION = Regex("""<p[^>]*class="[^"]*description[^"]*"[^>]*>(.*?)</p>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val COVER = Regex("""<meta[^>]+property="og:image"[^>]+content="([^"]+)"""", RegexOption.IGNORE_CASE)
         val CHAPTER_LINK = Regex("""<a[^>]*href="/reader/en/([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
+        val CHAPTER_DATE = Regex("""<time[^>]*\bdatetime="([^"]*)"""", RegexOption.IGNORE_CASE)
+        val DATE = Regex("""([A-Za-z]{3,9})\.?\s+(\d{1,2}),\s+(\d{4})""")
+        val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
         val MANGA_LINK = Regex("""href="/manga/([^"/]+)/""", RegexOption.IGNORE_CASE)
         val NUMBER = Regex("""chapter-([0-9]+(?:-[0-9]+)?)-eng-li""", RegexOption.IGNORE_CASE)
         val IMAGE = Regex("""<img[^>]*\bsrc="([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)

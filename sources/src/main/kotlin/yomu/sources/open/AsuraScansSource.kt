@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -35,6 +36,10 @@ import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.source.Whole
 import yomu.source.WholeSource
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.Genres
+import yomu.sources.catalog.ListPage
+import yomu.sources.catalog.Listed
 import yomu.sources.net.SourceClient
 
 /**
@@ -49,7 +54,7 @@ class AsuraScansSource(
     site: HttpUrl = "https://asurascans.com/".toHttpUrl(),
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 2),
     userAgent: String = "Yomu",
-) : ChapterSource, WholeSource {
+) : ChapterSource, WholeSource, Listed {
     override val id = "asurascans"
     override val name = "Asura Scans"
 
@@ -65,7 +70,7 @@ class AsuraScansSource(
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         val words = query.trim()
         if (words.isEmpty()) return Paged(emptyList())
-        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).card)) }
+        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).run { card.copy(genres = genres) })) }
         val url = base.newBuilder().addPathSegment("browse").addQueryParameter("search", words)
             .apply { if (cursor != null) addQueryParameter("page", cursor) }.build()
         return listing(page(url), cursor?.toIntOrNull() ?: 1)
@@ -191,12 +196,50 @@ class AsuraScansSource(
                 SeriesKey(id, slug), title, cover = cover,
                 chapterCount = (obj["chapter_count"] as? JsonPrimitive)?.intOrNull,
                 finished = status.contains("complete", ignoreCase = true) || status.contains("finished", ignoreCase = true),
+                genres = genresOf(obj),
             )
         }.orEmpty()
         val total = (data["initialTotalPages"] as? JsonPrimitive)?.intOrNull ?: 0
         val current = (data["initialCurrentPage"] as? JsonPrimitive)?.intOrNull ?: currentPage
         return Paged(cards, next = if (total > current) (current + 1).toString() else null)
     }
+
+    private fun genresOf(series: JsonObject): List<String> = (series["genres"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let { genre -> text(genre, "name") } }
+
+    /** Its own order is the one with the newest chapters first. */
+    override suspend fun listed(cursor: String?): ListPage {
+        val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val data = islands(page(base.newBuilder().addPathSegment("browse").addQueryParameter("page", page.toString()).build())).firstOrNull { it["initialSeries"] is JsonArray }
+        val items = (data?.get("initialSeries") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val pages = (data?.get("initialTotalPages") as? JsonPrimitive)?.intOrNull
+        // The list may have become shorter since the page before. Any other page without a comic is a fault, and not the end.
+        if (items.isEmpty() && (pages == null || pages == 0 || page <= pages)) throw SourceException(Problem.BROKEN, "Could not read the list of Asura Scans")
+        val barred = HashSet<String>()
+        val entries = items.mapNotNull { obj ->
+            val slug = text(obj, "public_url")?.trim('/')?.split('/')?.lastOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val title = text(obj, "title")?.replace(SPACES, " ")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val genres = Genres.read(genresOf(obj))
+            if (genres.barred) {
+                barred += slug
+                return@mapNotNull null
+            }
+            Entry(
+                SeriesKey(id, slug), title,
+                cover = (text(obj, "cover") ?: text(obj, "cover_url"))?.takeIf { it.toHttpUrlOrNull() != null },
+                chapters = (obj["chapter_count"] as? JsonPrimitive)?.intOrNull,
+                newest = text(obj, "last_chapter_at")?.let { runCatching { Instant.parse(it) }.getOrNull() },
+                stand = stand(text(obj, "status")),
+                kind = Genres.kindOf(text(obj, "type")) ?: genres.kind,
+                genres = genres.genres,
+                mature = genres.mature,
+                rating = (obj["rating"] as? JsonPrimitive)?.floatOrNull?.takeIf { it > 0 },
+                maker = splitNames(text(obj, "author")).ifEmpty { splitNames(text(obj, "artist")) }.joinToString(", ").takeIf { it.isNotEmpty() },
+            )
+        }
+        return ListPage(entries, next = if ((pages ?: 0) > page) (page + 1).toString() else null, pages, barred)
+    }
+
+    override fun cover(address: String): PageRef = client.image(address.toHttpUrl())
 
     private suspend fun page(url: HttpUrl): String {
         val html = client.send(url, accept = "text/html,application/xhtml+xml", headers = BROWSER_HEADERS).text

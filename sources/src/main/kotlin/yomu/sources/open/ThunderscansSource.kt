@@ -2,6 +2,7 @@ package yomu.sources.open
 
 import java.math.BigDecimal
 import java.security.MessageDigest
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -32,6 +33,11 @@ import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.source.Whole
 import yomu.source.WholeSource
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.GenreApart
+import yomu.sources.catalog.Genres
+import yomu.sources.catalog.ListPage
+import yomu.sources.catalog.Listed
 import yomu.sources.net.SourceClient
 
 /**
@@ -49,7 +55,8 @@ class ThunderscansSource(
     site: HttpUrl = "https://en-thunderscans.com/".toHttpUrl(),
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 2),
     userAgent: String = "Yomu",
-) : ChapterSource, WholeSource {
+    private val clock: Clock = Clock.systemUTC(),
+) : ChapterSource, WholeSource, Listed {
     override val id = "thunderscans"
     override val name = "Thunderscans EN"
 
@@ -68,7 +75,7 @@ class ThunderscansSource(
     override suspend fun search(query: String, cursor: String?): Paged<SeriesCard> {
         val words = query.trim()
         if (words.isEmpty()) return Paged(emptyList())
-        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).card)) }
+        seriesFromLink(words)?.let { key -> return Paged(listOf(series(key).run { card.copy(genres = genres) })) }
         return Paged(cards(page(base.newBuilder().addQueryParameter("s", words).build())))
     }
 
@@ -117,7 +124,7 @@ class ThunderscansSource(
         val artist = info["artist"]?.trim()?.takeIf { it.isNotEmpty() }
         val authors = authorNames.ifEmpty { listOfNotNull(artist) }
         val publisher = info["serialization"]?.trim()?.takeIf { it.isNotEmpty() } ?: "Thunderscans EN"
-        val cover = cover(html)
+        val cover = coverOn(html)
         val alt = field(ALT, html)?.let { plainText(it) }?.split(" / ")?.map(String::trim)?.filter { it.isNotEmpty() && it != title }?.distinct().orEmpty()
         val genres = GENRE.findAll(html).map { plainText(it.groupValues[1]) }.filter { it.isNotEmpty() }.distinct().toList()
         val description = field(ABOUT, html)?.let { plainText(it) }?.takeIf { it.isNotEmpty() }
@@ -251,7 +258,70 @@ class ThunderscansSource(
         return out
     }
 
-    private fun cover(html: String): PageRef? {
+    /** It says nothing of genres and dates. Those come from [ofGenre] and [lately]. Its novels have no pictures to read, so they are left out. */
+    override suspend fun listed(cursor: String?): ListPage {
+        val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val html = page(base.newBuilder().addPathSegment("comics").addPathSegment("").addQueryParameter("page", page.toString()).addQueryParameter("order", "update").build())
+        val seen = HashSet<String>()
+        val all = SERIES_LINK.findAll(html).filter { CARD in it.groupValues[3] }.mapNotNull { match ->
+            val slug = slugOf(match.groupValues[2])?.takeIf(seen::add) ?: return@mapNotNull null
+            val inner = match.groupValues[3]
+            val title = plainText(field(TITLE_ATTR, match.groupValues[1]).orEmpty()).ifEmpty { plainText(field(CARD_TITLE, inner).orEmpty()) }.ifEmpty { return@mapNotNull null }
+            val number = field(CARD_CHAPTER, inner)?.let { NUMBER.find(plainText(it))?.value }
+            val isNovel = NOVEL in inner || title.endsWith("[Novel]", ignoreCase = true) || field(CARD_TYPE, inner).equals("Novel", ignoreCase = true)
+            isNovel to Entry(
+                SeriesKey(id, slug), title,
+                cover = IMG.find(inner)?.value?.let(::imageSource)?.let(::unescape)?.let { it.toHttpUrlOrNull() ?: base.resolve(it) }?.toString(),
+                chapters = number?.toDoubleOrNull()?.toInt(),
+                last = number,
+                stand = stand(plainText(field(CARD_STATUS, inner).orEmpty())),
+                kind = Genres.kindOf(field(CARD_TYPE, inner)),
+                rating = field(CARD_SCORE, inner)?.trim()?.toFloatOrNull()?.takeIf { it > 0 },
+            )
+        }.toList()
+        if (all.isEmpty()) {
+            // The list has become shorter since the page before.
+            if (page > 1 && LIST in html) return ListPage(emptyList())
+            throw SourceException(Problem.BROKEN, "Could not read the list of Thunderscans")
+        }
+        val last = PAGE_NUMBER.findAll(html).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() ?: page
+        return ListPage(all.filterNot { it.first }.map { it.second }, next = if (page < last) (page + 1).toString() else null, pages = maxOf(page, last))
+    }
+
+    override fun cover(address: String): PageRef = client.image(address.toHttpUrl())
+
+    override val genresApart: List<GenreApart> = GENRES
+
+    override suspend fun ofGenre(genre: String, cursor: String?): Paged<String> {
+        val page = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val html = page(base.newBuilder().addPathSegment("comics").addPathSegment("").addQueryParameter("page", page.toString()).addQueryParameter("order", "latest").addQueryParameter("genre[]", genre).build())
+        val slugs = SERIES_LINK.findAll(html).filter { CARD in it.groupValues[3] }.mapNotNull { slugOf(it.groupValues[2]) }.distinct().toList()
+        // A genre can be empty, but only the site's own page can say that. Any other one would open what is kept back by its genre.
+        if (slugs.isEmpty()) return if (LIST in html) Paged(emptyList()) else throw SourceException(Problem.BROKEN, "Could not read a genre of Thunderscans")
+        val last = PAGE_NUMBER.findAll(html).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() ?: page
+        return Paged(slugs, next = if (page < last) (page + 1).toString() else null)
+    }
+
+    /** The front page says it of the comics that had a new chapter last. */
+    override suspend fun lately(): Map<String, Instant> {
+        val now = clock.instant()
+        return page(base).split(CARD_START).drop(1).mapNotNull { card ->
+            val slug = SERIES_LINK.find(card)?.let { slugOf(it.groupValues[2]) } ?: return@mapNotNull null
+            // The newest chapter is the first.
+            val since = field(CARD_AGE, card)?.let { ago(plainText(it), now) } ?: return@mapNotNull null
+            slug to since
+        }.toMap()
+    }
+
+    private fun slugOf(href: String): String? {
+        val address = unescape(href)
+        val url = address.toHttpUrlOrNull() ?: base.resolve(address) ?: return null
+        if (!sameHost(url)) return null
+        val at = url.pathSegments.indexOf("comics")
+        return url.pathSegments.getOrNull(at + 1)?.takeIf { at >= 0 && it.isNotBlank() }
+    }
+
+    private fun coverOn(html: String): PageRef? {
         val tag = field(COVER, html) ?: return null
         val source = imageSource(tag)?.let(::unescape) ?: return null
         val url = source.toHttpUrlOrNull() ?: base.resolve(source) ?: return null
@@ -356,6 +426,30 @@ class ThunderscansSource(
         val TITLE_ATTR = Regex("\\btitle=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
         val CARD_TITLE = Regex("""<div[^>]*class="[^"]*tt[^"]*"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val CARD_STATUS = Regex("""<div[^>]*class="[^"]*status[^"]*"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+        const val CARD = "class=\"bigor\""
+
+        /** Around the cards of a list, also when there are none. */
+        const val LIST = "<div class=\"listupd\">"
+        const val CARD_START = "class=\"bsx\""
+        const val NOVEL = "novelabel"
+        val CARD_TYPE = Regex("""<span[^>]*class="type\s+([^"]*)"""", RegexOption.IGNORE_CASE)
+        val CARD_CHAPTER = Regex("""<div[^>]*class="epxs"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val CARD_SCORE = Regex("""<div[^>]*class="numscore"[^>]*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val CARD_AGE = Regex("""<(?:div|span)[^>]*class="epxdate"[^>]*>(.*?)</""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val NUMBER = Regex("""\d+(?:\.\d+)?""")
+        val PAGE_NUMBER = Regex("""[?&;]page=(\d+)""")
+
+        /** The numbers that the site has for its genres. It has more than a hundred, and those left out are other ways to write one of these, or have a comic or two. */
+        val GENRES = listOf(
+            "1499" to "Lolicon", "1234" to "Adult", "167" to "Mature", "502" to "Manhwa Hot", "57" to "Ecchi", "552" to "Gore", "80" to "Bloody",
+            "31" to "Fantasy", "29" to "Action", "128" to "Romance", "79" to "Comedy", "34" to "Adventure", "30" to "Drama", "32" to "Martial Arts", "258" to "Murim", "213" to "Isekai",
+            "1123" to "Another World", "561" to "Reincarnation", "194" to "Rebirth", "757" to "Regression", "1179" to "Returner", "62" to "System", "55" to "School Life", "228" to "Academy", "84" to "Game",
+            "210" to "Dungeon", "1401" to "Dungeons", "696" to "Hunter", "252" to "Magic", "211" to "Monster", "229" to "Monsters", "125" to "Cultivation", "1178" to "Overpowered",
+            "328" to "Revenge", "453" to "Mystery", "35" to "Supernatural", "423" to "Slice of Life", "58" to "Sci-fi", "698" to "SF", "53" to "Horror", "379" to "Thriller", "168" to "Psychological",
+            "323" to "Tragedy", "42" to "Historical", "243" to "Sports", "407" to "Survival", "222" to "Apocalypse", "94" to "Harem", "33" to "Shounen", "131" to "Seinen", "163" to "Shoujo", "165" to "Josei",
+            "1160" to "Yuri", "1159" to "Shoujo Ai", "1294" to "Dark Fantasy", "474" to "Cooking", "219" to "time travel", "1113" to "Necromancer",
+        ).map { (id, words) -> GenreApart(id, words) }
 
         val TAG = Regex("""<[^>]+>""")
         val BR = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)

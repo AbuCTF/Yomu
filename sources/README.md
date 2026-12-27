@@ -7,6 +7,7 @@ The places Yomu can download chapters from. Plain Kotlin on the JVM, version 17,
 | `yomu.sources` | `SavedServer.open()` makes a source from what the user typed |
 | `yomu.sources.shelf` | The comics that are there from the first start, with genres, covers and texts |
 | `yomu.sources.open` | Pepper&Carrot, CC BY 4.0, and Thunderscans EN, Mgeko, Asura Scans, Comix and MangaFire, used with permission, no account |
+| `yomu.sources.catalog` | The whole lists of Thunderscans EN, Mgeko and Asura Scans on the phone, with filters, orders and similar comics |
 | `yomu.sources.komga`, `.kavita`, `.opds` | A server the user signs in to |
 | `yomu.sources.cbz` | Opens CBZ and ZIP files and folders of pictures, damaged and hostile ones included |
 | `yomu.sources.search` | One title search over all sources, with official links for what none of them has |
@@ -70,8 +71,27 @@ The list is a set of files in `src/main/resources/yomu/shelf`, made by [scripts/
 
 `MangaBakaLookup` is also a `TitleCharts`: `chart(Chart.POPULAR, TitleKind.MANHWA)` gives popular titles with covers, live from MangaBaka. The same switch, the same credit and the same pace as for the search. Never save or ship those covers. Its parameter names come from the service's documentation and have not been tried live.
 
+## The partners' lists
+
+```kotlin
+val catalog = Catalog(File(filesDir, "catalog"), shelf.sources.filterIsInstance<Listed>())
+catalog.open()                                            // what is on the phone already
+while (catalog.isDue("mgeko")) { catalog.step("mgeko"); delay(3_000) }
+val entries = catalog.state.value!!.entries               // StateFlow, a new one after each step
+entries.fitting(Wanted(with = setOf("Fantasy"), without = setOf("Romance"), order = Order.BEST))
+entries.similarTo("Solo Leveling", setOf("Action", "Fantasy"))
+```
+
+- A partner whose list can be kept is `Listed`: `listed` gives a page of it, the newest chapters first. What the list leaves out can come from `ofGenre` and `lately`, as for Thunderscans EN, whose list has neither genres nor dates.
+- `step` asks for one page, the one that is needed most. Who calls it chooses the pause after it.
+- Call `learn` with whatever a site says about one comic, its page or only its chapters. That is more than the list says.
+- `State.isBarred` is true for a comic that has no place in the app, and for a new one as long as nobody knows whether it has. Leave it out, wherever it comes from. `State.isMature` knows of those for adults, also of one that the list hasn't come to yet.
+- `State.prepare` does what the first search would have to wait for. Call it off the main thread when the search opens.
+- Entries with `mature` are only in the result if `Wanted.showsMature` says so.
+
 ## What it cannot see
 
+- The lists of Mgeko and Thunderscans EN say how long ago a chapter came, and no exact date. "3 weeks" is only close to it, and the catalog keeps the first answer for each chapter, because that is the closest. The page of a comic says the day. Once somebody has opened it, that counts if it is later.
 - Komga leaves out a page without saying so when the file holds an empty or senseless picture. A chapter from there can then be complete by all Komga says and still miss a page. Kavita lists such a page, and it is refused.
 - Komga and Kavita put chapter folders with full-width numbers in an old Japanese alphabet in the wrong order (1, 10, 2). The same file opened from the phone is in order.
 

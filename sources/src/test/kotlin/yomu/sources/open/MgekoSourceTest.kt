@@ -1,5 +1,9 @@
 package yomu.sources.open
 
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -13,6 +17,9 @@ import yomu.source.Problem
 import yomu.source.SeriesKey
 import yomu.sources.FakeServer
 import yomu.sources.assertProblem
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.Kind
+import yomu.sources.catalog.Stand
 import yomu.sources.checkContract
 
 class MgekoSourceTest {
@@ -85,7 +92,7 @@ class MgekoSourceTest {
 
     @Test
     fun `a pasted link to a series or a chapter opens that series`() = runBlocking {
-        assertEquals(listOf("test-comic"), source.search("$base/manga/test-comic/", null).items.map { it.key.series })
+        assertEquals(listOf("test-comic" to listOf("Action", "Fantasy")), source.search("$base/manga/test-comic/", null).items.map { it.key.series to it.genres })
         assertEquals(listOf("test-comic"), source.search("$base/reader/en/test-comic-chapter-1-eng-li/", null).items.map { it.key.series })
     }
 
@@ -93,6 +100,7 @@ class MgekoSourceTest {
     fun `search asks the site and returns its cards`() = runBlocking {
         val found = source.search("test", null).items
         assertEquals(listOf("test-comic"), found.map { it.key.series })
+        assertEquals(listOf("Action"), found.single().genres)
         assertEquals("Test Comic", found.single().title)
         assertEquals("test", server.requests.last().url.queryParameter("q"))
         assertTrue(source.search("   ", null).items.isEmpty())
@@ -102,6 +110,53 @@ class MgekoSourceTest {
     fun `a chapter without pictures is broken`() = runBlocking {
         server.on("GET /reader/en/test-comic-chapter-1-eng-li/") { FakeServer.answer("<html><body>no pages</body></html>") }
         assertProblem(Problem.BROKEN) { source.pages(key.chapter("test-comic-chapter-1-eng-li")) }
+    }
+
+    @Test
+    fun `the list for the phone has what somebody can choose by, and never what is only for adults`() = runBlocking {
+        val now = Instant.parse("2026-12-27T12:00:00Z")
+        val source = MgekoSource(server.http, server.url(), FakeServer.FAST, clock = Clock.fixed(now, ZoneOffset.UTC))
+        server.on("GET /browse-comics/") { request ->
+            FakeServer.answer(
+                if (request.url.queryParameter("page") != null) """<script>{"results":[],"page":1,"pages":2,"next":null}</script>"""
+                else """<html><script>{"results":[
+                    {"url":"/manga/test-comic/","title":" Test  Comic ","cover":"https://cdn.example/cover.jpg","status":"Ongoing","chapters":"34","genres":["Action","Slice Of Life","Long Strip","Manhua"],"updated":"19 hours, 51 minutes","rating":4.25},
+                    {"url":"/manga/dark/","title":"Dark","cover":"","status":"Completed","chapters":null,"genres":["Mature"],"updated":"","rating":0},
+                    {"url":"/manga/half/","title":"Half","chapters":"34.5"},
+                    {"url":"/manga/never/","title":"Never","genres":["Lolicon"]}
+                ],"page":1,"pages":2,"next":"?page=2&sort=latest"}</script></html>"""
+            )
+        }
+        val page = source.listed()
+        assertEquals("sort=latest&safe_mode=1", server.requests.last().url.query)
+        val (first, second) = page.entries
+        assertEquals(
+            Entry(key, "Test Comic", "https://cdn.example/cover.jpg", 34, null, now - Duration.ofMinutes(19 * 60 + 51), Stand.GOES_ON, Kind.MANHUA, setOf("Action", "Slice of life"), rating = 8.5f), first,
+        )
+        assertEquals(Entry(SeriesKey("mgeko", "dark"), "Dark", stand = Stand.FINISHED, mature = true), second)
+        // Half a chapter more is news too.
+        assertEquals(34 to "34.5", page.entries[2].run { chapters to last })
+        assertEquals(3, page.entries.size)
+        assertEquals(setOf("never"), page.barred)
+        assertEquals(2, page.pages)
+        // An empty page is a fault, and not the end.
+        assertProblem(Problem.BROKEN) { source.listed(page.next) }
+        assertEquals("page=2&sort=latest&safe_mode=1", server.requests.last().url.query)
+        // Unless the list has become shorter meanwhile.
+        assertEquals(emptyList<Entry>() to null, source.listed("?page=3&sort=latest").run { entries to next })
+        assertEquals("Yomu", source.cover(first.cover!!).headers["User-Agent"])
+    }
+
+    @Test
+    fun `a chapter has the day on which it came`() = runBlocking {
+        server.on("GET /manga/test-comic/all-chapters/") {
+            FakeServer.answer(
+                """<ul><li><a href="/reader/en/test-comic-chapter-2-eng-li/"><strong>2-eng-li</strong><time class="chapter-update" datetime="Dec. 27, 2026, 8:41 a.m.">3 hours ago</time></a></li>
+                <li><a href="/reader/en/test-comic-chapter-1-eng-li/">1-eng-li</a><time class="chapter-update" datetime="June 3, 2026, noon">6 months ago</time></li>
+                <li><a href="/reader/en/test-comic-chapter-0-1-eng-li/">0-1-eng-li</a></li></ul>"""
+            )
+        }
+        assertEquals(listOf(null, "2026-06-03T00:00:00Z", "2026-12-27T00:00:00Z"), source.chapters(key)!!.chapters.map { it.published?.toString() })
     }
 
     private fun seriesPage() = """

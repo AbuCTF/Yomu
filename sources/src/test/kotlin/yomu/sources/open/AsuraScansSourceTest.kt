@@ -1,5 +1,6 @@
 package yomu.sources.open
 
+import java.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -13,6 +14,9 @@ import yomu.source.Problem
 import yomu.source.SeriesKey
 import yomu.sources.FakeServer
 import yomu.sources.assertProblem
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.Kind
+import yomu.sources.catalog.Stand
 import yomu.sources.checkContract
 
 class AsuraScansSourceTest {
@@ -114,6 +118,7 @@ class AsuraScansSourceTest {
     fun `search asks the site and returns its cards`() = runBlocking {
         val found = source.search("test", null).items
         assertEquals(listOf("test-comic-abc123"), found.map { it.key.series })
+        assertEquals(listOf("Action"), found.single().genres)
         assertEquals("Test Comic", found.single().title)
         assertEquals("test", server.requests.last().url.queryParameter("search"))
         assertTrue(source.search("   ", null).items.isEmpty())
@@ -146,9 +151,38 @@ class AsuraScansSourceTest {
         """.trimIndent()
     }
 
+    @Test
+    fun `the list for the phone has what somebody can choose by`() = runBlocking {
+        fun genres(vararg names: String) = names.joinToString(",", "[1,[", "]]") { """[0,{"name":[0,"$it"]}]""" }
+        fun item(slug: String, title: String, more: String) = """[0,{"public_url":[0,"/comics/$slug"],"title":[0,"$title"],$more}]"""
+        server.on("GET /browse") { request ->
+            val items = listOf(
+                item("test-comic-abc123", "Test Comic", """"cover":[0,"https://cdn.example/cover.webp"],"chapter_count":[0,71],"status":[0,"hiatus"],"type":[0,"manhwa"],"author":[0,"One / Two"],"artist":[0,"Three"],"rating":[0,7.5],"last_chapter_at":[0,"2026-12-26T18:11:02.84192Z"],"genres":${genres("Action", "Sci-fi")}"""),
+                item("old-one", "Old One", """"chapter_count":[0,0],"status":[0,"axed"],"type":[0,"manga"],"author":[0,"N/A"],"artist":[0,"Three"],"rating":[0,0],"last_chapter_at":[0,null],"genres":${genres("Ecchi")}"""),
+                item("never", "Never", """"status":[0,"ongoing"],"genres":${genres("Lolicon")}"""),
+            )
+            FakeServer.answer(island(if (request.url.queryParameter("page") in setOf("3", "9")) """{"initialSeries":[1,[]],"initialTotalPages":[0,${if (request.url.queryParameter("page") == "3") 2 else 9}]}""" else """{"initialSeries":[1,[${items.joinToString(",")}]],"initialTotalPages":[0,2],"initialCurrentPage":[0,1]}"""))
+        }
+        val page = source.listed()
+        assertEquals(
+            listOf(
+                Entry(key, "Test Comic", "https://cdn.example/cover.webp", 71, null, Instant.parse("2026-12-26T18:11:02.84192Z"), Stand.PAUSED, Kind.MANHWA, setOf("Action", "Sci-fi"), rating = 7.5f, maker = "One, Two"),
+                Entry(SeriesKey("asurascans", "old-one"), "Old One", null, 0, null, null, Stand.ENDED_EARLY, Kind.MANGA, setOf("Ecchi"), mature = true, maker = "Three"),
+            ),
+            page.entries,
+        )
+        assertEquals(setOf("never"), page.barred)
+        assertEquals("2" to 2, page.next to page.pages)
+        assertNull(source.listed("2").next)
+        assertEquals("2", server.requests.last().url.queryParameter("page"))
+        // The list has become shorter meanwhile. Any other empty page is a fault, and not the end.
+        assertEquals(emptyList<Entry>() to null, source.listed("3").run { entries to next })
+        assertProblem(Problem.BROKEN) { source.listed("9") }
+    }
+
     private fun browsePage() = """
         <html><body>
-        ${island("""{"initialSeries":[1,[[0,{"public_url":[0,"/comics/test-comic-abc123"],"title":[0,"Test Comic"],"cover":[0,"https://cdn.example/cover.webp"],"chapter_count":[0,3],"status":[0,"ongoing"],"type":[0,"manhwa"]}]]],"initialTotalPages":[0,1],"initialCurrentPage":[0,1],"totalCount":[0,1]}""")}
+        ${island("""{"initialSeries":[1,[[0,{"public_url":[0,"/comics/test-comic-abc123"],"title":[0,"Test Comic"],"cover":[0,"https://cdn.example/cover.webp"],"chapter_count":[0,3],"status":[0,"ongoing"],"type":[0,"manhwa"],"genres":[1,[[0,{"name":[0,"Action"]}]]]}]]],"initialTotalPages":[0,1],"initialCurrentPage":[0,1],"totalCount":[0,1]}""")}
         </body></html>
     """.trimIndent()
 }

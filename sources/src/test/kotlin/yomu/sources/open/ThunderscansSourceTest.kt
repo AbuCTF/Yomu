@@ -1,5 +1,9 @@
 package yomu.sources.open
 
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -14,6 +18,9 @@ import yomu.source.Problem
 import yomu.source.SeriesKey
 import yomu.sources.FakeServer
 import yomu.sources.assertProblem
+import yomu.sources.catalog.Entry
+import yomu.sources.catalog.Kind
+import yomu.sources.catalog.Stand
 import yomu.sources.checkContract
 
 class ThunderscansSourceTest {
@@ -163,6 +170,84 @@ class ThunderscansSourceTest {
         source.search("https://example.com/comics/chaebol/", null)
         assertEquals("https://example.com/comics/chaebol/", server.requests.last().url.queryParameter("s"))
     }
+
+    /** As the site writes a card of its list, with the parts that it has put into comments. */
+    private fun card(slug: String, title: String, number: String = "12", type: String = "Manhwa", status: String = "Ongoing", isNovel: Boolean = false) = """
+        <div class="bs"><div class="bsx">
+        <a href="$base/comics/$slug/" title="$title">
+        <div class="limit"><div class="ply"></div>
+        <!-- <span class="type $type"></span> -->
+        ${if (isNovel) """<span class="novelabel"><i class="fas fa-book"></i> Novel</span>""" else ""}<img src="$base/covers/$slug.webp" class="ts-post-image" width="200" height="300"/></div>
+        <div class="bigor"><div class="adds"><!-- <div class="epxs">Chapter $number</div> -->
+        <div class="rt"><div class="rating"><div class="numscore">8.5</div></div></div></div>
+        <div class="tt">$title</div>
+        <div class="extra-info"><div class="imptdt"><div class="status"><span class="status-dot $status"></span> <i>$status</i></div></div></div></div>
+        </a></div></div>
+    """
+
+    @Test
+    fun `the list for the phone has the newest chapters first and leaves out the novels`() = runBlocking {
+        server.on("GET /comics/") { request ->
+            FakeServer.answer(
+                if (request.url.queryParameter("page") == "3") "<html>nothing</html>" else if (request.url.queryParameter("page") == "43") EMPTY
+                else """<html>${card("chaebol", "The Chaebol Family’s Genius Monster", "53.2")}${card("words", "Only Words [Novel]", isNovel = true)}${card("magical-%e2%98%85-hero", "Magical ★ Hero", "100-[END]", "Manga", "Completed")}
+                <a href="$base/comics/aside/" title="Beside the list"><img src="x.jpg"></a>
+                <a href="/comics/?page=1&#038;order=update">1</a><a href="/comics/?page=42&amp;order=update">42</a></html>"""
+            )
+        }
+        val page = source.listed()
+        assertEquals("page=1&order=update", server.requests.last().url.query)
+        assertEquals(
+            listOf(
+                Entry(key, "The Chaebol Family’s Genius Monster", "$base/covers/chaebol.webp", 53, "53.2", null, Stand.GOES_ON, Kind.MANHWA, rating = 8.5f),
+                Entry(SeriesKey("thunderscans", "magical-★-hero"), "Magical ★ Hero", "$base/covers/magical-%e2%98%85-hero.webp", 100, "100", null, Stand.FINISHED, Kind.MANGA, rating = 8.5f),
+            ),
+            page.entries,
+        )
+        assertEquals("2" to 42, page.next to page.pages)
+        assertNull(source.listed("42").next)
+        assertProblem(Problem.BROKEN) { source.listed("3") }
+        // The list has become shorter meanwhile.
+        assertEquals(emptyList<Entry>() to null, source.listed("43").run { entries to next })
+    }
+
+    @Test
+    fun `the comics of a genre are asked for by its number`() = runBlocking {
+        server.on("GET /comics/") { FakeServer.answer(card("chaebol", "The Chaebol") + card("magical-%e2%98%85-hero", "Magical") + """<a href="/comics/?genre%5B0%5D=29&#038;order=latest&#038;page=2">2</a>""") }
+        val action = source.genresApart.first { it.words == "Action" }
+        val page = source.ofGenre(action.id)
+        assertEquals("29", server.requests.last().url.queryParameter("genre[]"))
+        assertEquals("latest", server.requests.last().url.queryParameter("order"))
+        assertEquals(listOf("chaebol", "magical-★-hero"), page.items)
+        assertEquals("2", page.next)
+        assertNull(source.ofGenre(action.id, "2").next)
+        // Only the site's own page can say that a genre has no comics.
+        server.on("GET /comics/") { FakeServer.answer(EMPTY) }
+        assertEquals(emptyList<String>() to null, source.ofGenre(action.id).run { items to next })
+        server.on("GET /comics/") { FakeServer.answer("<html>We are back soon</html>") }
+        assertProblem(Problem.BROKEN) { source.ofGenre(action.id) }
+        // Nobody has to be asked whether a comic may be shown after it was.
+        assertEquals(listOf("Lolicon", "Adult", "Mature"), source.genresApart.take(3).map { it.words })
+        assertEquals(source.genresApart.size, source.genresApart.distinctBy { it.id }.size)
+    }
+
+    @Test
+    fun `the front page says when the newest chapters came`() = runBlocking {
+        val now = Instant.parse("2026-12-27T12:00:00Z")
+        val source = ThunderscansSource(server.http, server.url(), FakeServer.FAST, clock = Clock.fixed(now, ZoneOffset.UTC))
+        server.on("GET /") {
+            FakeServer.answer(
+                """<div class="bsx"><a href="$base/comics/popular/" title="Popular"><div class="bigor"></div></a></div>
+                <div class="bsx"><a href="$base/comics/chaebol/" title="The Chaebol"><div class="limit"></div></a><div class="bigor"><a href="$base/comics/chaebol/"><div class="tt">The Chaebol</div></a>
+                <div class="chapter-list"><a href="$base/chaebol-chapter-36/"><div class="epxs">Chapter 36</div><div class="epxdate">2 hours</div></a><a href="$base/chaebol-chapter-35/"><div class="epxs">Chapter 35</div><div class="epxdate">4 weeks</div></a></div></div></div>"""
+            )
+        }
+        assertEquals(mapOf("chaebol" to now - Duration.ofHours(2)), source.lately())
+    }
+
+    /** What the site shows for a page after the last one. */
+    private val EMPTY = """<html><div class="listupd">
+        </div><div class="hpage"><a href="?page=42&#038;order=update" class="l">Previous</a></div></html>"""
 
     private fun homePage() = """
         <html><body>
