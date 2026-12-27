@@ -7,9 +7,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.Details
 import io.github.abuctf.yomu.data.Keep
+import io.github.abuctf.yomu.data.Purpose
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Tones
 import java.io.File
@@ -53,6 +55,7 @@ class UpdateTest {
                 db.execSQL("INSERT INTO Server (id, kind, name, host, secret, addedAt) VALUES ('home', 'KOMGA', 'Home', '192.168.1.20', 'sealed', 5)")
                 db.execSQL("INSERT INTO Note (`key`, value) VALUES ('c/shelf series 7', '{}')")
             }
+            if (version >= 9) db.execSQL("UPDATE Origin SET artist = 'Jun Park', status = 'Ongoing', genres = 'Drama', otherTitles = '' WHERE seriesId = 7")
             if (version >= 7) {
                 db.execSQL("UPDATE Series SET sceneOf = 'tower.jpg', spotChapter = 1, spotPage = 4, spotInPage = 0.25, earlierAsked = 1 WHERE id = 7")
                 db.execSQL("UPDATE Chapter SET isListed = 1 WHERE id = 2")
@@ -118,6 +121,25 @@ class UpdateTest {
             details.run { db.downloads().details(7, artist, publisher, status, description, genres, otherTitles) }
             assertThat(db.downloads().origin(7)!!.details).isEqualTo(details)
             assertThat(db.downloads().origin(8)!!.details).isNull()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `the update that brings a status for each comic changes nothing else, and all are being read`() = test {
+        write(9, "status.db")
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("status.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(9) { db.rawQuery(it, null) } }
+        assertThat(schema(9).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "status.db")
+        try {
+            assertThat(everything(9) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
+            assertThat(db.library().purposes()).isEmpty()
+            assertThat(db.library().aim(7)).isEqualTo(Aim.READING)
+            assertThat(db.library().chapters(7).map { it.aside }).containsExactly(0, 0)
+            assertThat(db.library().shelf().first().single().run { aim to gathered }).isEqualTo(Aim.READING to 0)
+            db.library().aim(7, Aim.PAUSED, 12)
+            assertThat(db.library().purposes()).containsExactly(Purpose("salt tower", Aim.PAUSED, 12))
         } finally {
             db.close()
         }

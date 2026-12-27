@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
@@ -74,6 +75,8 @@ import io.github.abuctf.yomu.downloads.rememberAskForNotes
 import io.github.abuctf.yomu.downloads.routeTo
 import io.github.abuctf.yomu.downloads.timeWords
 import io.github.abuctf.yomu.downloads.trouble
+import io.github.abuctf.yomu.library.comesWords
+import io.github.abuctf.yomu.library.followNew
 import io.github.abuctf.yomu.library.sizeWords
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
@@ -479,16 +482,16 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
     }
     val folder by remember(chapter) { graph.library.roots.map { all -> all.firstOrNull { chapter.chapter.place.startsWith(it.uri) }?.name } }.collectAsStateWithLifecycle(null)
     val newest = "${chapter.chapter.label()} is the newest one."
+    val aim by remember(series.id) { graph.library.aim(series.id) }.collectAsStateWithLifecycle(Aim.READING)
     val more = when {
         origin == null -> folder.let { if (it == null) "Pick the folder it’s from, and new ones show up here." else "Put new ones into the folder $it and they show up here." }
         origin.finished == true -> if (rows.all { it.isRead || it.chapter.id == chapter.chapter.id }) "You’ve read ${if (rows.size == 1) "all" else "all ${rows.size} chapters"} of ${series.title}." else "${chapter.chapter.label()} is the last one of ${series.title}."
-        origin.newToo -> "$newest The next one downloads by itself."
-        else -> newest
+        else -> listOfNotNull(newest, origin.comesWords(aim)?.let { "$it." }).joinToString(" ")
     }
     // The comic that was read before this one, if there is still something to read in it.
     val other by remember(series.id) {
         combine(graph.library.shelf, graph.library.nexts) { shelf, nexts ->
-            shelf.filter { it.series.id != series.id && it.series.openedAt > 0 }.sortedByDescending { it.series.openedAt }
+            shelf.filter { it.series.id != series.id && it.series.openedAt > 0 && !it.aim.isStill }.sortedByDescending { it.series.openedAt }
                 .firstNotNullOfOrNull { row -> nexts[row.series.id]?.takeIf { it.chapter.state != State.GONE && it.chapter.state != State.BROKEN }?.let { row.series to it.chapter } } to true
         }
     }.collectAsStateWithLifecycle(null to false)
@@ -498,7 +501,7 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
             val (found, isKnown) = other
             if (found != null) Button("Go on with ${found.first.title}", Modifier.fillMaxWidth(), Icons.play) { around.onRead(found.first.id, found.second.id) }
             else if (isKnown) Button("Find something to read", Modifier.fillMaxWidth(), onClick = around.onDiscover)
-            if (origin != null && origin.finished != true && !origin.newToo) Button("Get new chapters too", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) { graph.scope.launch { graph.downloads.followNew(series.id, true) } }
+            if (origin != null && origin.finished != true && !origin.newToo) Button("Get new chapters too", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) { followNew(graph, series, true, around.onNotice) }
             Button("Go back to the chapters", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = around.onBack)
             around.moreBy?.let { (name, key) ->
                 Box(Modifier.clip(Shapes.round).clickable(null, press(On.ROW, Shapes.round), role = Role.Button) { around.onComic(key) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.Center) { Text("More by $name", Type.chip) }

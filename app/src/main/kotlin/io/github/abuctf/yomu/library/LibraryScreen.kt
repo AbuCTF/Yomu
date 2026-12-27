@@ -87,14 +87,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.R
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Damage
+import io.github.abuctf.yomu.data.GATHER
 import io.github.abuctf.yomu.data.Library
 import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.Sort
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Waiting
+import io.github.abuctf.yomu.data.going
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.picture
@@ -170,7 +173,7 @@ import kotlinx.coroutines.withContext
 import yomu.comic.NaturalOrder
 import yomu.source.SeriesKey
 
-private enum class Filter { ALL, NEW, FINISHED }
+private enum class Filter(val aim: Aim? = null) { ALL, NEW, GATHERS(Aim.GATHERS), LATER(Aim.LATER), PAUSED(Aim.PAUSED), DROPPED(Aim.DROPPED), FINISHED }
 
 private enum class Ask { NOTHING, SORT, ADD }
 
@@ -180,9 +183,9 @@ private const val FEW = 4
 /** The comic at the top, and its chapter. [waits] is one that was read later and can't go on without internet. */
 internal class Now(val row: SeriesRow, val next: ChapterRow, val waits: SeriesRow? = null)
 
-/** What "Continue" goes on with: the comic read last that still has a chapter, or before anything was read the one that came last. Without internet one that is on this phone goes first. */
+/** What "Continue" goes on with: the comic read last that still has a chapter, or before anything was read the one that came last. Without internet one that is on this phone goes first, and one that stands still never does before the others. */
 internal fun nowOf(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>, isOnline: Boolean): Now? {
-    val some = shelf.filter { it.series.id in nexts }
+    val some = shelf.going().filter { it.series.id in nexts }
     fun SeriesRow.isHere() = nexts.getValue(series.id).chapter.state.let { it != State.AWAY && it != State.GONE }
     fun best(rows: List<SeriesRow>) = rows.firstOrNull { isOnline || it.isHere() }
     val read = some.filter { it.series.openedAt > 0 }.sortedByDescending { it.series.openedAt }
@@ -198,7 +201,7 @@ private class Top(private val isOnline: Boolean) {
     fun of(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): Now? {
         val row = shelf.firstOrNull { it.series.id == last?.row?.series?.id }
         val next = nexts[row?.series?.id]
-        last = if (row != null && next != null) Now(row, next, last?.waits) else nowOf(shelf, nexts, isOnline)
+        last = if (row != null && !row.aim.isStill && next != null) Now(row, next, last?.waits) else nowOf(shelf, nexts, isOnline)
         return last
     }
 }
@@ -253,13 +256,13 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     val context = LocalContext.current
     val first = remember { Top(context.isOnline()) }
     val now = remember(shelf, nexts) { first.of(shelf, nexts) }
-    val lastOpened = remember(shelf) { shelf.maxBy { it.series.openedAt } }
+    val lastOpened = remember(shelf) { shelf.going().maxBy { it.series.openedAt } }
     LitBy((now?.row ?: lastOpened).series.light)
-    val also = remember(shelf, nexts, now) { shelf.filter { it.series.openedAt > 0 && it.series.id in nexts && it !== now?.row }.sortedByDescending { it.series.openedAt } }
+    val also = remember(shelf, nexts, now) { shelf.filter { it.series.openedAt > 0 && it.series.id in nexts && it !== now?.row && !it.aim.isStill }.sortedByDescending { it.series.openedAt } }
     val isFew = shelf.size <= FEW
     // One that has nothing to show any more is only left when somebody comes back.
     remember { (if (shelf.any { filter.fits(it) }) filter else Filter.ALL).also { filter = it } }
-    val shown = remember(shelf, filter, isFew, prefs.sort) { shelf.filter { isFew || filter.fits(it) }.sortedWith(prefs.sort.order()) }
+    val shown = remember(shelf, filter, isFew, prefs.sort) { shelf.filter { isFew || filter.fits(it) }.sortedWith(compareBy<SeriesRow> { it.aim == Aim.DROPPED }.then(prefs.sort.order())) }
     val side = LocalLayoutDirection.current
     val (start, end) = edge() + safe.calculateStartPadding(side) to edge() + safe.calculateEndPadding(side)
     val top = safe.calculateTopPadding()
@@ -351,11 +354,16 @@ private fun Filter.words(shelf: List<SeriesRow>): String = when (this) {
     Filter.ALL -> "All ${shelf.size}"
     Filter.NEW -> shelf.count(::fits).let { if (it == 0) "New" else "New $it" }
     Filter.FINISHED -> "Finished"
+    Filter.GATHERS, Filter.LATER, Filter.PAUSED, Filter.DROPPED -> aim!!.label
 }
 
 private val Filter.none get() = when (this) {
     Filter.ALL -> "Nothing here yet"
     Filter.NEW -> "No new chapters right now"
+    Filter.GATHERS -> "No comic waits for $GATHER chapters right now"
+    Filter.LATER -> "Nothing kept for later right now"
+    Filter.PAUSED -> "No paused comics right now"
+    Filter.DROPPED -> "No dropped comics right now"
     Filter.FINISHED -> "No finished comics right now"
 }
 
@@ -363,6 +371,7 @@ private fun Filter.fits(row: SeriesRow): Boolean = when (this) {
     Filter.ALL -> true
     Filter.NEW -> row.fresh > 0
     Filter.FINISHED -> row.isAllRead
+    Filter.GATHERS, Filter.LATER, Filter.PAUSED, Filter.DROPPED -> row.aim == aim
 }
 
 private val SeriesRow.isAllRead get() = total > 0 && read == total
@@ -502,6 +511,14 @@ internal fun TellingRow(words: String, modifier: Modifier, action: String? = nul
     }
 }
 
+/** What stands on its cover: new chapters, or what somebody means to do with it if that isn't simply to read it. */
+internal fun SeriesRow.sign(): String? = when {
+    fresh > 0 -> "$fresh new"
+    aim == Aim.GATHERS && gathered > 0 -> if (gathered < GATHER) "$gathered of $GATHER" else "$gathered wait"
+    aim != Aim.READING -> aim.label
+    else -> null
+}
+
 /** What can be read of a comic right now, without internet. If a folder [isLost], that is said above all covers, and not once more for each comic. */
 internal fun SeriesRow.words(isLost: Boolean = false): String = when {
     isAllRead -> if (here == 0) "Not on this phone" else "$here on this phone"
@@ -576,7 +593,7 @@ private fun AllRead(graph: Graph, last: SeriesRow, isFew: Boolean, top: Dp, titl
     val found = graph.library.covers.found(last.series, last.mayCrop)
     val title = if (last.read == 0) "No chapters yet" else if (last.total == 1) "You’ve read it all" else "You’ve read all ${last.total} chapters"
     val origin by remember(last.series.id) { graph.library.origin(last.series.id) }.collectAsStateWithLifecycle(remember(last.series.id) { graph.known.origins.value?.firstOrNull { it.seriesId == last.series.id } })
-    val comes = "The next one downloads by itself".takeIf { origin?.newToo == true && origin?.finished != true }
+    val comes = origin?.comesWords(last.aim)
     val small = listOfNotNull(last.series.title.takeIf { found?.picture != null }, comes).joinToString(". ").ifEmpty { null }?.let { if (comes == null) it else "$it." }
     Front(found, last.series.title, title, small, isFew, top, titleTop, onTitle = { onSeries(last.series.id) }) { Button("Find something to read", Modifier.wide(), onClick = onDiscover) }
 }
@@ -683,10 +700,14 @@ private val TITLES = listOf(72, 60, 56, 46, 40, 36, 30)
 private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge: Boolean, isLost: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val covers = graph.library.covers
     val picture = covers.picture(covers.cover(row.series.id), row.series.cover)
-    val spoken = listOfNotNull(row.series.title, next?.chapter?.lowLabel() ?: "all read".takeIf { row.isAllRead }, row.words(isLost).ifEmpty { null }, if (row.fresh > 0) "${row.fresh} new" else null).joinToString(", ")
+    val spoken = listOfNotNull(row.series.title, next?.chapter?.lowLabel() ?: "all read".takeIf { row.isAllRead }, row.words(isLost).ifEmpty { null }, row.sign()?.let { if (row.fresh > 0 || row.gathered == 0) it else if (row.gathered < GATHER) "$it new chapters are out" else "${row.gathered} new chapters wait for Wi-Fi" }).joinToString(", ")
     val touches = remember { MutableInteractionSource() }
     Column(modifier.clickable(touches, null, role = Role.Button, onClick = onClick).semantics { contentDescription = spoken }, Arrangement.spacedBy(8.dp)) {
-        val new = @Composable { place: Modifier -> if (row.fresh > 0) Box(place.heightIn(min = 26.dp).background(light.text, Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text("${row.fresh} new", Type.chip, light.onWhite, lines = 1) } }
+        // Only what is new is as bright as that.
+        val new = @Composable { place: Modifier ->
+            val isNew = row.fresh > 0
+            row.sign()?.let { Box(place.heightIn(min = 26.dp).background(if (isNew) light.text else light.solid.copy(alpha = 0.8f), Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(it, Type.chip, if (isNew) light.onWhite else light.text, lines = 1) } }
+        }
         Box(Modifier.fillMaxWidth().aspectRatio(2 / 3f).grows(row.series.title, if (row.mayCrop || picture == null) 12.dp else 0.dp, cover = true, comic = row.series.light)) {
             // One that may not be changed stands whole and alone.
             if (!row.mayCrop && picture != null) (picture.width / picture.height.toFloat()).let { shape ->

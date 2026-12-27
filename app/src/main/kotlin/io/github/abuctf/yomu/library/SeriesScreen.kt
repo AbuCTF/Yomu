@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.Removed
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
@@ -179,6 +180,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
     val from by produceState(seed?.let { From(it.origin) }, id) { library.origin(id).collect { value = From(it) } }
     val origin = from?.origin
+    val aim by remember(id) { library.aim(id) }.collectAsStateWithLifecycle(seed?.row?.aim ?: Aim.READING)
     var ask by sheet::ask
     var isStarting by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Long?>(null) }
@@ -243,9 +245,15 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         else -> chosenArt ?: Art(Art.Kind.NONE)
     }
     val license = origin?.licenseUrl ?: known?.series?.rights?.licenseUrl
+    // New ones don't come any more if somebody has turned them off since.
+    val waiting = remember(rows, origin?.newToo) { rows.count { it.isAside && (it.chapter.aside != Chapter.NEW || origin?.newToo != false) } }
     val about = About(
         now.title, origin?.makers?.takeIf { it.isNotEmpty() } ?: known?.series?.authors?.joinToString(", ").orEmpty(),
-        remember(rows, early, origin, license) { origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) } },
+        remember(rows, early, origin, license, aim) {
+            val facts = origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) }
+            val gathered = early?.row?.gathered ?: waiting
+            listOfNotNull(facts, aim.factWords(gathered)).joinToString(" ")
+        },
         license, known?.let { it.series.description ?: it.line } ?: told?.description, known?.mature == true,
         artist = if (known != null) known.series.artist else told?.artist,
         // A free comic is credited with its author and its license, and says no more here than it did before it was downloaded.
@@ -344,6 +352,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         val gone = (rows + listOfNotNull(next)).map { it.chapter }.filter { it.kind != Kind.DOWNLOAD && it.state == State.GONE }
         folders?.firstOrNull { root -> gone.any { it.place.startsWith(root.uri + "/document/") } }
     }
+    val still = aim.stillWords(origin, wait = waiting > 0)
     val isGone = next?.chapter?.state == State.GONE
     val isLost = lost != null && isGone
     // Their files were deleted, as far as anybody knows. What is in a lost folder comes back with it, and a source can bring anything again.
@@ -393,7 +402,12 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
             )
         },
         foot = if (early != null) null else { { Foot(origin?.credit ?: known?.series?.rights?.credit, known?.series?.webUrl, known) } },
-        note = if (lost != null && !isLost) { { LostFolder(graph, lost, onNotice) } } else earlier?.let { some -> { Elsewhere(elsewhereWords(some, rows), onMark = { answer(some) }, onClose = { answer(null) }) } },
+        note = when {
+            lost != null && !isLost -> { { LostFolder(graph, lost, onNotice) } }
+            still != null -> { { TellingRow(still, Modifier, "Go on with it", onAction = { setAim(graph, now, origin, aim, Aim.READING, onNotice) }, onClose = null) } }
+            earlier != null -> { { Elsewhere(elsewhereWords(earlier, rows), onMark = { answer(earlier) }, onClose = { answer(null) }) } }
+            else -> null
+        },
         isStarted = early?.isStarted ?: (at > 0 || rows.any { it.isRead || it.isStarted }),
         buttons = {
             if (isLost) PickAgain(graph, lost, onNotice)
@@ -432,8 +446,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     fun choose(keep: Keep, ahead: Int?, newToo: Boolean) {
         val before = origin ?: return
         graph.scope.launch {
-            val over = graph.downloads.choose(id, keep, newToo, ahead = ahead).gone
-            if (over.isNotEmpty()) onNotice(Notice(if (over.size == 1) "${over.single().label()} won’t come" else "${over.size} chapters won’t come", "Undo") { graph.scope.launch { graph.downloads.goOn(before, over) } })
+            val meant = graph.downloads.meant(id)
+            val chosen = graph.downloads.choose(id, keep, newToo, ahead = ahead)
+            val over = chosen.gone + chosen.waited
+            if (over.isNotEmpty()) onNotice(Notice(if (over.size == 1) "${over.single().label()} won’t come" else "${over.size} chapters won’t come", "Undo") { graph.scope.launch { graph.downloads.goOn(before, chosen.gone, was = meant) } })
         }
     }
     val close = {
@@ -450,11 +466,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     // One sheet for everything. From one page of it to the next only what is in it changes.
     Sheet(shown, close, page = { it }) { page ->
         // These are only reached from "More", so that is where a step back leads.
-        BackHandler(page.ask == More.KEEP || page.ask == More.READING || page.ask == More.UP_TO || page.ask == More.REMOVE) { ask = More.MORE }
+        BackHandler(page.ask == More.AIM || page.ask == More.KEEP || page.ask == More.READING || page.ask == More.UP_TO || page.ask == More.REMOVE) { ask = More.MORE }
         when (page.ask) {
             More.NOTHING -> {}
             More.MORE -> MorePage(
-                now, origin, rows, coming.size, looking,
+                now, aim, origin, rows, coming.size, looking,
                 onAsk = {
                     sheet.going = null
                     ask = it
@@ -469,8 +485,9 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     close()
                     val before = origin
                     if (before != null) graph.scope.launch {
-                        val waiting = graph.downloads.stop(id, forGood = true)
-                        onNotice(Notice("Nothing more of ${now.title} is downloaded", "Undo") { graph.scope.launch { graph.downloads.goOn(before, waiting) } })
+                        val meant = graph.downloads.meant(id)
+                        val gone = graph.downloads.stop(id, forGood = true)
+                        onNotice(Notice("Nothing more of ${now.title} is downloaded", "Undo") { graph.scope.launch { graph.downloads.goOn(before, gone, was = meant) } })
                     }
                 },
                 onTakeOut = {
@@ -481,6 +498,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     }
                 },
             )
+            More.AIM -> AimPage(aim, origin) {
+                close()
+                setAim(graph, now, origin, aim, it, onNotice)
+            }
             More.KEEP -> origin?.let { before ->
                 KeepPage(
                     before, rows.size,
@@ -488,7 +509,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                         close()
                         if (keep != before.keep || ahead != null && ahead != before.ahead) choose(keep, ahead, before.newToo)
                     },
-                    onNewToo = { on -> graph.scope.launch { graph.downloads.followNew(id, on) } },
+                    onNewToo = { on -> followNew(graph, now, on, onNotice) },
                 )
             }
             More.READING -> ShapePage(now, onShape = { graph.scope.launch { library.chooseShape(id, it) } }, onDirection = { graph.scope.launch { library.chooseDirection(id, it) } })
@@ -632,6 +653,8 @@ private suspend fun forget(graph: Graph, some: List<Chapter>, onNotice: (Notice)
 
 /** Away at once, and off the phone when the line at the bottom is gone. */
 internal suspend fun removeWay(graph: Graph, id: Long, from: Origin?, way: Removal, onNotice: (Notice) -> Unit) {
+    val meant = if (from == null) null else graph.downloads.meant(id)
+    val aside = if (from == null) 0 else graph.downloads.aside(id).size
     val going = graph.downloads.removeSoon(way.rows.map { it.chapter }, comeBack = if (way.going == Going.LATER) way.rows.filter { !it.isRead }.mapTo(HashSet()) { it.chapter.id } else emptySet())
     val waiting = try {
         when (way.going) {
@@ -644,14 +667,16 @@ internal suspend fun removeWay(graph: Graph, id: Long, from: Origin?, way: Remov
         emptyList() // The phone is too full to write that down. What goes makes room, and can still be taken back.
     }
     val after = graph.library.origin(id).first()
-    val removed = Removed(way.rows.size, way.bytes, waiting.size) {
+    // Those that would have come once somebody goes on don't come either.
+    val fewer = if (from == null) 0 else (aside - graph.downloads.aside(id).size).coerceAtLeast(0)
+    val removed = Removed(way.rows.size, way.bytes, waiting.size + fewer) {
         going.undo()
-        if (from != null && way.going != Going.READ) graph.downloads.goOn(from, waiting, after) else if (waiting.isNotEmpty()) graph.downloads.getBack(id, waiting)
+        if (from != null && way.going != Going.READ) graph.downloads.goOn(from, waiting, after, was = meant) else if (waiting.isNotEmpty()) graph.downloads.getBack(id, waiting)
     }
     onNotice(Notice(removed.words(), "Undo", onGone = going::finish, removed = removed))
 }
 
-internal enum class More { NOTHING, MORE, KEEP, READING, UP_TO, DOWNLOAD, REMOVE, CHAPTER }
+internal enum class More { NOTHING, MORE, AIM, KEEP, READING, UP_TO, DOWNLOAD, REMOVE, CHAPTER }
 
 /** Which sheet of a series is open, and what somebody has done in it. */
 @Stable

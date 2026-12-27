@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.library.EDGE
@@ -127,7 +128,7 @@ private fun Activity.mayExplain(): Boolean = Build.VERSION.SDK_INT >= 33 && shou
 @Composable
 internal fun ReadyElsewhere(graph: Graph, notThis: Long, onRead: (Long, Long) -> Unit) {
     val shelf by remember { graph.library.shelf }.collectAsStateWithLifecycle(emptyList())
-    val others = shelf.filter { it.series.id != notThis && it.ready > 0 }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }.take(5)
+    val others = shelf.filter { it.series.id != notThis && it.ready > 0 && it.aim != Aim.DROPPED }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }.take(5)
     if (others.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
         Heading("Read what’s on this phone", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))

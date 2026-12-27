@@ -4,10 +4,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Damage
+import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
+import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.Sort
@@ -29,6 +32,8 @@ import io.github.abuctf.yomu.downloads.unsavedWords
 import io.github.abuctf.yomu.downloads.whenWords
 import io.github.abuctf.yomu.downloads.words
 import io.github.abuctf.yomu.library.Usual
+import io.github.abuctf.yomu.library.changeWords
+import io.github.abuctf.yomu.library.comesWords
 import io.github.abuctf.yomu.library.factWords
 import io.github.abuctf.yomu.library.licenseName
 import io.github.abuctf.yomu.library.lineWords
@@ -36,6 +41,7 @@ import io.github.abuctf.yomu.library.numbered
 import io.github.abuctf.yomu.library.order
 import io.github.abuctf.yomu.library.peopleWords
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.stillWords
 import io.github.abuctf.yomu.library.withLicenseInOnePiece
 import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.look.LookAt
@@ -228,6 +234,39 @@ class WordsTest {
     fun `only a phone that is measured to be full is called full`() {
         assertThat(unsavedWords(20_000_000)).isEqualTo("Your phone is full. Your place may not be saved.")
         assertThat(unsavedWords(38_000_000_000)).isEqualTo("Yomu couldn’t save that. Try again.")
+    }
+
+    @Test
+    fun `what a new status does to the downloads is said in the same line`() {
+        assertThat(Aim.PAUSED.changeWords("Salt Tower")).isEqualTo("Salt Tower is paused")
+        assertThat(Aim.PAUSED.changeWords("Salt Tower", gone = 1)).isEqualTo("Salt Tower is paused. 1 chapter waits")
+        assertThat(Aim.LATER.changeWords("Salt Tower", gone = 12)).isEqualTo("Salt Tower is kept for later. 12 chapters wait")
+        assertThat(Aim.READING.changeWords("Salt Tower", came = 3)).isEqualTo("Salt Tower goes on, with 3 chapters on the way")
+        assertThat(Aim.READING.changeWords("Salt Tower")).isEqualTo("Salt Tower goes on")
+        assertThat(Aim.GATHERS.changeWords("Salt Tower")).isEqualTo("New chapters of Salt Tower come 10 at once")
+        assertThat(Aim.GATHERS.changeWords("Salt Tower", came = 1)).isEqualTo("New chapters of Salt Tower come 10 at once. 1 chapter is on the way")
+        val origin = Origin(1, "s", "x", "Open Shelf", newToo = true)
+        assertThat(Aim.entries.map { origin.comesWords(it) }).containsExactly("The next one downloads by itself", "New ones come when there are 10", null, null, null).inOrder()
+        assertThat(origin.copy(finished = true).comesWords(Aim.READING)).isNull()
+        assertThat(origin.copy(newToo = false).comesWords(Aim.READING)).isNull()
+    }
+
+    @Test
+    fun `a comic that stands still only promises what would come otherwise`() {
+        val origin = Origin(1, "s", "x", "Open Shelf", keep = Keep.PICKED, newToo = true)
+        assertThat(Aim.PAUSED.stillWords(origin, wait = false)).isEqualTo("Paused. New chapters wait until you go on.")
+        assertThat(Aim.DROPPED.stillWords(origin, wait = false)).isEqualTo("Dropped. New chapters don’t come.")
+        // Only what somebody picked, or all of it is out.
+        for (one in listOf(origin.copy(newToo = false), origin.copy(finished = true))) {
+            assertThat(Aim.PAUSED.stillWords(one, wait = false)).isEqualTo("Paused")
+            assertThat(Aim.DROPPED.stillWords(one, wait = false)).isEqualTo("Dropped")
+            assertThat(Aim.PAUSED.stillWords(one, wait = true)).isEqualTo("Paused. Nothing comes by itself until you go on.")
+            assertThat(Aim.PAUSED.stillWords(one.copy(keep = Keep.NEXT), wait = false)).isEqualTo("Paused. Nothing comes by itself until you go on.")
+        }
+        assertThat(Aim.PAUSED.stillWords(null, wait = false)).isEqualTo("Paused")
+        assertThat(listOf(Aim.READING, Aim.GATHERS, Aim.LATER).mapNotNull { it.stillWords(origin, wait = true) }).isEmpty()
+        assertThat(Aim.GATHERS.factWords(4)).isEqualTo("4 of 10 new ones are out.")
+        assertThat(Aim.GATHERS.factWords(14)).isEqualTo("14 new ones come over Wi-Fi.")
     }
 
     @Test

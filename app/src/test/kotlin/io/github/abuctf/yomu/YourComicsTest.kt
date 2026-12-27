@@ -32,6 +32,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Backup
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
@@ -49,9 +50,11 @@ import io.github.abuctf.yomu.downloads.toMakeRoom
 import io.github.abuctf.yomu.library.Seed
 import io.github.abuctf.yomu.library.asOf
 import io.github.abuctf.yomu.library.nowOf
+import io.github.abuctf.yomu.library.sign
 import io.github.abuctf.yomu.library.words
 import io.github.abuctf.yomu.reader.LoadedChapter
 import io.github.abuctf.yomu.reader.Reader
+import io.github.abuctf.yomu.widget.goOnWith
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -157,6 +160,27 @@ class YourComicsTest {
         assertThat(nowOf(shelf, mapOf(next(1, State.READY), next(2, State.READY)), isOnline = true)!!.row.series.id).isEqualTo(2)
         assertWithMessage("nothing is here and nothing can come").that(nowOf(shelf, mapOf(next(1, State.AWAY), next(2, State.AWAY)), isOnline = false)!!.row.series.id).isEqualTo(2)
         assertThat(nowOf(shelf, emptyMap(), isOnline = true)).isNull()
+    }
+
+    @Test
+    fun `Continue passes over a comic that stands still, unless there is no other`() {
+        val shelf = listOf(comic(1, openedAt = 50), comic(2, openedAt = 90).copy(aim = Aim.PAUSED), comic(3, openedAt = 70).copy(aim = Aim.DROPPED))
+        val nexts = mapOf(next(1, State.READY), next(2, State.READY), next(3, State.READY))
+        assertThat(nowOf(shelf, nexts, isOnline = true)!!.row.series.id).isEqualTo(1)
+        assertThat(goOnWith(shelf, nexts)!!.series.id).isEqualTo(1)
+        assertThat(nowOf(shelf.drop(1), nexts, isOnline = true)!!.row.series.id).isEqualTo(2)
+        assertThat(goOnWith(shelf.drop(1), nexts)!!.series.id).isEqualTo(2)
+        assertThat(nowOf(shelf.map { it.copy(aim = Aim.GATHERS) }, nexts, isOnline = true)!!.row.series.id).isEqualTo(2)
+    }
+
+    @Test
+    fun `a cover says what is new, and else what somebody means to do with the comic`() {
+        assertThat(comic(1).sign()).isNull()
+        assertThat(comic(1).copy(fresh = 3, aim = Aim.GATHERS, gathered = 2).sign()).isEqualTo("3 new")
+        assertThat(comic(1).copy(aim = Aim.GATHERS).sign()).isEqualTo("Wait for 10")
+        assertThat(comic(1).copy(aim = Aim.GATHERS, gathered = 4).sign()).isEqualTo("4 of 10")
+        assertWithMessage("on mobile data there can be more").that(comic(1).copy(aim = Aim.GATHERS, gathered = 14).sign()).isEqualTo("14 wait")
+        assertThat(comic(1).copy(aim = Aim.LATER).sign()).isEqualTo("Later")
     }
 
     @Test

@@ -2,6 +2,7 @@ package io.github.abuctf.yomu
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
@@ -126,6 +127,9 @@ class DiscoverTest {
         val (first, second) = toReadOn(new + begun + others, nexts)
         assertThat(first.map { it.row.series.id }).isEqualTo(listOf(21L) + (10L downTo 1L))
         assertThat(second.map { it.row.series.id }).isEqualTo(listOf(23L) + (20L downTo 14L))
+        fun List<SeriesRow>.still() = map { if (it.series.id in setOf(21L, 23L, 20L, 9L)) it.copy(aim = Aim.PAUSED) else it }
+        val (going, on) = toReadOn((new + begun + others).still(), nexts)
+        assertWithMessage("nobody goes on with one that stands still").that((going + on).map { it.row.series.id }).isEqualTo((10L downTo 1L) - 9L + (19L downTo 12L))
         assertThat(toReadOn(emptyList(), emptyMap())).isEqualTo(emptyList<Any>() to emptyList<Any>())
     }
 

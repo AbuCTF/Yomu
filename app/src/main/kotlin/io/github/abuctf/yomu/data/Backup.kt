@@ -19,20 +19,26 @@ import yomu.comic.Shape
 import yomu.source.ChapterKey
 
 /**
- * One file with everything that can't be downloaded again: how far somebody is in each chapter, which comics are in the library, and what they chose.
+ * One file with everything that can't be downloaded again: how far somebody is in each chapter, which comics are in the library, what they mean to do with them, and what they chose.
  *
  * It names titles, and nothing else that is private: no servers, no sign-ins, nothing that was searched for.
+ *
+ * [aim] is what the downloader does with a status, for a comic that it brings chapters of.
  */
-class Backup(private val db: Db, private val settings: Settings, private val isForEverybody: (source: String) -> Boolean) {
+class Backup(private val db: Db, private val settings: Settings, private val aim: suspend (seriesId: Long, aim: Aim, at: Long) -> Unit, private val isForEverybody: (source: String) -> Boolean) {
     private val dao = db.library()
     private val downloads = db.downloads()
 
     @Serializable
-    private class Content(val yomu: Int, val savedAt: Long, val places: List<Place>, val settings: Prefs? = null, val library: List<Comic> = emptyList())
+    private class Content(val yomu: Int, val savedAt: Long, val places: List<Place>, val settings: Prefs? = null, val library: List<Comic> = emptyList(), val statuses: List<Status> = emptyList())
 
     /** Named after what it means and not after the table, which can change. */
     @Serializable
     private class Place(val series: String, val chapter: String, val page: Int = 0, val inPage: Double = 0.0, val part: Double = 0.0, val finished: Boolean = false, val at: Long)
+
+    /** What somebody means to do with a comic. As with a [Place], that can be one which this phone doesn't know yet. */
+    @Serializable
+    private class Status(val series: String, val status: Aim = Aim.READING, val at: Long)
 
     /**
      * A comic that everybody can get from its [source]. Those from a server of one's own aren't in here, because Yomu couldn't ask it: the file
@@ -67,7 +73,8 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
         val chosen = settings.prefs.value.copy(searches = emptyList(), titles = emptyList(), askedForNotes = false, savedAt = 0)
         val read = places.groupBy({ it.series }, { it.chapter }).mapValues { it.value.toHashSet() }
         val library = downloads.origins().filter { isForEverybody(it.source) }.sortedBy { it.seriesId }.mapNotNull { comic(it, read) }
-        fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library)).encodeToByteArray()
+        val statuses = dao.purposes().map { Status(it.seriesKey, it.aim, it.at) }
+        fun file(at: Long) = JSON.encodeToString(Content(VERSION, at, places, chosen, library, statuses)).encodeToByteArray()
         Made(file(now), file(0).contentHashCode())
     }
 
@@ -107,11 +114,30 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
         val newer = content.places.filter { it.at > (here[it.series to it.chapter] ?: 0) }
         if (newer.isNotEmpty()) withContext(Dispatchers.IO) { downloads.write(listOf(Note(BROUGHT_BACK, "1"))) }
         newer.chunked(500).forEach { some -> dao.save(some.map { Progress(it.series, it.chapter, it.page.coerceAtLeast(0), it.inPage, it.part, it.finished, it.at) }) }
+        bringBackStatuses(content.statuses)
         val comics = content.library.filter { isForEverybody(it.source) && it.series.isNotBlank() && it.chapters.isNotEmpty() }.mapNotNullTo(LinkedHashSet()) { comic -> db.withTransaction { putBack(comic) } }
         val there = dao.allKeys().toHashSet()
         // An older file doesn't know of new versions, and then says yes. Whoever doesn't want that question to be asked on this phone has said so here.
         if (withSettings) content.settings?.let { chosen -> settings.change { now -> chosen.sane().copy(searches = now.searches, titles = now.titles, askedForNotes = now.askedForNotes, savedAt = now.savedAt, kept = now.kept, tellsNewer = now.tellsNewer && chosen.tellsNewer) } }
         return Result.Done(newer.size, content.places.size, comics, wait = dao.hasSeries() && newer.any { it.series !in there })
+    }
+
+    /** What was chosen last counts. It says what is downloaded as well, but not of a comic that waits until somebody asks for a chapter. */
+    private suspend fun bringBackStatuses(statuses: List<Status>) {
+        val here = dao.purposes().associateBy { it.seriesKey }
+        // One from a time that hasn't come yet would win against everything that somebody chooses until then.
+        val now = System.currentTimeMillis()
+        val newer = statuses.filter { it.at > (here[it.series]?.at ?: 0) }.map { Purpose(it.series, it.status, it.at.coerceAtMost(now)) }
+        val waiting = downloads.waiting()
+        val coming = newer.filter { (here[it.seriesKey]?.aim ?: Aim.READING) != it.aim }.mapNotNull { one ->
+            val series = dao.seriesByKey(one.seriesKey)?.takeIf { !it.hidden && it.id !in waiting } ?: return@mapNotNull null
+            if (downloads.origin(series.id) == null) null else series.id to one
+        }
+        val others = newer - coming.map { it.second }.toSet()
+        others.chunked(500).forEach { dao.savePurposes(it) }
+        // Nothing of these comes now. But who waits for new chapters has to hear of them once somebody goes on.
+        for (one in others) if (one.aim == Aim.GATHERS) dao.seriesByKey(one.seriesKey)?.let { downloads.origin(it.id) }?.let { downloads.choose(it.seriesId, it.keep, newToo = true) }
+        for ((id, one) in coming) aim(id, one.aim, one.at)
     }
 
     /** None of its chapters is here, and none comes before somebody asks for one: that is written down together with the comic. */
@@ -149,6 +175,8 @@ class Backup(private val db: Db, private val settings: Settings, private val isF
             id
         }
         dao.hide(id, false)
+        // Those that were put aside before it was taken out don't come by themselves either.
+        if (dao.aim(id) == Aim.READING) downloads.noneAside(id)
         downloads.wait(setOf(id), Waiting.FROM_FILE)
         return id
     }

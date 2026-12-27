@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Backup
 import io.github.abuctf.yomu.data.Copies
 import io.github.abuctf.yomu.data.Db
@@ -47,6 +48,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.util.ReflectionHelpers
+import yomu.engine.State as Stage
 
 /** The file that somebody takes along to another phone. */
 @RunWith(AndroidJUnit4::class)
@@ -200,7 +202,7 @@ class BackupTest {
     /** An empty phone that can download from [source]. */
     private fun other(name: String): Graph = testGraph(context, Db.inMemory(context).also { opened += it }, scope, TestHardware(temporary.newFolder(name)), source).also { graph -> scope.launch { graph.downloads.work() } }
 
-    private suspend fun Graph.take(title: String, keep: Keep, ahead: Int = 2) = downloads.take(downloads.look(source.search(title).items.single()), keep, newToo = true, ahead = ahead)
+    private suspend fun Graph.take(title: String, keep: Keep, ahead: Int = 2, newToo: Boolean = true) = downloads.take(downloads.look(source.search(title).items.single()), keep, newToo = newToo, ahead = ahead)
     private suspend fun Graph.here(title: String) = library.chaptersNow(series(title).id).map { it.state == State.READY }
 
     @Test
@@ -294,6 +296,99 @@ class BackupTest {
         withTimeout(60_000) { new.library.shelf.first { shelf -> shelf.single().unchecked == 0 && shelf.single().here == 2 } }
         assertThat(new.place("Salt Tower", 0)!!.let { it.page to it.finished }).isEqualTo(2 to false)
         assertThat(new.place("Salt Tower", 1)).isNull()
+    }
+
+    @Test
+    fun `what somebody means to do with each comic comes back too, also for one that the new phone doesn't have yet`() = test {
+        for (title in listOf("Moss Kingdom", "Orbit Club")) source.put(title, *List(2) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(1).map { it.named("$title $i") } }.toTypedArray())
+        val old = other("old")
+        old.take("Moss Kingdom", Keep.ALL)
+        old.take("Orbit Club", Keep.ALL)
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 4 } }
+        old.downloads.aim(old.series("Moss Kingdom").id, Aim.GATHERS)
+        old.downloads.aim(old.series("Orbit Club").id, Aim.DROPPED)
+        TestStorage.show(card)
+        old.library.addFolder(TestStorage.tree("Salt Tower"))
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.any { it.series.title == "Salt Tower" } } }
+        old.library.aim(old.series("Salt Tower").id, Aim.PAUSED)
+        val file = old.file()
+
+        val new = other("new")
+        new.backup.bringBack(file.inputStream())
+        suspend fun aims() = new.library.shelf.first().associate { it.series.title to it.aim }
+        assertThat(aims()).containsExactly("Moss Kingdom", Aim.GATHERS, "Orbit Club", Aim.DROPPED)
+        assertThat(new.downloads.origin(new.series("Moss Kingdom").id).first()!!.newToo).isTrue()
+        new.library.addFolder(TestStorage.tree("Salt Tower"))
+        withTimeout(60_000) { new.library.shelf.first { shelf -> shelf.any { it.series.title == "Salt Tower" } } }
+        assertThat(aims()["Salt Tower"]).isEqualTo(Aim.PAUSED)
+        // What was chosen later on this phone stays.
+        new.library.aim(new.series("Salt Tower").id, Aim.READING)
+        new.backup.bringBack(file.inputStream())
+        assertThat(aims()).containsExactly("Moss Kingdom", Aim.GATHERS, "Orbit Club", Aim.DROPPED, "Salt Tower", Aim.READING)
+    }
+
+    @Test
+    fun `a status from the file does what it would do if somebody chose it here`() = test {
+        fun days(title: String, count: Int) = source.put(title, *List(count) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(1).map { it.named("$title $i") } }.toTypedArray())
+        val titles = listOf("Moss Kingdom", "Orbit Club", "Kite Season")
+        titles.forEach { days(it, 1) }
+        val phone = other("new")
+        titles.forEach { phone.take(it, Keep.ALL, newToo = it != "Kite Season") }
+        withTimeout(60_000) { phone.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 3 } }
+        // One waits here and goes on there, and with the other two it is the other way round.
+        phone.downloads.aim(phone.series("Moss Kingdom").id, Aim.PAUSED)
+        days("Moss Kingdom", 3)
+        source.most = 0
+        days("Orbit Club", 3)
+        phone.downloads.lookForNew(rightNow = true)
+        withTimeout(60_000) { phone.downloads.status.first { all -> all.values.count { it.state == Stage.WANTED } == 2 } }
+        val later = System.currentTimeMillis() + 1
+        val file = titles.zip(listOf("READING", "PAUSED", "GATHERS")).joinToString(",", """{"yomu":1,"savedAt":1,"places":[],"statuses":[""", "]}") { (title, status) -> """{"series":"${title.lowercase()}","status":"$status","at":$later}""" }
+        delay(5)
+        phone.backup.bringBack(file.byteInputStream())
+        assertThat(phone.library.shelf.first().associate { it.series.title to it.aim }).containsExactly("Moss Kingdom", Aim.READING, "Orbit Club", Aim.PAUSED, "Kite Season", Aim.GATHERS)
+        assertWithMessage("whoever waits for new chapters gets them").that(phone.downloads.origin(phone.series("Kite Season").id).first()!!.newToo).isTrue()
+        source.most = Int.MAX_VALUE
+        withTimeout(60_000) { phone.library.shelf.first { shelf -> shelf.single { it.series.title == "Moss Kingdom" }.ready == 3 } }
+        delay(300)
+        assertThat(phone.library.shelf.first().single { it.series.title == "Orbit Club" }.ready).isEqualTo(1)
+    }
+
+    @Test
+    fun `a comic that only waits here hears of new chapters once somebody goes on, if the file says that it gathers them`() = test {
+        source.put("Kite Season", *List(2) { i -> "${i + 1}. Day ${i + 1}" to samplePages("The last letter").take(1).map { it.named("kite $i") } }.toTypedArray())
+        val old = other("old")
+        old.take("Kite Season", Keep.ALL, newToo = false)
+        withTimeout(60_000) { old.library.shelf.first { shelf -> shelf.sumOf { it.ready } == 2 } }
+        val new = other("new")
+        new.backup.bringBack(old.file().inputStream())
+        val id = new.series("Kite Season").id
+        assertThat(new.downloads.origin(id).first()!!.newToo).isFalse()
+        // Once while it waits, and once after somebody has taken it out again.
+        for (isOut in listOf(false, true)) {
+            if (isOut) {
+                new.downloads.followNew(id, false)
+                new.library.remove(id)
+                old.downloads.aim(old.series("Kite Season").id, Aim.READING)
+            }
+            delay(5)
+            old.downloads.aim(old.series("Kite Season").id, Aim.GATHERS)
+            new.backup.bringBack(old.file().inputStream())
+            assertThat(new.library.shelf.first().single().aim).isEqualTo(Aim.GATHERS)
+            assertThat(new.downloads.origin(id).first()!!.newToo).isTrue()
+            assertWithMessage("nothing comes because of it").that(new.downloads.status.value).isEmpty()
+        }
+    }
+
+    @Test
+    fun `a status that this version doesn't know, or from a time that hasn't come, does no harm`() = test {
+        val phone = other("new")
+        val ahead = System.currentTimeMillis() + 40 * DAY
+        val file = """{"yomu":1,"savedAt":1,"places":[],"statuses":[{"series":"salt tower","status":"SOMEDAY","at":5},{"series":"kite season","status":"LATER","at":$ahead}]}"""
+        assertThat(phone.backup.bringBack(file.byteInputStream())).isInstanceOf(Backup.Result.Done::class.java)
+        val purposes = opened.last().library().purposes().associateBy { it.seriesKey }
+        assertThat(purposes.getValue("salt tower").aim).isEqualTo(Aim.READING)
+        assertThat(purposes.getValue("kite season").run { aim to (at <= System.currentTimeMillis()) }).isEqualTo(Aim.LATER to true)
     }
 
     @Test

@@ -4,10 +4,12 @@ import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import androidx.room.withTransaction
 import io.github.abuctf.yomu.Ask
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
 import io.github.abuctf.yomu.data.DownloadedPage
+import io.github.abuctf.yomu.data.GATHER
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Library
@@ -15,6 +17,7 @@ import io.github.abuctf.yomu.data.Note
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Parting
 import io.github.abuctf.yomu.data.Prefs
+import io.github.abuctf.yomu.data.Purpose
 import io.github.abuctf.yomu.data.ReadHere
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
@@ -100,21 +103,32 @@ class Offer(val sourceName: String, val series: OfferedSeries, val list: Chapter
     val key: SeriesKey get() = series.card.key
 }
 
-/** What somebody has chosen for a whole series, next to the [count] chapters that come right now. */
-class Choice(val keep: Keep, val newToo: Boolean, val count: Int)
+/** What somebody has chosen for a whole series, next to the [count] chapters that come right now. If it isn't [isSeen], they weren't asked for anything but these, and the rest is from before. */
+class Choice(val keep: Keep, val newToo: Boolean, val count: Int, val isSeen: Boolean = true)
 
-/** What came of a choice for a whole series: the chapters that don't come any more, and the ones that come now and didn't before. */
-class Chosen(val gone: List<Chapter>, val added: List<Chapter>)
+/** What came of a choice for a whole series: the chapters that don't come any more, and the ones that come now and didn't before. Those that only [waited] for their comic to go on don't come then either. */
+class Chosen(val gone: List<Chapter>, val added: List<Chapter>, val waited: List<Chapter> = emptyList())
+
+/** What somebody means to do with the comic that is called [key], and which of its chapters are put aside because of it: by their ids, see [Chapter.aside]. */
+class Meant internal constructor(internal val key: String, internal val purpose: Purpose?, internal val aside: Map<Long, Int>) {
+    val aim: Aim get() = purpose?.aim ?: Aim.READING
+}
+
+/**
+ * What [Downloads.aim] has changed: these are [gone] from the line, and others were [added]. Before it was as in [was]. [newToo] is null if it has nothing to do with whether new chapters come, or else what was chosen for that.
+ * If the comic [waited] as in [Waiting], nothing of it comes before somebody asks for it.
+ */
+class Aimed(val seriesId: Long, val after: Aim, val gone: List<Chapter>, val added: List<Chapter>, internal val was: Meant, internal val newToo: Boolean?, internal val waited: Boolean)
 
 /**
  * What a start has changed, so that it can be taken back: these [chapters] of [series], which wasn't in the library before if it [isNew].
  * [after] is what was stored if somebody chose for the whole series. [files] are useless files whose place a download has taken, as they were before.
- * So many chapters as [back] says were about to go, and only stay.
+ * So many chapters as [back] says were about to go, and only stay. [was] is what somebody meant to do with it before, and [aim] what they do since then.
  */
 class Begun(
     val series: Long, val chapters: List<Chapter>, val isNew: Boolean,
     internal val before: Origin?, internal val after: Origin?, internal val dropped: List<Long>, internal val files: List<Chapter> = emptyList(), internal val isUnheardOf: Boolean = false,
-    val back: Int = 0,
+    val back: Int = 0, internal val was: Meant, internal val aim: Aim,
 )
 
 /** The parts of a phone that a test brings its own ones for. */
@@ -280,6 +294,8 @@ class Downloads(
         scope.launch(Dispatchers.Default) { keepCalm() }
         scope.launch { hardware.net.map { it.online }.distinctUntilChanged().collect { for (origin in dao.origins()) quietly { savePictures(origin) } } }
         scope.launch { parting.collectLatest { note(it) } }
+        // Enough of them may have waited only for this.
+        scope.launch { hardware.net.map { it.isFree }.distinctUntilChanged().collect { if (it) for (id in rows.gathering()) quietly { gather(id) } } }
         // The line stands still for want of room, and somebody has said what may go then. While something can still be taken back, [makeRoom] does nothing.
         scope.launch {
             combine(status.map { all -> all.values.any { it.why == Why.DISK_FULL } }, prefs.map { it.makesRoom }, parting.map { it.isEmpty() }) { full, on, quiet -> full && on && quiet }
@@ -466,12 +482,16 @@ class Downloads(
     /** One after the other. So a second tap on the same button finds everything on its way already, and has begun nothing. */
     private val beginning = Mutex()
 
-    /** Puts the series into the library if it isn't there, and downloads the [picked] chapters. Without a [choice] nothing changes for the series, and a new one only gets these. */
-    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false): Begun = beginning.withLock { withContext(Dispatchers.IO) {
+    /**
+     * Puts the series into the library if it isn't there, and downloads the [picked] chapters. Without a [choice] nothing changes for the series, and a new one only gets these.
+     * Somebody can say right away what they mean to do with it: with [Aim.LATER] and nothing picked it only stands there.
+     */
+    suspend fun begin(offer: Offer, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false, aim: Aim? = null): Begun = beginning.withLock { withContext(Dispatchers.IO) {
         ready()
         val before = dao.origin(offer.key.source, offer.key.series)
-        val home = before?.seriesId ?: findHome(offer.series.card.title, offer.sourceName).second
-        val there = home?.let { rows.series(it) }
+        val (name, home) = findHome(offer.series.card.title, offer.sourceName)
+        val there = (before?.seriesId ?: home)?.let { rows.series(it) }
+        val was = meant(there?.key ?: seriesKey(name), there?.id)
         val saved = written { db.withTransaction { save(offer) } }
         // Never inside of the transaction. Whoever makes a picture at this moment holds the lock that this needs, and waits for the database.
         if (before?.mayCrop != false && dao.origin(saved.series)?.mayCrop == false) written { library.keepWhole(saved.series) }
@@ -480,17 +500,18 @@ class Downloads(
         if (before != null || there?.coverOf == null || dao.origin(saved.series)?.mayCrop == false) scope.launch { quietly { saveCover(saved.series, offer.series.card.cover) } }
         dao.origin(saved.series)?.let { origin -> scope.launch { quietly { saveScene(origin) } } }
         settle(saved)
-        val begun = begin(saved.series, picked, choice, onMobile, isNew = there?.hidden != false, before)
-        Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null, begun.back)
+        val begun = begin(saved.series, picked, choice, onMobile, isNew = there?.hidden != false, before, was)
+        if (aim != null) written { rows.aim(saved.series, aim, now()) }
+        Begun(begun.series, begun.chapters, begun.isNew, before, begun.after, begun.dropped, saved.files, isUnheardOf = there == null, begun.back, was, aim ?: begun.aim)
     } }
 
     /** The same for a series in the library. Nothing that is here or on its way goes because of it. */
     suspend fun begin(seriesId: Long, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean = false): Begun = beginning.withLock { withContext(Dispatchers.IO) {
         ready()
-        begin(seriesId, picked, choice, onMobile, isNew = false, dao.origin(seriesId))
+        begin(seriesId, picked, choice, onMobile, isNew = false, dao.origin(seriesId), meant(seriesId))
     } }
 
-    private suspend fun begin(id: Long, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean, isNew: Boolean, before: Origin?): Begun {
+    private suspend fun begin(id: Long, picked: Set<ChapterKey>, choice: Choice?, onMobile: Boolean, isNew: Boolean, before: Origin?, was: Meant): Begun {
         val wanted = away(id).filter { it.download in picked && !isComing(it) }
         // One that somebody has just removed only stays.
         val chapters = wanted.filter { it.state == State.AWAY }
@@ -504,6 +525,9 @@ class Downloads(
             stay(going.map { it.id })
             going.mapTo(dropped) { it.id }
         }
+        val aim = rows.aim(id)
+        // Whoever wants chapters to come by themselves goes on with it, and without new ones there is nothing to wait for. One that was put off stays that until they begin, and then it is as they have chosen here.
+        val goesOn = choice != null && if (aim == Aim.GATHERS) !choice.newToo else choice.isSeen && (comesByItself || choice.newToo) && (aim == Aim.PAUSED || aim == Aim.DROPPED)
         if (choice != null) {
             val gone = going.mapTo(HashSet()) { it.id }
             val ahead = unread(id).takeWhile { it.state != State.AWAY && it.id !in gone || it.download in picked || isComing(it) }.size
@@ -516,10 +540,11 @@ class Downloads(
                     if (choice.keep == Keep.NEXT) dao.ahead(id, ahead.coerceAtLeast(1))
                     // Or the ones that were removed once would never come by themselves again.
                     if (comesByItself) dropped.chunked(500).forEach { dao.drop(it, false) }
+                    if (goesOn) goesOn(id)
                 }
             }
         }
-        return Begun(id, chapters, isNew, before, after = if (choice != null) dao.origin(id) else null, dropped.toList(), back = wanted.size - chapters.size)
+        return Begun(id, chapters, isNew, before, after = if (choice != null) dao.origin(id) else null, dropped.toList(), back = wanted.size - chapters.size, was = was, aim = if (goesOn) Aim.READING else aim)
     }
 
     /** Everything is as it was before [begin]. What has arrived in the meantime goes too. */
@@ -547,6 +572,7 @@ class Downloads(
                         dao.wish(begun.series, before.wished)
                     }
                     begun.dropped.chunked(500).forEach { dao.drop(it, true) }
+                    if (rows.aim(begun.series) == begun.aim) meansAgain(begun.series, begun.was, going)
                 }
             }
             if (wasOther) library.mayCut(begun.series)
@@ -582,6 +608,8 @@ class Downloads(
         val id = before?.seriesId ?: homeOf(series.card.title, offer.sourceName)
         // Who picks a few more chapters of a series that is followed doesn't want to end that.
         val follows = before?.takeIf { rows.series(id)?.hidden == false }
+        // One that comes back into the library begins anew.
+        if (rows.series(id)?.hidden == true) goesOn(id)
         rows.hide(id, false)
         dao.save(
             Origin(
@@ -743,14 +771,15 @@ class Downloads(
     /** Sees to it that the next chapters that aren't read yet are here, or on their way. What was removed only comes back if somebody has [asked] for it. */
     private suspend fun topUp(seriesId: Long, asked: Boolean = false) {
         val origin = dao.origin(seriesId) ?: return
-        get(seriesId, missing(origin, asked))
+        if (!rows.aim(seriesId).isStill) get(seriesId, missing(origin, asked))
     }
 
     private suspend fun missing(origin: Origin, asked: Boolean): List<Chapter> {
         val going = leaving.value
+        val gathers = rows.aim(origin.seriesId) == Aim.GATHERS
         return next(origin.seriesId, origin.ahead).filter {
             val stage = stage(it)
-            asked && it.id in going || it.state == State.AWAY && (asked || !it.dropped) && (stage == null || stage == Stage.MISSING)
+            asked && it.id in going || it.state == State.AWAY && (asked || !it.dropped && !(gathers && it.aside != 0)) && (stage == null || stage == Stage.MISSING)
         }
     }
 
@@ -762,9 +791,15 @@ class Downloads(
         ready()
         val before = dao.origin(seriesId) ?: return Chosen(emptyList(), emptyList())
         val asked = asked(before)
+        val aim = rows.aim(seriesId)
+        // Those that were taken off the line come when it goes on, but not if nothing is to come by itself.
+        val inLine = if (aim.isStill && keep == Keep.PICKED) asked.filter { it.wasInLine } else emptyList()
+        val waited = if (inLine.isEmpty()) emptyList() else aside(seriesId).mapTo(HashSet()) { it.id }.let { ids -> inLine.filter { it.id in ids } }
         written {
             db.withTransaction {
                 dao.choose(seriesId, keep, newToo)
+                inLine.putAside(0)
+                if (aim.isStill && keep != Keep.PICKED) goesOn(seriesId) else if (aim == Aim.READING) dao.noneAside(seriesId)
                 if (ahead != null) dao.ahead(seriesId, ahead)
                 dao.hasChosen(seriesId, numberOf(if (keep == Keep.NEXT) before.copy(keep = keep, ahead = ahead ?: before.ahead) else before))
                 // Here and not only in [get], which has nothing to do for a comic that is read to its end.
@@ -788,7 +823,7 @@ class Downloads(
         }
         val added = more.filter { it.state == State.AWAY && !isComing(it) }
         get(seriesId, more)
-        return Chosen(over, added)
+        return Chosen(over, added, waited)
     }
 
     /** The chapters that come because of what was chosen for the whole series. Nobody asked for one of them by itself. */
@@ -798,9 +833,13 @@ class Downloads(
         Keep.PICKED -> emptyList()
     }
 
-    /** Only for what comes from now on. Nothing starts because of it. */
-    suspend fun followNew(seriesId: Long, yes: Boolean) {
-        val origin = dao.origin(seriesId) ?: return
+    /**
+     * Only for what comes from now on. Nothing starts because of it, unless the comic stood still: then it goes on. And without new chapters there is nothing to gather.
+     * What that has changed is returned.
+     */
+    suspend fun followNew(seriesId: Long, yes: Boolean): Aimed? {
+        val origin = dao.origin(seriesId) ?: return null
+        if (rows.aim(seriesId).let { if (yes) it.isStill else it == Aim.GATHERS }) return aim(seriesId, Aim.READING, now(), newToo = yes)
         written {
             db.withTransaction {
                 dao.choose(seriesId, origin.keep, yes)
@@ -810,7 +849,136 @@ class Downloads(
                 if (yes) dao.forgetMarker(seriesId)
             }
         }
+        return null
     }
+
+    // What somebody means to do with a comic
+
+    /**
+     * From now on [aim] says what of this comic comes by itself. Nothing that is on this phone goes because of it, and what somebody asks for comes all the same.
+     * If it stands still, whatever hasn't begun leaves the line and is put aside. When it goes on, that comes again, together with the new chapters that came out in the meantime.
+     * Null if nothing has changed.
+     */
+    suspend fun aim(seriesId: Long, aim: Aim, at: Long = now()): Aimed? {
+        ready()
+        // Who waits for new chapters wants to get them.
+        return if (rows.aim(seriesId) == aim) null else aim(seriesId, aim, at, newToo = true.takeIf { aim == Aim.GATHERS })
+    }
+
+    private suspend fun aim(seriesId: Long, aim: Aim, at: Long, newToo: Boolean?): Aimed {
+        ready()
+        val was = meant(seriesId)
+        val waited = seriesId in dao.waiting()
+        val origin = dao.origin(seriesId)
+        val chosen = newToo?.takeIf { origin != null && origin.newToo != it }
+        val gone = changing.withLock {
+            // Nobody gets anything out of half a chapter that was fetched for nothing.
+            val waiting = if (!aim.isStill || was.aim.isStill) emptyList() else rows.chapters(seriesId).filter { isComing(it) && engine.chapters.value[it.download]?.done == 0 }
+            val read = if (waiting.isEmpty()) emptySet() else rows.chapterRows(seriesId).first().filter { it.isRead }.mapTo(HashSet()) { it.chapter.id }
+            written {
+                db.withTransaction {
+                    rows.aim(seriesId, aim, at)
+                    // Whatever is there is from a time that is over, or nobody wants it any more.
+                    if (was.aim == Aim.READING || newToo == false) dao.noneAside(seriesId)
+                    for ((isRead, some) in waiting.groupBy { it.id in read }) some.putAside(if (isRead) Chapter.AGAIN else Chapter.IN_LINE)
+                    if (chosen != null && origin != null) {
+                        dao.choose(seriesId, origin.keep, chosen)
+                        dao.hasChosen(seriesId, numberOf(origin))
+                    }
+                    if (!aim.isStill) {
+                        dao.waitNoMore(seriesId)
+                        // Chapters that have got more pages meanwhile are only in the whole list.
+                        dao.forgetMarker(seriesId)
+                    }
+                }
+            }
+            waiting.also { hold(it, comeBack = true) }
+        }
+        return Aimed(seriesId, aim, gone, bring(seriesId), was, chosen, waited)
+    }
+
+    /** Somebody didn't mean that. What has arrived since then stays, and so does what they have chosen after it. */
+    suspend fun takeBack(aimed: Aimed) {
+        ready()
+        val id = aimed.seriesId
+        changing.withLock {
+            if (rows.aim(id) != aimed.after) return
+            val coming = aimed.added.filter { isComing(it) }
+            delete(coming.mapNotNull { it.download })
+            written {
+                db.withTransaction {
+                    if (aimed.newToo != null) dao.origin(id)?.let { dao.choose(id, it.keep, !aimed.newToo) }
+                    meansAgain(id, aimed.was, coming)
+                }
+            }
+        }
+        // What stood in the line was asked for, but nothing else was. A comic that stood still may have been seen to in the meantime.
+        val waits = aimed.waited && (!aimed.after.isStill || id in dao.waiting())
+        getBack(id, aimed.gone)
+        if (waits) written { withContext(Dispatchers.IO) { dao.waitAgain(id) } }
+        // A look at its source can have found new ones since then. They come like any other, if new ones did before.
+        if (aimed.was.aim == Aim.READING) if (aimed.newToo == true || waits) written { dao.noneAside(id) } else bring(id)
+    }
+
+    /** For whoever takes back what they change after this. */
+    suspend fun meant(seriesId: Long): Meant = meant(rows.series(seriesId)?.key.orEmpty(), seriesId)
+
+    private suspend fun meant(key: String, seriesId: Long?) = Meant(key, rows.purpose(key), if (seriesId == null) emptyMap() else rows.chapters(seriesId).filter { it.aside != 0 }.associate { it.id to it.aside })
+
+    /** As it was, except for chapters that have come since then, or are asked for. Those that [leave] aren't here or asked for any more in a moment. Only inside of a transaction. */
+    private suspend fun meansAgain(seriesId: Long, was: Meant, leave: List<Chapter>) {
+        if (was.purpose == null) rows.forgetPurpose(was.key) else rows.savePurposes(listOf(was.purpose))
+        if (was.aim == Aim.READING) return
+        val going = leave.mapTo(HashSet()) { it.id }
+        val away = rows.chapters(seriesId).filter { it.id in going || it.state == State.AWAY && !isComing(it) }.mapTo(HashSet()) { it.id }
+        for ((aside, some) in was.aside.keys.filter { it in away }.groupBy(was.aside::getValue)) some.chunked(500).forEach { dao.putAside(it, aside) }
+    }
+
+    private suspend fun List<Chapter>.putAside(aside: Int) = map { it.id }.chunked(500).forEach { dao.putAside(it, aside) }
+
+    /** And not only new in the meantime. See [Chapter.aside]. */
+    private val Chapter.wasInLine: Boolean get() = aside == Chapter.IN_LINE || aside == Chapter.AGAIN
+
+    /** It is read again because of something else that somebody has done. That says itself what comes now. */
+    private suspend fun goesOn(seriesId: Long) {
+        rows.aim(seriesId, Aim.READING, now())
+        dao.noneAside(seriesId)
+    }
+
+    /**
+     * Of a comic that doesn't stand still, what was put aside comes after all: first of all what was in the line. New ones may have to wait for each other,
+     * and with [Keep.NEXT] they come when it is their turn. They don't if somebody has turned new ones off since then.
+     */
+    private suspend fun bring(seriesId: Long): List<Chapter> {
+        val aim = rows.aim(seriesId)
+        val origin = dao.origin(seriesId)
+        if (aim.isStill || origin == null) return emptyList()
+        val isNext = origin.keep == Keep.NEXT
+        val aside = aside(seriesId).filter { it.wasInLine || aim == Aim.READING && !isNext && origin.newToo }
+        if (aim == Aim.READING) written { dao.noneAside(seriesId) }
+        val come = (aside + if (isNext) missing(origin, asked = false) else emptyList()).distinctBy { it.id }.filter { !isComing(it) }.sortedBy { it.position }
+        get(seriesId, come)
+        return come + gather(seriesId)
+    }
+
+    /** As soon as enough new chapters wait for each other, they come together. That can be a lot, so it is only over Wi-Fi. */
+    private suspend fun gather(seriesId: Long): List<Chapter> {
+        if (!hardware.net.value.isFree || rows.aim(seriesId) != Aim.GATHERS) return emptyList()
+        val aside = aside(seriesId)
+        if (aside.size < GATHER) return emptyList()
+        // They count as new from today on, and not from ten different days.
+        written {
+            db.withTransaction {
+                for (row in aside) rows.isNew(row.id, now())
+                dao.noneAside(seriesId)
+            }
+        }
+        get(seriesId, aside)
+        return aside
+    }
+
+    /** What waits until this comic goes on, or for others. See [Chapter.aside]. */
+    suspend fun aside(seriesId: Long): List<Chapter> = rows.chapterRows(seriesId).first().filter { it.isAside }.map { it.chapter }
 
     /** Whoever turns something on or off for a series without a number has chosen this one. */
     private fun numberOf(origin: Origin) = if (origin.keep == Keep.NEXT) origin.ahead else prefs.value.stayAhead
@@ -824,11 +992,12 @@ class Downloads(
         ready()
         val series = rows.series(seriesId) ?: return
         if (origin.keep == Keep.NEXT) topUp(seriesId)
+        val aim = rows.aim(seriesId)
         val after = rows.chapterRows(seriesId).first().dropWhile { it.chapter.id != chapterId }.drop(1).filter { !it.isRead }.take(NEXT_UP).map { it.chapter }
         changing.withLock {
             val wanted = after.filter { row ->
                 val stage = stage(row)
-                row.state == State.AWAY && (stage == Stage.WANTED || stage == null && !row.dropped)
+                row.state == State.AWAY && (stage == Stage.WANTED || stage == null && !row.dropped && !aim.isStill && !(aim == Aim.GATHERS && row.aside != 0))
             }
             stay(wanted.map { it.id })
             backInLine(wanted)
@@ -906,7 +1075,7 @@ class Downloads(
         val silent = HashSet<String>()
         for (origin in dao.origins()) {
             if (!rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
-            if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent) continue
+            if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent || rows.aim(origin.seriesId) == Aim.DROPPED) continue
             count += try {
                 lookForNew(origin).also { if (origin.details == null) learn(origin.seriesId) }
             } catch (e: CancellationException) {
@@ -975,11 +1144,14 @@ class Downloads(
         // One that was gone from the list for a while and is back isn't new to someone who has read it.
         val new = if (places.isEmpty()) emptyList() else rows.chapterRows(origin.seriesId).first().filter { it.chapter.place in places && !it.isRead }.map { it.chapter }
         val latest = dao.origin(origin.seriesId) ?: return 0
+        val aim = rows.aim(origin.seriesId)
         val isFollowed = latest.newToo && latest.seriesId !in dao.waiting()
-        val isAll = getLonger(origin.seriesId, found.takeIf { isFollowed })
-        if (isFollowed) when (latest.keep) {
-            Keep.ALL, Keep.PICKED -> get(origin.seriesId, new)
-            Keep.NEXT -> topUp(origin.seriesId)
+        // This is the only place where new chapters come by themselves, so a comic that stands still does so here.
+        val isAll = getLonger(origin.seriesId, found.takeIf { isFollowed && !aim.isStill })
+        if (isFollowed) {
+            if (aim != Aim.READING) written { new.map { it.id }.chunked(500).forEach { dao.putAside(it, Chapter.NEW) } }
+            if (aim == Aim.GATHERS) gather(origin.seriesId)
+            if (latest.keep == Keep.NEXT) topUp(origin.seriesId) else if (aim == Aim.READING) get(origin.seriesId, new)
         }
         if (found != null && isAll) quietly { dao.hasAsked(origin.seriesId, found.marker, at) }
         return new.size
@@ -1073,7 +1245,9 @@ class Downloads(
             // Somebody has taken it out of the library since.
             if (rows.series(id)?.hidden != false) continue
             val origin = dao.origin(id) ?: continue
-            get(id, next(id, if (origin.keep == Keep.NEXT) origin.ahead else prefs.value.stayAhead).filter { it.state == State.AWAY })
+            val next = next(id, if (origin.keep == Keep.NEXT) origin.ahead else prefs.value.stayAhead).filter { it.state == State.AWAY }
+            // Of one that stands still they come when it goes on.
+            if (rows.aim(id).isStill) written { next.map { it.id }.chunked(500).forEach { dao.putAside(it, Chapter.IN_LINE) } } else get(id, next)
             // Of a comic that is read to its end nothing comes now, but its new chapters do from here on.
             written { withContext(Dispatchers.IO) { dao.waitNoMore(id) } }
         }
@@ -1236,8 +1410,11 @@ class Downloads(
                 }
             }
             val next = rows.chapterRows(seriesId).first().staying(count)
+            val further = rows.chapters(seriesId).filter { it.id !in next }
+            // Nor when it goes on, if it stands still.
+            written { db.withTransaction { further.filter { it.wasInLine }.putAside(0) } }
             // They aren't dropped either: they come when it is their turn.
-            return rows.chapters(seriesId).filter { it.id !in next && isComing(it) }.also { hold(it, comeBack = true) }
+            return further.filter { isComing(it) }.also { hold(it, comeBack = true) }
         }
     }
 
@@ -1254,6 +1431,9 @@ class Downloads(
                     if (forGood) {
                         dao.origin(seriesId)?.let { dao.hasChosen(seriesId, numberOf(it)) }
                         dao.choose(seriesId, Keep.PICKED, false)
+                        // Without new ones there is nothing to wait for, and what waited doesn't come either.
+                        if (rows.aim(seriesId) == Aim.GATHERS) rows.aim(seriesId, Aim.READING, now())
+                        dao.noneAside(seriesId)
                     }
                 }
             }
@@ -1265,8 +1445,8 @@ class Downloads(
     /** Everything that hasn't arrived. What comes back is for [get], if somebody didn't mean it. */
     suspend fun stopAll(): List<Pair<Long, List<Chapter>>> = origins.first().map { it.seriesId to stop(it.seriesId) }.filter { it.second.isNotEmpty() }
 
-    /** Takes back a [stop] for good or a choice: the [waiting] ones come again, and those that it has [added] don't. Whoever has chosen something else since [after] keeps that. */
-    suspend fun goOn(before: Origin, waiting: List<Chapter>, after: Origin? = null, added: List<Chapter> = emptyList()) {
+    /** Takes back a [stop] for good or a choice: the [waiting] ones come again, and those that it has [added] don't. Whoever has chosen something else since [after] keeps that. [was] is what they meant to do with it before. */
+    suspend fun goOn(before: Origin, waiting: List<Chapter>, after: Origin? = null, added: List<Chapter> = emptyList(), was: Meant? = null) {
         ready()
         changing.withLock {
             val isLatest = written {
@@ -1277,6 +1457,7 @@ class Downloads(
                     dao.ahead(before.seriesId, before.ahead)
                     dao.wish(before.seriesId, before.wished)
                     added.filter { it.dropped }.map { it.id }.chunked(500).forEach { dao.drop(it, true) }
+                    if (was != null && rows.aim(before.seriesId).let { it == was.aim || it == Aim.READING }) meansAgain(before.seriesId, was, added)
                     true
                 }
             }
@@ -1353,6 +1534,9 @@ class Downloads(
         private const val FINDS_OUT = 10_000L
     }
 }
+
+/** Nobody has to pay for what comes over this one. */
+private val Net.isFree get() = online && wifi && !metered
 
 /** What isn't further ahead than the next [count] chapters, and the one that somebody is in the middle of, wherever that is. */
 fun List<ChapterRow>.staying(count: Int): Set<Long> = (unread().take(count) + listOfNotNull(next())).mapTo(HashSet()) { it.chapter.id }

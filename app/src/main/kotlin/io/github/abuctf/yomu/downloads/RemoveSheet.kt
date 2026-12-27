@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.State
@@ -33,8 +34,8 @@ import io.github.abuctf.yomu.reader.Sheet
 
 enum class Going { READ, LATER, EVERYTHING }
 
-/** One way to make room, and the chapters that go with it. Those in [coming] are still on their way, and leave the line. */
-class Removal(val going: Going, val rows: List<ChapterRow>, val coming: List<ChapterRow> = emptyList()) {
+/** One way to make room, and the chapters that go with it. Those in [coming] are still on their way, and leave the line. Those that are [aside] would have come later, and don't any more. */
+class Removal(val going: Going, val rows: List<ChapterRow>, val coming: List<ChapterRow> = emptyList(), val aside: List<ChapterRow> = emptyList()) {
     val bytes: Long get() = rows.sumOf { it.chapter.bytes }
 
     companion object {
@@ -49,11 +50,12 @@ class Removal(val going: Going, val rows: List<ChapterRow>, val coming: List<Cha
             rows.next()?.let { next += it.chapter.id }
             val read = here.filter { it.isRead }
             val later = here.filter { it.chapter.id !in next }
-            val coming = rows.filter { it.chapter.state == State.AWAY && isComing(it) }
+            val (coming, others) = rows.filter { it.chapter.state == State.AWAY }.partition(isComing)
+            val aside = others.filter { it.isAside }
             return buildList {
                 if (read.isNotEmpty()) add(Removal(Going.READ, read))
-                if (later.size > read.size && later.size < here.size) add(Removal(Going.LATER, later, coming.filter { it.chapter.id !in next }))
-                if (here.size > read.size || here.isNotEmpty() && coming.isNotEmpty()) add(Removal(Going.EVERYTHING, here, coming))
+                if (later.size > read.size && later.size < here.size) add(Removal(Going.LATER, later, coming.filter { it.chapter.id !in next }, aside.filter { it.chapter.id !in next && it.chapter.aside != Chapter.NEW }))
+                if (here.size > read.size || here.isNotEmpty() && (coming.isNotEmpty() || aside.isNotEmpty())) add(Removal(Going.EVERYTHING, here, coming, aside))
             }
         }
     }
@@ -69,7 +71,7 @@ fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, a
     // The last one can go somewhere else while this is open.
     val way = ways.firstOrNull { it.going == at } ?: ways.firstOrNull() ?: return SideEffect(onClose)
     val items = remember(rows) { rows.map { it.item() } }
-    val goes = (way.rows + way.coming).mapTo(HashSet()) { it.chapter.id }
+    val goes = (way.rows + way.coming + way.aside).mapTo(HashSet()) { it.chapter.id }
     val scroll = rememberScrollState()
     run {
         Column(Modifier.fillMaxWidth()) {
@@ -80,11 +82,11 @@ fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, a
                         val ids = one.rows.mapTo(HashSet()) { it.chapter.id }
                         // What isn't here doesn't go, and doesn't interrupt anything.
                         val here = if (one.going == Going.EVERYTHING) countWords(one.rows.size, "chapter") else spanWords(items, rows.indices.filter { rows[it].chapter.id in ids }) { !it.here }
-                        val all = when (one.coming.size) {
-                            0 -> here
-                            1 -> "$here, and one that is on its way"
-                            else -> "$here, and ${one.coming.size} that are on their way"
-                        }
+                        val more = listOfNotNull(
+                            one.coming.size.let { if (it == 0) null else if (it == 1) "one that is on its way" else "$it that are on their way" },
+                            one.aside.size.let { if (it == 0) null else if (it == 1) "one that waits" else "$it that wait" },
+                        )
+                        val all = if (more.isEmpty()) here else "$here, and ${more.joinToString(" and ")}"
                         val span = if (one.going == Going.EVERYTHING) "$all. The comic stays in your library${if (staysAhead) ", and nothing new downloads" else ""}" else all
                         Option(
                             when (one.going) {

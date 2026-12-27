@@ -58,6 +58,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Ready means ready** | Every page of a chapter is opened before it says Ready. A missing or broken one is found before you sit down to read, and named |
 | **Any number of chapters** | The next 10, all, 12 to 30, or single ones, with the room and time they need shown before you start |
 | **Stay ahead** | Finish a chapter and the next one downloads, while you read or do something else |
+| **Later, Paused, Dropped** | One tap says what you mean to do with a comic, and the downloads follow. Or let ten new chapters come at once, over Wi-Fi. What is on the phone stays |
 | **Bad internet** | A cut costs no page that was already here. The first pages can be read while the rest arrives |
 | **Background downloads** | They go on when the app is closed. If the phone stopped them, the app says so and what helps |
 | **Long strips** | A webtoon scrolls as one piece without seams, also by itself |
@@ -66,7 +67,7 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
 | **Search** | One search over your own sources and partner catalogs, by any of a title's names |
 | **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
-| **Backup file** | Takes your places, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
+| **Backup file** | Takes your places, your statuses, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 | **Moving in** | Bring your library from Mihon or Tachiyomi with the backup file it makes. Yomu looks for your comics at the partners, keeps your place in each, and lists those it couldn't find |
 | **New versions** | Yomu says once when a new one is out, what is different and how large it is. One switch turns that off |
 | **Home screen** | One widget goes on where you left off, one has your last five comics, and one shows what arrives. A long press on Yomu's icon has your last comics too |

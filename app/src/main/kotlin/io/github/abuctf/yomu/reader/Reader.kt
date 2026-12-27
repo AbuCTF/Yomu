@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Kind
@@ -119,6 +120,9 @@ class Reader(
 
     /** The comic is the one to continue with. */
     private var isContinued = false
+
+    /** Somebody has read in it since it was opened. */
+    private var hasBegun = false
 
     /** Where somebody has landed who jumped or raced there, in screens or pages from the start of the chapter. */
     private class Landing(val way: Double, val at: Long)
@@ -279,6 +283,15 @@ class Reader(
     private suspend fun goOnWith(series: Series) {
         isContinued = true
         library.opened(series.id)
+    }
+
+    /** One that was put off until now comes as any other from here on. */
+    private suspend fun begin(series: Series, chapter: Chapter) {
+        if (library.aim(series.id).first() != Aim.LATER) return
+        if (library.origin(series.id).first() == null) return library.aim(series.id, Aim.READING)
+        downloads().aim(series.id, Aim.READING)
+        // Until now it stood still, and [lookAhead] brought none.
+        downloads().reading(series.id, chapter.id)
     }
 
     private fun close(chapter: LoadedChapter) {
@@ -491,9 +504,13 @@ class Reader(
         }
         val finished = now.hasSeenEnd && landing.let { it == null || time - it.at >= LOOKING }
         if (finished && rows.none { it.chapter.id == now.chapter.id && it.isRead }) alone?.add(now.chapter.id)
-        val goesOn = !isContinued && (finished || time - openSince >= LOOKING)
+        val begins = !hasBegun && (finished || time - openSince >= LOOKING)
+        if (begins) {
+            hasBegun = true
+            keep.launch { begin(series, now.chapter) }
+        }
         keep.launch {
-            if (goesOn) goOnWith(series)
+            if (begins && !isContinued) goOnWith(series)
             library.keepPlace(series, now.chapter, now.place.page, now.place.inPage, now.part, finished, now.page.chapter.notes())
             // One of somebody's own files counts as well, if the other chapters of its comic come from a source.
             if (finished && (now.chapter.download != null || library.origin(series.id).first() != null)) downloads().run {

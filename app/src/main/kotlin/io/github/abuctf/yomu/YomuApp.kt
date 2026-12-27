@@ -81,7 +81,7 @@ class Graph(
     val settings = Settings(context)
     private val files = ComicFiles(context)
     val library = Library(context, db, files, Covers(context), this.scope)
-    val backup = Backup(db, settings) { source -> this.shelf.sources.any { it.id == source } }
+    val backup = Backup(db, settings, aim = { id, aim, at -> downloads.aim(id, aim, at) }) { source -> this.shelf.sources.any { it.id == source } }
     val keeper = Keeper(context, db, settings, backup, { files.free() })
     val dates = Dates()
     val http by lazy { OkHttpClient.Builder().addInterceptor(inside).addInterceptor(dates).build() }

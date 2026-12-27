@@ -153,10 +153,14 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
                 val (chapter, page) = request.url.pathSegments.takeLast(2)
                 val bytes = swapped[path] ?: (if (chapter == "cover") java.io.File("src/test/covers/$page.jpg").takeIf { it.exists() }?.readBytes() ?: series[page]?.first()?.pages?.first() else null)
                     ?: series.values.flatten().firstOrNull { it.id == chapter }?.pages?.getOrNull(page.toInt() - 1) ?: return MockResponse(404)
-                if (chapter != "cover") asked += path
+                // Two can ask at the same time, and each has to know how many there were before it.
+                val count = synchronized(asked) {
+                    if (chapter != "cover") asked += path
+                    asked.size
+                }
                 while (held?.let { it.chapter == chapter && !it.lets(path) } == true) Thread.sleep(10)
                 refused[path]?.let { return MockResponse(it) }
-                if (asked.size > most || only?.contains(path) == false && chapter != "cover") return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+                if (count > most || only?.contains(path) == false && chapter != "cover") return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
                 return MockResponse.Builder().addHeader("Content-Type", "image/jpeg").body(Buffer().write(bytes))
                     .apply { if (speed > 0) throttleBody(speed / 20, 50, TimeUnit.MILLISECONDS) }
                     .apply { if (path in cut) onResponseBody(SocketEffect.CloseSocket()) }.build()

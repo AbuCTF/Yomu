@@ -108,6 +108,7 @@ import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.background.Beat
 import io.github.abuctf.yomu.background.stepMaker
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.DownloadedPage
 import io.github.abuctf.yomu.data.Keep
@@ -343,7 +344,7 @@ private fun Filled(
     LaunchedEffect(moving, density) { moving.follow(density) }
 
     val gone = stored.filter { it.id !in leaving }
-    val ready = shelf.filter { it.ready > 0 }.sortedByDescending { maxOf(it.series.openedAt, it.series.addedAt) }
+    val ready = shelf.filter { it.ready > 0 }.sortedWith(compareBy<SeriesRow> { it.aim == Aim.DROPPED }.thenByDescending { maxOf(it.series.openedAt, it.series.addedAt) })
     val why = now?.why?.takeIf { !now.active && !paused && it != Why.PAUSED }
     val free by produceState<Long?>(null, gone.size, why) { value = withContext(Dispatchers.IO) { downloads.free() } }
     val isMixed = remember(current, reach, byKey) { current.held.mapNotNullTo(HashSet()) { graph.trouble(it, nameOf(it), reach = reach)?.title }.size > 1 }

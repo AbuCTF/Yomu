@@ -644,6 +644,7 @@ class Library(
             }
         }
         dao.moveProgress(series.key, key)
+        dao.movePurpose(series.key, key)
         dao.rename(id, key, item.title)
         return dao.series(id)
     }
@@ -1109,6 +1110,11 @@ class Library(
     // Reading
 
     suspend fun opened(seriesId: Long) = dao.opened(seriesId, now())
+
+    fun aim(seriesId: Long): Flow<Aim> = dao.aimFlow(seriesId).distinctUntilChanged()
+
+    /** Only for one of somebody's own files. For all others the downloader has something to do as well, see [io.github.abuctf.yomu.downloads.Downloads.aim]. */
+    suspend fun aim(seriesId: Long, aim: Aim) = dao.aim(seriesId, aim, now())
 
     suspend fun progress(series: Series, chapter: Chapter): Progress? = dao.progress(series.key, chapter.key)
 

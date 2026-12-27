@@ -26,6 +26,8 @@ Before anybody searches, the Discover tab shows the partner catalogs and the fre
 
 New chapters are looked for when someone opens the app, for each series at most every six hours. A source that suddenly has none is not believed, and nothing is removed because of it. If a saved chapter has more pages in the new list, the longer one is fetched too where new chapters come by themselves. The saved one stays until that is whole, and whoever had read all of it goes on at the first new page. That is only so if the new pages are behind the old ones, as far as their sizes tell: in any other version nobody knows where that place is, and what was read stays read. "Stop all" ends this too, and takes nothing away.
 
+What somebody means to do with a comic is its `Aim`: read it, wait for ten new chapters, or leave it for later, paused or dropped. Only `Downloads` acts on it, in the one place where new chapters come in and where the next ones are fetched. While a comic stands still, whatever would have come by itself is put `aside` instead, and comes when somebody goes on with it. New chapters that wait for each other come once there are ten and the phone is on Wi-Fi. A chapter that somebody asks for comes always, and none ever leaves the phone because of a status. The source of a dropped comic isn't asked at all.
+
 What a source says about a comic, such as who drew it and its genres, is kept with the comic, so its page is the same without internet. The source is asked again when somebody opens that page online, and what it leaves out then stays as it was. A comic from the list inside the app needs none of that: its page shows what the list says, and its source isn't asked.
 
 The address of a server and its key are encrypted with a key that never leaves the phone's own key store. They are in no log and in no backup. Plain http is allowed, because most servers at home have nothing else.
@@ -67,7 +69,7 @@ Pages, for manga, use the same tiles in a pager. Two side by side are one place 
 
 ## The backup file
 
-It is JSON, with how far somebody is in every chapter, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It also says how many pages a chapter had for whoever has read in it, so that one that has more of them on the next phone isn't taken for read. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
+It is JSON, with how far somebody is in every chapter, what they mean to do with each comic, what they chose in the settings, and the comics of their library that everybody can get. Series and chapters are in it by name, so it fits a library that was put together again from the same comics. It also says how many pages a chapter had for whoever has read in it, so that one that has more of them on the next phone isn't taken for read. It has no server, no key and nothing that was searched for, and so no comic from somebody's own server either. When it comes back, the later place counts, for each chapter on its own. A comic that is back gets no chapter before somebody asks for one.
 
 After the first save `Keeper` writes it again by itself when somebody leaves the app: once a day at most, only if something is different, and never while the library is empty.
 
@@ -83,7 +85,7 @@ Nothing goes into the library before somebody says so, and each comic can be lef
 
 ## Your place
 
-`Progress` is apart from the chapter's file. It stays when a series leaves the library or a file disappears, and it is there again when they come back. It is written when the scroll rests, when the app leaves the screen and when the chapter changes.
+`Progress` is apart from the chapter's file. It stays when a series leaves the library or a file disappears, and it is there again when they come back. `Purpose`, what somebody means to do with a comic, is kept in the same way. The place is written when the scroll rests, when the app leaves the screen and when the chapter changes.
 
 Whoever left in the middle of a chapter is back in it when the app opens again within two hours, also if Android has ended it. Later it opens on the library.
 

@@ -288,8 +288,8 @@ private fun HowOrWhich(
                 if (most == 0) Button("Open Storage", end, onClick = onStorage)
                 else Button("Download ${countWords(now, "chapter")}", end) {
                     val keep = if (now == plan.left.size) Keep.ALL else if (stay ?: plan.chosen?.first ?: whole) Keep.NEXT else Keep.PICKED
-                    // A finished series has no switch for it, and never gets any.
-                    onTake(Wish(chosen.mapNotNullTo(HashSet()) { it.key }, Choice(keep, newToo ?: plan.chosen?.second ?: (whole && !plan.finished), now), asks && useMobile))
+                    // A finished series has no switch for it, and never gets any. Whoever is asked about mobile data sees no switches at all.
+                    onTake(Wish(chosen.mapNotNullTo(HashSet()) { it.key }, Choice(keep, newToo ?: plan.chosen?.second ?: (whole && !plan.finished), now, isSeen = !asks), asks && useMobile))
                 }
             }
         }

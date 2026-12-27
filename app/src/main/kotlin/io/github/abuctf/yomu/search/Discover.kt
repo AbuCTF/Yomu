@@ -256,10 +256,10 @@ internal data class ToReadOn(val row: SeriesRow, val next: ChapterRow)
 
 /**
  * The comics from the library for the top of Discover: those with new chapters, the last to come first, and those that somebody is in the middle
- * of, the last one opened first. One with new chapters is only among those, and all of them are there, so that none is missed.
+ * of, the last one opened first. One with new chapters is only among those, and all of them are there, so that none is missed. Nobody goes on with one that stands still.
  */
 internal fun toReadOn(rows: List<SeriesRow>, nexts: Map<Long, ChapterRow>): Pair<List<ToReadOn>, List<ToReadOn>> {
-    val (new, others) = rows.mapNotNull { row -> nexts[row.series.id]?.let { ToReadOn(row, it) } }.partition { it.row.fresh > 0 }
+    val (new, others) = rows.filter { !it.aim.isStill }.mapNotNull { row -> nexts[row.series.id]?.let { ToReadOn(row, it) } }.partition { it.row.fresh > 0 }
     return new.sortedByDescending { it.row.freshAt } to others.filter { it.next.isStarted || it.row.read > 0 }.sortedByDescending { it.row.series.openedAt }.take(8)
 }
 

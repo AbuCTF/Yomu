@@ -56,6 +56,7 @@ import io.github.abuctf.yomu.library.PickedBar
 import io.github.abuctf.yomu.library.PickedButtons
 import io.github.abuctf.yomu.library.SeriesScreen
 import io.github.abuctf.yomu.library.Usual
+import io.github.abuctf.yomu.library.keepForLater
 import io.github.abuctf.yomu.library.nextStep
 import io.github.abuctf.yomu.library.rememberPagePlace
 import io.github.abuctf.yomu.library.turned
@@ -336,6 +337,12 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
             asksMore = false
             picked = emptySet()
             scope.launch { place.showChapters() }
+        },
+        onLater = offer?.let {
+            {
+                asksMore = false
+                keepForLater(graph, it, onNotice)
+            }
         },
         onSite = series.webUrl?.let { { browser.show(it) } }, onLicense = series.rights.licenseUrl?.let { { browser.show(it) } },
     ) }

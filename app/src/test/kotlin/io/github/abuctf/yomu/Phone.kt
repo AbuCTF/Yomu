@@ -19,6 +19,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -221,6 +223,14 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
         val node = (if (first) compose.onAllNodesWithText(text, substring = true)[0] else compose.onNodeWithText(text)).inSight(text)
         lines.clear()
         node.performClick()
+        settle()
+    }
+
+    /** One of the words above the covers of the library. They stand in a row that goes sideways. */
+    fun filter(text: String) {
+        waitFor(text)
+        scrollTo("All ", part = true)
+        compose.onNode(hasText(text, substring = true) and isSelectable()).performScrollTo().performClick()
         settle()
     }
 

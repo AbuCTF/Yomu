@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.abuctf.yomu.data.Aim
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
@@ -100,7 +101,7 @@ internal fun Looking.words(sourceName: String): String = answer ?: when (waitWor
 
 /** Everything that is done with a comic as a whole. */
 @Composable
-internal fun MorePage(series: Series, origin: Origin?, rows: List<ChapterRow>, coming: Int, looking: Looking?, onAsk: (More) -> Unit, onChoose: () -> Unit, onLook: () -> Unit, onStop: () -> Unit, onTakeOut: () -> Unit) {
+internal fun MorePage(series: Series, aim: Aim, origin: Origin?, rows: List<ChapterRow>, coming: Int, looking: Looking?, onAsk: (More) -> Unit, onChoose: () -> Unit, onLook: () -> Unit, onStop: () -> Unit, onTakeOut: () -> Unit) {
     @Suppress("NAME_SHADOWING") val origin = held(origin)
     @Suppress("NAME_SHADOWING") val rows = held(rows)
     @Suppress("NAME_SHADOWING") val coming = held(coming)
@@ -110,7 +111,8 @@ internal fun MorePage(series: Series, origin: Origin?, rows: List<ChapterRow>, c
         // The answer comes in its place, so the sheet stays.
         if (origin != null) DoRow(Icons.again, "Look for new chapters", looking?.words(origin.sourceName) ?: lookedWords(origin.lookedAt), onLook)
         Spacer(Modifier.height(16.dp))
-        if (origin != null) DoRow(Icons.ahead, "Stay ahead", origin.keep.words(origin.ahead)) { onAsk(More.KEEP) }
+        DoRow(Icons.mark, "Status", aim.label) { onAsk(More.AIM) }
+        if (origin != null) DoRow(Icons.ahead, "Stay ahead", if (aim.isStill && origin.keep != Keep.PICKED) "Nothing comes by itself right now" else origin.keep.words(origin.ahead)) { onAsk(More.KEEP) }
         DoRow(Icons.sliders, "Reading settings", series.lookWords()) { onAsk(More.READING) }
         Spacer(Modifier.height(16.dp))
         if (coming > 0) DoRow(Icons.stop, "Stop its downloads", "Takes ${countWords(coming, "chapter")} out of the line", onStop)
@@ -122,10 +124,11 @@ internal fun MorePage(series: Series, origin: Origin?, rows: List<ChapterRow>, c
     }
 }
 
-/** The same button on the page of a comic that isn't in the library. */
+/** The same button on the page of a comic that isn't in the library. [onLater] is null until its chapters are known. */
 @Composable
-internal fun NewMorePage(title: String, onChoose: () -> Unit, onSite: (() -> Unit)?, onLicense: (() -> Unit)?) = ListPage(title) {
+internal fun NewMorePage(title: String, onChoose: () -> Unit, onLater: (() -> Unit)?, onSite: (() -> Unit)?, onLicense: (() -> Unit)?) = ListPage(title) {
     DoRow(Icons.choose, "Choose chapters", "Or hold one in the list", onChoose)
+    if (onLater != null) DoRow(Icons.mark, "Keep it for later", "It’s in your library, and nothing is downloaded", onLater)
     if (onSite != null) DoRow(Icons.link, "Its own site", "Opens in your browser", onSite)
     if (onLicense != null) DoRow(Icons.file, "Its license", "What everybody may do with it", onLicense)
 }

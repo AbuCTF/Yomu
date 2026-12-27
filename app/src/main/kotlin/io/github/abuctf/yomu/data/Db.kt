@@ -131,7 +131,20 @@ data class Chapter(
     @ColumnInfo(defaultValue = "0") val picture: Int = 0,
     /** For a download: if the last list of its source had it. Null as long as nobody has looked. One that the list doesn't have couldn't come back. */
     val isListed: Boolean? = null,
-)
+    /** It would have come by itself, and waits because of the [Aim] of its comic. That says when it comes. 0, or since when it does: [IN_LINE], [AGAIN] or [NEW]. */
+    @ColumnInfo(defaultValue = "0") val aside: Int = 0,
+) {
+    companion object {
+        /** It stood in the line when its comic began to stand still. */
+        const val IN_LINE = 1
+
+        /** It came out since then, or it waits for others, see [Aim.GATHERS]. */
+        const val NEW = 2
+
+        /** It stood in the line as well, but had been read before: somebody wants to read it again. */
+        const val AGAIN = 3
+    }
+}
 
 /** Kept apart from the files, and never deleted with them. */
 @Entity(primaryKeys = ["seriesKey", "chapterKey"])
@@ -147,6 +160,33 @@ data class Progress(
 
 /** Which chapters of a series are downloaded without asking for each of them. */
 enum class Keep { ALL, NEXT, PICKED }
+
+/** What somebody means to do with a comic. It also says what of it is downloaded by itself, and never that anything is taken off the phone. */
+enum class Aim {
+    READING,
+
+    /** Its new chapters wait for each other, and [GATHER] of them come at once. */
+    GATHERS,
+
+    /** Nothing comes before somebody begins with it. From then on it is [READING]. */
+    LATER,
+
+    /** Nothing comes until somebody goes on with it. */
+    PAUSED,
+
+    /** The same, and nobody has to hear of it any more. Its source is only asked when somebody wants that. */
+    DROPPED;
+
+    /** No chapter comes by itself. What somebody asks for still does. */
+    val isStill: Boolean get() = this == LATER || this == PAUSED || this == DROPPED
+}
+
+/** So many new chapters come at once, see [Aim.GATHERS]. */
+const val GATHER = 10
+
+/** Kept apart from the comic for the same reason as [Progress]. A comic without one is being read. */
+@Entity
+data class Purpose(@PrimaryKey val seriesKey: String, val aim: Aim, val at: Long)
 
 /** Whether the library is empty, and if so, whether the places of a backup file wait there for their comics. */
 enum class Empty { NO, YES, WAITS }
@@ -286,7 +326,13 @@ data class SeriesRow(
     val gone: Int = 0,
     /** When the last of the [fresh] ones came, or 0. */
     val freshAt: Long = 0,
+    val aim: Aim = Aim.READING,
+    /** So many wait for each other, see [Aim.GATHERS]. */
+    val gathered: Int = 0,
 )
+
+/** Those that somebody goes on with. If all of them stand still, these are better than none. */
+fun List<SeriesRow>.going(): List<SeriesRow> = filter { !it.aim.isStill }.ifEmpty { this }
 
 data class ChapterRow(
     @Embedded val chapter: Chapter,
@@ -298,7 +344,13 @@ data class ChapterRow(
 ) {
     val isRead: Boolean get() = finished == true
     val isStarted: Boolean get() = !isRead && (part ?: 0.0) > 0.0
+
+    /** It comes once its comic goes on, see [Chapter.aside]. Whoever has read it somewhere else in the meantime doesn't need it any more. */
+    val isAside: Boolean get() = chapter.aside != 0 && chapter.state == State.AWAY && (!isRead || chapter.aside == Chapter.AGAIN)
 }
+
+/** Of the chapter c in the series s with the progress p and the purpose m. Nobody waits for one of a comic that stands still, and those that gather are told together. */
+private const val IS_FRESH = "c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0) AND IFNULL(m.aim, '') NOT IN ('LATER', 'PAUSED', 'DROPPED') AND NOT (IFNULL(m.aim, '') = 'GATHERS' AND c.aside)"
 
 @Dao
 interface LibraryDao {
@@ -311,14 +363,17 @@ interface LibraryDao {
             IFNULL(SUM(c.state IN ('BROKEN', 'GONE') AND NOT IFNULL(p.finished, 0)), 0) AS broken,
             IFNULL(SUM(c.state = 'NEW'), 0) AS unchecked,
             IFNULL(SUM(c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS away,
-            IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh,
+            IFNULL(SUM($IS_FRESH), 0) AS fresh,
             NOT EXISTS (SELECT 1 FROM Origin o WHERE o.seriesId = s.id AND o.licenseUrl LIKE '%-nd/%') AS mayCrop,
             IFNULL(SUM(c.state NOT IN ('AWAY', 'GONE')), 0) AS here,
             IFNULL(SUM(c.state = 'GONE' AND NOT IFNULL(p.finished, 0)), 0) AS gone,
-            IFNULL(MAX(CASE WHEN c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0) THEN c.addedAt END), 0) AS freshAt
+            IFNULL(MAX(CASE WHEN $IS_FRESH THEN c.addedAt END), 0) AS freshAt,
+            IFNULL(m.aim, 'READING') AS aim,
+            IFNULL(SUM(m.aim = 'GATHERS' AND c.aside AND c.state = 'AWAY' AND NOT IFNULL(p.finished, 0)), 0) AS gathered
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
+        LEFT JOIN Purpose m ON m.seriesKey = s.`key`
         WHERE NOT s.hidden
         GROUP BY s.id
         """,
@@ -462,6 +517,34 @@ interface LibraryDao {
 
     @Query("DELETE FROM Progress WHERE seriesKey = :series AND chapterKey IN (:chapters)")
     suspend fun forgetProgress(series: String, chapters: List<String>)
+
+    @Query("SELECT IFNULL((SELECT m.aim FROM Purpose m JOIN Series s ON s.`key` = m.seriesKey WHERE s.id = :id), 'READING')")
+    fun aimFlow(id: Long): Flow<Aim>
+
+    @Query("SELECT IFNULL((SELECT m.aim FROM Purpose m JOIN Series s ON s.`key` = m.seriesKey WHERE s.id = :id), 'READING')")
+    suspend fun aim(id: Long): Aim
+
+    @Query("INSERT OR REPLACE INTO Purpose (seriesKey, aim, at) SELECT `key`, :aim, :at FROM Series WHERE id = :id")
+    suspend fun aim(id: Long, aim: Aim, at: Long)
+
+    @Query("SELECT * FROM Purpose")
+    suspend fun purposes(): List<Purpose>
+
+    @Query("SELECT * FROM Purpose WHERE seriesKey = :key")
+    suspend fun purpose(key: String): Purpose?
+
+    @Upsert
+    suspend fun savePurposes(purposes: List<Purpose>)
+
+    @Query("DELETE FROM Purpose WHERE seriesKey = :key")
+    suspend fun forgetPurpose(key: String)
+
+    @Query("UPDATE OR REPLACE Purpose SET seriesKey = :new WHERE seriesKey = :old")
+    suspend fun movePurpose(old: String, new: String)
+
+    /** The comics whose new chapters wait for each other. */
+    @Query("SELECT s.id FROM Series s JOIN Purpose m ON m.seriesKey = s.`key` WHERE m.aim = 'GATHERS' AND NOT s.hidden")
+    suspend fun gathering(): List<Long>
 
     @Insert
     suspend fun insert(series: Series): Long
@@ -762,14 +845,22 @@ interface DownloadDao {
     suspend fun chaptersAt(places: List<String>): List<Chapter>
 
     /** Every page of it is on the phone. Now Yomu looks at them the same way as at any other file. */
-    @Query("UPDATE Chapter SET state = 'NEW', bytes = :bytes, tries = 0, dropped = 0 WHERE place = :place AND kind = 'DOWNLOAD'")
+    @Query("UPDATE Chapter SET state = 'NEW', bytes = :bytes, tries = 0, dropped = 0, aside = 0 WHERE place = :place AND kind = 'DOWNLOAD'")
     suspend fun arrived(place: String, bytes: Long)
 
     @Query("UPDATE Chapter SET state = 'AWAY', tries = 0 WHERE place IN (:places) AND kind = 'DOWNLOAD'")
     suspend fun left(places: List<String>)
 
-    @Query("UPDATE Chapter SET dropped = :dropped WHERE id IN (:ids)")
+    /** Or somebody has asked for them. Either way they don't wait for anything any more. */
+    @Query("UPDATE Chapter SET dropped = :dropped, aside = 0 WHERE id IN (:ids)")
     suspend fun drop(ids: List<Long>, dropped: Boolean)
+
+    /** See [Chapter.aside]. */
+    @Query("UPDATE Chapter SET aside = :aside WHERE id IN (:ids)")
+    suspend fun putAside(ids: List<Long>, aside: Int)
+
+    @Query("UPDATE Chapter SET aside = 0 WHERE seriesId = :seriesId AND aside")
+    suspend fun noneAside(seriesId: Long)
 
     @Query("SELECT * FROM Server ORDER BY addedAt")
     fun serversFlow(): Flow<List<Server>>
@@ -808,6 +899,10 @@ interface DownloadDao {
     @Transaction
     suspend fun waitNoMore(id: Long) = waiting().let { if (id in it) write(listOf(Note("waiting", (it - id).joinToString(",")))) }
 
+    /** Somebody didn't mean what they did with this one. The others wait for the same reason as before. */
+    @Transaction
+    suspend fun waitAgain(id: Long) = write(listOf(Note("waiting", (waiting() + id).joinToString(","))))
+
     /** Null while nothing waits. */
     @Query("SELECT * FROM Note WHERE `key` IN ('waiting', 'waiting why')")
     fun waitingNotes(): Flow<List<Note>>
@@ -827,14 +922,14 @@ interface DownloadDao {
 
 private fun String?.ids(): Set<Long> = orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { it.toLongOrNull() }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class], version = 9)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class, Purpose::class], version = 10)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails, addPurposes).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -902,6 +997,13 @@ abstract class Db : RoomDatabase() {
         private val addDetails = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 for (name in listOf("artist", "publisher", "status", "description", "genres", "otherTitles")) db.execSQL("ALTER TABLE Origin ADD COLUMN $name TEXT")
+            }
+        }
+
+        private val addPurposes = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Chapter ADD COLUMN aside INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS Purpose (seriesKey TEXT NOT NULL, aim TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(seriesKey))")
             }
         }
 

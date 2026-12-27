@@ -9,6 +9,7 @@ import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.going
 import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.downloads.Calm
@@ -82,9 +83,9 @@ internal data class Tile(val shot: Shot? = null, val number: Int? = null)
 
 private val FIND = Sign(R.drawable.widget_discover, "Find something to read", Goes.Discover)
 
-/** As in the library: the comic somebody has read last comes first, and before that the one that was added last. Those where all is read come after all the others. */
+/** As in the library: the comic somebody has read last comes first, and before that the one that was added last. Those where all is read come after all the others. One that stands still is only there if there is no other. */
 internal fun lastRead(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): List<SeriesRow> =
-    shelf.sortedWith(compareBy<SeriesRow> { it.series.id !in nexts }.thenByDescending { it.series.openedAt }.thenByDescending { it.series.addedAt })
+    shelf.going().sortedWith(compareBy<SeriesRow> { it.series.id !in nexts }.thenByDescending { it.series.openedAt }.thenByDescending { it.series.addedAt })
 
 internal fun goOnWith(shelf: List<SeriesRow>, nexts: Map<Long, ChapterRow>): SeriesRow? = lastRead(shelf, nexts).firstOrNull()
 
