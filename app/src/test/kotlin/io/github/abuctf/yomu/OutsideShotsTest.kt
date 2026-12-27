@@ -301,8 +301,12 @@ class OutsideShotsTest {
         phone.film("grows-card-kept", listOf(0, 50, 100, 200)) { phone.ask { it.onBackPressedDispatcher.dispatchOnBackCancelled() } }
         phone.film("grows-card-back", moments) { phone.back() }
         phone.back()
-        phone.scrollTo("Solo Leveling")
-        phone.film("grows-tile", moments) { phone.tap("Solo Leveling", first = true) }
+        phone.tap("Discover")
+        phone.tap("Search for a title")
+        phone.type("tower of")
+        phone.waitFor("On their official sites")
+        phone.waitFor("Tower of God")
+        phone.film("grows-tile", moments) { phone.tap("Tower of God", first = true) }
         phone.film("grows-tile-back", moments) { phone.back() }
         phone.tap("Discover")
         phone.film("grows-first", moments) { compose.onNode(hasClickLabel("Open")).performClick() }
