@@ -23,7 +23,6 @@ import io.github.abuctf.yomu.search.partnerRowsOf
 import io.github.abuctf.yomu.search.rowsOf
 import io.github.abuctf.yomu.search.settle
 import io.github.abuctf.yomu.search.usualName
-import io.github.abuctf.yomu.search.wallOf
 import io.github.abuctf.yomu.search.whyNot
 import java.io.IOException
 import java.net.ConnectException
@@ -100,16 +99,6 @@ class DiscoverTest {
             for (item in like) assertWithMessage(title.title).that(item.genres.intersect(title.genres.toSet())).isNotEmpty()
             if (!title.mature) assertWithMessage(title.title).that(like.none { it.mature }).isTrue()
             assertWithMessage(title.title).that(title.placesFor("en")).isNotEmpty()
-        }
-    }
-
-    @Test
-    fun `the wall has every popular title once, and hardly two of the same color beside each other`() {
-        for (across in 2..4) {
-            val wall = wallOf(titles, across)
-            assertThat(wall.flatten().map { it.id }).containsExactlyElementsIn(titles.map { it.id })
-            val beside = wall.flatMap { it.zipWithNext() }.map { (one, other) -> ComicLight.posterOf(one.title) == ComicLight.posterOf(other.title) }
-            assertWithMessage("$across").that(beside.count { it }).isLessThan(beside.size / 10)
         }
     }
 

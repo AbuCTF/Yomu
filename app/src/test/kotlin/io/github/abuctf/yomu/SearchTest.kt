@@ -606,15 +606,17 @@ class SearchTest {
     @Test
     fun `a title that was opened on its official site is found again in the search`() {
         phone.start()
-        phone.scrollTo("See all 2 titles")
+        phone.search()
+        phone.type("tower of")
+        phone.waitFor("On their official sites")
+        phone.waitFor("Tower of God")
         phone.tap("Tower of God")
         phone.tap("Read on WEBTOON")
         val opened = shadowOf(ApplicationProvider.getApplicationContext<TestApp>()).nextStartedActivity
         assertThat(opened.data.toString()).startsWith("https://www.webtoons.com/en/fantasy/tower-of-god")
         assertThat(opened.flags and Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER).isNotEqualTo(0)
         phone.back()
-        phone.scrollTo("Search for a title")
-        phone.tap("Search for a title")
+        phone.press("Clear")
         phone.waitFor("On WEBTOON")
         phone.shoot("search-opened")
         phone.press("Open Tower of God on WEBTOON")

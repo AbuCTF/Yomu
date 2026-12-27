@@ -1,11 +1,14 @@
+# Yomu
+
 offline comic reader for android.
 
 webtoons, manga and any other comic. downloads chapters while there is a connection, opens and
 checks every page of them, and reads them where there is none.
-your own files, your own servers, and twenty free comics from the start.
+your own files, your own servers, twenty free comics, and partner manga and manhwa from
+Thunderscans EN, Mgeko and Asura Scans — with their authors and licenses credited.
 no account, no ads, no tracking.
 
-![demo](docs/demo.png)
+![Yomu screens](docs/demo.png)
 
 ### Architecture
 
@@ -33,19 +36,24 @@ A build of your own is called Yomu Trial and has its own library. Android puts i
 
 ### Quick start
 
-1. Pick one of the free comics, or open your own files. One folder for each series works best, but loose files are sorted by their names.
+1. Open Discover for partner manga and manhwa, the free comics, or your own files. One folder for each series works best, but loose files are sorted by their names.
 2. Choose how many chapters: the next 10, all of them, 12 to 30, or single ones.
 3. Tap the cover and read. Tap once for the bars, twice to look closer.
 
-The screens above are the real app with comics that come with it: [Pepper&Carrot](https://www.peppercarrot.com/) (CC BY 4.0)
-and [MiniFantasyTheater](https://www.peppercarrot.com/en/miniFantasyTheater/index.html) (CC BY-SA 4.0) by David Revoy, and
+The screens above are the real app. The Chaebol Family’s Genius Monster © Thunderscans EN is shown with permission.
+The free comics are [Pepper&Carrot](https://www.peppercarrot.com/) (CC BY 4.0) and
+[MiniFantasyTheater](https://www.peppercarrot.com/en/miniFantasyTheater/index.html) (CC BY-SA 4.0) by David Revoy, and
 [Coded Resistance](https://www.eff.org/deeplinks/2023/02/coded-resistance-comic) (CC BY) by Alexis Hancock and Chelsea Saunders,
-EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
+EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain their publishers’ and are shown with permission.
 
 ### Features
 
 | Feature | Description |
 |---------|-------------|
+| **Partner catalogs** | Live manga and manhwa from Thunderscans EN, Mgeko and Asura Scans, with browse, search and a row for each partner on Discover |
+| **Continue reading** | What you already started is at the top of Discover, with the next chapter and your progress |
+| **Every title has a page** | Author, artist, publisher, status, genres, alternative titles, license, credit, description and chapters — for curated and source-only titles alike |
+| **Free comics** | Twenty openly licensed comics with their own page, separate from the partner catalog |
 | **Ready means ready** | Every page of a chapter is opened before it says Ready. A missing or broken one is found before you sit down to read, and named |
 | **Any number of chapters** | The next 10, all, 12 to 30, or single ones, with the room and time they need shown before you start |
 | **Stay ahead** | Finish a chapter and the next one downloads, while you read or do something else |
@@ -55,7 +63,7 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 | **Pages** | One by one, right to left, or two side by side |
 | **Lit by the comic** | Every screen takes its colors from the comic on it, and can be dimmed for the night |
 | **Your place** | Kept to the line, not to the page. It stays when you turn the phone, and when you rename or move a file |
-| **Search** | One search over all your sources, by any of a title's names |
+| **Search** | One search over your own sources and partner catalogs, by any of a title's names |
 | **Storage** | Nothing is removed unless you ask, and there is Undo. One switch lets Yomu make room when the phone is nearly full, only with chapters you have read |
 | **Backup file** | Takes your places, your settings and the list of your free comics to another phone, and stays up to date by itself after the first save. Pages, your own files and servers are not in it |
 
@@ -66,7 +74,10 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 | **Your files** | CBZ, ZIP and folders of pictures. Not CBR or PDF. New chapters in a folder show up by themselves |
 | **Your server** | Komga, Kavita, or anything else that speaks OPDS |
 | **Free comics** | Twenty series, about 10,500 pages. They download from their makers' own sites, without a sign-in |
-| **Official links** | For more than a hundred well-known manhwa and manga, where they are officially published. Yomu can't download those |
+| **Thunderscans EN** | Live chapters, metadata, search and full-catalog browse, with permission. 15 curated titles |
+| **Mgeko** | Live chapters, metadata, search and full-catalog browse, with permission. 10 curated titles |
+| **Asura Scans** | Live chapters, metadata, search and full-catalog browse, with permission. 11 curated titles, including Solo Leveling and Solo Leveling: Ragnarok |
+| **Official links** | For well-known manhwa and manga that Yomu does not host, a tap opens where the publisher has them |
 
 ### Free comics
 
@@ -93,20 +104,33 @@ EFF and The Nib. That makes the picture itself CC BY-SA 4.0.
 | [Bound by Law?](https://cspd.law.duke.edu/comics) | Keith Aoki, James Boyle and Jennifer Jenkins | [CC BY-NC-SA 2.5](https://creativecommons.org/licenses/by-nc-sa/2.5/) |
 | [Federated Learning](https://federated.withgoogle.com/) | Lucy Bellwood and Scott McCloud | [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) |
 
-none of them is a manga or a manhwa. The list is in [scripts/shelf](scripts/shelf), and every entry
-names the page that gives the permission.
+These twenty comics are the free shelf: openly licensed, with no sign-in. The list is in
+[scripts/shelf](scripts/shelf), and every entry names the page that gives the permission. A few first chapters are
+inside the app so it works before the first download.
 
-Partner comics from [Thunderscans EN](https://en-thunderscans.com/), [Mgeko](https://www.mgeko.cc/) and
-[Asura Scans](https://asurascans.com/) are there too, with permission. Their chapters come live from those sites.
+### Partner comics
+
+Yomu includes live sources for three partner sites, each used with permission and credited in the app and in
+[CREDITS.md](sources/src/main/resources/yomu/shelf/CREDITS.md):
+
+| Partner | What is in Yomu |
+|---------|-----------------|
+| [Thunderscans EN](https://en-thunderscans.com/) | 15 curated titles, plus search and browse across the whole catalog |
+| [Mgeko](https://www.mgeko.cc/) | 10 curated titles, plus search and browse across the whole catalog |
+| [Asura Scans](https://asurascans.com/) | 11 curated titles, including Solo Leveling and Solo Leveling: Ragnarok, plus search and browse across the whole catalog |
+
+Every partner title opens a page with its author, artist, publisher, status, genres, alternative titles, license,
+credit, description and chapters. Covers and pages belong to their publishers and are shown with permission; Yomu's
+own license does not cover them.
 
 ### What leaves your phone
 
 | What | Where it goes |
 |------|---------------|
-| The words you search for | To your own servers, and to [MangaBaka](https://mangabaka.org), which knows other names and official links. One switch turns MangaBaka off |
+| The words you search for | To your own servers, the partner catalogs, and [MangaBaka](https://mangabaka.org) when it is on. MangaBaka knows other names and official links, and one switch turns it off |
 | A look for a newer list of free comics | To GitHub, or jsDelivr's copy of it, when you open the search. Twice a day at most |
-| Requests for the pages of free comics | To the comics' own sites. The first chapters of three comics are in the app |
-| Requests for their covers | To GitHub, or to jsDelivr's copy of it. Three comics have theirs in the app |
+| Requests for the pages of free comics and partner titles | To the comics' own sites and to the partner sites. The first chapters of three comics are in the app |
+| Requests for covers | To GitHub, jsDelivr's copy of it, or the partner sites. Some covers are in the app |
 
 what you read stays with you. It isn't in Google's backup either.
 
@@ -117,7 +141,7 @@ what you read stays with you. It isn't in Google's backup either.
 | `app/` | The app: library, discover and search, downloads, reader and settings |
 | `comic/` | Reads names, ZIP files and pictures, and finds what is broken. Plain Kotlin, no Android |
 | `source-api/` | What a place to get comics from has to offer |
-| `sources/` | Those places: Komga, Kavita, OPDS and the free comics |
+| `sources/` | Those places: Komga, Kavita, OPDS, the free comics and the Thunderscans, Mgeko and Asura Scans sources |
 | `engine/` | Downloads chapters on a bad line and keeps them whole |
 | `samples/` | Comics for tests and pictures |
 

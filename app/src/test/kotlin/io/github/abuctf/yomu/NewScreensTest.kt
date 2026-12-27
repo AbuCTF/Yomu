@@ -233,6 +233,22 @@ class NewScreensTest {
     }
 
     @Test
+    fun `a comic in progress is at the top of Discover to continue`() = test {
+        phone.size(360, 800)
+        phone.startInLibrary()
+        download("Lantern Street")
+        ready("Lantern Street", 6)
+        phone.graph.library.setRead(phone.series("Lantern Street"), phone.chapters("Lantern Street").take(1), true)
+        phone.read("Lantern Street", 1, 1, 0.4)
+        phone.tap("Discover")
+        phone.waitFor("Continue reading")
+        phone.waitFor("Lantern Street")
+        phone.shoot("discover-continue")
+        phone.tap("Lantern Street", first = true)
+        compose.waitUntil(60_000) { !phone.sees("Continue reading") && !phone.sees("Library") }
+    }
+
+    @Test
     fun `swiping the covers of a row doesn't move the page below`() {
         phone.size(360, 800)
         phone.start()
@@ -254,11 +270,10 @@ class NewScreensTest {
         phone.size(360, 800)
         phone.start()
         phone.waitFor("Finished, start to end")
-        phone.scrollTo("Popular, on their official sites")
-        phone.scrollTo("See all 2 titles")
-        phone.shoot("popular")
-        all("popular")
-        phone.scrollTo("Tower of God")
+        phone.search()
+        phone.type("tower of")
+        phone.waitFor("On their official sites")
+        phone.waitFor("Tower of God")
         phone.tap("Tower of God")
         phone.waitFor("Read on WEBTOON")
         assertThat(phone.sees("WEBTOON publishes it. A tap opens their page.")).isTrue()
@@ -266,22 +281,10 @@ class NewScreensTest {
         phone.shoot("title")
         all("title")
         phone.back()
-        phone.scrollTo("See all 2 titles")
-        phone.tap("See all 2 titles")
         phone.waitFor("Tower of God")
-        phone.shoot("known")
-        all("known")
-        phone.tap("Manga")
-        assertThat(phone.sees("Tower of God")).isFalse()
-        assertThat(phone.sees("One Piece") && phone.sees("VIZ")).isTrue()
-        phone.back()
-        phone.search()
-        phone.type("tower of")
-        phone.waitFor("WEBTOON")
-        assertThat(phone.sees("On their official sites") && phone.sees("A tap shows where to read it")).isTrue()
         // Nothing here came from the service.
         assertThat(phone.sees("Titles and links from MangaBaka")).isFalse()
-        phone.shoot("known-found")
+        phone.shoot("search-official")
     }
 
     private fun ready(title: String, count: Int) = runBlocking {

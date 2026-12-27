@@ -32,10 +32,10 @@ The comics that come with the app:
 val inside = Inside()                                     // covers and chapters that are in the app
 val http = OkHttpClient.Builder().addInterceptor(inside).build()
 val folder = File(filesDir, "shelf")
-val shelf = Shelf(http, folder, live = listOf(PepperCarrotSource(http, inside = inside, folder = folder)))
+val shelf = Shelf(http, folder, live = listOf(PepperCarrotSource(http, inside = inside, folder = folder), ThunderscansSource(http), MgekoSource(http), AsuraScansSource(http)))
 shelf.items                                               // StateFlow<List<ShelfItem>>, in the order to show them
 shelf.genres()                                            // the most common one first
-shelf.elsewhere                                           // well-known titles, with official links and no download
+shelf.elsewhere                                           // well-known titles, with official links for search and title pages
 shelf.sources                                             // give these to the downloader and to TitleSearch
 shelf.refresh()                                           // when the screen opens. Looks for a newer list twice a day at most
 ```

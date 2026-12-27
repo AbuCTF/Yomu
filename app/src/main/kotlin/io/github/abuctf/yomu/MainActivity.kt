@@ -92,7 +92,6 @@ import io.github.abuctf.yomu.reader.ReaderScreen
 import io.github.abuctf.yomu.search.ComicScreen
 import io.github.abuctf.yomu.search.ComicsScreen
 import io.github.abuctf.yomu.search.DiscoverScreen
-import io.github.abuctf.yomu.search.KnownScreen
 import io.github.abuctf.yomu.search.LocalInFront
 import io.github.abuctf.yomu.search.SearchScreen
 import io.github.abuctf.yomu.search.ServerScreen
@@ -134,7 +133,6 @@ import yomu.source.SeriesKey
 
 /** All the series of one source. */
 @Serializable data class ToSource(val id: String) : NavKey
-@Serializable data object ToKnown : NavKey
 @Serializable data class ToTitle(val id: String) : NavKey
 @Serializable data class ToComics(val mood: String? = null, val freeOnly: Boolean = false, val all: Boolean = false) : NavKey
 @Serializable data class ToComic(val source: String, val series: String) : NavKey
@@ -151,7 +149,7 @@ private val READER = nameOf(ToReader(0, 0)).toString().substringBefore('(') + "(
 private val Any.isReader get() = toString().startsWith(READER)
 
 /** Three of them have a tab, and on those that belong to one the tabs are still there. */
-private val NavKey?.hasTabs get() = tab != null || this == ToSearch || this == ToKnown || this is ToComics
+private val NavKey?.hasTabs get() = tab != null || this == ToSearch || this is ToComics
 
 /** At the side of the screen the tabs are in nobody's way. Only what is read has all of it, and what stays on all night. */
 private val NavKey?.hasRail get() = this !is ToReader && this != ToNight
@@ -440,7 +438,7 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                         }
                     }
                     shows<ToDiscover> {
-                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onSource = { go(ToSource(it)) }, onComics = { go(ToComics(it)) }, onFreeComics = { go(ToComics(freeOnly = true)) }, onKnown = { go(if (it == null) ToKnown else ToTitle(it)) }, onNotice = notices::show) }
+                        left.SaveableStateProvider(Tab.DISCOVER.name) { DiscoverScreen(graph, toSeries, toRead, toSearch, toServer, onStorage = { go(ToStorage) }, toComic, onSource = { go(ToSource(it)) }, onComics = { go(ToComics(it)) }, onFreeComics = { go(ToComics(freeOnly = true)) }, onNotice = notices::show) }
                     }
                     shows<ToSearch> {
                         SearchScreen(graph, toSeries, toServer, onSource = { go(ToSource(it)) }, toComic, onComics = { go(ToComics(all = true)) }, onKnown = { go(ToTitle(it)) }, onStorage = { go(ToStorage) }, onBack = { back() }, onNotice = notices::show, besideDiscover = (if (stack.last() == ToSearch) stack.getOrNull(stack.size - 2) else stack.last()) == ToDiscover)
@@ -452,7 +450,6 @@ private fun Yomu(graph: Graph, keys: Keys, first: Tab, reading: ToReader?, hande
                         LaunchedEffect(key.id) { sheets.only(key.id) }
                         SeriesScreen(graph, key.id, onRead = { go(ToReader(key.id, it)) }, onStorage = { go(ToStorage) }, toServer, onBack = { back() }, onGone = { stack.remove(key) }, onNotice = notices::show, sheet = sheets.of(key.id), onDownloads = { choose(Tab.DOWNLOADS) })
                     }
-                    shows<ToKnown> { KnownScreen(graph, onOpen = { go(ToTitle(it)) }, toSearch, onBack = { back() }) }
                     shows<ToTitle> { key -> TitleScreen(graph, key.id, toComic, onBack = { back() }) }
                     shows<ToComics> { key -> ComicsScreen(graph, key.mood, toComic, toSearch, onBack = { back() }, freeOnly = key.freeOnly, all = key.all) }
                     shows<ToComic> { key ->

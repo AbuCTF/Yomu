@@ -76,6 +76,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,7 +84,9 @@ import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.R
 import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.State
+import io.github.abuctf.yomu.data.label
 import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.downloads.Wish
@@ -93,8 +96,10 @@ import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.library.AddSheet
 import io.github.abuctf.yomu.library.Does
 import io.github.abuctf.yomu.library.NextStep
+import io.github.abuctf.yomu.library.found
 import io.github.abuctf.yomu.library.nextStep
 import io.github.abuctf.yomu.library.rememberAdd
+import io.github.abuctf.yomu.look.ArtCard
 import io.github.abuctf.yomu.look.BLACK_MELT
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
@@ -110,6 +115,7 @@ import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Melting
 import io.github.abuctf.yomu.look.NAME_SIZES
 import io.github.abuctf.yomu.look.On
+import io.github.abuctf.yomu.look.Pictured
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
@@ -134,6 +140,7 @@ import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.waitWords
 import java.io.IOException
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -246,11 +253,18 @@ internal fun moodsOf(items: List<ShelfItem>): List<String> = MOODS.map { it.name
 @Composable
 fun DiscoverScreen(
     graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -> Unit, onSearch: () -> Unit, onServer: (String?) -> Unit, onStorage: () -> Unit, onComic: (SeriesKey) -> Unit,
-    onSource: (String) -> Unit, onComics: (mood: String?) -> Unit, onFreeComics: () -> Unit, onKnown: (String?) -> Unit, onNotice: (Notice) -> Unit,
+    onSource: (String) -> Unit, onComics: (mood: String?) -> Unit, onFreeComics: () -> Unit, onNotice: (Notice) -> Unit,
 ) {
     val all = freeComics(graph)
-    val known = if (all == null) emptyList() else graph.shelf.elsewhere.collectAsStateWithLifecycle().value
     val onPhone = comicsOnPhone(graph)
+    val library = graph.known.library.collectAsStateWithLifecycle().value
+    val reading = remember(library) {
+        val (rows, nexts) = library ?: return@remember emptyList()
+        rows.mapNotNull { row -> nexts[row.series.id]?.let { next -> row to next } }
+            .filter { (row, next) -> next.isStarted || row.read > 0 }
+            .sortedByDescending { (row, _) -> row.series.openedAt }
+            .take(8)
+    }
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
     LaunchedEffect(graph) { graph.scope.launch { graph.shelf.refresh() } }
@@ -285,9 +299,17 @@ fun DiscoverScreen(
             }
             // The marks above it need less room than a card.
             val below = if (first.size > 1) 28.dp else 32.dp
+            if (reading.isNotEmpty()) item(key = "reading") {
+                Section("Continue reading", top = below, bottom = 4.dp)
+                LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    items(reading, key = { "${it.first.series.id}" }) { (row, next) ->
+                        ContinueCard(graph, row, next, Modifier.size(156.dp, 212.dp)) { onRead(row.series.id, next.chapter.id) }
+                    }
+                }
+            }
             // Without internet most of the others can't be opened. Whoever is here for the first time sees at once what can.
             if (ready.isNotEmpty()) item(key = "ready") {
-                Section("Ready without internet", top = below, bottom = 4.dp)
+                Section("Ready without internet", top = if (reading.isNotEmpty()) 32.dp else below, bottom = 4.dp)
                 Text("The others come as soon as you’re online.", Type.small, light.soft, Modifier.padding(horizontal = edge))
                 LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     items(ready, key = { "${it.key.source} ${it.key.series}" }) { item ->
@@ -297,7 +319,7 @@ fun DiscoverScreen(
             }
             rows.forEachIndexed { i, (name, some) ->
                 item(key = "row $name") {
-                    Section(name, top = if (i == 0 && ready.isEmpty()) below else 32.dp)
+                    Section(name, top = if (i == 0 && ready.isEmpty() && reading.isEmpty()) below else 32.dp)
                     if (i == 0 && name.startsWith("Finished")) Finished(graph, some, onPhone, onComic)
                     else LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         items(some, key = { "${it.key.source} ${it.key.series}" }) { item ->
@@ -329,15 +351,7 @@ fun DiscoverScreen(
                 Text("Comics whose makers let everybody download and share them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
                 Wide(Modifier.padding(top = 12.dp)) { Button("See all ${shared.size} free comics", it, kind = ButtonKind.QUIET) { onFreeComics() } }
             }
-            if (known.isNotEmpty()) item(key = "known") {
-                Section("Popular, on their official sites", bottom = 4.dp)
-                Text("A tap shows where to read them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
-                val across = tilesAcross()
-                val wall = remember(known, across) { wallOf(known, across).take(2) }
-                Column(Modifier.padding(top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(gap)) { wall.forEachIndexed { i, row -> WallRow(row, i) { onKnown(it.id) } } }
-                Wide { Button("See all ${known.size} titles", it, kind = ButtonKind.QUIET) { onKnown(null) } }
-            }
-            item(key = "own") { Wide(Modifier.padding(top = if (known.isNotEmpty()) 8.dp else 32.dp)) { Button("Add your own comics", it, kind = ButtonKind.LINE) { adding = true } } }
+            item(key = "own") { Wide(Modifier.padding(top = if (shared.isNotEmpty()) 8.dp else 32.dp)) { Button("Add your own comics", it, kind = ButtonKind.LINE) { adding = true } } }
         }
         // The clock and the signs of the phone stand on the picture. When that has gone up they need the page behind them, or nobody could read them on the cards.
         TopEdge(top) {
@@ -347,6 +361,16 @@ fun DiscoverScreen(
     }
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
     AddSheet(add, onServer = { onServer(null) }, isOpen = adding) { adding = false }
+}
+
+/** The next chapter of a comic that somebody has begun, in the row at the top of Discover. */
+@Composable
+private fun ContinueCard(graph: Graph, row: SeriesRow, next: ChapterRow, modifier: Modifier, onClick: () -> Unit) {
+    val series = row.series
+    val found = graph.library.covers.found(series, row.mayCrop, box = DpSize(156.dp, 212.dp))
+    val art = if (found != null && found.picture == null) null else Pictured(found?.picture)
+    val part = next.part?.takeIf { it > 0.0 && it < 1.0 }?.let { " · ${(it * 100).roundToInt()}%" }.orEmpty()
+    ArtCard(series.title, next.chapter.label() + part, series.light, art, modifier, onClick = onClick)
 }
 
 /** A tall card has less room for a name than a cover has. A long word gets a smaller size so that it isn't cut in the middle. */

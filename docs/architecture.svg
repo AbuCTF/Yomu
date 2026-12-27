@@ -8,9 +8,9 @@
 <path d="M40 130H242.3" stroke="#4fc3f7"/><text x="48" y="123" class="b">app · Kotlin, Compose</text>
 <rect x="60" y="146" width="300" height="104" rx="5" fill="#16213e" stroke="#4fc3f7"/>
 <text x="76" y="173" class="b">Discover</text>
-<text x="76" y="192">17 free comics · in the app from the start</text>
-<text x="76" y="211">one search over every source</text>
-<text x="76" y="230">official links for well-known titles</text>
+<text x="76" y="192">partner manga and manhwa</text>
+<text x="76" y="211">20 free comics · search every source</text>
+<text x="76" y="230">covers, chapters and credits</text>
 <rect x="380" y="146" width="300" height="104" rx="5" fill="#16213e" stroke="#4fc3f7"/>
 <text x="396" y="173" class="b">Downloads</text>
 <text x="396" y="192">10, 50, all, 12 to 30, or single ones</text>
@@ -28,8 +28,8 @@
 <text x="1036" y="230">opens while pages still arrive</text>
 <path d="M1410 124H1698l12 12V254H1410Z" fill="#533483" stroke="#e94560" stroke-width="1.5"/>
 <text x="1424" y="148" class="s b">What leaves the phone</text>
-<text x="1424" y="166" class="s">- your search words, to your servers</text>
-<text x="1424" y="184" class="s">  and MangaBaka (can be switched off)</text>
+<text x="1424" y="166" class="s">- your search words, to your servers,</text>
+<text x="1424" y="184" class="s">  partner catalogs and MangaBaka (optional)</text>
 <text x="1424" y="202" class="s">- requests for lists, covers and pages</text>
 <text x="1424" y="220" class="s">- nothing about what you read</text>
 <text x="1424" y="238" class="s">- no account, no ads, no tracking</text>
@@ -80,22 +80,26 @@
 <path d="M982 472V498" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
 <path d="M40 724V704q0-4 4-4H400.6q3 0 5 4l9 20H996q4 0 4 4V846q0 4-4 4H44q-4 0-4-4Z" fill="#16213e" stroke="#4fc3f7"/>
 <path d="M40 724H416.6" stroke="#4fc3f7"/><text x="48" y="717" class="b">sources · behind one interface, source-api</text>
-<rect x="60" y="742" width="222" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
+<rect x="60" y="742" width="190" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
 <text x="76" y="769" class="b">Shelf</text>
-<text x="76" y="788">17 free comics</text>
-<text x="76" y="807">list with licenses</text>
-<rect x="292" y="742" width="222" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
-<text x="308" y="769" class="b">Komga</text>
-<text x="308" y="788">your server</text>
-<text x="308" y="807">page by page</text>
-<rect x="524" y="742" width="222" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
-<text x="540" y="769" class="b">Kavita</text>
-<text x="540" y="788">your server</text>
-<text x="540" y="807">page by page</text>
-<rect x="756" y="742" width="222" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
-<text x="772" y="769" class="b">OPDS</text>
-<text x="772" y="788">any other server</text>
-<text x="772" y="807">pages or CBZ</text>
+<text x="76" y="788">20 free comics</text>
+<text x="76" y="807">licenses and credits</text>
+<rect x="260" y="742" width="250" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
+<text x="276" y="769" class="b">Partners</text>
+<text x="276" y="788">Thunderscans EN · Mgeko</text>
+<text x="276" y="807">Asura Scans · live chapters</text>
+<rect x="520" y="742" width="150" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
+<text x="536" y="769" class="b">Komga</text>
+<text x="536" y="788">your server</text>
+<text x="536" y="807">page by page</text>
+<rect x="680" y="742" width="150" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
+<text x="696" y="769" class="b">Kavita</text>
+<text x="696" y="788">your server</text>
+<text x="696" y="807">page by page</text>
+<rect x="840" y="742" width="160" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
+<text x="856" y="769" class="b">OPDS</text>
+<text x="856" y="788">any server</text>
+<text x="856" y="807">pages or CBZ</text>
 <path d="M605 700V612" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
 <text x="614" y="660" class="s">pages</text>
 <rect x="1040" y="742" width="320" height="88" rx="5" fill="#533483" stroke="#4fc3f7"/>
@@ -104,12 +108,13 @@
 <text x="1056" y="807">opened where they are, never changed</text>
 <path d="M1200 742V612" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
 <text x="1210" y="680" class="s">Storage Access Framework</text>
-<rect x="60" y="930" width="222" height="48" rx="24" fill="#0f3460" stroke="#4fc3f7"/><text x="171" y="960" text-anchor="middle">the comics' own sites</text>
-<rect x="292" y="930" width="686" height="48" rx="24" fill="#0f3460" stroke="#4fc3f7"/><text x="635" y="960" text-anchor="middle">your servers at home or on the internet</text>
-<path d="M171 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
-<path d="M403 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
-<path d="M635 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
-<path d="M867 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
+<rect x="60" y="930" width="360" height="48" rx="24" fill="#0f3460" stroke="#4fc3f7"/><text x="240" y="960" text-anchor="middle">partner sites and free comics’ own sites</text>
+<rect x="440" y="930" width="560" height="48" rx="24" fill="#0f3460" stroke="#4fc3f7"/><text x="720" y="960" text-anchor="middle">your servers at home or on the internet</text>
+<path d="M155 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
+<path d="M385 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
+<path d="M595 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
+<path d="M755 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
+<path d="M920 830V928" fill="none" stroke="#4fc3f7" stroke-width="1.3" marker-end="url(#a)"/>
 <path d="M1410 364V344q0-4 4-4H1612.9q3 0 5 4l9 20H1706q4 0 4 4V606q0 4-4 4H1414q-4 0-4-4Z" fill="#16213e" stroke="#4fc3f7"/>
 <path d="M1410 364H1628.9" stroke="#4fc3f7"/><text x="1418" y="357" class="b">background · in the app</text>
 <rect x="1430" y="384" width="260" height="88" rx="5" fill="#16213e" stroke="#4fc3f7"/>
