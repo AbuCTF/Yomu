@@ -198,7 +198,7 @@ class HistoryTest {
             reader.opens("The Lantern Courier", 0)
             wait(30)
             reader.at(0.2)
-            reader.runsAlone(true)
+            reader.runsAlone()
             val from = WayBack(row.id, Place(0, 0.2), 0.2f, "20%")
             for (i in 1..5) {
                 wait(60)
@@ -249,6 +249,42 @@ class HistoryTest {
     }
 
     @Test
+    fun `a chapter that somebody raced through leaves the history with the way back`() = test {
+        val rows = phone.chapters("The Lantern Courier")
+        reads("The Lantern Courier") { reader, wait ->
+            reader.opens("The Lantern Courier", 0)
+            wait(30)
+            reader.at(0.2)
+            reader.save()
+            withTimeout(60_000) { while (reader.open.size < 3) {
+                if (reader.goOn() == null) reader.prepareNext()
+                delay(10)
+            } }
+            val (one, two, three) = reader.open
+            val stroke = reader.touched(WayBack(rows[0].id, Place(0, 0.2), 0.2f, "20%"))
+            // It moved by itself, and the finger on it begins that anew.
+            reader.runsAlone()
+            wait(2)
+            reader.isAt(one, Place(0, 0.9), 0.95, hasSeenEnd = true, way = 9.5)
+            reader.isAt(two, Place.Start, 0.0, hasSeenEnd = false, way = 0.0)
+            wait(25)
+            reader.isAt(two, Place(0, 0.9), 0.95, hasSeenEnd = true, way = 9.5)
+            reader.isAt(three, Place.Start, 0.0, hasSeenEnd = false, way = 0.0)
+            reader.raced(0.0, stroke)
+            assertThat(reader.wayBack!!.unread).containsExactly(rows[0].id, rows[1].id)
+            // Nobody was asleep, so the time where they have landed counts.
+            wait(25)
+            reader.isAt(three, Place(0, 0.1), 0.1, hasSeenEnd = false, way = 1.0)
+            reader.save()
+            until { it == 82_000L }
+            reader.goBack()
+            until { it == 57_000L }
+        }
+        assertThat(all().map { it.chapter to it.time }).containsExactly("Chapter 1" to 32_000L, "Chapter 3" to 25_000L)
+        assertThat(phone.progress("The Lantern Courier", 1)).isNull()
+    }
+
+    @Test
     fun `what somebody has read for a few seconds before a look up counts once they read on`() = test {
         reads("The Lantern Courier") { reader, wait ->
             // Neither begun nor the next one.
@@ -272,12 +308,12 @@ class HistoryTest {
             reader.opens("The Lantern Courier", 0)
             wait(30)
             reader.at(0.2)
-            reader.runsAlone(true)
+            reader.runsAlone()
             reader.ranAlone(2.0, WayBack(row.id, Place(0, 0.2), 0.2f, "20%"))
             // Nothing has gone by, so this is like any other place.
             assertThat(reader.wayBack!!.ranAlone).isFalse()
             reader.at(0.2)
-            reader.runsAlone(true)
+            reader.runsAlone()
             wait(60)
             reader.at(0.4)
             reader.ranAlone(4.0, WayBack(row.id, Place(0, 0.2), 0.2f, "20%"))
@@ -297,14 +333,13 @@ class HistoryTest {
         library.setRead(series, rows, read = true)
         reads("The Lantern Courier") { reader, wait ->
             reader.opens("The Lantern Courier", 0)
-            reader.runsAlone(true)
+            reader.runsAlone()
             for (part in listOf(0.1, 0.3, 0.5)) {
                 reader.at(part)
                 wait(60)
             }
             reader.at(0.6)
             reader.ranAlone(6.0, WayBack(rows[0].id, Place(0, 0.1), 0.1f, "10%"))
-            reader.runsAlone(false)
             assertThat(reader.wayBack!!.ranAlone).isTrue()
             wait(30)
             reader.save()
@@ -332,7 +367,7 @@ class HistoryTest {
         reads("The Lantern Courier") { reader, wait ->
             // Android has ended the app in the night.
             reader.read(row.id, comesBack = true)
-            reader.wayBack = WayBack(row.id, Place(0, 0.1), 0.1f, "10%", emptyList(), listOf(Slept(today, row.id, 60_000)))
+            reader.had(WayBack(row.id, Place(0, 0.05), 0.05f, "5%", slept = listOf(Slept(today, row.id, 60_000)), ranAlone = true))
             withTimeout(60_000) { while (reader.current?.chapter?.id != row.id) delay(10) }
             wait(90)
             reader.at(0.6)

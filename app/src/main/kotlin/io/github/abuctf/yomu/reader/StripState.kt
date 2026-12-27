@@ -425,6 +425,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
      */
     fun touch(asksForMore: Boolean = false): Float {
         if (asksForMore && target != null) return 0f
+        onRaced = onTouch()
         // While it rolls, a touch anywhere is a tap.
         val was = if (movement?.isActive == true && !isRolling) abs(speed) else 0f
         movement?.cancel()
@@ -473,6 +474,8 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
                 if (zoom > 1f) launch { glide(velocity.x) { moveSideways(it) } }
                 if (pull != 0f) giveBack() else {
                     var way = 0f
+                    val hasRaced = onRaced
+                    isGliding = true
                     try {
                         val hit = glide(-velocity.y) {
                             way += abs(it)
@@ -480,15 +483,21 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
                         }
                         if (hit != 0f) giveBack(hit / 5)
                     } finally {
-                        if (way > 5 * view.height) onRaced()
+                        isGliding = false
+                        if (way > 5 * view.height) hasRaced()
                     }
                 }
             }
         }
     }
 
-    /** One stroke went past more than five screens. Nobody has read those. */
-    var onRaced: () -> Unit = {}
+    /** A finger has come down, and has not moved anything yet. The answer is for when its stroke goes past more than five screens, because nobody has read those. */
+    var onTouch: () -> () -> Unit = { {} }
+    private var onRaced: () -> Unit = {}
+
+    /** It moves on after a stroke, and nobody knows yet how far. */
+    var isGliding = false
+        private set
 
     /** One movement takes the place of the last one. If it was rolling, it goes on with that a moment after the finger has gone, or after the movement if that takes longer. */
     private fun moves(block: suspend CoroutineScope.() -> Unit) {

@@ -1292,7 +1292,7 @@ class Library(
     }
 
     /** As it was before [setRead], with the places in those that were only started. The [rows] are from before it. */
-    suspend fun setBack(series: Series, rows: List<ChapterRow>) {
+    suspend fun setBack(series: Series, rows: List<ChapterRow>) = db.withTransaction {
         setRead(series, rows.map { it.chapter }, false)
         dao.save(rows.mapNotNull { row -> row.readAt?.let { Progress(series.key, row.chapter.key, row.page ?: 0, row.inPage ?: 0.0, row.part ?: 0.0, row.finished == true, it) } })
     }

@@ -49,12 +49,17 @@ import yomu.engine.Why
 
 /**
  * Where somebody was before they jumped or were carried away: how far into the chapter, and in words. [unread] are chapters that ran through since then without anybody looking,
- * and in the history they have [slept] for so long. With [reads] they had read there, and not only looked.
+ * and in the history they have [slept] for so long. With [reads] they had read there, and not only looked. If it [ranAlone], they may still not be looking.
  */
 data class WayBack(
-    val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList(), val slept: List<Slept> = emptyList(), val reads: Boolean = false,
-) {
-    val ranAlone get() = unread.isNotEmpty() || slept.isNotEmpty()
+    val chapter: Long, val place: Place, val part: Float, val words: String, val unread: List<Long> = emptyList(), val slept: List<Slept> = emptyList(), val reads: Boolean = false, val ranAlone: Boolean = false,
+)
+
+/** What went by since a finger came down, or since nobody touches the phone: the chapters that came to their end, those whose place was written down, and the time that is in the history. */
+internal class Past {
+    val ended = LinkedHashSet<Long>()
+    val written = HashSet<Long>()
+    val slept = ArrayList<Slept>()
 }
 
 /** It comes by itself, and nobody has to do anything for that or wait for another day. */
@@ -169,6 +174,29 @@ class Reader(
     private class Landing(var at: Long, var moved: Double = 0.0)
     private var landing: Landing? = null
     var wayBack by mutableStateOf<WayBack?>(null)
+        private set
+
+    /** How far somebody has gone on since the way back leads away from where they are, also through several chapters. */
+    private var gone = 0.0
+
+    /** The way back is from before the app was closed. */
+    private var isOld = false
+
+    /** What a finger has begun [from], what went by since then, and what was known of the chapters [before]. */
+    class Stroke internal constructor(internal val from: WayBack?, internal val past: Past, internal val before: List<ChapterRow>)
+
+    /** What was known of the chapters when the way back began, and those whose place has been overwritten since then by where somebody was only carried to. */
+    private var before = emptyList<ChapterRow>()
+    private val written = HashSet<Long>()
+
+    /** Somebody has opened this chapter at its own place, and reads on from there. */
+    private var chosen: Long? = null
+
+    /** Somebody has gone on from the end of this chapter, but had only landed there. */
+    private var skipped: Long? = null
+
+    /** Whether the pages still move after a stroke. It can turn out to be a race, and then nobody has read what it went past. */
+    var glides: () -> Boolean = { false }
 
     /**
      * Somebody looks at what is above the chapter that they read, [from], since [at]. What was known of them there stays as it is until they are back. Nothing is written down
@@ -311,8 +339,12 @@ class Reader(
             val progress = library.progress(series, now)
             // All of it may have been read where it has more pages, see [Library.keepPlace]. Then that place isn't in here.
             val isElsewhere = progress?.finished == true && !loaded.isArriving && progress.page >= loaded.count
+            val from = if (comesBack || at != null) null else leavesFrom()?.takeIf { it.chapter != chapterId }
             val place = at?.place ?: here ?: if (progress == null || isElsewhere || progress.finished && progress.part >= 0.999 && !comesBack) Place.Start else Place(progress.page, progress.inPage)
+            // Whoever comes to that place by themselves is back as well.
+            val back = at ?: wayBack?.takeIf { it.chapter == chapterId && it.place.page == place.page && abs(it.place.inPage - place.inPage) <= 0.01 }
             withTimeoutOrNull(250) { getReady?.invoke(loaded, place) }
+            if (at == null && back != null) undo(series, back)
             this.series = series
             follow(series.id)
             if (openSince == 0L) openSince = clock()
@@ -327,6 +359,14 @@ class Reader(
             look = null
             heads = null
             way = 0.0
+            // It may open far into the chapter, and nobody has gone that far.
+            countsAnew = true
+            chosen = chapterId
+            skipped = null
+            // Whoever reads on from the end goes on counting.
+            if (from != null) gone = 0.0
+            // The first of several jumps counts.
+            if (back != null) wayBack = null else if (wayBack == null && from != null) leadsBack(from)
             ahead = null
             trouble = null
             nowOpening = null
@@ -339,7 +379,7 @@ class Reader(
             order = Order(order.count + 1, loaded, place)
             old.forEach(::close)
             // It is open by now, and the one after it can already be opened ahead.
-            scope.launch { begins(loaded, series, isOpen = prepared == null && chapter.state == State.AWAY, at) }
+            scope.launch { begins(loaded, series, isOpen = prepared == null && chapter.state == State.AWAY, back) }
         } finally {
             // Another chapter was asked for before this one was there.
             if (loaded !in open && loaded !== ahead) close(loaded)
@@ -575,9 +615,11 @@ class Reader(
         return next
     }
 
-    /** Somebody goes on from the end into the next one. Then they have read this one, however they came there. */
-    fun leavesFromEnd() {
+    /** Somebody goes on from the end into the next one, and has [turned] so many pages for that. Then they have read this one, however they came there. */
+    fun leavesFromEnd(turned: Int = 0) {
+        if (landing != null) skipped = last?.chapter?.id
         landing = null
+        gone += turned
     }
 
     /** The chapters before this one are read, and nobody needs their files anymore. */
@@ -610,17 +652,18 @@ class Reader(
         // Whoever was carried here isn't reading before they go on.
         if (wayBack?.ranAlone != true) watch.moves()
         if (current !== chapter) comesInto(chapter) else if (!countsAnew) {
+            gone += way - this.way
             landing?.run { moved += way - this@Reader.way }
             look?.run { moved += way - this@Reader.way }
         }
         countsAnew = false
         this.way = way
         if (look?.isOver() == true) readsHere()
-        // Whoever has a way back that was kept from before the app was closed has landed here just now.
-        if (landing == null && wayBack != null) landing = Landing(clock())
-        if (landing?.let { abs(it.moved) >= READ_AFTER } == true) {
-            landing = null
-            wayBack = null
+        if (isOld) landing = Landing(clock())
+        isOld = false
+        if (!glides()) {
+            if (landing?.let { abs(it.moved) >= READ_AFTER } == true) landing = null
+            if (abs(gone) >= READ_AFTER) wayBack = null
         }
         // Nobody read anything if there is nothing to see. The place from before stays, for when the file is whole again.
         if (chapter.pages.none { it.note.size != null }) return
@@ -669,6 +712,7 @@ class Reader(
         // Without a panel between them, this is how somebody goes on.
         if (open.indexOf(chapter) > open.indexOf(current)) leavesFromEnd()
         save()
+        chosen = null
         last = null
         watch.begins()
         landing = null
@@ -676,7 +720,7 @@ class Reader(
         if (series != null) scope.launch { begins(chapter, series, isOpen = false) }
     }
 
-    private fun Look.isOver() = abs(moved) >= READ_AFTER || time() - at >= LOOKING
+    private fun Look.isOver() = abs(moved) >= READ_AFTER && !glides() || time() - at >= LOOKING
 
     /** They don't only look any more. */
     private fun readsHere() {
@@ -723,41 +767,82 @@ class Reader(
 
     /** Somebody jumped or raced to another place, [way] screens or pages into the chapter. [from] is where they were, and the first of several such places counts. */
     fun landed(way: Double, from: WayBack? = null) {
+        if (from != null && look?.isOver() == true) readsHere()
         this.way = way
+        chosen = null
         landing = Landing(clock())
-        val looks = look
-        looks?.run {
+        gone = 0.0
+        look?.run {
             at = clock()
             moved = 0.0
         }
-        // Whoever only looks wants to go back to the chapter that they read.
-        if (wayBack == null) wayBack = from?.let { looks?.last?.run { WayBack(chapter.id, place, part.toFloat(), percent(part.toFloat())) } ?: it }?.copy(reads = looks?.isReading ?: isReading)
+        if (wayBack == null && from != null) leadsBack(knownOf(from))
     }
 
-    /** What went by since somebody last touched the phone: the chapters that came to their end, and the time that is in the history. */
-    private class Alone {
-        val ended = LinkedHashSet<Long>()
-        val slept = ArrayList<Slept>()
+    /** From now on there is a way back [to] where they were, and this was known of the chapters [then]. It can have begun a while ago, and [went] by since. */
+    private fun leadsBack(to: WayBack?, then: List<ChapterRow> = rows, went: Past? = null) {
+        wayBack = to
+        before = then
+        written.clear()
+        if (went != null) written += went.written
     }
 
-    /** Null if the strip doesn't move by itself. */
-    private var alone: Alone? = null
+    /** What is known of whoever is [here]. If they only look, they want to go back to the chapter that they read. */
+    private fun knownOf(here: WayBack): WayBack = look.let { looks -> (looks?.last?.wayBack() ?: here).copy(reads = looks?.isReading ?: isReading) }
+
+    private fun Saved.wayBack() = WayBack(chapter.id, place, part.toFloat(), if (shape == Shape.PAGES) "page ${page.number}" else percent(part.toFloat()))
+
+    /** Where somebody leaves a chapter in the middle for another one. Null if they had seen its end, or were hardly in it. */
+    private fun leavesFrom(): WayBack? = (look?.last ?: last?.takeIf { way >= 1 })?.takeIf { !it.hasSeenEnd }?.wayBack()?.let(::knownOf)
+
+    /** From before the app was closed. Whoever has it has landed here just now. */
+    fun had(old: WayBack) {
+        leadsBack(old, emptyList())
+        gone = 0.0
+        isOld = true
+    }
+
+    /** Since a finger came down, and since nobody touches the phone while it moves by itself. A finger that only holds it begins both anew. */
+    private var past = Past()
+    private var alone = Past()
+    private var knownThen = emptyList<ChapterRow>()
+
+    /** A finger comes down [here], and may be about to race. */
+    fun touched(here: WayBack?): Stroke {
+        if (look?.isOver() == true) readsHere()
+        past = Past()
+        return Stroke(here?.let(::knownOf), past, rows)
+    }
+
+    /**
+     * That [stroke] went past more than anybody reads, to [way] screens into this chapter. The chapters that it ran through aren't read once somebody goes back,
+     * and the time in them wasn't reading.
+     */
+    fun raced(way: Double, stroke: Stroke) {
+        landed(way)
+        if (wayBack == null) leadsBack(stroke.from ?: return, stroke.before, stroke.past)
+        wayBack = wayBack?.run { copy(unread = (unread + stroke.past.ended).distinct(), slept = slept + stroke.past.slept.filter { it.chapter != stroke.from?.chapter }) }
+    }
 
     /** From now on nobody may be looking. Somebody was until now. */
-    fun runsAlone(yes: Boolean) {
-        if (yes) save()
-        alone = if (yes) Alone() else null
+    fun runsAlone() {
+        save()
+        alone = Past()
+        knownThen = rows
     }
 
     /** It ran for a long time without anybody, up to here. */
     fun ranAlone(way: Double, from: WayBack?) {
         this.way = way
+        chosen = null
         landing = Landing(clock())
+        gone = 0.0
+        leadsBack(from, knownThen, alone)
         // While it moves nobody asks whether its last chapter is more than a look. If it isn't, that was nobody's time.
         save()
         watch.begins()
         watch.rests()
-        wayBack = from?.copy(unread = alone?.ended.orEmpty().toList(), slept = alone?.slept.orEmpty().toList(), reads = isReading)
+        wayBack = from?.copy(unread = alone.ended.toList(), slept = alone.slept.toList(), reads = isReading, ranAlone = alone.ended.isNotEmpty() || alone.slept.isNotEmpty())
     }
 
     /** Writes down how long somebody has read in the chapter on the screen, unless it is only a look. */
@@ -767,7 +852,7 @@ class Reader(
         val time = watch.take()
         if (time == 0L || !hasHistory()) return
         val day = library.today()
-        alone?.slept?.add(Slept(day, chapter.id, time))
+        for (one in listOf(past, alone)) one.slept += Slept(day, chapter.id, time)
         keep.launch { library.sat(series, chapter, time, day) }
     }
 
@@ -787,7 +872,7 @@ class Reader(
         last = null
         look = null
         scope.launch {
-            if (to.ranAlone) library.wasNotRead(series, to.unread.mapNotNull { library.chapterNow(it) }, to.slept)
+            undo(series, to)
             val chapter = open.firstOrNull { it.chapter.id == to.chapter }
             if (chapter == null) return@launch read(to.chapter, at = to)
             val isOther = current !== chapter
@@ -801,6 +886,17 @@ class Reader(
             order = Order(order.count + 1, chapter, to.place)
             if (isOther) begins(chapter, series, isOpen = false, at = to) else keepBack(series, chapter, to, isReading || to.reads || chapter.chapter.id in to.unread)
         }
+    }
+
+    /** The chapters that ran through since there was this way [back] aren't read, their time is in no history, and whoever was in the middle of one still is. After Android closed the app nobody knows where that was. */
+    private suspend fun undo(series: Series, back: WayBack) {
+        val known = before.filter { it.chapter.id in back.unread || it.isStarted && it.chapter.id in written }
+        val others = back.unread - known.mapTo(HashSet()) { it.chapter.id }
+        // All of it, also if somebody leaves meanwhile. If the phone is full, [keep] says so.
+        keep.launch {
+            library.setBack(series, known)
+            library.wasNotRead(series, others.mapNotNull { library.chapterNow(it) }, back.slept)
+        }.join()
     }
 
     /**
@@ -829,7 +925,12 @@ class Reader(
             lookAhead(now.chapter)
         }
         val finished = now.hasSeenEnd && landing.let { it == null || time - it.at >= LOOKING }
-        if (finished && rows.none { it.chapter.id == now.chapter.id && it.isRead }) alone?.ended?.add(now.chapter.id)
+        if (finished && rows.none { it.chapter.id == now.chapter.id && it.isRead }) {
+            for (one in listOf(past, alone)) one.ended += now.chapter.id
+            // It can also have run through nearly all of it, and then they have only seen its end.
+            wayBack?.run { if (landing != null || now.chapter.id == skipped || now.chapter.id == chapter) wayBack = copy(unread = (unread + now.chapter.id).distinct()) }
+        }
+        if (landing != null || now.chapter.id != chosen) for (some in listOf(written, past.written, alone.written)) some += now.chapter.id
         sits()
         val begins = !hasBegun && (finished || time - openSince >= LOOKING)
         if (begins) {

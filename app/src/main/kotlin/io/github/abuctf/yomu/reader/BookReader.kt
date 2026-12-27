@@ -88,7 +88,9 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
     /** On from the panel at the end of the chapter. */
     fun goOn() {
         val next = reader.next(chapter)?.chapter?.takeIf { !chapter.isArriving } ?: return
-        reader.leavesFromEnd()
+        // Tapped once more, because it takes a while.
+        if (reader.nowOpening?.chapter?.id == next.id) return
+        reader.leavesFromEnd(turned = 1)
         stage.readsOn()
         reader.read(next.id)
     }

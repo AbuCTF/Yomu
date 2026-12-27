@@ -102,8 +102,12 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
     DisposableEffect(state) {
         val mine: suspend (LoadedChapter, Place) -> Unit = { chapter, place -> pictures.ready(state.tilesOf(chapter, place, screens = 1.0)) }
         reader.getReady = mine
-        state.onRaced = { state.chapterInView()?.let { reader.landed(state.screensInto(it)) } }
-        onDispose { if (reader.getReady === mine) reader.getReady = null }
+        val glides = { state.isGliding }
+        reader.glides = glides
+        onDispose {
+            if (reader.getReady === mine) reader.getReady = null
+            if (reader.glides === glides) reader.glides = { false }
+        }
     }
 
     LaunchedEffect(state) {
@@ -218,6 +222,13 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         return WayBack(at.chapter.id, state.awaitedPlace ?: place, part, if (name) "${at.chapter.lowLabel()}, ${percent(part)}" else percent(part))
     }
 
+    SideEffect {
+        state.onTouch = {
+            val stroke = reader.touched(placeNow());
+            { state.chapterInView()?.let { reader.raced(state.screensInto(it), stroke) } }
+        }
+    }
+
     fun jump(part: Float) {
         // A page can have come while its picture is still being made, see above. The strip has to reckon with it as well.
         show()
@@ -249,8 +260,8 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
     // Whoever doesn't touch the phone for a long time isn't there anymore. The way back leads to where they were then.
     LaunchedEffect(state) {
         snapshotFlow { if (state.isRolling) stage.touchedAt else null }.collectLatest { touched ->
-            reader.runsAlone(touched != null)
             if (touched == null) return@collectLatest
+            reader.runsAlone()
             val from = placeNow(name = true)
             delay(ROLLS_ALONE)
             state.endRoll {

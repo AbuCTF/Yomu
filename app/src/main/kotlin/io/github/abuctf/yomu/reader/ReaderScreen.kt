@@ -130,7 +130,7 @@ private fun OpenReader(
     var kept by rememberSaveable(chapterId, stateSaver = WayBackSaver) { mutableStateOf<WayBack?>(null) }
     LaunchedEffect(reader) {
         if (here == 0L) reader.read(chapterId, comesBack) else reader.read(here, comesBack = true)
-        if (kept != null) reader.wayBack = kept
+        kept?.let(reader::had)
         launch { snapshotFlow { reader.wayBack }.collect {
             kept = it
             graph.scope.launch { graph.library.ranAlone(it?.unread.orEmpty()) }
@@ -144,6 +144,8 @@ private fun OpenReader(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { reader.readIn()?.let { here = it.chapter.id } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         reader.leaves()
+        // Leaving can be what makes a chapter count as read, and Android keeps this before anything else hears of it.
+        kept = reader.wayBack
         val now = reader.readIn()?.chapter?.id
         if (now != null) here = now
         graph.settings.leftOpen = now?.let { it to System.currentTimeMillis() }
@@ -388,14 +390,14 @@ private fun mark(reader: Reader, stage: Stage): Float? {
 
 /** Android can close the app while a way back is still offered. */
 private val WayBackSaver = listSaver<WayBack?, Any>(
-    save = { if (it == null) emptyList() else listOf(it.chapter, it.place.page, it.place.inPage, it.part, it.words, it.reads, it.unread.size) + it.unread + it.slept.flatMap { one -> listOf(one.day, one.chapter, one.time) } },
+    save = { if (it == null) emptyList() else listOf(it.chapter, it.place.page, it.place.inPage, it.part, it.words, it.reads, it.ranAlone, it.unread.size) + it.unread + it.slept.flatMap { one -> listOf(one.day, one.chapter, one.time) } },
     restore = {
         if (it.isEmpty()) null else {
-            val numbers = it.drop(7).map { one -> one as Long }
-            val (unread, slept) = (it[6] as Int).let { count -> numbers.take(count) to numbers.drop(count) }
+            val numbers = it.drop(8).map { one -> one as Long }
+            val (unread, slept) = (it[7] as Int).let { count -> numbers.take(count) to numbers.drop(count) }
             WayBack(
                 it[0] as Long, Place(it[1] as Int, it[2] as Double), it[3] as Float, it[4] as String,
-                unread, slept.chunked(3).map { (day, chapter, time) -> Slept(day, chapter, time) }, it[5] as Boolean,
+                unread, slept.chunked(3).map { (day, chapter, time) -> Slept(day, chapter, time) }, it[5] as Boolean, it[6] as Boolean,
             )
         }
     },

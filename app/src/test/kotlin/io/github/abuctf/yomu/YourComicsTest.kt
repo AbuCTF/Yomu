@@ -1157,6 +1157,77 @@ class YourComicsTest {
     }
 
     @Test
+    fun `a chapter that somebody opens and reads to its end stays read after the way back`() = test {
+        val days = newRoad()
+        phone.read("Long Road", 1, 0, 0.6)
+        withReader(days[0].seriesId) { reader ->
+            reader.isIn(reader.opens(days[0]), 4.0)
+            val second = reader.opens(days[1])
+            assertThat(reader.wayBack!!.chapter).isEqualTo(days[0].id)
+            reader.isIn(second, 8.0)
+            reader.isIn(second, 9.5)
+            reader.save()
+            waitUntil { phone.progress("Long Road", 1)!!.finished }
+            reader.goBack()
+            waitUntil { reader.current?.chapter?.id == days[0].id && phone.progress("Long Road", 0)?.part?.toFloat() == 0.4f }
+            assertThat(phone.progress("Long Road", 1)!!.finished).isTrue()
+        }
+    }
+
+    @Test
+    fun `a way back into a chapter that somebody only looks at doesn't make it one that they read`() = test {
+        val days = newRoad()
+        phone.read("Long Road", 4, 0, 0.6)
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            reader.isIn(reader.opens(days[3]), 2.0)
+            val fifth = reader.opens(days[4])
+            assertThat(reader.wayBack!!.chapter).isEqualTo(days[3].id)
+            val fourth = reader.opensBefore()
+            reader.isIn(fifth, 0.1)
+            reader.isIn(fourth, 9.5)
+            reader.goBack()
+            waitUntil { reader.order.chapter === fourth }
+            reader.isIn(fourth, 2.0)
+            now += 3_000
+            reader.save()
+            delay(300)
+            assertThat(phone.progress("Long Road", 3)).isNull()
+            now += 2_000
+            reader.save()
+            waitUntil { phone.progress("Long Road", 3)?.part == 0.2 }
+        }
+    }
+
+    @Test
+    fun `a chapter in which a stroke only came to rest is as it was before after the way back`() = test {
+        val days = newRoad()
+        phone.read("Long Road", 1, 0, 0.6)
+        val before = phone.progress("Long Road", 1)!!
+        var now = 0L
+        withReader(days[0].seriesId, clock = { now }) { reader ->
+            val first = reader.opens(days[0])
+            reader.isIn(first, 4.0)
+            now += 60_000
+            reader.save()
+            // One stroke past two chapters, and then nobody touches the phone for a minute.
+            for (day in 1..2) {
+                val stroke = reader.touched(WayBack(days[0].id, Place(0, 0.0), 0.4f, "40%"))
+                reader.opensNext()
+                val next = reader.goOn()!!
+                reader.isIn(next, 9.5)
+                reader.raced(9.5, stroke)
+                now += 60_000
+                reader.save()
+                waitUntil { phone.progress("Long Road", day)?.finished == true }
+            }
+            reader.goBack()
+            waitUntil { phone.progress("Long Road", 1)?.finished == false && phone.progress("Long Road", 2) == null }
+            phone.progress("Long Road", 1)!!.let { assertThat(it.part to it.at).isEqualTo(before.part to before.at) }
+        }
+    }
+
+    @Test
     fun `the way back into the chapter above counts at once, whatever the strip still says about where it was`() = test {
         val days = newRoad()
         phone.read("Long Road", 3, 0, 0.2)
