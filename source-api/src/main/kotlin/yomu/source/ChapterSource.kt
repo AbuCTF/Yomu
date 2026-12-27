@@ -38,12 +38,27 @@ interface ChapterSource : PageSource {
     suspend fun check(): SourceCheck = SourceCheck()
 }
 
+/** A source whose site has both on one page, and so is asked for that only once. */
+interface WholeSource {
+    suspend fun whole(key: SeriesKey): Whole
+}
+
+/** What the source says of a series, and all of its chapters. */
+suspend fun ChapterSource.whole(key: SeriesKey): Whole {
+    if (this is WholeSource) return whole(key)
+    val series = series(key)
+    // Nobody needs the chapters of one that may not be downloaded.
+    return Whole(series, if (series.rights.mayDownload) chapters(key) ?: ChapterList(emptyList()) else ChapterList(emptyList()))
+}
+
 /** [next] is null on the last page. */
 data class Paged<out T>(val items: List<T>, val next: String? = null)
 
 data class SourceCheck(val serverName: String? = null, val version: String? = null, val warnings: List<String> = emptyList())
 
 data class ChapterList(val chapters: List<Chapter>, val marker: String? = null)
+
+data class Whole(val series: Series, val list: ChapterList)
 
 /** A series as it looks in a list. [otherTitles] lets one search match the English, romanized and original name. */
 data class SeriesCard(

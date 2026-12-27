@@ -114,7 +114,9 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, top = 16.dp)) {
                 Text(series.card.title, Type.name)
-                if (series.authors.isNotEmpty()) Text(series.authors.joinToString(", "), Type.small, light.soft, Modifier.padding(top = 1.dp))
+                // Where nobody knows who made it, its credit says whose site it is from.
+                val makers = series.authors.joinToString(", ").ifEmpty { series.rights.credit.orEmpty().removePrefix(series.card.title).trim() }
+                if (makers.isNotEmpty()) Text(makers, Type.small, light.soft, Modifier.padding(top = 1.dp))
                 val url = series.rights.licenseUrl
                 if (url == null) Spacer(Modifier.height(16.dp)) else License(url)
             }

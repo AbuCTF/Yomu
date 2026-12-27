@@ -89,6 +89,7 @@ import yomu.source.Series as OfferedSeries
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.source.whole
 
 /**
  * What a source has of a series, for someone to choose from. [here] are its chapters that need no download, by their names at the source, and [read] the ones that were read.
@@ -439,12 +440,10 @@ class Downloads(
     suspend fun look(card: SeriesCard): Offer = withContext(Dispatchers.IO) {
         ready()
         val source = sources[card.key.source] ?: throw SourceException(Problem.SIGN_IN, "Sign in to this server again")
-        val series = source.series(card.key).let { found ->
-            // Some catalogs don't repeat the title, or the cover, when the series itself is opened.
-            found.copy(card = found.card.copy(title = card.title.ifBlank { found.card.title }, cover = found.card.cover ?: card.cover))
-        }
+        val (found, list) = source.whole(card.key)
+        // Some catalogs don't repeat the title, or the cover, when the series itself is opened.
+        val series = found.copy(card = found.card.copy(title = card.title.ifBlank { found.card.title }, cover = found.card.cover ?: card.cover))
         if (!series.rights.mayDownload) throw SourceException(Problem.NOT_ALLOWED, "Its maker hasn’t said that it may be downloaded")
-        val list = source.chapters(card.key) ?: ChapterList(emptyList())
         if (list.chapters.isEmpty()) throw SourceException(Problem.GONE, "There are no chapters to download")
         val (name, home) = findHome(series.card.title, source.name)
         val known = dao.origin(card.key.source, card.key.series)?.seriesId ?: home

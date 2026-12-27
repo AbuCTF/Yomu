@@ -79,6 +79,14 @@ class ThunderscansSourceTest {
     }
 
     @Test
+    fun `the page of a comic is loaded once for what it says about it and for its chapters`() = runBlocking {
+        val (series, list) = source.whole(key)
+        assertEquals(listOf("GET /comics/chaebol/"), server.paths)
+        assertEquals(source.series(key), series)
+        assertEquals(source.chapters(key), list)
+    }
+
+    @Test
     fun `pages keep the order the chapter lists, not the order of their file names`() = runBlocking {
         val pages = source.pages(key.chapter("chaebol-chapter-1"))
         assertEquals(listOf("$base/pages/0002_b.jpg", "$base/pages/0001_a.jpg"), pages.map { it.url })

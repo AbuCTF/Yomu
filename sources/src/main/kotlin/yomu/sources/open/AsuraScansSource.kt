@@ -33,6 +33,8 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.source.Whole
+import yomu.source.WholeSource
 import yomu.sources.net.SourceClient
 
 /**
@@ -47,7 +49,7 @@ class AsuraScansSource(
     site: HttpUrl = "https://asurascans.com/".toHttpUrl(),
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 2),
     userAgent: String = "Yomu",
-) : ChapterSource {
+) : ChapterSource, WholeSource {
     override val id = "asurascans"
     override val name = "Asura Scans"
 
@@ -79,10 +81,15 @@ class AsuraScansSource(
         return null
     }
 
-    override suspend fun series(key: SeriesKey): Series {
+    override suspend fun series(key: SeriesKey): Series = series(key, islands(page(seriesUrl(key.series))))
+
+    override suspend fun whole(key: SeriesKey): Whole {
+        val islands = islands(page(seriesUrl(key.series)))
+        return Whole(series(key, islands), chapters(key, islands))
+    }
+
+    private fun series(key: SeriesKey, islands: List<JsonObject>): Series {
         val url = seriesUrl(key.series)
-        val html = page(url)
-        val islands = islands(html)
         val meta = islands.firstOrNull { it["title"] != null && it["author"] != null && it["chapterCount"] != null }
             ?: throw SourceException(Problem.GONE, "This series is no longer on Asura Scans")
         val title = text(meta, "title") ?: throw SourceException(Problem.GONE, "This series is no longer on Asura Scans")
@@ -120,9 +127,10 @@ class AsuraScansSource(
         )
     }
 
-    override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
-        val html = page(seriesUrl(key.series))
-        val list = islands(html).firstOrNull { it["chapters"] is JsonArray }?.get("chapters")?.jsonArray ?: throw SourceException(Problem.BROKEN, "Could not read the chapters")
+    override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? = chapters(key, islands(page(seriesUrl(key.series)))).takeIf { it.marker != marker }
+
+    private fun chapters(key: SeriesKey, islands: List<JsonObject>): ChapterList {
+        val list = islands.firstOrNull { it["chapters"] is JsonArray }?.get("chapters")?.jsonArray ?: throw SourceException(Problem.BROKEN, "Could not read the chapters")
         val chapters = list.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
             val number = numberText(obj["number"]) ?: return@mapNotNull null
@@ -140,8 +148,7 @@ class AsuraScansSource(
             )
         }.distinctBy { it.key }
             .sortedWith(compareBy({ it.number?.toBigDecimalOrNull() ?: BigDecimal(-1) }, { it.key.chapter }))
-        val now = fingerprint(chapters.map { "${it.key.chapter} ${it.title} ${it.number} ${it.revision}" })
-        return if (now == marker) null else ChapterList(chapters, now)
+        return ChapterList(chapters, fingerprint(chapters.map { "${it.key.chapter} ${it.title} ${it.number} ${it.revision}" }))
     }
 
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {

@@ -48,7 +48,7 @@ shelf.refresh()                                           // when the screen ope
 - Send the headers of a page as they are, `Accept-Encoding` included. Without it Kavita hides how long a picture is.
 - Keep the title a list gave a series. Some catalogs do not repeat it when the series itself is opened.
 - Say that `MangaBakaLookup` sends the typed words to an outside service, show its `credit`, and offer a switch. Off means passing null. It leaves out pornographic titles unless `adult` is set.
-- Show `Rights.credit` with every open comic. The license asks for it.
+- Show `Rights.credit` with every open comic. The license asks for it. `authors` is empty where nobody says who made it. A partner site, in `PARTNERS`, is never its author.
 - Copy a file picked with Android's file picker to a real file before `openComic`.
 - Expect a `SourceException` from `openComic`. It is an `OtherFile` if the file is whole and no comic that can be opened, such as a RAR file or one with a password. Then it makes no sense to download it again.
 - Give `unpack` a folder without pages in it. It refuses one that has some, so a failed second try cannot spoil a finished chapter.
@@ -80,6 +80,8 @@ The list is a set of files in `src/main/resources/yomu/shelf`, made by [scripts/
 A source records its permission and the page that states it in `Rights`. Nothing gets around a lock on a file.
 
 A comic whose creator only has a website does not need a source of its own. It goes into `scripts/shelf/picks.json`: who made it, the license, the page that says so, a text in our own words, and the recipe that finds the pages. Nothing is shown without all of that.
+
+If one page of a site has both what it says about a series and all of its chapters, make the source a `WholeSource`, so that the page is loaded once.
 
 A new source gets a test class that runs `checkContract` against a fake server, plus the ways its real server can go wrong.
 

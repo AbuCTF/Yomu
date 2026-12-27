@@ -367,6 +367,17 @@ class ComicPageTest {
     }
 
     @Test
+    fun `whoever chooses on the page of a comic doesn't wait for its source once more`() = test {
+        open("Salt Tower")
+        phone.waitFor("to download")
+        assertThat(shelf.described).containsExactly("Salt Tower")
+        shelf.answer = CompletableDeferred()
+        phone.press("Choose how many chapters to download")
+        phone.waitFor("Get new chapters too")
+        assertThat(shelf.described).containsExactly("Salt Tower")
+    }
+
+    @Test
     fun `whoever looks behind the three dots finds that, and no reader over it`() = test {
         val answer = CompletableDeferred<Unit>().also { shelf.answer = it }
         open("Salt Tower")

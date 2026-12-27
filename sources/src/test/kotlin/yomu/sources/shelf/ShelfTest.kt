@@ -462,6 +462,19 @@ class ShelfTest {
     }
 
     @Test
+    fun `a site with comics of many makers is never named as the one who made them`() {
+        app["list.json"] = list(more = """, {"id": "tide", "title": "Tide", "place": "site", "authors": ["The Site", "Ana"], "permission": "creator", "license": "Own words", "credit": "Tide © The Site", "statedAt": "https://tide.example/"}, {"id": "ebb", "title": "Ebb", "place": "site", "authors": ["The Site"], "permission": "creator", "license": "Own words", "credit": "Ebb © The Site", "statedAt": "https://tide.example/"}""")
+        val site = object : ChapterSource by shelf().source("harbour") {
+            override val id = "site"
+            override val name = "The Site"
+        }
+        val items = shelf(live = listOf(site)).items.value.associateBy { it.id }
+        assertEquals(listOf("Ana"), items.getValue("tide").series.authors)
+        assertEquals(emptyList(), items.getValue("ebb").series.authors)
+        assertEquals("Ebb © The Site", items.getValue("ebb").series.rights.credit, "it is still credited")
+    }
+
+    @Test
     fun `popular titles have a text and official links, and nothing else`() {
         val title = shelf().elsewhere.value.single()
         assertEquals("Omniscient Reader", title.title)

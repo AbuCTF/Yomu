@@ -249,7 +249,7 @@ class DiscoverTest {
             assertWithMessage(item.title).that(item.series.rights.credit).contains("Thunderscans")
             assertWithMessage(item.title).that(item.cover).isNotNull()
             assertWithMessage(item.title).that(item.light).isNotNull()
-            assertWithMessage(item.title).that(item.series.authors).isNotEmpty()
+            assertWithMessage(item.title).that(item.series.authors).doesNotContain("Thunderscans EN")
             assertWithMessage(item.title).that(item.genres).isNotEmpty()
         }
         assertThat(partner.count { it.isStrip }).isAtLeast(10)
@@ -272,14 +272,25 @@ class DiscoverTest {
         assertThat(overgeared.series.rights.credit).contains("Asura Scans")
         val mgeko = partner.first { it.id == "mgeko-genius-actor" }
         assertThat(mgeko.series.publisher).isEqualTo("Mgeko")
-        assertThat(mgeko.series.authors).isNotEmpty()
+        // Mgeko doesn't say who made it, and hasn't made it itself.
+        assertThat(mgeko.series.authors).isEmpty()
         assertThat(mgeko.series.rights.credit).contains("Mgeko")
         for (item in partner) {
             assertWithMessage(item.title).that(item.cover).isNotNull()
             assertWithMessage(item.title).that(item.light).isNotNull()
             assertWithMessage(item.title).that(item.genres).isNotEmpty()
-            assertWithMessage(item.title).that(item.series.authors).isNotEmpty()
+            assertWithMessage(item.title).that(item.series.authors).containsNoneOf("Mgeko", "Asura Scans")
         }
+    }
+
+    @Test
+    fun `a partner site that an older Yomu wrote down as the author isn't shown as one`() {
+        fun makers(source: String, name: String, authors: String) = Origin(1, source, "a", name, authors).makers
+        assertThat(makers("mgeko", "Mgeko", "Mgeko")).isEmpty()
+        assertThat(makers("thunderscans", "Thunderscans EN", "Thunderscans EN")).isEmpty()
+        assertThat(makers("asurascans", "Asura Scans", "Taesun")).isEqualTo("Taesun")
+        // Some free comics are by the very people whose site they are on.
+        assertThat(makers("positivenegatives", "PositiveNegatives", "PositiveNegatives")).isEqualTo("PositiveNegatives")
     }
 
     @Test

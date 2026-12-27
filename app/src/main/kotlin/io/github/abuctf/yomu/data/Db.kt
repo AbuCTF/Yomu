@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.map
 import yomu.comic.Shape
 import yomu.source.Series as SourceSeries
 import yomu.sources.ServerKind
+import yomu.sources.open.PARTNERS
 
 @Entity(indices = [Index("key", unique = true)])
 data class Series(
@@ -184,6 +185,9 @@ data class Origin(
 ) {
     /** False if the license allows no changes. Then its cover is shown whole. */
     val mayCrop: Boolean get() = licenseUrl?.contains("-nd/") != true
+
+    /** Who made it, or nothing if nobody knows. Up to v0.1.50 a partner site stood in [authors] itself then, and in backup files it still does. */
+    val makers: String get() = if (authors == PARTNERS[source]) "" else authors
 }
 
 /** What its source says about a comic, for its page. It is kept, so that all of it is there without internet too. [genres] and [otherTitles] have one name in each line. */

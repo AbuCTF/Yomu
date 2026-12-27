@@ -94,10 +94,11 @@ internal class Entry(
         return Rights(why, license, web(licenseUrl), credit, web(statedAt))
     }
 
-    fun series(key: SeriesKey, rights: Rights, cover: PageRef?) = Series(
+    /** @param site the name of a site with comics of many makers. It never made one of them itself, and lists up to v0.1.50 said so where nobody knew who did */
+    fun series(key: SeriesKey, rights: Rights, cover: PageRef?, site: String? = null) = Series(
         card = SeriesCard(key, title.trim(), also.filter { it.isNotBlank() }, cover, chapters),
         rights = rights,
-        authors = authors,
+        authors = authors.filter { it != site },
         description = about ?: line,
         language = language,
         layout = when (layout) {

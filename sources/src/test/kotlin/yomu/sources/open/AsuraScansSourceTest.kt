@@ -76,6 +76,14 @@ class AsuraScansSourceTest {
     }
 
     @Test
+    fun `the page of a comic is loaded once for what it says about it and for its chapters`() = runBlocking {
+        val (series, list) = source.whole(key)
+        assertEquals(listOf("GET /comics/test-comic-abc123"), server.paths)
+        assertEquals(source.series(key), series)
+        assertEquals(source.chapters(key), list)
+    }
+
+    @Test
     fun `pages keep the order of the chapter page, with their sizes`() = runBlocking {
         val pages = source.pages(key.chapter("1"))
         assertEquals(

@@ -30,6 +30,8 @@ import yomu.source.Series
 import yomu.source.SeriesCard
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.source.Whole
+import yomu.source.WholeSource
 import yomu.sources.net.SourceClient
 
 /**
@@ -47,7 +49,7 @@ class ThunderscansSource(
     site: HttpUrl = "https://en-thunderscans.com/".toHttpUrl(),
     override val limits: Limits = Limits(requestsPerSecond = 1.0, atOnce = 2),
     userAgent: String = "Yomu",
-) : ChapterSource {
+) : ChapterSource, WholeSource {
     override val id = "thunderscans"
     override val name = "Thunderscans EN"
 
@@ -92,9 +94,15 @@ class ThunderscansSource(
         return null
     }
 
-    override suspend fun series(key: SeriesKey): Series {
+    override suspend fun series(key: SeriesKey): Series = series(key, page(seriesUrl(key.series)))
+
+    override suspend fun whole(key: SeriesKey): Whole {
+        val html = page(seriesUrl(key.series))
+        return Whole(series(key, html), chapters(key, html))
+    }
+
+    private fun series(key: SeriesKey, html: String): Series {
         val url = seriesUrl(key.series)
-        val html = page(url)
         val title = plainText(field(TITLE, html).orEmpty())
         if (title.isEmpty()) throw SourceException(Problem.GONE, "This series is no longer on Thunderscans")
 
@@ -137,8 +145,9 @@ class ThunderscansSource(
         )
     }
 
-    override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {
-        val html = page(seriesUrl(key.series))
+    override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? = chapters(key, page(seriesUrl(key.series))).takeIf { it.marker != marker }
+
+    private fun chapters(key: SeriesKey, html: String): ChapterList {
         val chapters = chapterEntries(html).map { entry ->
             Chapter(
                 key = key.chapter(entry.slug),
@@ -151,8 +160,7 @@ class ThunderscansSource(
             )
         }.distinctBy { it.key }
             .sortedWith(compareBy({ it.number?.toBigDecimalOrNull() ?: BigDecimal(-1) }, { it.key.chapter }))
-        val now = fingerprint(chapters.map { "${it.key.chapter} ${it.title} ${it.number}" })
-        return if (now == marker) null else ChapterList(chapters, now)
+        return ChapterList(chapters, fingerprint(chapters.map { "${it.key.chapter} ${it.title} ${it.number}" }))
     }
 
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {

@@ -161,10 +161,8 @@ import yomu.engine.State as Stage
 import yomu.source.Permission
 import yomu.source.SeriesKey
 import yomu.source.SourceException
+import yomu.sources.open.PARTNERS
 import yomu.sources.shelf.ShelfItem
-
-/** The partner sites whose whole list can be browsed. */
-private val PARTNERS = listOf("asurascans" to "Asura Scans", "mgeko" to "Mgeko", "thunderscans" to "Thunderscans EN")
 
 /** The comics to begin with, by their names in the list. Each has a large picture that may be cut, and they are as different from each other as they can be. */
 private val FIRST = listOf("peppercarrot", "bound-by-law", "minifantasytheater", "order-of-tales", "3rd-voice")
@@ -203,7 +201,7 @@ private fun ShelfItem.partner(): String? = when {
     series.webUrl?.contains("thunderscans.com") == true -> "thunderscans"
     series.webUrl?.contains("mgeko.cc") == true -> "mgeko"
     series.webUrl?.contains("asurascans.com") == true -> "asurascans"
-    else -> key.source.takeIf { id -> PARTNERS.any { it.first == id } }
+    else -> key.source.takeIf { it in PARTNERS }
 }
 
 /** The rows of the partner comics, one for each partner site. Each title is in the row of its own site. */

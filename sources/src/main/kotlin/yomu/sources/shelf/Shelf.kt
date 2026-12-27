@@ -150,7 +150,7 @@ class Shelf(
         val items = entries.mapNotNull { (key, entry) ->
             val cover = entry.cover?.let(::art)
             ShelfItem(
-                series = entry.series(key, entry.rights() ?: return@mapNotNull null, cover?.page),
+                series = entry.series(key, entry.rights() ?: return@mapNotNull null, cover?.page, live.firstOrNull { it.id == key.source }?.name),
                 line = entry.line,
                 genres = entry.genres.filter { it.isNotBlank() }.distinct(),
                 moods = entry.moods.filter { it in MOODS }.distinct().take(2),

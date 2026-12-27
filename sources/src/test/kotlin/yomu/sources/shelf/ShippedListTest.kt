@@ -14,6 +14,7 @@ import yomu.source.Permission
 import yomu.sources.net.SourceClient
 import yomu.sources.open.AsuraScansSource
 import yomu.sources.open.MgekoSource
+import yomu.sources.open.PARTNERS
 import yomu.sources.open.PepperCarrotSource
 import yomu.sources.open.ThunderscansSource
 
@@ -35,7 +36,10 @@ class ShippedListTest {
         for (item in shelf.items.value) {
             val name = item.series.card.title
             assertNotNull(item.series.rights.licenseUrl, name)
-            assertTrue(item.series.authors.isNotEmpty(), name)
+            // The partner sites don't know of each comic who made it. Then only their credit stands there, and not they as its author.
+            if (item.key.source !in PARTNERS) assertTrue(item.series.authors.isNotEmpty(), name)
+            assertTrue(item.series.authors.none { it in PARTNERS.values }, name)
+            PARTNERS[item.key.source]?.let { site -> assertTrue(item.series.rights.credit!!.endsWith("© $site"), name) }
             assertTrue(item.line!!.length in 20..90, "$name: ${item.line}")
             assertTrue(item.series.description!!.length in 60..600, name)
             assertTrue(item.genres.isNotEmpty(), name)
@@ -45,6 +49,9 @@ class ShippedListTest {
             assertNotNull(item.series.webUrl, name)
         }
     }
+
+    @Test
+    fun `the partner sites have the names that their sources have`() = assertEquals(PARTNERS, listOf(asura, mgeko, thunderscans).associate { it.id to it.name })
 
     @Test
     fun `a comic at a place that Yomu knows without the list says which one it is there`() {

@@ -314,7 +314,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onRead: (L
                 onDownload = {
                     isWanted = false
                     opens = false
-                    graph.finder.choose(series.card, listOf(series.card))
+                    graph.finder.choose(series.card, listOf(series.card), offer)
                 },
                 atOnce = next == null,
             )

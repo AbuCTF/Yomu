@@ -8,6 +8,8 @@ import kotlin.test.assertTrue
 import yomu.source.ChapterSource
 import yomu.source.PageRef
 import yomu.source.SeriesCard
+import yomu.source.Whole
+import yomu.source.whole
 
 /** What the engine and the screens rely on, whatever the source. Every source's tests run it against a full fake catalog. */
 suspend fun checkContract(source: ChapterSource, secrets: List<String> = emptyList()) {
@@ -35,6 +37,7 @@ suspend fun checkContract(source: ChapterSource, secrets: List<String> = emptyLi
         val chapters = list.chapters
         assertEquals(chapters.size, chapters.map { it.key }.toSet().size, "the same chapter twice")
         assertEquals(chapters, source.chapters(card.key)?.chapters, "a second look gives another list")
+        assertEquals(Whole(series, list), source.whole(card.key), "both at once say something else")
         if (list.marker != null) assertNull(source.chapters(card.key, list.marker), "nothing changed, so null")
         assertNotNull(source.chapters(card.key, "an old marker"))
         told.append(series).append(list)

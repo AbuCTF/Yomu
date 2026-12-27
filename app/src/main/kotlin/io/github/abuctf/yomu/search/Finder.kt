@@ -128,9 +128,14 @@ class Finder(private val downloads: Downloads, private val settings: Settings, p
     val chosen: StateFlow<Chosen?> = _chosen
     private var asking: Job? = null
 
-    fun choose(card: SeriesCard, cards: List<SeriesCard>) {
+    /** @param offer what its source has just said for its page, so that nobody asks for all of that again */
+    fun choose(card: SeriesCard, cards: List<SeriesCard>, offer: Offer? = null) {
         asking?.cancel()
         val name = downloads.sources[card.key.source]?.name.orEmpty()
+        if (offer != null) {
+            _chosen.value = Chosen.Here(card, cards, name, offer)
+            return
+        }
         val question = Chosen.Asking(card, cards, name)
         _chosen.value = question
         asking = scope.launch {
