@@ -11,8 +11,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
@@ -91,6 +93,14 @@ class ArrivingTest {
     private suspend fun until(what: suspend () -> Boolean) = withTimeout(60_000) { while (!what()) delay(20) }
     private fun chapter(title: String, number: Int): Chapter = phone.chapters(title)[number - 1]
     private fun state(title: String, number: Int): State = chapter(title, number).state
+
+    /** The first chapter comes up to this page, and then nothing more of it. Nobody has it open, so the first pages come first. */
+    private suspend fun comeUpTo(title: String, pages: Int) {
+        source.letThrough(title, 1, pages)
+        val first = chapter(title, 1)
+        graph.downloads.get(first.seriesId, listOf(first))
+        until { here(title, 1) == pages }
+    }
     private fun here(title: String, number: Int): Int = graph.downloads.status.value[chapter(title, number).download!!]?.done ?: 0
 
     private fun down(times: Int = 1) = repeat(times) { phone.key(KeyEvent.KEYCODE_PAGE_DOWN) }
@@ -156,10 +166,16 @@ class ArrivingTest {
             override fun head(count: Int) = ByteArray(0)
         }
 
-        fun arrive(count: Int, late: Set<Int> = emptySet(), total: Int = 6) {
+        /** Something can happen [meanwhile], between a look at the phone and what comes of it. */
+        fun arrive(count: Int, late: Set<Int> = emptySet(), total: Int = 6, meanwhile: () -> Unit = {}) {
             val now = Arriving(List(count) { if (it in late) Slot.Missing(it + 1) else Slot.File(it + 1, file) }, late, total)
-            chapter.arrived(now, chapter.newIn(now).associateWith { PageNote(ImageSize(100, 200).takeIf { _ -> it !in late }) })
+            val notes = chapter.newIn(now).associateWith { PageNote(ImageSize(100, 200).takeIf { _ -> it !in late }) }
+            meanwhile()
+            chapter.arrived(now, notes)
         }
+
+        /** The upper part of this page is here. */
+        fun begin(page: Int) = chapter.begun(page, ImageSize(100, 200), file)
 
         fun parts() = chapter.pages.map { Part.OfPage(it) } + if (chapter.isArriving) Part.Arriving(chapter) else Part.End(chapter)
     }
@@ -392,6 +408,58 @@ class ArrivingTest {
     }
 
     @Test
+    fun `whoever has jumped ahead reads there, and one card stands for all that is passed over`() = with(Strip()) {
+        arrive(2, total = 12)
+        state.show(parts())
+        state.goTo(chapter, Place(7, 0.0), isTop = true)
+        assertThat(state.awaited).isEqualTo(7)
+        // Page 8 and the one after it are here, and pages 3 to 7 come last.
+        arrive(9, late = setOf(2, 3, 4, 5, 6), total = 12)
+        state.show(parts())
+        assertThat(state.awaited).isNull()
+        assertThat(state.top(7)).isEqualTo(0f)
+        assertThat(state.layout.height).isEqualTo(2 * 200 + 300 + 2 * 200 + 300)
+        assertThat(state.partOf(chapter)).isWithin(0.05).of(7 / 12.0)
+        assertWithMessage("up to the card and back").that(state.pageInView()?.number).isEqualTo(8)
+        val before = state.offset
+        state.scrollNow(-200f)
+        assertThat(state.pageInView()?.number).isEqualTo(3)
+        assertThat(state.partOf(chapter)).isWithin(0.1).of(2 / 12.0)
+        state.goTo(chapter, 7 / 12.0 / chapter.here)
+        assertWithMessage("where the slider says").that(state.place()?.second?.page).isEqualTo(7)
+        state.scrollNow((before - state.offset).toFloat())
+
+        // They take their places above, and nothing on the screen moves.
+        for (left in listOf(setOf(3, 4, 5, 6), setOf(4, 5, 6), setOf(6), emptySet())) {
+            val top = state.top(7)
+            arrive(9, late = left, total = 12)
+            state.show(parts())
+            assertWithMessage("without $left").that(state.top(7)).isEqualTo(top)
+        }
+    }
+
+    @Test
+    fun `whoever jumps to a page that was passed over waits for it at its card, and reads on past it`() = with(Strip()) {
+        arrive(9, late = setOf(2, 3, 4, 5, 6), total = 12)
+        state.show(parts())
+        state.goTo(chapter, Place(4, 0.0), isTop = true)
+        assertThat(state.awaited).isEqualTo(4)
+        assertWithMessage("the card of pages 3 to 7").that(state.top(2)).isEqualTo(0f)
+        state.scrollNow(40f)
+        assertThat(state.awaited).isEqualTo(4)
+        arrive(9, late = setOf(2, 3, 5, 6), total = 12)
+        state.show(parts())
+        assertThat(state.awaited).isNull()
+        assertThat(state.top(4)).isEqualTo(0f)
+
+        state.goTo(chapter, Place(5, 0.0), isTop = true)
+        assertThat(state.awaited).isEqualTo(5)
+        state.scrollNow(260f)
+        assertWithMessage("they have gone on to page 8").that(state.awaited).isNull()
+        assertThat(state.pageInView()?.number).isEqualTo(8)
+    }
+
+    @Test
     fun `a book turns from the last page that is here to the next one that comes`() = test {
         source.most = 0
         take("kite")
@@ -444,11 +512,9 @@ class ArrivingTest {
         graph.library.keepPlace(graph.library.seriesNow(before.seriesId)!!, before, 3, 0.0, 0.6, finished = false)
         graph.downloads.remove(listOf(before))
         until { state("Kite Season", 1) == State.AWAY }
-        source.most = 0
+        comeUpTo("Kite Season", pages = 3)
         phone.tap("Kite Season", first = true)
         phone.tap("First wind", first = true)
-        source.letThrough("Kite Season", 1, pages = 3)
-        until { here("Kite Season", 1) >= 2 }
         phone.settle()
         assertThat(phone.sees("is coming")).isTrue()
         assertWithMessage("nothing is written down before that").that(phone.progress("Kite Season", 0)?.page).isEqualTo(3)
@@ -468,7 +534,8 @@ class ArrivingTest {
     }
 
     private val courier = "The Lantern Courier"
-    private fun isInSight(text: String) = phone.sees(text) && compose.onNodeWithText(text).isDisplayed()
+    /** The next screens of a book are there before they are to be seen, and can say the same. */
+    private fun isInSight(text: String) = compose.onAllNodesWithText(text).let { all -> all.fetchSemanticsNodes().indices.any { all[it].isDisplayed() } }
 
     @Test
     fun `a strip says which page it waits for, and goes on there once that page has come`() = test {
@@ -479,21 +546,20 @@ class ArrivingTest {
         graph.library.keepPlace(graph.library.seriesNow(before.seriesId)!!, before, 4, 0.3, 0.72, finished = false)
         graph.downloads.remove(listOf(before))
         until { state(courier, 1) == State.AWAY }
-        source.most = 0
+        comeUpTo(courier, pages = 2)
+        // The server takes its time for that page.
+        val fifth = source.series.getValue(courier)[0].id + "/5"
+        source.halted[fifth] = 0
+        source.letThrough(courier, 1, listOf(1, 2, 5))
         phone.tap(courier, first = true)
         phone.tap("The last letter", first = true)
-        source.letThrough(courier, 1, pages = 2)
-        until { here(courier, 1) == 2 }
         phone.settle()
         compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
         compose.onNodeWithText("Start at page 1").assertIsDisplayed()
         phone.shoot("arriving-strip-back")
         fun top() = compose.onNodeWithText("Page 5 is coming").fetchSemanticsNode().boundsInRoot.top
         val top = top()
-        source.letThrough(courier, 1, pages = 3)
-        until { here(courier, 1) == 3 }
-        phone.settle()
-        assertWithMessage("nothing moves with a page that isn't the one").that(top()).isEqualTo(top)
+        assertWithMessage("nothing moves").that(top()).isEqualTo(top)
         phone.size(320, 640, text = 2f)
         phone.shoot("arriving-strip-back-small-large")
         compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
@@ -526,7 +592,13 @@ class ArrivingTest {
         phone.settle()
         compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
 
-        source.letThrough(courier, 1, pages = 5)
+        // A part that ends above their place would only be an empty page.
+        source.halted[fifth] = source.series.getValue(courier)[0].pages[4].size / 5
+        delay(1500)
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+
+        source.halted.clear()
         compose.mainClock.autoAdvance = false
         until {
             compose.mainClock.advanceTimeByFrame()
@@ -553,12 +625,10 @@ class ArrivingTest {
         graph.library.keepPlace(graph.library.seriesNow(before.seriesId)!!, before, 4, 0.3, 0.72, finished = false)
         graph.downloads.remove(listOf(before))
         until { state(courier, 1) == State.AWAY }
-        source.most = 0
+        // It is lower than the screen, so the way there is a short one.
+        comeUpTo(courier, pages = 1)
         phone.tap(courier, first = true)
         phone.tap("The last letter", first = true)
-        // It is lower than the screen, so the way there is a short one.
-        source.letThrough(courier, 1, pages = 1)
-        until { here(courier, 1) == 1 }
         phone.settle()
         compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
         touchMiddle()
@@ -631,6 +701,363 @@ class ArrivingTest {
             assertThat(it.page).isEqualTo(before.page)
             assertThat(it.inPage).isWithin(0.004).of(before.inPage)
         }
+    }
+
+    @Test
+    fun `what has begun keeps its place when an older look at the phone says that it isn't here`() = with(Strip()) {
+        arrive(2)
+        arrive(5, late = setOf(2)) { begin(2) }
+        assertThat(chapter.pages.map { it.isPart }).containsExactly(false, false, true, false, false).inOrder()
+        assertThat(chapter.pages[2].isMissing).isFalse()
+        arrive(6)
+        assertThat(chapter.pages.none { it.isPart || it.isLate || it.isMissing }).isTrue()
+        assertThat(chapter.isArriving).isFalse()
+    }
+
+    /** A long chapter of which three pages are here, in the reader. */
+    private suspend fun openLongWay(count: Int = 24) {
+        val pages = samplePages("The last letter")
+        source.put("The Long Way", "1. One" to List(count) { pages[it % pages.size].named("page $it") })
+        source.letThrough("The Long Way", 1, pages = 3)
+        take("long way")
+        phone.start()
+        until { here("The Long Way", 1) == 3 }
+        phone.tap("The Long Way", first = true)
+        phone.tap("Read the 3 pages now")
+        down()
+    }
+
+    @Test
+    fun `whoever has jumped to the end still finds back after all that was passed over has come in above`() = test {
+        openLongWay()
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        phone.settle()
+        compose.onNodeWithText("Page 24 is coming").assertIsDisplayed()
+        source.letThrough("The Long Way", 1, listOf(1, 2, 3, 24))
+        until {
+            phone.settle(1)
+            !phone.sees("Page 24 is coming")
+        }
+        source.most = Int.MAX_VALUE
+        until { state("The Long Way", 1) == State.READY }
+        phone.settle(12)
+        phone.leave()
+        // The way back is with the controls.
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        assertWithMessage("nobody has moved").that(phone.sees("Back to ")).isTrue()
+        assertWithMessage("they have only had a look at the end").that(phone.progress("The Long Way", 0)?.finished ?: false).isFalse()
+        phone.shoot("arriving-end-back")
+    }
+
+    @Test
+    fun `whoever jumps ahead in a book before that page is here finds back too`() = test {
+        source.letThrough("Kite Season", 1, pages = 3)
+        take("kite")
+        phone.start()
+        until { here("Kite Season", 1) == 3 }
+        phone.tap("Kite Season", first = true)
+        phone.tap("Read the 3 pages now")
+        phone.settle()
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        phone.settle()
+        compose.onNodeWithText("Page 8 is coming").assertIsDisplayed()
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        assertThat(phone.sees("Back to page 1")).isTrue()
+        source.most = Int.MAX_VALUE
+        until { state("Kite Season", 1) == State.READY }
+        phone.settle(12)
+        phone.leave()
+        assertWithMessage("they have only had a look at the end").that(phone.progress("Kite Season", 0)?.finished ?: false).isFalse()
+        phone.tap("Back to page 1")
+        phone.leave()
+        assertThat(phone.progress("Kite Season", 0)!!.page).isEqualTo(0)
+    }
+
+    /** A long chapter of which the first page is here and this part of the second one, in the reader. */
+    private suspend fun openBegun(part: Int): String {
+        val pages = samplePages("The last letter")
+        source.put("The Long Way", "1. One" to List(24) { pages[if (it == 1) 5 else it % 5].named("page $it") })
+        val chapter = source.series.getValue("The Long Way")[0]
+        source.halted["${chapter.id}/2"] = chapter.pages[1].size / part
+        for (later in 3..24) source.halted["${chapter.id}/$later"] = 0
+        val id = take("long way")
+        graph.library.chooseShape(id, Shape.STRIP)
+        phone.start()
+        until { here("The Long Way", 1) == 1 }
+        phone.tap("The Long Way", first = true)
+        phone.tap("Read the page now")
+        return chapter.id
+    }
+
+    /** Jumps to page 19, which isn't here, and back again. */
+    private suspend fun lookAhead(chapter: String) {
+        phone.settle()
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.77f) }
+        until { "$chapter/19" in source.asked }
+        phone.tap("Back to ", first = true)
+        phone.settle()
+    }
+
+    /** The page that is asked for once page 19 is here. */
+    private suspend fun afterThat(chapter: String): Int {
+        delay(300)
+        val asked = source.asked.size
+        source.halted.remove("$chapter/19")
+        until { source.asked.size > asked }
+        return source.asked[asked].substringAfterLast('/').toInt()
+    }
+
+    @Test
+    fun `whoever comes back from a jump to a page that had begun gets the pages after it first again`() = test {
+        val chapter = openBegun(part = 3)
+        until { isInSight("The rest of page 2 is coming").also { if (!it) down() } }
+        lookAhead(chapter)
+        assertThat(isInSight("The rest of page 2 is coming")).isTrue()
+        assertThat(afterThat(chapter)).isLessThan(19)
+        source.halted.clear()
+        until { state("The Long Way", 1) == State.READY }
+    }
+
+    @Test
+    fun `a strip that moves by itself asks for the page that it waits for`() = test {
+        graph.settings.change { it.copy(rollSpeed = 4) }
+        val chapter = openBegun(part = 5)
+        until {
+            phone.settle(1)
+            phone.sees("The rest of page 2 is coming")
+        }
+        lookAhead(chapter)
+        phone.press("Reading settings")
+        // It comes to rest with that just below the screen.
+        fun rest() = compose.onNode(hasText("The rest of page 2 is coming")).fetchSemanticsNode().positionInRoot.y
+        val start = rest()
+        var at = start
+        compose.mainClock.autoAdvance = false
+        phone.tap("Start")
+        until {
+            phone.settle(4)
+            val before = at
+            at = rest()
+            at == before && at < start
+        }
+        assertThat(isInSight("The rest of page 2 is coming")).isFalse()
+        assertThat(afterThat(chapter)).isLessThan(19)
+        touchMiddle()
+        compose.mainClock.autoAdvance = true
+        source.halted.clear()
+        until { state("The Long Way", 1) == State.READY }
+    }
+
+    @Test
+    fun `a page of which only a part is here says that it is coming in a book, and no page after the last one is announced`() = test {
+        val pages = samplePages("The last letter")
+        source.put("The Long Way", "1. One" to listOf(0, 5).map { pages[it].named("page $it") })
+        val chapter = source.series.getValue("The Long Way")[0]
+        source.halted["${chapter.id}/2"] = chapter.pages[1].size / 3
+        val id = take("long way")
+        graph.library.chooseShape(id, Shape.STRIP)
+        phone.start()
+        until { here("The Long Way", 1) == 1 }
+        phone.tap("The Long Way", first = true)
+        phone.tap("Read the page now")
+        until { isInSight("The rest of page 2 is coming").also { if (!it) down() } }
+        phone.key(KeyEvent.KEYCODE_MOVE_END)
+        down(2)
+        phone.shoot("arriving-part-last")
+        assertThat(phone.sees("Page 3 is coming")).isFalse()
+        until { isInSight("The rest of page 2 is coming").also { if (!it) phone.key(KeyEvent.KEYCODE_PAGE_UP) } }
+        touchMiddle()
+        phone.press("Reading settings")
+        phone.tap("Page by page")
+        phone.closeSheet()
+        phone.settle()
+        phone.shoot("arriving-part-book")
+        assertThat(isInSight("Page 2 is coming")).isTrue()
+        source.halted.clear()
+        until { state("The Long Way", 1) == State.READY }
+        phone.settle(12)
+        assertThat(phone.sees("is coming")).isFalse()
+        phone.shoot("arriving-part-book-whole")
+    }
+
+    @Test
+    fun `the page that somebody jumps to comes before those that lie above it`() = test {
+        val pages = samplePages("The last letter")
+        source.put("The Long Way", "1. One" to List(24) { pages[it % pages.size].named("page $it") })
+        source.letThrough("The Long Way", 1, pages = 3)
+        take("long way")
+        phone.start()
+        until { here("The Long Way", 1) == 3 }
+        phone.tap("The Long Way", first = true)
+        phone.tap("Read the 3 pages now")
+        down()
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        val asked = source.asked.size
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.77f) }
+        phone.settle()
+        phone.shoot("arriving-jump")
+        compose.onNodeWithText("Page 19 is coming").assertIsDisplayed()
+        val path = source.series.getValue("The Long Way")[0].id
+        until { "$path/19" in source.asked.drop(asked) }
+        assertWithMessage("it comes next").that(source.asked.drop(asked).none { it.startsWith(path) && it.substringAfterLast('/').toInt() in 6..18 }).isTrue()
+        source.letThrough("The Long Way", 1, listOf(1, 2, 3, 19, 20))
+        until {
+            phone.settle(1)
+            !phone.sees("Page 19 is coming")
+        }
+        phone.settle()
+        phone.shoot("arriving-jumped")
+        phone.leave()
+        assertThat(phone.progress("The Long Way", 0)!!.page).isEqualTo(18)
+        // Not far above it is the card for all that was passed over.
+        for (press in 1..3) if (!isInSight("Pages 4 to 18 are coming")) {
+            phone.key(KeyEvent.KEYCODE_PAGE_UP)
+            phone.settle()
+        }
+        phone.shoot("arriving-jumped-card")
+        assertThat(isInSight("Pages 4 to 18 are coming")).isTrue()
+        source.most = Int.MAX_VALUE
+        until { state("The Long Way", 1) == State.READY }
+        phone.settle()
+        assertThat(phone.sees("are coming")).isFalse()
+    }
+
+    @Test
+    fun `a page that is here already shows at once when somebody goes to it, although one before it is missing`() = test {
+        source.halted[source.series.getValue(courier)[0].id + "/4"] = 0
+        take("lantern")
+        phone.start()
+        until { here(courier, 1) == 5 }
+        phone.tap(courier, first = true)
+        phone.tap("Read the 5 pages now")
+        phone.settle()
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.92f) }
+        until {
+            phone.settle(1)
+            !isInSight("Page 6 is coming")
+        }
+        phone.leave()
+        assertThat(here(courier, 1)).isEqualTo(5)
+        assertThat(phone.progress(courier, 0)!!.page).isEqualTo(5)
+    }
+
+    @Test
+    fun `the card for the page that somebody waits for never names another one`() = test {
+        val pages = samplePages("The last letter")
+        source.put("The Long Way", "1. One" to List(12) { pages[it % pages.size].named("page $it") })
+        val path = source.series.getValue("The Long Way")[0].id
+        for (late in 3..7) source.refused["$path/$late"] = 503
+        take("long way")
+        phone.start()
+        until { here("The Long Way", 1) == 7 }
+        phone.tap("The Long Way", first = true)
+        phone.tap("Read the 7 pages now")
+        phone.settle()
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.37f) }
+        phone.settle()
+        compose.onNodeWithText("Page 5 is coming").assertIsDisplayed()
+        source.refused -= "$path/5"
+        compose.mainClock.autoAdvance = false
+        until {
+            compose.mainClock.advanceTimeByFrame()
+            assertThat(isInSight("Page 3 is coming")).isFalse()
+            !isInSight("Page 5 is coming")
+        }
+        compose.mainClock.autoAdvance = true
+        phone.leave()
+        assertThat(phone.progress("The Long Way", 0)!!.page).isEqualTo(4)
+    }
+
+    @Test
+    fun `turning back to a page of a book that was passed over makes it come next`() = test {
+        val pages = samplePages("First wind")
+        source.put("The Long Book", "1. One" to List(24) { pages[it % pages.size].named("page $it") })
+        source.letThrough("The Long Book", 1, pages = 3)
+        take("long book")
+        phone.start()
+        until { here("The Long Book", 1) == 3 }
+        phone.tap("The Long Book", first = true)
+        phone.tap("Read the 3 pages now")
+        phone.settle()
+        touchMiddle()
+        phone.waitFor("Reading settings")
+        compose.onNode(hasContentDescription("Place in the chapter")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.77f) }
+        phone.settle()
+        val there = (15..22).first { isInSight("Page $it is coming") }
+        source.letThrough("The Long Book", 1, listOf(1, 2, 3, there))
+        // In a test the pager moves on whatever thread the page comes from, and that must not be while this one lays something out.
+        until { here("The Long Book", 1) == 4 }
+        delay(500)
+        until {
+            phone.settle(1)
+            !phone.sees("Page $there is coming")
+        }
+        phone.settle()
+        phone.key(KeyEvent.KEYCODE_PAGE_UP)
+        phone.settle()
+        assertThat(isInSight("Page ${there - 1} is coming")).isTrue()
+        phone.shoot("arriving-book-back")
+        val path = source.series.getValue("The Long Book")[0].id
+        val asked = source.asked.size
+        until { "$path/${there - 1}" in source.asked.drop(asked) }
+        // One may have been on its way.
+        assertThat(source.asked.drop(asked).takeWhile { it != "$path/${there - 1}" }.count { it.startsWith(path) }).isAtMost(1)
+        source.most = Int.MAX_VALUE
+        until { state("The Long Book", 1) == State.READY }
+        phone.settle()
+        assertThat(phone.sees("is coming")).isFalse()
+        phone.leave()
+        assertThat(phone.progress("The Long Book", 0)!!.page).isEqualTo(there - 2)
+    }
+
+    @Test
+    fun `a tall page can be read from its top while the rest of it still comes`() = test {
+        val pages = samplePages("The last letter")
+        source.put("The Long Way", "1. One" to listOf(0, 5, 2, 3, 4).map { pages[it].named("page $it") })
+        val chapter = source.series.getValue("The Long Way")[0]
+        val path = "${chapter.id}/2"
+        val all = chapter.pages[1].size
+        source.halted[path] = all / 3
+        for (later in 3..5) source.halted["${chapter.id}/$later"] = 0
+        val id = take("long way")
+        graph.library.chooseShape(id, Shape.STRIP)
+        phone.start()
+        until { here("The Long Way", 1) == 1 }
+        phone.tap("The Long Way", first = true)
+        phone.tap("Read the page now")
+        until {
+            phone.settle(1)
+            phone.sees("The rest of page 2 is coming")
+        }
+        phone.shoot("arriving-part-far")
+        fun top(words: String) = compose.onNode(hasText(words)).fetchSemanticsNode().positionInRoot.y
+        val left = { top("The rest of page 2 is coming") }
+        until { isInSight("The rest of page 2 is coming").also { if (!it) down() } }
+        phone.settle()
+        phone.shoot("arriving-part")
+        assertWithMessage("it begins where the picture ends, about a third down").that(top("Page 3 is coming") - left()).isGreaterThan(1150f)
+        val before = left()
+        source.halted[path] = all * 2 / 3
+        until {
+            phone.settle(1)
+            !isInSight("The rest of page 2 is coming") || left() > before + 50
+        }
+        phone.shoot("arriving-part-more")
+        source.halted.clear()
+        until { state("The Long Way", 1) == State.READY }
+        phone.settle()
+        assertThat(phone.sees("The rest of page 2 is coming")).isFalse()
+        phone.shoot("arriving-part-whole")
+        assertWithMessage("all of it came with one request").that(source.asked.count { it == path }).isEqualTo(1)
     }
 
     @Test
@@ -734,7 +1161,7 @@ class ArrivingTest {
             down()
             phone.sees("Page 2 is coming")
         }
-        down(3)
+        down(5)
         phone.settle()
         assertThat(phone.sees("Page 7 is coming")).isFalse()
         assertThat(phone.progress("The Lantern Courier", 0)?.finished ?: false).isFalse()
@@ -860,7 +1287,7 @@ class ArrivingTest {
         phone.tap("Read the 5 pages now")
         until {
             down()
-            phone.sees("Page 2 is late")
+            phone.sees("Page 2 is coming")
         }
         until { graph.downloads.status.value[chapter("The Lantern Courier", 1).download!!]?.why == yomu.engine.Why.PAGE_REFUSED }
         phone.shoot("arriving-late")
@@ -868,7 +1295,7 @@ class ArrivingTest {
         phone.tap("Try again")
         until { state("The Lantern Courier", 1) == State.READY }
         phone.settle()
-        assertThat(phone.sees("Page 2 is late")).isFalse()
+        assertThat(phone.sees("Page 2 is coming")).isFalse()
     }
 
     @Test

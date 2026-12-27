@@ -96,6 +96,8 @@ internal fun PagesView(
     end: @Composable () -> Unit,
 ) {
     var view by remember { mutableStateOf(IntSize.Zero) }
+    // From the same moment as the pages. The pager asks for keys later than that, and the place somebody waits at would turn into the end.
+    val isArriving = chapter.isArriving
     val now by rememberUpdatedState(spreads)
     val after by rememberUpdatedState(next)
     val small by rememberUpdatedState(sought)
@@ -106,7 +108,7 @@ internal fun PagesView(
         snapshotFlow {
             val zoom = now.getOrNull(pager.currentPage)?.let(zooms::get)
             // Whenever other pieces are needed: another page, a page that turned out different, or a quarter of a screen further.
-            listOf(view, pager.currentPage, near().map { it.pages.map(Page::note) }, zoom?.let { (it.zoom * 2).toInt() }, zoom?.let { (it.top * 4 / view.height.coerceAtLeast(1)).toInt() }, small())
+            listOf(view, pager.currentPage, near().map { it.pages.map { page -> page.note to page.isPart } }, zoom?.let { (it.zoom * 2).toInt() }, zoom?.let { (it.top * 4 / view.height.coerceAtLeast(1)).toInt() }, small())
         }.collect {
             if (view == IntSize.Zero) return@collect
             fun tiles(spread: Spread, later: Int, scale: Float = 1f) = spread.pieces.flatMap { it.tiles(IntSize(view.width / spread.parts, view.height), zooms[it], later, scale) }
@@ -131,7 +133,7 @@ internal fun PagesView(
         userScrollEnabled = mayDrag,
         // While pages are on their way, the last place turns into the next page. After that, it stays the last one.
         // What is announced has the key of the page that it turns into. The pager can know of more pages than this list for a moment, and each needs a key of its own.
-        key = { i -> spreads.getOrNull(i)?.first ?: (i - spreads.size).let { after -> if (chapter.isArriving) (spreads.lastOrNull()?.last ?: -1) + 1 + after else -1 - after } },
+        key = { i -> spreads.getOrNull(i)?.first ?: (i - spreads.size).let { after -> if (isArriving) (spreads.lastOrNull()?.last ?: -1) + 1 + after else -1 - after } },
     ) { i ->
         val spread = spreads.getOrNull(i) ?: next.takeIf { i > spreads.size }
         if (spread == null) Box(tappable(0)) { end() } else Row(Modifier.fillMaxSize()) {

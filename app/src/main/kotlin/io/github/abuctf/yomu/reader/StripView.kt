@@ -105,6 +105,10 @@ internal fun StripView(
     LaunchedEffect(state) {
         snapshotFlow { state.parts.map { (it as? Part.OfPage)?.page?.note } }.collect { state.pageChanged() }
     }
+    // The rest of a page that somebody sees the upper part of already.
+    LaunchedEffect(state, pictures) {
+        snapshotFlow { state.parts.mapNotNull { (it as? Part.OfPage)?.page?.file } }.distinctUntilChanged().collect { pictures.look() }
+    }
     LaunchedEffect(state) {
         snapshotFlow { state.isPulledFar }.collect { if (it) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
     }
@@ -114,7 +118,7 @@ internal fun StripView(
         derivedStateOf {
             state.partsInView(extraScreens = 1.0).mapNotNull { i ->
                 val part = state.parts.getOrNull(i) ?: return@mapNotNull null
-                if (part is Part.OfPage && (part.page.note.trouble == null || part.page.isInGap)) null else i to part
+                if (part is Part.OfPage && (part.page.note.trouble == null && !part.page.isPart || part.page.isInGap)) null else i to part
             }
         }
     }

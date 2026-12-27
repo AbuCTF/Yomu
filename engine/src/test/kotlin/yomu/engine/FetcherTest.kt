@@ -117,6 +117,67 @@ class FetcherTest {
         server.takeRequest(); assertEquals("secret", server.takeRequest().headers["X-API-Key"])
     }
 
+    // ---- A page that was cut
+
+    /** Half of the page has come, and then the line was cut. */
+    private fun cut(answer: MockResponse.Builder.() -> Unit = {}): Half {
+        server.enqueue(MockResponse.Builder().body(half()).setHeader("Content-Length", picture.size).onResponseEnd(SocketEffect.CloseSocket()).apply(answer).build()); val begun = Half()
+        assertIs<Reply.Line>(runBlocking { fetcher.get(PageRef(server.url("/1.png").toString()), begun) }); server.takeRequest(); return begun
+    }
+    /** Asks for the rest. The server has these answers, one after the other. */
+    private fun rest(begun: Half, vararg answers: MockResponse.Builder.() -> Unit): Pair<Reply, Long> {
+        for (a in answers) server.enqueue(MockResponse.Builder().apply(a).build()); var n = 0L
+        return runBlocking { fetcher.get(PageRef(server.url("/1.png").toString()), begun) { n = it } } to n
+    }
+    private fun MockResponse.Builder.from(at: Int, to: Int = picture.size, bytes: ByteArray = picture) { code(206); setHeader("Content-Range", "bytes $at-${bytes.size - 1}/${bytes.size}"); body(Buffer().write(bytes, at, to - at)); if (to < bytes.size) { setHeader("Content-Length", bytes.size - at); onResponseEnd(SocketEffect.CloseSocket()) } }
+
+    @Test fun `the rest of a page is enough although the server promised more`() {
+        val more = picture.size + 100; val begun = cut { setHeader("Content-Length", more) }; val at = begun.count - minOf(4096, begun.count)
+        val (r, _) = rest(begun.next()!!, { code(206); setHeader("Content-Range", "bytes $at-${more - 1}/$more"); body(Buffer().write(picture, at, picture.size - at)); setHeader("Content-Length", more - at); onResponseEnd(SocketEffect.CloseSocket()) })
+        whole(r)
+    }
+
+    @Test fun `a page that was cut goes on where it stopped`() {
+        val begun = cut { setHeader("ETag", "\"v1\"") }; val have = begun.count; assertTrue(have > 0)
+        val (r, arrived) = rest(begun.next()!!, { from(have) })
+        whole(r); assertEquals(picture.size - have, (r as Reply.Body).fresh); assertEquals(r.fresh.toLong(), arrived); assertTrue(r.sure)
+        val q = server.takeRequest(); assertEquals("bytes=$have-", q.headers["Range"]); assertEquals("\"v1\"", q.headers["If-Range"]); assertEquals("identity", q.headers["Accept-Encoding"])
+        // Cut twice.
+        val more = begun.next()!!; assertIs<Reply.Line>(rest(more, { from(have, have + 5000) }).first); assertEquals(have + 5000, more.count)
+        whole(rest(more.next()!!, { from(have + 5000) }).first)
+    }
+
+    @Test fun `without a mark the end of what is here has to come again and be the same`() {
+        val begun = cut(); val at = begun.count - 4096
+        whole(rest(begun.next()!!, { from(at) }).first)
+        val q = server.takeRequest(); assertEquals("bytes=$at-", q.headers["Range"]); assertNull(q.headers["If-Range"])
+        val other = Pictures.png(2, 20_000).let { if (it.size >= picture.size) it.copyOf(picture.size) else it + ByteArray(picture.size - it.size) }
+        val (r, arrived) = rest(begun.next()!!, { from(at, bytes = other) }, { body(Buffer().write(picture)) })
+        whole(r); assertTrue(arrived >= picture.size); server.takeRequest(); assertNull(server.takeRequest().headers["Range"])
+    }
+
+    @Test fun `a server that has another page by now, or can't send the rest, sends all of it`() {
+        val begun = cut { setHeader("ETag", "\"v1\"") }; val have = begun.count; val all: MockResponse.Builder.() -> Unit = { body(Buffer().write(picture)) }
+        whole(rest(begun.next()!!, all).first); server.takeRequest()
+        val odd = listOf<MockResponse.Builder.() -> Unit>({ code(416) }, { code(403) }, { code(400) }, { from(have + 1) }, { from(0) }, { code(206); body(part(have, picture.size)) }, { from(have, bytes = picture + 0) })
+        for (o in odd) { val (r, _) = rest(begun.next()!!, o, all); whole(r); assertEquals("bytes=$have-", server.takeRequest().headers["Range"]); assertNull(server.takeRequest().headers["Range"]) }
+        // The mark is right and the page isn't.
+        val r = rest(begun.next()!!, { from(have); body(Buffer().write(ByteArray(picture.size - have))) }, all).first; whole(r)
+        // A server that is busy is left alone, and what is here stays.
+        repeat(2) { server.takeRequest() }; val left = begun.next()!!
+        assertEquals(Reply.No(429, 60_000), rest(left, { code(429); setHeader("Retry-After", "60") }).first); assertEquals(have, left.next()!!.count)
+        // So it does if the address has expired.
+        assertEquals(Reply.No(403), rest(left, { code(403) }, { code(403) }).first); assertEquals(have, left.next()!!.count)
+    }
+
+    @Test fun `only what can be gone on with is kept`() {
+        assertNull(cut { setHeader("Accept-Ranges", "none") }.next())
+        val z = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(picture) } }.toByteArray()
+        assertNull(cut { body(Buffer().write(z, 0, z.size / 2)); setHeader("Content-Length", z.size); setHeader("Content-Encoding", "gzip") }.next())
+        assertNull(cut().next(least = picture.size))
+        assertNull(Half().next()); assertNull(Half().apply { start(3, null); add(byteArrayOf(1, 2, 3), 3) }.next(), "it is whole")
+    }
+
     private fun piece(at: Long, count: Int?, tag: String?, answer: MockResponse.Builder.() -> Unit): Pair<Reply, ByteArray> {
         server.enqueue(MockResponse.Builder().apply(answer).build()); val file = Buffer()
         return runBlocking { fetcher.piece(ArchiveRef(server.url("/1.cbz").toString()), at, count, tag) { from, b, n -> assertEquals(file.size, from); file.write(b, 0, n) } } to file.readByteArray()

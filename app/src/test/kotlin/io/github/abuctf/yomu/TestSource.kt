@@ -31,11 +31,13 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
+import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
 import okio.Buffer
+import okio.BufferedSink
 import yomu.engine.Clock
 import yomu.engine.Disk
 import yomu.engine.FileDisk
@@ -93,6 +95,24 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     val refused = ConcurrentHashMap<String, Int>()
     val cut: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Pages of which only so many bytes come, by "chapter/number", and then nothing for as long as they stand here. The connection stays open. */
+    val halted = ConcurrentHashMap<String, Int>()
+
+    private inner class Halting(private val path: String, private val bytes: ByteArray) : MockResponseBody {
+        override val contentLength = bytes.size.toLong()
+        override fun writeTo(sink: BufferedSink) {
+            var sent = 0
+            while (sent < bytes.size) {
+                val now = minOf(halted[path] ?: bytes.size, bytes.size)
+                if (now > sent) {
+                    sink.write(bytes, sent, now - sent)
+                    sink.flush()
+                    sent = now
+                } else Thread.sleep(10)
+            }
+        }
+    }
+
     /** Other bytes than the page had, as when a server hands out a damaged file. */
     val swapped = ConcurrentHashMap<String, ByteArray>()
 
@@ -119,9 +139,11 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     @Volatile private var only: Set<String>? = null
 
     /** Lets the first [pages] of one chapter through, and holds the rest back. Which chapter gets its turn after a lot of silence is up to the downloader. */
-    fun letThrough(title: String, chapter: Int, pages: Int) {
+    fun letThrough(title: String, chapter: Int, pages: Int) = letThrough(title, chapter, (1..pages).toList())
+
+    fun letThrough(title: String, chapter: Int, pages: List<Int>) {
         most = Int.MAX_VALUE
-        only = series.getValue(title)[chapter - 1].let { item -> (1..pages).mapTo(HashSet()) { "${item.id}/$it" } }
+        only = series.getValue(title)[chapter - 1].let { item -> pages.mapTo(HashSet()) { "${item.id}/$it" } }
     }
 
     /** So many pages of one chapter come, whichever are asked for first. The connection for any other one stays open, and nothing comes. */
@@ -175,7 +197,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
                 while (held?.let { it.chapter == chapter && !it.lets(path) } == true) Thread.sleep(10)
                 refused[path]?.let { return MockResponse(it) }
                 if (count > most || only?.contains(path) == false && chapter != "cover") return MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
-                return MockResponse.Builder().addHeader("Content-Type", "image/jpeg").body(Buffer().write(bytes))
+                return MockResponse.Builder().addHeader("Content-Type", "image/jpeg").apply { if (halted.containsKey(path)) body(Halting(path, bytes)) else body(Buffer().write(bytes)) }
                     .apply { if (speed > 0) throttleBody(speed / 20, 50, TimeUnit.MILLISECONDS) }
                     .apply { if (path in cut) onResponseBody(SocketEffect.CloseSocket()) }.build()
             }
@@ -232,6 +254,7 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
 
     override fun close() {
         letGo()
+        halted.clear()
         server.close()
     }
 }

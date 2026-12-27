@@ -75,6 +75,7 @@ import yomu.engine.Clock
 import yomu.engine.Disk
 import yomu.engine.Engine
 import yomu.engine.Fetcher
+import yomu.engine.Half
 import yomu.engine.Label
 import yomu.engine.Lane
 import yomu.engine.Ledger
@@ -148,7 +149,7 @@ private class Listening(private val real: Fetcher, private val come: () -> Unit)
         arrived(bytes)
     }
 
-    override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply = real.get(page, heard(arrived))
+    override suspend fun get(page: PageRef, begun: Half, arrived: (Long) -> Unit): Reply = real.get(page, begun, heard(arrived))
 
     override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, most: Long, write: (at: Long, bytes: ByteArray, count: Int) -> Unit): Reply =
         real.piece(file, at, count, tag, heard(arrived), most, write)
@@ -1062,8 +1063,8 @@ class Downloads(
     /** Who has a chapter open. When a reader lets go of one, the next reader can have it already. */
     private val holders = HashMap<ChapterKey, HashSet<Any>>()
 
-    /** The reader has it open, as [loaded]. What is missing goes first, and what is there can be read already. "Only on Wi-Fi" holds for it as well. */
-    suspend fun open(chapter: Chapter, loaded: Any) {
+    /** The reader has it open, as [loaded]. What is missing goes first, from this [page] on, and what is there can be read already. "Only on Wi-Fi" holds for it as well. */
+    suspend fun open(chapter: Chapter, loaded: Any, page: Int = 0) {
         val key = chapter.download ?: return
         synchronized(holders) { holders.getOrPut(key, ::HashSet) += loaded }
         ready()
@@ -1074,12 +1075,22 @@ class Downloads(
             // Who reads a chapter of it has asked for this comic, as in [get].
             if (chapter.state == State.AWAY) written { withContext(Dispatchers.IO) { dao.waitNoMore(chapter.seriesId) } }
             backInLine(listOf(chapter))
+            if (page > 0) engine.want(key, page)
             engine.open(label, onMobile = false)
             show()
         }
         // It was closed before the downloader had heard that it is open.
         if (isFree(key)) engine.close(key)
     }
+
+    /** Somebody has gone to this page of an open chapter, and it isn't here yet. So it comes next, and what lies before it comes last. */
+    fun want(chapter: Chapter, page: Int) {
+        val key = chapter.download ?: return
+        scope.launch { quietly { if (!isFree(key)) engine.want(key, page) } }
+    }
+
+    /** What is here so far of a page that is on its way. */
+    fun begun(chapter: Chapter, page: Int): Half? = chapter.download?.let { engine.begun(it, page) }
 
     private fun isFree(key: ChapterKey) = synchronized(holders) { key !in holders }
 

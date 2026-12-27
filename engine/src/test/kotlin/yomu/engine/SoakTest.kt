@@ -33,7 +33,7 @@ class SoakTest {
             val rnd = Random(seed); val world = World(Random(seed + 1)); var trouble = true
             // In a third of the runs the disk and the database fail now and then as well.
             val failing = seed % 3 == 2; val dice = Random(seed + 2); val rate = listOf(30, 100, 400).random(dice); fun maybe(what: String) { if (failing && trouble && !world.dead && dice.nextInt(rate) == 0) throw IOException("failed: $what") }
-            val r = Rig(this, world, Rules(piece = 1500), disk = Hooked(world.disk) { op, path -> maybe("$op $path") }, ledger = HookedLedger(world.ledger) { maybe("the database") }); r.bytesPerSecond = rnd.nextLong(200, 20_000)
+            val r = Rig(this, world, Rules(piece = 1500), disk = Hooked(world.disk) { op, path -> maybe("$op $path") }, ledger = HookedLedger(world.ledger) { maybe("the database") }); r.bytesPerSecond = rnd.nextLong(200, 20_000); r.goesOn = seed % 5 < 3
             val home = r.add("home", Limits(5.0, rnd.nextInt(1, 4), local = true)); r.add("one", Limits(2.0, 1)); r.shelf("shelf", Limits(3.0, 2)).run { ranges = rnd.nextInt(3) > 0; if (rnd.nextInt(5) == 0) { var n = 0; mark = { "v${n++ / 7}" } } }
             val all = r.sources.values.flatMap { s -> (1..4).map { s.chapter("$it", rnd.nextInt(1, 9), rnd.nextInt(100, 3000), named = rnd.nextInt(4) > 0) } }
             val versions = HashMap<String, HashSet<List<String>>>() // what each chapter has looked like at the source, now and before

@@ -76,7 +76,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
     fun lastPlace() = if (spreads.lastOrNull()?.hasRoom == true) spreads.size - 1 else spreads.size
     fun placeOf(page: Int) = if (page >= chapter.pages.size) lastPlace() else spreads.indexOfLast { it.first <= page }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = placeOf(order.place.page)) { lastPlace() + if (after == null) 1 else 2 }
-    fun missing(page: Int) = page.takeIf { chapter.isArriving && it >= chapter.pages.size }
+    fun missing(page: Int) = page.takeIf(chapter::isComing)
     // The page somebody comes back to, as long as it isn't here. It ends when they turn a page themselves.
     var awaited by remember { mutableStateOf(missing(order.place.page)) }
 
@@ -125,9 +125,13 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         val page = order.place.page
         awaited = missing(page)
         pager.scrollToPage(placeOf(page))
-        snapshotFlow { chapter.pages.size to chapter.isArriving }.takeWhile { awaited != null }.collect {
+    }
+    LaunchedEffect(awaited) {
+        val page = awaited ?: return@LaunchedEffect
+        reader.want(chapter, page)
+        snapshotFlow { chapter.pages to chapter.isArriving }.collect {
             pager.scrollToPage(placeOf(page))
-            awaited = awaited?.let(::missing)
+            awaited = missing(page)
         }
     }
     LaunchedEffect(pager) { snapshotFlow { awaited }.collect { if (it != null) stay.value = it } }
@@ -158,6 +162,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
             // The second of two pages stays the one to come back to, for as long as both are on the screen.
             if (at < all.size && stay.value !in spread.first..spread.last) stay.value = spread.first
             val last = all.last().last
+            spread.pages.firstOrNull { it.isLate || it.isPart }?.let { reader.want(chapter, it.index) }
             reader.isAt(chapter, Place(spread.first, 0.0), if (last <= 0) 1.0 else spread.last.toDouble() / last, hasSeenEnd = at >= all.size - 1 && !isArriving, way = spread.first.toDouble())
             reader.save()
             if (last - spread.last <= 3 || spread.last >= 0.8 * last) reader.prepareNext()
@@ -208,9 +213,11 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
                 awaited = missing(page)
                 turning?.cancel()
                 scope.launch { pager.scrollToPage(placeOf(page)) }
-                val to = spreads.getOrNull(placeOf(page))?.first ?: return
+                // One that isn't here yet has its place already.
+                val to = missing(page) ?: spreads.getOrNull(placeOf(page))?.first ?: return
                 // A short way needs no way back, but the end of a chapter that was only looked at isn't read either.
-                if (before != null && abs(to - before.first) > 1) reader.landed(to.toDouble(), from) else if (to != before?.first && to == spreads.last().first) reader.landed(to.toDouble())
+                if (before != null && abs(to - before.first) > 1) reader.landed(to.toDouble(), from)
+                else if (to != before?.first && (to == last() || to == spreads.lastOrNull()?.first)) reader.landed(to.toDouble())
             }
 
             override fun step(part: Float) {
@@ -225,7 +232,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
             }
 
             override fun isWide(part: Float) = spreadAt(part).let { it != null && it.pages.size > 1 && it.size != null }
-            override fun missing(part: Float) = pageAt(part).takeIf { it >= chapter.pages.size }?.let { "Page ${it + 1} is coming" }
+            override fun missing(part: Float) = missing(pageAt(part))?.let { "Page ${it + 1} is coming" }
             override val places get() = (chapter.count - 2).coerceAtLeast(0)
             override fun picked(stops: Boolean) = spreads.getOrNull(pager.currentPage)?.pieces?.firstNotNullOfOrNull { zooms[it].picked(it, reader.series?.rightToLeft == true) }
             override fun DrawScope.small(part: Float) {
@@ -244,7 +251,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         onMoved = stage::readsOn,
         onHold = stage::pick,
         voice = voiceOf(around, stage),
-        panel = { page -> PagePanel(around, stage, page, pictures) },
+        panel = { page -> PagePanel(around, stage, page, pictures, isAlone = true) },
         end = {
             Column(Modifier.fillMaxSize().page().night(stage.night, 0.5f).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
                 Box(Modifier.widthIn(max = 600.dp)) {

@@ -18,6 +18,7 @@ data class Spread(val pages: List<Page>, val hasRoom: Boolean = false) {
     /** Of all of it, with every page as high as the highest. Null if there is nothing to draw. */
     val size: ImageSize?
         get() {
+            if (pages.any { it.isPart }) return null
             val sizes = pages.map { it.note.size ?: return null }
             val high = sizes.maxOf { it.height }
             return ImageSize(sizes.sumOf { Math.round(it.width.toDouble() * high / it.height).toInt() }, high)

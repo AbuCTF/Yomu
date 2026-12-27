@@ -360,7 +360,9 @@ class NewScreensTest {
         // The line at the bottom leaves after 8 seconds, and the files with it.
         repeat(10) { compose.mainClock.advanceTimeBy(1000) }
         withTimeout(60_000) { phone.graph.library.chapters(id).first { rows -> rows.count { it.chapter.state == State.AWAY } == 4 } }
-        withTimeout(60_000) { while (phone.hardware.folder.walk().count { it.extension == "jpg" } > 12) kotlinx.coroutines.delay(50) }
+        // A folder can go in the middle of the count, and then it has to begin again.
+        fun pages() = try { phone.hardware.folder.walk().count { it.extension == "jpg" } } catch (_: AssertionError) { Int.MAX_VALUE }
+        withTimeout(60_000) { while (pages() > 12) kotlinx.coroutines.delay(50) }
         assertThat(phone.graph.library.chapters(id).first().count { it.isRead }).isEqualTo(4)
     }
 

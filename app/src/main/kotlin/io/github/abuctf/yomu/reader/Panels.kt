@@ -151,12 +151,13 @@ internal fun Told(title: String, more: String, modifier: Modifier = Modifier, hi
 @Composable
 internal fun TryAgain(isTrying: Boolean = false, onClick: () -> Unit) = Button(if (isTrying) "Trying again" else "Try again", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, side = 32.dp, onClick = onClick)
 
-/** What stands in the place of a page, or on it, if something is wrong with it. At night it is as dark as the pages. */
+/** What stands in the place of a page, or on it, if something is wrong with it. At night it is as dark as the pages. [isAlone] in a book, where every page has a place of its own. */
 @Composable
-internal fun PagePanel(around: Around, stage: Stage, page: Page, pictures: Pictures) {
+internal fun PagePanel(around: Around, stage: Stage, page: Page, pictures: Pictures, isAlone: Boolean = false) {
     val night = Modifier.night(stage.night)
     when {
-        page.isLate -> LatePage(around, page, night)
+        // In a book a page is there as a whole or not at all.
+        page.isLate || page.isPart -> LatePage(around, page, if (isAlone) page else page.lateOnes().last(), night)
         page.note.size == null -> BrokenPage(around, page, night) { around.reader.tryAgain(page, pictures) }
         else -> BrokenPageNote(page, night)
     }
@@ -210,14 +211,29 @@ private fun BrokenPage(around: Around, page: Page, modifier: Modifier, onTryAgai
     }
 }
 
-/** In the place of a page that others have passed on their way. */
+/** In the place of a page that others have passed on their way, or of all up to the [last] one. */
 @Composable
-private fun LatePage(around: Around, page: Page, modifier: Modifier) {
+private fun LatePage(around: Around, page: Page, last: Page, modifier: Modifier) {
     val graph = around.graph
     val status = coming(graph, page.chapter.chapter).now
     val stop = graph.stopping(status, around.sourceName)
-    Told("Page ${page.number} is late", listOfNotNull(stop?.let { "${it.line}." }, "You can read on. It takes its place here when it comes.").joinToString(" "), modifier) {
+    val (title, more) = if (last === page) "Page ${page.number} is coming" to "You can read on. It takes its place here when it comes."
+        else "${pagesWords(page.number, last.number)} are coming" to "You can read on. They take their place here when they come."
+    Told(title, listOfNotNull(stop?.let { "${it.line}." }, more).joinToString(" "), modifier) {
         status?.let { PushOn(graph, it, onMobile = graph.mobileFor(page.chapter.chapter)) }
+    }
+}
+
+/** Below the upper part of a page, in the place of all that is still on its way. It gets lower and lower. */
+@Composable
+internal fun RestOfPage(around: Around, page: Page, night: Night, high: Dp) {
+    val graph = around.graph
+    val status = coming(graph, page.chapter.chapter).now
+    val stop = graph.stopping(status, around.sourceName)
+    Column(Modifier.night(night, SOME).fillMaxWidth().height(high).clipToBounds().page().padding(horizontal = 16.dp, vertical = 32.dp), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
+        if (high < 120.dp) return@Column
+        Text(if (status?.why == Why.PAUSED) "Downloads are paused." else stop?.let { "${it.line}." } ?: "The rest of page ${page.number} is coming", color = light.soft, align = TextAlign.Center)
+        if (high > 240.dp && status != null) Column(Modifier.width(IntrinsicSize.Max)) { PushOn(graph, status, onMobile = graph.mobileFor(page.chapter.chapter)) }
     }
 }
 
@@ -275,7 +291,7 @@ private fun restWords(now: Status, ms: Long?, stop: Trouble?): String? {
 internal fun ArrivingPanel(around: Around, chapter: LoadedChapter, night: Night?, awaited: Int?, high: Dp = 320.dp) {
     val graph = around.graph
     // The ones at the end can all be here while one before them is late.
-    val missing = if (awaited != null) awaited + 1 else chapter.pages.firstOrNull { it.isLate }?.number?.takeIf { chapter.pages.size >= chapter.count } ?: (chapter.pages.size + 1)
+    val missing = if (awaited != null) awaited + 1 else chapter.pages.firstOrNull { it.isLate || it.isPart }?.number?.takeIf { chapter.pages.size >= chapter.count } ?: (chapter.pages.size + 1)
     val now = coming(graph, chapter.chapter).now
     val here = now?.pageWords()?.let { "$it ${if (now.done == 1 && now.total == 1) "is" else "are"} here" }
     // How long it takes is said by the line. Only what stops it needs words.
@@ -352,8 +368,8 @@ internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTo
         why == Why.NEEDS_WIFI -> "This chapter waits for ${if (now != null && graph.routeTo(now.label.source, "").isHome) "your home Wi-Fi" else "Wi-Fi"}."
         stop != null -> "${stop.title}.${stop.words?.let { " $it" }.orEmpty()}"
         wait == Wait.QUIET -> null
-        wait == Wait.ASKING || (now?.done ?: 0) > 0 -> "The first page is coming"
-        else -> "Still waiting for the first page. The connection is slow."
+        wait == Wait.ASKING || (now?.done ?: 0) > 0 -> if (chapter.wanted > 0) "Page ${chapter.wanted + 1} is coming" else "The first page is coming"
+        else -> "Still waiting for ${if (chapter.wanted > 0) "page ${chapter.wanted + 1}" else "the first page"}. The connection is slow."
     }
     val touch by rememberUpdatedState(onTouch)
     val touches = Modifier.pointerInput(Unit) {
@@ -367,8 +383,8 @@ internal fun FirstPage(around: Around, chapter: LoadedChapter, since: Long, onTo
     NotYet(around, chapter.chapter, words, touches) {
         if (now != null && now.total > 0) Box(Modifier.padding(horizontal = 16.dp)) { ArrivedLine(chapter, now.part) }
         Column(Modifier.below(24.dp).fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-            val here = chapter.pages.size
-            // Whoever goes on with a chapter may be further than what is here of it.
+            val here = chapter.pages.count { !it.isLate }
+            // Whoever goes on with a chapter may be further than what is here of it, or has only got the page where they are.
             val at = around.reader.order.place.page
             if (onRead != null) Button(if (at >= here) "Go to page ${at + 1}" else if (here == 1) "Read the page now" else "Read the $here pages now", Modifier.fillMaxWidth(), Icons.play, onClick = onRead)
             else if (now != null) {

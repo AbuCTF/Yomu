@@ -77,6 +77,10 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     /** The place in the strip at the top edge of the screen. */
     var offset by mutableDoubleStateOf(0.0)
         private set
+
+    /** How many screens it has moved down so far, and below 0 for up. A jump isn't in it, nor what only keeps the page in its place when something comes in above. */
+    var moved = 0.0
+        private set
     var zoom by mutableFloatStateOf(1f)
         private set
 
@@ -303,7 +307,17 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     private fun section(chapter: LoadedChapter): Section? =
         sections.firstOrNull { it.first === chapter }?.second?.let { Section(layout, it.first, it.last - it.first + 1, view.height) }
 
-    fun progress(chapter: LoadedChapter): Double = section(chapter)?.progress(plainOffset) ?: 0.0
+    fun progress(chapter: LoadedChapter): Double {
+        val section = section(chapter) ?: return 0.0
+        return if (chapter.hasLate) section.place(plainOffset).let { (it.page + it.inPage) / section.pages } else section.progress(plainOffset)
+    }
+
+    /** The other way round. As long as one card stands for many pages, only their number says how far down a place is, and not how high they are. */
+    private fun Section.offsetIn(chapter: LoadedChapter, progress: Double): Double =
+        // The slider only knows a place to a few digits, and the start of a page isn't the end of the one before it.
+        if (chapter.hasLate) (progress.coerceIn(0.0, 1.0) * pages + 1e-4).let { at -> at.toInt().coerceAtMost(pages - 1).let { offset(Place(it, (at - it).coerceAtMost(1.0))) } } else offset(progress)
+
+    private val LoadedChapter.hasLate: Boolean get() = isArriving && pages.any { it.isLate }
 
     /** The last page was on the screen down to its end. Not as long as something of the chapter is on its way. */
     fun hasSeenEnd(chapter: LoadedChapter): Boolean {
@@ -328,7 +342,19 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     val isShortOfPlace: Boolean get() = awaited != null
 
     /** The page that somebody comes back to and that isn't in here yet, counted from 0. */
-    val awaited: Int? get() = wish?.let { (chapter, place) -> place.page.takeIf { (parts.lastOrNull() as? Part.Arriving)?.chapter === chapter && it >= (section(chapter)?.pages ?: 0) } }
+    val awaited: Int? get() = wish?.place?.page?.takeIf { awaitedPart != null }
+
+    /** Which part says that this page is coming: the last one, or a card that stands for pages in between. */
+    private val awaitedPart: Int?
+        get() {
+            val (chapter, place) = wish ?: return null
+            val own = sections.firstOrNull { it.first === chapter }?.second
+            var i = (own?.first ?: parts.size) + place.page
+            if (own == null || i > own.last) return parts.lastIndex.takeIf { (parts.lastOrNull() as? Part.Arriving)?.chapter === chapter }
+            if ((parts[i] as? Part.OfPage)?.page?.isLate != true) return null
+            while (i > own.first && (parts[i] as Part.OfPage).page.isInGap) i--
+            return i
+        }
 
     /** The place that somebody waits for, as long as its page isn't here. */
     val awaitedPlace: Place? get() = wish?.place?.takeIf { isShortOfPlace }
@@ -378,7 +404,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         val section = section(chapter) ?: return
         offset = when {
             // What says that the page is coming, after the last one that is here.
-            isShortOfPlace -> layout.top(parts.lastIndex) + into
+            isShortOfPlace -> layout.top(awaitedPart!!) + into
             place == Place.Start || isTop -> startOf(section, place.page)
             else -> section.offset(place)
         }.coerceIn(highest, lowest)
@@ -392,7 +418,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         wish = null
         foot = null
         val section = section(chapter) ?: return
-        offset = (if (progress <= 0) startOf(section) else section.offset(progress) + (view.height - visibleHeight) / 2).coerceIn(highest, lowest)
+        offset = (if (progress <= 0) startOf(section) else section.offsetIn(chapter, progress) + (view.height - visibleHeight) / 2).coerceIn(highest, lowest)
     }
 
     /** Moves the strip by [delta] pixels of the screen. False when it can't go any further. */
@@ -400,10 +426,12 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         val to = offset + delta / zoom
         val next = to.coerceIn(highest, lowest)
         // Whoever only moves on the panel of the page that is coming still waits for it, and so does whoever pulls at its end.
-        val panel = if (isShortOfPlace) layout.top(parts.lastIndex).toDouble() else null
-        if (panel == null || next < minOf(panel, lowest)) wish = null else into = (next - panel).coerceAtLeast(0.0)
+        val panel = awaitedPart
+        val top = panel?.let(layout::top)?.toDouble()
+        if (top == null || next < minOf(top, lowest) || panel < parts.lastIndex && next + visibleHeight / 2 > top + layout.heightOf(panel)) wish = null else into = (next - top).coerceAtLeast(0.0)
         foot = null
         if (delta != 0f) forward = delta > 0
+        if (view.height > 0) moved += (next - offset) / view.height
         offset = next
         return to in highest..lowest
     }
@@ -613,7 +641,22 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     private var rollEnds by mutableIntStateOf(0)
 
     /** Nothing is left but a page that is still on its way. */
-    private val rollWaits: Boolean get() = rollEnds == 0 && isAtEnd && parts.lastOrNull() is Part.Arriving
+    private val isAtArriving: Boolean get() = isAtEnd && parts.lastOrNull() is Part.Arriving
+
+    /** The page whose missing rows the lower edge of the screen has come to, or will after [more] pixels. Whoever has got past them reads on below. */
+    private fun shortOf(more: Double): Page? {
+        if (layout.count == 0) return null
+        val low = offset + visibleHeight
+        return (layout.at(low)..layout.at(low + more)).firstNotNullOfOrNull { i ->
+            (parts[i] as? Part.OfPage)?.takeIf { it.page.isPart && low + more >= layout.bottom(i) - restOf(it) && !isPassedOver(it.page) }?.page
+        }
+    }
+
+    /** Nobody waits for rows that nobody brings, and not for those that can't come now if there is more to read below. */
+    private fun isPassedOver(page: Page): Boolean = page.chapter.run { isStopped || isHeldUp && pages.drop(page.index + 1).any { it.file != null } }
+
+    /** The page that it waits for while it moves by itself. */
+    val heldBy: Page? get() = if (isRolling) shortOf(0.0) else null
 
     /** It has moved by itself to the end of everything, and [onRollEnd] says whether it goes on. */
     var isAtRollEnd by mutableStateOf(false)
@@ -655,10 +698,13 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     }
 
     private suspend fun rollOn() {
+        // The rest of a page comes in many small pieces. It goes on once there is something to read, and not with each of them.
+        var more = 0.0
         do {
-            snapshotFlow { rollWaits }.first { !it }
-            cruise(faster = 400, slower = { rollEnds }) { if (rollEnds == 0) rollSpeed * dp else 0f }
-        } while (rollWaits || rollEnds == 0 && isAtEnd && goesFurther())
+            snapshotFlow { rollEnds == 0 && (isAtArriving || shortOf(more) != null) }.first { !it }
+            cruise(faster = 400, slower = { rollEnds }) { if (rollEnds == 0 && shortOf(0.0) == null) rollSpeed * dp else 0f }
+            more = visibleHeight / 2
+        } while (rollEnds == 0 && (!isAtEnd || isAtArriving || goesFurther()))
         isRolling = false
         onRest?.invoke()
         onRest = null
@@ -752,6 +798,13 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     fun top(part: Int): Float = place(layout.top(part))
     fun bottom(part: Int): Float = place(layout.bottom(part))
 
+    /** How high the lower part of a page is that isn't here yet. */
+    fun restOf(part: Part.OfPage): Int {
+        val size = part.page.note.size?.takeIf { part.page.isPart } ?: return 0
+        val high = shownHeight(size, width)
+        return high - Tiles.edge(part.page.rows.coerceAtMost(size.height), size.height, high)
+    }
+
     /** Where a place of the strip is on the screen, in whole pixels, so that neighbors always share an edge. */
     private fun place(y: Long): Float = Math.round((y - offset) * zoom - pull).toFloat()
 
@@ -762,11 +815,11 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
      * that is the upper part of the screen, at the end the lower one, and in between what is in the middle.
      */
     fun topOfSmall(chapter: LoadedChapter, progress: Double, high: Double): Double =
-        section(chapter)?.let { it.offset(progress) + (view.height - high) * progress.coerceIn(0.0, 1.0) } ?: 0.0
+        section(chapter)?.let { it.offsetIn(chapter, progress) + (view.height - high) * progress.coerceIn(0.0, 1.0) } ?: 0.0
 
     /** The page in the middle of the screen, if somebody were at [progress] of [chapter]. */
     fun pageAt(chapter: LoadedChapter, progress: Double): Page? =
-        section(chapter)?.let { (parts.getOrNull(layout.at(it.offset(progress) + view.height / 2.0).coerceIn(it.first, it.first + it.pages - 1)) as? Part.OfPage)?.page }
+        section(chapter)?.let { (parts.getOrNull(layout.at(it.offsetIn(chapter, progress) + view.height / 2.0).coerceIn(it.first, it.first + it.pages - 1)) as? Part.OfPage)?.page }
 
     /** A finger on the slider rests at this place of this chapter. */
     var sought by mutableStateOf<Pair<LoadedChapter, Double>?>(null)
@@ -780,7 +833,7 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
      */
     internal fun picked(y: Float? = null): Picked? {
         if (isRolling || y != null && movement?.isActive == true || layout.count != parts.size || view.height == 0) return null
-        val page = (if (y == null) pageInView() else (parts.getOrNull(layout.at(offset + (y + pull) / zoom)) as? Part.OfPage)?.page)?.takeIf { it.file != null && it.note.size != null } ?: return null
+        val page = (if (y == null) pageInView() else (parts.getOrNull(layout.at(offset + (y + pull) / zoom)) as? Part.OfPage)?.page)?.takeIf { it.file != null && it.note.size != null && !it.isPart } ?: return null
         return Picked(page, partsInView().mapNotNull { i ->
             (parts.getOrNull(i) as? Part.OfPage)?.page?.takeIf { it.chapter === page.chapter }?.let { seenOf(it, left, top(i), left + width * zoom, bottom(i), view) }
         })

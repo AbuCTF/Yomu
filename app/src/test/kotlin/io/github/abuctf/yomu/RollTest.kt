@@ -29,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowSystemClock
+import yomu.comic.Place
 import yomu.engine.Why
 
 /** A strip that moves by itself, from its start to the chapters after the one where it began. */
@@ -139,6 +140,85 @@ class RollTest {
             wait(10)
             assertThat(state.isRolling to isOver).isEqualTo(false to true)
         }
+    }
+
+    @Test
+    fun `it never runs past what is here of a page, and goes on once there is something to read`() = with(Strip()) {
+        val coming = chapter(2, pages = 2, total = 5)
+        begin(coming, high = 3000, rows = 1000)
+        show(coming)
+        state.goTo(coming, Place.Start)
+        state.roll(1200f)
+        fun here(rows: Int) {
+            coming.pages[2].rows = rows
+            Snapshot.sendApplyNotifications()
+            wait(300)
+        }
+        here(1000)
+        val first = state.offset
+        assertWithMessage("the lower edge of the screen is where the picture ends").that(first).isWithin(40.0).of(2000.0)
+        assertThat(state.isRolling).isTrue()
+        here(1300)
+        assertWithMessage("a little more is no reason to begin").that(state.offset).isEqualTo(first)
+        here(1700)
+        assertThat(state.offset).isWithin(40.0).of(2700.0)
+        // All of it is here, and only the next one is still coming.
+        arrive(coming, pages = 3, high = 3000, total = 5)
+        show(coming)
+        Snapshot.sendApplyNotifications()
+        wait(300)
+        assertThat(state.offset).isEqualTo(4300.0)
+        assertThat(state.isRolling).isTrue()
+
+        // Nobody brings the rest of it any more, so there is nothing to wait for.
+        begin(coming, high = 3000, rows = 200)
+        show(coming)
+        coming.isStopped = true
+        Snapshot.sendApplyNotifications()
+        wait(300)
+        assertThat(state.offset).isEqualTo(7300.0)
+    }
+
+    @Test
+    fun `it doesn't wait for the rest of a page that can't come now, or that somebody has got past`() = with(Strip()) {
+        fun soon() {
+            Snapshot.sendApplyNotifications()
+            wait(300)
+        }
+        val coming = chapter(2, pages = 1, total = 9)
+        begin(coming, high = 3000, rows = 1000)
+        val rest = coming.pages[1]
+        show(coming)
+        state.goTo(coming, Place.Start)
+        state.roll(1200f)
+        coming.isHeldUp = true
+        soon()
+        assertWithMessage("there is nothing to read below").that(state.offset).isWithin(40.0).of(1000.0)
+        assertThat(state.heldBy).isSameInstanceAs(rest)
+        coming.isHeldUp = false
+        arrive(coming, pages = 4, high = 1000, total = 9, late = setOf(1))
+        show(coming)
+        soon()
+        assertWithMessage("it will be here soon").that(state.offset).isWithin(40.0).of(1000.0)
+        assertThat(coming.pages[1]).isSameInstanceAs(rest)
+
+        // A finger takes it on to the next page, and only the end of this one is still at the top.
+        state.touch()
+        state.drag(Offset(0f, -2700f))
+        state.letGo(Velocity.Zero)
+        assertThat(state.offset).isWithin(100.0).of(3700.0)
+        runBlocking { delay(700) }
+        soon()
+        assertThat(state.offset).isEqualTo(5300.0)
+
+        // Without internet it goes over what is missing.
+        state.goTo(coming, Place.Start)
+        coming.isHeldUp = true
+        state.roll(1200f)
+        soon()
+        soon()
+        assertThat(state.offset).isEqualTo(5300.0)
+        assertThat(state.heldBy).isNull()
     }
 
     @Test

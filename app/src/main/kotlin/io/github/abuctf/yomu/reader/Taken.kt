@@ -34,10 +34,10 @@ internal class Seen(val page: Page, val from: Rect, val to: RectF) {
     val isWhole: Boolean get() = page.note.size?.let { it.width == from.width() && it.height == from.height() } == true
 }
 
-/** What a screen of [view] shows of a page that reaches from [left] to [right] and from [top] to [bottom] on it. Null if that is nothing. */
+/** What a screen of [view] shows of a page that reaches from [left] to [right] and from [top] to [bottom] on it. Null if that is nothing, or if the rest of the page still comes. */
 internal fun seenOf(page: Page, left: Float, top: Float, right: Float, bottom: Float, view: IntSize): Seen? {
     val size = page.note.size ?: return null
-    if (page.file == null || right <= left || bottom <= top) return null
+    if (page.file == null || page.isPart || right <= left || bottom <= top) return null
     val (across, down) = size.width / (right - left).toDouble() to size.height / (bottom - top).toDouble()
     // Whole pixels of the picture, and none that is only half on the screen is left out.
     val from = Rect(

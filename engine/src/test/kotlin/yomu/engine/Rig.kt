@@ -106,7 +106,7 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
     var bytesPerSecond = 1_000_000L
     val errors = ArrayList<Exception>()
 
-    class Got(val at: Long, val source: String, val chapter: String, val page: Int, val listedAt: Long, val arrived: (Long) -> Unit = {}) { val what get() = "$chapter/$page" }
+    class Got(val at: Long, val source: String, val chapter: String, val page: Int, val listedAt: Long, val arrived: (Long) -> Unit = {}) { /** What was there of it already. */ var from = 0; val what get() = "$chapter/$page" }
     val fetched = ArrayList<Got>()
     /** Pages that were taken out of the app. They need no line, so nothing about them is in [fetched]. */
     val taken = ArrayList<Got>()
@@ -115,6 +115,8 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
     /** Answers instead of the line, if it returns something. */
     var line: suspend (Got) -> Reply? = { null }
     var canShow: (ByteArray) -> Boolean = { true }
+    /** Whether the server can send the rest of a page of which some is here. */
+    var goesOn = false
 
     fun shelf(id: String, limits: Limits = Limits(100.0, 2)) = FakeShelf(id, this, limits).also { sources[id] = it }
     fun add(id: String, limits: Limits = Limits(100.0, 2)) = FakeSource(id, this, limits).also { sources[id] = it }
@@ -123,7 +125,7 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
     private suspend fun arrive(size: Int, arrived: (Long) -> Unit) { var n = 0; while (n < size) { val now = minOf((size - n).toLong(), bytesPerSecond).toInt(); delay(now * 1000L / bytesPerSecond); n += now; arrived(n.toLong()) } }
 
     val fetcher = object : Fetcher {
-        override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply {
+        override suspend fun get(page: PageRef, begun: Half, arrived: (Long) -> Unit): Reply {
             if (page.url.startsWith("inside|")) {
                 val (_, source, chapter, index) = page.url.split("|"); val got = Got(now, source, chapter, index.toInt(), now, arrived); taken += got
                 app(got)?.let { return it }
@@ -132,10 +134,15 @@ class Rig(val test: TestScope, val world: World = World(), val rules: Rules = Ru
             }
             val (source, chapter, index, at) = page.url.split("|")
             val got = Got(now, source, chapter, index.toInt(), at.toLong(), arrived); fetched += got
-            line(got)?.let { return it }
-            val p = sources.getValue(source).chapters[chapter]?.getOrNull(got.page) ?: return Reply.No(404)
-            arrive(p.bytes.size, arrived)
-            return Reply.Body(p.bytes)
+            if (begun.count > 0) sources.getValue(source).chapters[chapter]?.getOrNull(got.page)?.let { if (begun.tag == sha256(it.bytes)) got.from = begun.count }
+            val odd = line(got)
+            val p = sources.getValue(source).chapters[chapter]?.getOrNull(got.page) ?: return odd ?: Reply.No(404)
+            val all = p.bytes; val mark = sha256(all); if (begun.tag != mark) begun.start(if (goesOn) all.size.toLong() else -1, if (goesOn) mark else null, isSure = goesOn)
+            val from = begun.count
+            if (odd is Reply.Line && goesOn) minOf(odd.bytes.toInt(), all.size - from - 1).let { if (it > 0) begun.add(all, it, from) }
+            if (odd != null) return odd
+            arrive(all.size - from) { n -> begun.add(all, from + n.toInt() - begun.count, begun.count); arrived(n) }
+            return Reply.Body(all, fresh = all.size - from)
         }
 
         override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, most: Long, write: (Long, ByteArray, Int) -> Unit): Reply {

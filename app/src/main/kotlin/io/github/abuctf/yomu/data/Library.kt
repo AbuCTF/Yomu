@@ -1082,7 +1082,7 @@ class Library(
     }
 
     /** See [ComicFiles.arriving]. */
-    fun arriving(chapter: Chapter): Arriving = files.arriving(chapter.place)
+    fun arriving(chapter: Chapter, wanted: Int = 0, shown: Int = 0): Arriving = files.arriving(chapter.place, wanted, shown)
 
     /** Without the ones that somebody has taken out again since. Kept from one screen to the next. */
     val waiting: StateFlow<Waiting?> = db.downloads().waitingFlow()

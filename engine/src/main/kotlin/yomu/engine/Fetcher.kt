@@ -24,7 +24,7 @@ import kotlin.coroutines.resume
 /** What came back for one page. The difference between [Line] and the rest decides whether it counts as a failure. */
 sealed interface Reply {
     /** All the bytes the server promised. If it promised no number, [sure] is false: a cut looks like the end then. */
-    class Body(val bytes: ByteArray, val sure: Boolean = true) : Reply
+    class Body(val bytes: ByteArray, val sure: Boolean = true, val fresh: Int = bytes.size) : Reply
 
     /** One piece of a file, which is [size] bytes long in all. [fresh] is how much of it came with this answer. */
     class Piece(val bytes: ByteArray, val size: Long, val tag: String?, val fresh: Int = bytes.size) : Reply
@@ -41,13 +41,47 @@ sealed interface Reply {
     /** The server answered, but not with a page. */
     data class No(val status: Int, val retryAfterMs: Long? = null, val why: String = "HTTP $status") : Reply
 
-    /** Something went wrong on the way. [bytes] is how much had arrived: 0 means no connection, or a dead one. [part] is the good beginning of a piece. */
-    data class Line(val why: String, val bytes: Long = 0, val part: Piece? = null) : Reply
+    /** Something went wrong on the way. [bytes] is how much had arrived: 0 means no connection, or a dead one. [part] is the good beginning of a piece. The server has said nothing at all if it isn't [isAnswered]. */
+    data class Line(val why: String, val bytes: Long = 0, val part: Piece? = null, val isAnswered: Boolean = true) : Reply
+}
+
+/**
+ * What has come of a page so far. It is filled while the page comes, so it is still there when the line is cut or the request is called back, and the
+ * next one goes on behind it. That one gets it from [next], because a request that was called back can still write for a moment.
+ */
+class Half {
+    private var bytes = ByteArray(0)
+    @get:Synchronized var count = 0; private set
+    /** How long all of it is. -1 if the server hasn't said so, or can't send only the rest. */
+    @get:Synchronized var size = -1L; private set
+    /** The server's mark for this version of the page. */
+    @get:Synchronized var tag: String? = null; private set
+    /** The server has said that it can send only the rest. Others may be able to as well. */
+    @get:Synchronized var isSure = false; private set
+
+    /** The first byte comes next, and there are [size] of them. */
+    @Synchronized fun start(size: Long, tag: String?, isSure: Boolean = false) { bytes = ByteArray(0); count = 0; this.size = size; this.tag = tag; this.isSure = isSure }
+
+    @Synchronized fun add(b: ByteArray, n: Int, from: Int = 0) {
+        if (count + n > bytes.size) bytes = bytes.copyOf(maxOf(count + n, if (size > 0) size.toInt() else maxOf(bytes.size * 2, 64 shl 10)))
+        System.arraycopy(b, from, bytes, count, n); count += n
+    }
+
+    @Synchronized fun all(): ByteArray = if (count == bytes.size) bytes else bytes.copyOf(count)
+
+    /** The last [n] bytes. */
+    @Synchronized fun end(n: Int): ByteArray = bytes.copyOfRange(count - n, count)
+
+    /** For the next request. Null if there is nothing to go on from, or less than [least], because then it is quicker to start again. */
+    @Synchronized fun next(least: Int = 1): Half? = if (count < least || count >= size) null else Half().also { it.start(size, tag, isSure); it.bytes = bytes.copyOf(count); it.count = count }
 }
 
 interface Fetcher {
-    /** [arrived] hears how many bytes have come in so far, on another thread. */
-    suspend fun get(page: PageRef, arrived: (Long) -> Unit = {}): Reply
+    /**
+     * [begun] is what an earlier request has got of the page, and then only the rest is fetched, if the server still has the same one. What comes goes in there too.
+     * [arrived] hears how many bytes have come in now, on another thread.
+     */
+    suspend fun get(page: PageRef, begun: Half = Half(), arrived: (Long) -> Unit = {}): Reply
 
     /**
      * Up to [count] bytes of a large file, from [at] on. A null [count] asks for all of it in one go.
@@ -82,18 +116,51 @@ class HttpFetcher(
 
     private class First(val url: HttpUrl, val headers: Map<String, String>)
 
-    override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply = ask(page.url, page.headers, emptyMap()) { r ->
-        if (r.code != 200) return@ask no(r)
-        val length = r.body.contentLength()
-        if (length > maxBytes) return@ask Reply.No(200, why = "too big: $length bytes")
-        val out = ByteArrayOutputStream(if (length > 0) length.toInt() else 64 shl 10)
-        val short = drain(r, maxBytes.toLong(), arrived) { b, n -> out.write(b, 0, n) }
+    override suspend fun get(page: PageRef, begun: Half, arrived: (Long) -> Unit): Reply {
+        var before = 0L
+        if (begun.count > 0) rest(page, begun) { before = it; arrived(it) }?.let { return it }
+        return ask(page.url, page.headers, emptyMap()) { r -> if (r.code == 200) all(r, begun, before) { arrived(before + it) } else no(r) }
+    }
+
+    private fun all(r: Response, begun: Half, before: Long, arrived: (Long) -> Unit): Reply {
+        val length = r.body.contentLength(); val packed = r.header("Content-Encoding").equals("gzip", true)
+        if (length > maxBytes) return Reply.No(200, why = "too big: $length bytes")
+        val ranges = r.header("Accept-Ranges"); begun.start(if (packed || ranges.equals("none", true)) -1 else length, mark(r), isSure = ranges.equals("bytes", true))
+        val short = drain(r, maxBytes.toLong(), arrived) { b, n -> begun.add(b, n) }
+        val bytes = begun.all(); val fresh = (before + bytes.size).toInt()
         // Some servers promise a few bytes more than they have. If the picture is whole, so be it.
-        if (short is Reply.Line && ImageCheck.check(out.toByteArray()) is Check.Whole) return@ask Reply.Body(out.toByteArray())
-        if (short != null) return@ask short
-        if (!r.header("Content-Encoding").equals("gzip", true)) return@ask Reply.Body(out.toByteArray(), sure = length >= 0)
-        val plain = try { GZIPInputStream(out.toByteArray().inputStream()).use { it.readNBytesUpTo(maxBytes + 1) } } catch (_: IOException) { return@ask Reply.No(200, why = "cannot be unpacked") }
-        if (plain.size > maxBytes) Reply.No(200, why = "too big") else Reply.Body(plain)
+        if (short is Reply.Line && ImageCheck.check(bytes) is Check.Whole) return Reply.Body(bytes, fresh = fresh)
+        if (short != null) return if (short is Reply.Line) Reply.Line(short.why, before + short.bytes) else short
+        if (!packed) return Reply.Body(bytes, sure = length >= 0, fresh)
+        val plain = try { GZIPInputStream(bytes.inputStream()).use { it.readNBytesUpTo(maxBytes + 1) } } catch (_: IOException) { return Reply.No(200, why = "cannot be unpacked") }
+        return if (plain.size > maxBytes) Reply.No(200, why = "too big") else Reply.Body(plain)
+    }
+
+    /** What is missing of a page. Null if it can't be had alone, or doesn't fit. Then only all of it once more will do. */
+    private suspend fun rest(page: PageRef, begun: Half, arrived: (Long) -> Unit): Reply? {
+        val have = begun.count; val size = begun.size; val tag = begun.tag
+        // Without a mark, the end of what is here has to come once more, and has to be the same.
+        val lap = if (tag == null) begun.end(minOf(LAP, have)) else ByteArray(0); val at = have - lap.size; var isOther = false; var isNo = false
+        val reply = ask(page.url, page.headers, mapOf("Range" to "bytes=$at-") + if (tag == null) emptyMap() else mapOf("If-Range" to tag)) { r ->
+            if (r.code == 200) return@ask all(r, begun, 0, arrived)
+            // Some servers refuse every request like this one. And an old address is refused with it or without.
+            if (r.code != 206) { isOther = r.code == 416; isNo = r.code != 429 && r.code != 503; return@ask no(r) }
+            isOther = range(r) != Triple(at.toLong(), size - 1, size) || r.header("Content-Encoding").equals("gzip", true)
+            if (isOther) return@ask Reply.Changed
+            var seen = 0
+            val short = drain(r, size - at, arrived) { b, n ->
+                val again = minOf(lap.size - seen, n)
+                for (i in 0 until again) if (b[i] != lap[seen + i]) { isOther = true; throw IOException("another page") }
+                seen += again; if (n > again) begun.add(b, n - again, again)
+            }
+            // As in [all].
+            if (short is Reply.Line && ImageCheck.check(begun.all()) is Check.Whole) return@ask Reply.Body(begun.all(), fresh = begun.count - at)
+            // The two parts were sent at different times. If they don't make a picture, nobody knows whose fault that is.
+            if (short == null && ImageCheck.check(begun.all()) !is Check.Whole) isOther = true
+            short ?: Reply.Body(begun.all(), fresh = (size - at).toInt())
+        }
+        if (isOther) begun.start(-1, null)
+        return reply.takeIf { !isOther && !isNo }
     }
 
     override suspend fun piece(file: ArchiveRef, at: Long, count: Int?, tag: String?, arrived: (Long) -> Unit, most: Long, write: (Long, ByteArray, Int) -> Unit): Reply {
@@ -102,12 +169,12 @@ class HttpFetcher(
             val packed = r.header("Content-Encoding").equals("gzip", true)
             when (r.code) {
                 206 -> {
-                    val (from, to, size) = RANGE.matchEntire(r.header("Content-Range").orEmpty())?.destructured?.toList()?.map { it.toLongOrNull() } ?: listOf(null, null, null)
+                    val (from, to, size) = range(r) ?: return@ask Reply.Changed
                     // Another place, or more or less than was asked for: this server does not do pieces in a way that can be relied on.
-                    if (count == null || packed || from != at || size == null || to != minOf(at + count, size) - 1) return@ask Reply.Changed
+                    if (count == null || packed || from != at || to != minOf(at + count, size) - 1) return@ask Reply.Changed
                     val out = ByteArrayOutputStream(count)
                     val short = drain(r, count.toLong(), arrived) { b, n -> out.write(b, 0, n) }
-                    val piece = Reply.Piece(out.toByteArray(), size, listOf("ETag", "Last-Modified").firstNotNullOfOrNull { h -> r.header(h)?.takeIf { v -> !v.startsWith("W/") && v.all { it in ' '..'~' } } }) // others cannot be sent back
+                    val piece = Reply.Piece(out.toByteArray(), size, mark(r))
                     if (piece.fresh.toLong() == to + 1 - at) piece else short as? Reply.No ?: Reply.Line((short as? Reply.Line)?.why ?: "a short piece", piece.fresh.toLong(), piece)
                 }
                 200 -> {
@@ -137,7 +204,7 @@ class HttpFetcher(
         return suspendCancellableCoroutine { c ->
             c.invokeOnCancellation { call.cancel() } // also cuts off a body that is still arriving
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) { c.resume(if (e is ProtocolException) Reply.No(0, why = "no sensible answer") else Reply.Line(e.message ?: e.javaClass.simpleName)) } // such as redirects in a circle
+                override fun onFailure(call: Call, e: IOException) { c.resume(if (e is ProtocolException) Reply.No(0, why = "no sensible answer") else Reply.Line(e.message ?: e.javaClass.simpleName, isAnswered = false)) } // such as redirects in a circle
                 override fun onResponse(call: Call, response: Response) {
                     c.resume(try { response.use(read) } catch (e: Exception) { Reply.Line(e.message ?: e.javaClass.simpleName) } catch (_: OutOfMemoryError) { Reply.No(200, why = "too big") })
                 }
@@ -146,6 +213,12 @@ class HttpFetcher(
     }
 
     private fun no(r: Response) = Reply.No(r.code, retryAfter(r))
+
+    /** The first and the last byte of what comes, and how many there are in all. */
+    private fun range(r: Response): Triple<Long, Long, Long>? = RANGE.matchEntire(r.header("Content-Range").orEmpty())?.destructured?.toList()?.map { it.toLongOrNull() ?: return null }?.let { (from, to, size) -> Triple(from, to, size) }
+
+    /** What tells one version of a file from the next. Weak marks and odd ones cannot be sent back. */
+    private fun mark(r: Response): String? = listOf("ETag", "Last-Modified").firstNotNullOfOrNull { h -> r.header(h)?.takeIf { v -> !v.startsWith("W/") && v.all { it in ' '..'~' } } }
 
     /** Reads to the end. Null means everything the server promised has arrived. */
     private fun drain(r: Response, most: Long, arrive: (Long) -> Unit, packed: Boolean = false, take: (ByteArray, Int) -> Unit): Reply? {
@@ -183,7 +256,7 @@ class HttpFetcher(
         return out.toByteArray()
     }
 
-    private companion object { val RANGE = Regex("bytes (\\d+)-(\\d+)/(\\d+)") }
+    private companion object { val RANGE = Regex("bytes (\\d+)-(\\d+)/(\\d+)"); const val LAP = 4 shl 10 }
 }
 
 /** Whether the user's key may go to [now] when it was meant for [first]: the same server, or the same one that has moved from http to https. */

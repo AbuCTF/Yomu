@@ -188,12 +188,14 @@ class ComicFiles(private val context: Context) {
 
     /**
      * The first pages of a chapter that isn't whole yet, up to the first one that is still on its way. One that takes
-     * much longer than those after it doesn't hold them up, and neither does one that its source has lost.
+     * much longer than those after it doesn't hold them up, and neither does one that its source has lost. Whoever has
+     * jumped ahead reads on from the page they [wanted], and all before it are late. What was [shown] once stays.
      */
-    fun arriving(place: String): Arriving {
+    fun arriving(place: String, wanted: Int = 0, shown: Int = 0): Arriving {
         val all = downloads(place)
         val last = all.indexOfLast { it.file != null }
-        val here = all.withIndex().takeWhile { (i, page) -> page.file != null || page.isGone || last - i >= PASSED }.map { it.value }
+        val sure = maxOf(shown, wanted.takeIf { at -> all.getOrNull(at)?.let { it.file != null || it.isGone } == true } ?: 0)
+        val here = all.withIndex().takeWhile { (i, page) -> i < sure || page.file != null || page.isGone || last - i >= PASSED }.map { it.value }
         val slots = here.mapIndexed { i, page -> if (page.file == null) Slot.Missing(i + 1) else Slot.File(i + 1, pageOf(place, i, page.file)) }
         return Arriving(slots, here.indices.filterTo(HashSet()) { here[it].file == null && !here[it].isGone }, all.size)
     }

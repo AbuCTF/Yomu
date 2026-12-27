@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import io.github.abuctf.yomu.data.Arriving
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.OpenChapter
@@ -53,6 +54,19 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
         private set
     private var total by mutableIntStateOf(0)
 
+    /** The page that somebody has gone to before it was here, counted from 0. */
+    var wanted by mutableIntStateOf(0)
+
+    /** This page is still on its way. */
+    fun isComing(page: Int): Boolean = isArriving && pages.getOrNull(page)?.isLate != false
+
+    /** The upper part of a page is here, or more of it than before. Those before it that aren't here are late. */
+    fun begun(page: Int, size: ImageSize, file: PageFile) {
+        val old = pages.getOrNull(page)
+        if (old?.isPart == true) old.file = file
+        else if (isComing(page)) pages = List(maxOf(pages.size, page + 1)) { i -> if (i == page) pageOf(i, Slot.File(i + 1, file), PageNote(size)).also { it.isPart = true } else pages.getOrNull(i) ?: pageOf(i, null, PageNote(null, PageTrouble.MISSING), isLate = true) }
+    }
+
     /** How many pages there are in all, as far as anybody knows. */
     val count: Int get() = maxOf(total, pages.size)
 
@@ -71,19 +85,26 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
     /** Nobody brings the rest of it any more. */
     var isStopped by mutableStateOf(false)
 
+    /** Nothing more of it can come right now, for example because there is no internet. */
+    var isHeldUp by mutableStateOf(false)
+
     /** How much of the chapter is what can be read of it so far. */
     val here: Double get() = if (isArriving) pages.size.toDouble() / maxOf(total, pages.size + 1) else 1.0
 
     private fun pageOf(i: Int, slot: Slot<PageFile>?, note: PageNote, isLate: Boolean = false) = Page(this, i, slot?.number ?: (i + 1), (slot as? Slot.File)?.file, note, isLate)
 
     /** The pages that weren't here the last time. Everything else in it is as it was. */
-    fun newIn(now: Arriving): List<Int> = now.slots.indices.filter { i -> i >= pages.size || pages[i].isLate && i !in now.late }
+    fun newIn(now: Arriving): List<Int> = now.slots.indices.filter { i -> i >= pages.size || (pages[i].isLate || pages[i].isPart) && i !in now.late }
 
-    /** [notes] says what the new pages are. */
-    fun arrived(now: Arriving, notes: Map<Int, PageNote>) {
-        if (notes.isNotEmpty()) pages = List(maxOf(pages.size, now.slots.size)) { i -> notes[i]?.let { pageOf(i, now.slots[i], it, isLate = i in now.late) } ?: pages[i] }
+    /** [notes] says what the new pages are. All of it is to be seen at once, because the last place of a book means something else as soon as nothing more comes. */
+    fun arrived(now: Arriving, notes: Map<Int, PageNote>) = Snapshot.withMutableSnapshot {
+        // Whoever sees a part of a page already keeps it on the screen, and the rest comes in below.
+        val (parts, others) = notes.entries.partition { (i, _) -> pages.getOrNull(i)?.isPart == true }
+        // Its first part can have come after somebody looked whether all of it is here.
+        for ((i, note) in parts) if (i !in now.late) pages[i].isWhole((now.slots[i] as? Slot.File)?.file, note)
+        if (others.isNotEmpty()) pages = List(maxOf(pages.size, now.slots.size)) { i -> pages.getOrNull(i)?.takeIf { i !in notes || parts.any { it.key == i } } ?: pageOf(i, now.slots[i], notes.getValue(i), isLate = i in now.late) }
         total = now.total
-        if (total > 0 && pages.size >= total && pages.none { it.isLate }) isArriving = false
+        if (total > 0 && pages.size >= total && pages.none { it.isLate || it.isPart }) isArriving = false
     }
 
     @Volatile var closed = false
@@ -97,17 +118,46 @@ class LoadedChapter private constructor(val chapter: Chapter, private val opened
 }
 
 /** One page. [isLate] if others have come before it, and it is still on its way. What is known about it can change while it is read: a page may turn out to be damaged. */
-class Page(val chapter: LoadedChapter, val index: Int, val number: Int, val file: PageFile?, note: PageNote, val isLate: Boolean = false) {
+class Page(val chapter: LoadedChapter, val index: Int, val number: Int, file: PageFile?, note: PageNote, val isLate: Boolean = false) {
     var note by mutableStateOf(note)
+
+    /** Another one each time that more of the page has come. */
+    var file by mutableStateOf(file)
+
+    /** Only its upper part is here. */
+    var isPart by mutableStateOf(false)
+
+    /** So many rows of the picture could be read of that. */
+    var rows by mutableIntStateOf(0)
+
+    fun isWhole(file: PageFile?, note: PageNote) {
+        this.file = file
+        this.note = note
+        isPart = false
+    }
 
     /** Neither here nor on its way. */
     val isMissing: Boolean get() = !isLate && note.size == null && note.trouble == PageTrouble.MISSING
 
-    /** The one before it is missing too, and the card in its place stands for both. */
-    val isInGap: Boolean get() = isMissing && chapter.pages.getOrNull(index - 1)?.isMissing == true
+    /** The one before it is missing or on its way too, and in a strip the card in its place stands for both. */
+    val isInGap: Boolean get() = chapter.pages.getOrNull(index - 1)?.let { isMissing && it.isMissing || isLate && it.isLate } == true
 
     /** All pages in a row that are missing, from this one on. */
     fun gap(): List<Page> = chapter.pages.drop(index).takeWhile { it.isMissing }
+
+    /** All pages in a row that are still on their way, from this one on. This one can have come in this very moment. */
+    fun lateOnes(): List<Page> = listOf(this) + chapter.pages.drop(index + 1).takeWhile { it.isLate }
+}
+
+/** The first [count] bytes of a page, as they came. */
+class PartOfPage(private val bytes: ByteArray) : PageFile {
+    val count: Int get() = bytes.size
+
+    /** Null if they don't say yet how large the picture is, or if this phone can't show it. */
+    val size: ImageSize? get() = noteOf(bytes, ::canShow).size
+    override val name = ""
+    override fun read() = bytes
+    override fun head(count: Int) = bytes.copyOf(minOf(count, bytes.size))
 }
 
 /** "Pages 5 and 6", "Pages 5 to 12" */
@@ -143,6 +193,10 @@ class Pictures(
     private var wantedSet: Set<Tile> = emptySet()
     private val busy = HashSet<Tile>()
     private val hopeless = HashSet<Tile>()
+
+    /** Pieces that were read when only a part of their page was here, and that part. They are read again as soon as there is more. */
+    private val unfinished = HashMap<Tile, PageFile?>()
+    private fun isRead(tile: Tile) = if (tile in unfinished) unfinished[tile] === tile.page.file else tile in kept
     private val bell = Channel<Unit>(Channel.CONFLATED)
 
     /** Goes up with every piece that arrives. Read it while drawing, and the drawing happens again. */
@@ -162,7 +216,13 @@ class Pictures(
                 bytes <= room
             }.ifEmpty { tiles.take(1) }
             wantedSet = wanted.toHashSet()
+            unfinished.keys.removeAll { it !in wantedSet && it !in kept }
         }
+        bell.trySend(Unit)
+    }
+
+    /** More of a page has come, or all of it. */
+    fun look() {
         bell.trySend(Unit)
     }
 
@@ -170,7 +230,7 @@ class Pictures(
     suspend fun ready(tiles: List<Tile>) {
         if (tiles.isEmpty()) return
         want((tiles + synchronized(lock) { wanted }).distinct())
-        snapshotFlow { arrived }.first { synchronized(lock) { tiles.all { it in kept || it in hopeless || it.page.note.size == null || it.page.file == null } } }
+        snapshotFlow { arrived }.first { synchronized(lock) { tiles.all { isRead(it) || it in hopeless || it.page.note.size == null || it.page.file == null } } }
     }
 
     /** The piece at this size, or at another one until this one is there. */
@@ -183,7 +243,7 @@ class Pictures(
     fun used(): Long = synchronized(lock) { used }
 
     /** True when everything that was asked for is there, or can't be. */
-    fun isDone(): Boolean = synchronized(lock) { busy.isEmpty() && wanted.all { it in kept || it in hopeless || it.page.note.size == null } }
+    fun isDone(): Boolean = synchronized(lock) { busy.isEmpty() && wanted.all { isRead(it) || it in hopeless || it.page.note.size == null } }
 
     fun tryAgain(page: Page) {
         synchronized(lock) {
@@ -201,17 +261,25 @@ class Pictures(
             }
             // There may be more to do than one thread can take on.
             bell.trySend(Unit)
-            val picture = read(tile)
+            val file = tile.page.file
+            // The page can become whole meanwhile, and what is read here stays a part of it.
+            val isPart = file is PartOfPage
+            val picture = read(tile, file)
             synchronized(lock) {
                 busy -= tile
-                if (picture == null) hopeless += tile else keep(tile, picture)
+                if (isPart) unfinished[tile] = file else unfinished -= tile
+                if (picture != null) keep(tile, picture) else if (!isPart) hopeless += tile
+            }
+            if (isPart && picture != null) picture.rowsHere().let { here ->
+                // Below what has come a piece is empty, and says nothing about how far it is.
+                if (here > 0) synchronized(lock) { tile.page.rows = maxOf(tile.page.rows, Tiles.rows(tile.index, tile.page.note.size?.height ?: 0).first + here * tile.shrink) }
             }
             arrived++
         }
     }
 
     private fun next(): Tile? = synchronized(lock) {
-        wanted.firstOrNull { it !in kept && it !in busy && it !in hopeless && it.page.file != null && it.page.note.size != null }?.also { busy += it }
+        wanted.firstOrNull { !isRead(it) && it !in busy && it !in hopeless && it.page.file != null && it.page.note.size != null }?.also { busy += it }
     }
 
     private fun keep(tile: Tile, picture: Bitmap) {
@@ -222,7 +290,17 @@ class Pictures(
             val (old, bitmap) = oldest.next()
             if (old == tile || old in wantedSet) continue
             oldest.remove()
+            unfinished -= old
             used -= bitmap.weight()
+        }
+    }
+
+    /** Android leaves the rows empty that it couldn't read, and an older one makes them black. Where the picture itself is black down to its end, nobody sees a difference. */
+    private fun Bitmap.rowsHere(): Int {
+        val column = IntArray(height)
+        return (1..3).maxOf { at ->
+            getPixels(column, 0, 1, width * at / 4, 0, 1, height)
+            column.indexOfLast { it ushr 24 != 0 && it and 0xFFFFFF != 0 } + 1
         }
     }
 
@@ -237,15 +315,17 @@ class Pictures(
     // Reading
 
     /** A [region] has a copy of the file for itself. Only without one the [bytes] are needed again. Either way it takes [weight]. */
-    private class Reading(val bytes: ByteArray?, val weight: Int, val size: ImageSize, val region: BitmapRegionDecoder?)
+    private class Reading(val file: PageFile?, val bytes: ByteArray?, val weight: Int, val size: ImageSize, val region: BitmapRegionDecoder?)
 
     /** Pages that are being read piece by piece. A few, because each keeps its whole file in memory. */
-    private val readings = object : LinkedHashMap<Page, Lazy<Reading?>>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Page, Lazy<Reading?>>) = size > 6
+    private val readings = object : LinkedHashMap<Page, Opened>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Page, Opened>) = size > 6
     }
 
+    private class Opened(val file: PageFile?, val reading: Lazy<Reading?>)
+
     /** How much the files of these pages take, in bytes. */
-    internal fun usedByFiles(): Long = synchronized(lock) { readings.values.sumOf { it.weight() } }
+    internal fun usedByFiles(): Long = synchronized(lock) { readings.values.sumOf { it.reading.weight() } }
     private fun Lazy<Reading?>.weight(): Long = if (isInitialized()) value?.weight?.toLong() ?: 0 else 0
 
     /** Large scans can have more than ten megabytes each. The ones that were read first go, but none that is read right now. */
@@ -257,10 +337,10 @@ class Pictures(
         }
     }
 
-    private fun read(tile: Tile): Bitmap? {
+    private fun read(tile: Tile, file: PageFile?): Bitmap? {
         repeat(2) {
             try {
-                return readOnce(tile)
+                return readOnce(tile, file)
             } catch (_: OutOfMemoryError) {
                 // Everything that isn't on the screen goes, and then once more.
                 synchronized(lock) {
@@ -269,25 +349,26 @@ class Pictures(
                 }
             }
         }
-        tile.page.isBroken(PageTrouble.TOO_LARGE)
+        tile.page.isBroken(PageTrouble.TOO_LARGE, file)
         return null
     }
 
-    private fun readOnce(tile: Tile): Bitmap? {
+    private fun readOnce(tile: Tile, file: PageFile?): Bitmap? {
         val page = tile.page
-        val reading = synchronized(lock) { readings.getOrPut(page) { lazy { open(page) } } }.value ?: return null
+        val opened = synchronized(lock) { readings[page]?.takeIf { it.file === file } ?: Opened(file, lazy { open(page, file) }).also { readings[page] = it } }
+        val reading = opened.reading.value ?: return null
         makeRoomForFiles()
         // The page turned out to have another size than it said at first. It is asked for again with the right one.
         if (tile.index >= Tiles.count(reading.size.height)) return null
-        val picture = reading.region?.let { piece(it, reading.size, tile) } ?: pieceOfWhole(reading.bytes ?: fileOf(page) ?: return null, reading.size, tile)
-        if (picture == null) page.isBroken(PageTrouble.DAMAGED)
+        val picture = reading.region?.let { piece(it, reading.size, tile, isPart = file is PartOfPage) } ?: pieceOfWhole(reading.bytes ?: fileOf(page, file) ?: return null, reading.size, tile)
+        if (picture == null) page.isBroken(PageTrouble.DAMAGED, file)
         return picture
     }
 
     /** Null if it can't be read, and then the page says so. */
-    private fun fileOf(page: Page): ByteArray? {
+    private fun fileOf(page: Page, file: PageFile?): ByteArray? {
         val trouble = try {
-            return page.file?.read()
+            return file?.read()
         } catch (e: ZipException) {
             e.asPageTrouble()
         } catch (_: IOException) {
@@ -295,14 +376,15 @@ class Pictures(
         } catch (_: RuntimeException) {
             PageTrouble.DAMAGED
         }
-        page.isBroken(trouble)
+        page.isBroken(trouble, file)
         return null
     }
 
-    private fun open(page: Page): Reading? {
-        val bytes = fileOf(page) ?: return null
+    private fun open(page: Page, file: PageFile?): Reading? {
+        val bytes = fileOf(page, file) ?: return null
         val note = noteOf(bytes, ::canShow)
-        synchronized(lock) {
+        // It isn't damaged, there is only more to come.
+        if (file !is PartOfPage) synchronized(lock) {
             // If another piece of the page just had no room, the page keeps its card with "Try again".
             if (note != page.note && page.note.trouble != PageTrouble.TOO_LARGE && !page.chapter.closed) page.note = note
         }
@@ -313,17 +395,18 @@ class Pictures(
         } catch (_: IOException) {
             null
         }?.takeIf { it.width == size.width && it.height == size.height }
-        return Reading(bytes.takeIf { region == null }, bytes.size, size, region)
+        return Reading(file, bytes.takeIf { region == null }, bytes.size, size, region)
     }
 
-    private fun Page.isBroken(trouble: PageTrouble) = synchronized(lock) {
-        if (!chapter.closed) note = PageNote(null, trouble)
+    private fun Page.isBroken(trouble: PageTrouble, file: PageFile?) = synchronized(lock) {
+        if (!chapter.closed && file !is PartOfPage) note = PageNote(null, trouble)
     }
 
-    private fun piece(region: BitmapRegionDecoder, size: ImageSize, tile: Tile): Bitmap? {
+    private fun piece(region: BitmapRegionDecoder, size: ImageSize, tile: Tile, isPart: Boolean): Bitmap? {
         val rows = Tiles.rows(tile.index, size.height)
         val part = Rect(0, rows.first, size.width, rows.last + 1)
-        for (config in if (inGraphicsMemory) FAST_FIRST else PLAIN) {
+        // Nobody can look at the rows of a picture in the graphics memory.
+        for (config in if (inGraphicsMemory && !isPart) FAST_FIRST else PLAIN) {
             val options = BitmapFactory.Options().apply {
                 inSampleSize = tile.shrink
                 inPreferredConfig = config

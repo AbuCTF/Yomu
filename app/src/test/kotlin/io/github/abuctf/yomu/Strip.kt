@@ -32,9 +32,22 @@ internal class Strip(scale: Float = 1f, head: Int = 0) {
         override fun head(count: Int) = ByteArray(0)
     }
 
-    fun chapter(id: Long, pages: Int = 10, high: Int = 1000) = LoadedChapter(Chapter(id = id, seriesId = 1, position = 0, kind = Kind.DOWNLOAD, place = "yomu:a/b/$id", fileName = "c", key = "$id", addedAt = 0)).also { chapter ->
-        val now = Arriving(List(pages) { Slot.File(it + 1, file) }, emptySet(), pages)
+    /** With more pages in [total] it is still on its way. */
+    fun chapter(id: Long, pages: Int = 10, high: Int = 1000, total: Int = pages) = LoadedChapter(Chapter(id = id, seriesId = 1, position = 0, kind = Kind.DOWNLOAD, place = "yomu:a/b/$id", fileName = "c", key = "$id", addedAt = 0)).also { chapter ->
+        arrive(chapter, pages, high, total)
+    }
+
+    /** Its first [pages] are here now without those that are [late], and the new ones are so [high]. */
+    fun arrive(chapter: LoadedChapter, pages: Int, high: Int, total: Int, late: Set<Int> = emptySet()) {
+        val now = Arriving(List(pages) { Slot.File(it + 1, file) }, late, total)
         chapter.arrived(now, chapter.newIn(now).associateWith { PageNote(ImageSize(100, high)) })
+    }
+
+    /** Of the next page, which is so [high], these [rows] are here. */
+    fun begin(chapter: LoadedChapter, high: Int, rows: Int) {
+        val next = chapter.pages.size
+        chapter.begun(next, ImageSize(100, high), file)
+        chapter.pages[next].rows = rows
     }
 
     val first = chapter(1)

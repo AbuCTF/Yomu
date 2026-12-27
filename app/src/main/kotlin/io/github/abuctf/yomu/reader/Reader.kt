@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
@@ -222,7 +223,8 @@ class Reader(
     /** What the first pages look like of a chapter that isn't whole yet. Only a whole one says it for good. */
     private var guess by mutableStateOf<Shape?>(null)
 
-    val shape: Shape get() = series?.let { it.chosenShape ?: it.shape } ?: guess ?: Shape.STRIP
+    private val knownShape: Shape? get() = series?.let { it.chosenShape ?: it.shape } ?: guess
+    val shape: Shape get() = knownShape ?: Shape.STRIP
 
     /**
      * The chapters that couldn't be opened ahead, as they were then. None is tried again before something about it has changed, see [hears]. The panel at the end says what is wrong
@@ -320,7 +322,7 @@ class Reader(
         save()
         // It may stand above or below this one already. Somebody may have removed it after it was opened ahead, and then it has to come once more.
         val prepared = (listOfNotNull(ahead) + open.filter { it !== current }).firstOrNull { it.chapter.id == chapterId }?.takeIf { !isRemoved(it, chapter) }
-        val loaded = prepared ?: load(chapter) { why ->
+        val loaded = prepared ?: load(chapter, at) { why ->
             // The same page stays there. A file that is gone fails at once, and nobody would see that Yomu has tried again.
             if (trouble?.first?.id == chapterId) delay(since + ONE_TRY - clock())
             trouble = chapter to why
@@ -354,7 +356,7 @@ class Reader(
             last = null
             watch.begins()
             // Whoever waits for the page doesn't read yet. Neither does somebody who finds it where it has run to by itself, see [comesBack].
-            if (loaded.isArriving && place.page >= loaded.pages.size || comesBack && wayBack?.ranAlone == true) watch.rests()
+            if (loaded.isComing(place.page) || comesBack && wayBack?.ranAlone == true) watch.rests()
             landing = null
             look = null
             heads = null
@@ -414,7 +416,7 @@ class Reader(
 
     /** Whatever is missing of a chapter comes first now, because somebody is in it, or has asked for the rest. */
     fun ask(loaded: LoadedChapter) {
-        if (loaded.chapter.kind == Kind.DOWNLOAD) keep.launch { if (!loaded.closed) downloads().open(loaded.chapter, loaded) }
+        if (loaded.chapter.kind == Kind.DOWNLOAD) keep.launch { if (!loaded.closed) downloads().open(loaded.chapter, loaded, loaded.wanted) }
     }
 
     /** The next chapters go before all other downloads, so that they are here in time. */
@@ -444,12 +446,17 @@ class Reader(
         if (chapter.chapter.kind == Kind.DOWNLOAD) downloads().close(chapter.chapter, loaded = chapter)
     }
 
-    /** One that isn't whole yet. Its pages come in while somebody reads the first ones. If somebody [isAsked] for it, it goes before everything else now, and otherwise this only watches. */
-    private suspend fun loadArriving(chapter: Chapter, isAsked: Boolean): LoadedChapter {
+    /**
+     * One that isn't whole yet. Its pages come in while somebody reads the first ones, or those around the place that they come back [at]. If somebody [isAsked] for it, it goes before
+     * everything else now, and otherwise this only watches.
+     */
+    private suspend fun loadArriving(chapter: Chapter, at: WayBack?, isAsked: Boolean): LoadedChapter {
         val loaded = LoadedChapter(chapter)
+        // One that only comes after another begins at its beginning.
+        if (isAsked) loaded.wanted = at?.place?.page ?: library.seriesNow(chapter.seriesId)?.let { library.progress(it, chapter) }?.takeIf { !it.finished }?.page ?: 0
         suspend fun look() {
             val (now, notes) = withContext(Dispatchers.IO) {
-                val now = library.arriving(chapter)
+                val now = library.arriving(chapter, loaded.wanted, loaded.pages.size)
                 now to loaded.newIn(now).associateWith { now.slots[it].measure() }
             }
             loaded.arrived(now, notes)
@@ -462,24 +469,56 @@ class Reader(
             }
         }
         try {
-            if (isAsked) downloads().open(chapter, loaded)
+            if (isAsked) downloads().open(chapter, loaded, loaded.wanted)
             look()
         } catch (e: Exception) {
             // Somebody went on to something else before it was open. The downloader has heard of it all the same.
             close(loaded)
             throw e
         }
-        scope.launch { downloads().progress(chapter).takeWhile { !loaded.closed && loaded.isArriving }.collect {
+        // The page that somebody goes to can be here already, behind others that aren't.
+        scope.launch { combine(downloads().progress(chapter), snapshotFlow { loaded.wanted }) { status, _ -> status }.takeWhile { !loaded.closed && loaded.isArriving }.collect {
             loaded.isStopped = it == null
+            loaded.isHeldUp = it != null && !it.active && it.why != null
             if (it != null) look()
         } }
+        scope.launch {
+            while (!loaded.closed && loaded.isArriving) {
+                delay(PART_EVERY)
+                showPart(loaded)
+            }
+        }
         return loaded
     }
 
-    /** Null if it can't be opened, and [onTrouble] hears why. */
-    private suspend fun load(chapter: Chapter, isAsked: Boolean = true, onTrouble: suspend (OpenTrouble) -> Unit): LoadedChapter? {
+    /** On a slow line a tall page can be read from its top long before all of it is here. Only for the page that somebody waits for, and the one after theirs. */
+    private suspend fun showPart(loaded: LoadedChapter) {
+        val at = last?.takeIf { it.page.chapter === loaded }?.page?.index ?: loaded.wanted
+        val next = (listOf(loaded.wanted) + (at..at + 1)).firstOrNull { loaded.isComing(it) || loaded.pages.getOrNull(it)?.isPart == true } ?: return
+        val begun = downloads().begun(loaded.chapter, next) ?: return
+        val before = (loaded.pages.getOrNull(next)?.file as? PartOfPage)?.count ?: 0
+        val count = begun.count
+        if (count - before < maxOf(LEAST_PART.toLong(), begun.size / 16)) return
+        // Whoever comes back to the middle of a page would see nothing but its empty end. They are told that it comes until it has come that far.
+        val here = if (begun.size > 0) count / begun.size.toDouble() else 0.0
+        if (last == null && order.chapter === loaded && order.place.page == next && here < order.place.inPage) return
+        val part = withContext(Dispatchers.IO) { PartOfPage(begun.all()).takeIf { it.count > before } } ?: return
+        val size = part.size ?: return
+        // In a book a page is there as a whole or not at all.
+        if (knownShape == Shape.STRIP || knownShape == null && size.height > size.width * TALL) loaded.begun(next, size, part)
+    }
+
+    /** Somebody has gone to this page. If it isn't here yet, it comes next. */
+    fun want(chapter: LoadedChapter, page: Int) {
+        if (page == chapter.wanted || !chapter.isComing(page) && chapter.pages.getOrNull(page)?.isPart != true) return
+        chapter.wanted = page
+        downloads().want(chapter.chapter, page)
+    }
+
+    /** Null if it can't be opened, and [onTrouble] hears why. Whoever comes back to a place comes back [at] it. */
+    private suspend fun load(chapter: Chapter, at: WayBack? = null, isAsked: Boolean = true, onTrouble: suspend (OpenTrouble) -> Unit): LoadedChapter? {
         if (chapter.kind == Kind.DOWNLOAD && chapter.state == State.AWAY) return try {
-            loadArriving(chapter, isAsked)
+            loadArriving(chapter, at, isAsked)
         } catch (_: IOException) {
             onTrouble(OpenTrouble.NOT_NOW)
             null
@@ -904,7 +943,7 @@ class Reader(
      * that they had only looked into isn't one that they read because of it.
      */
     private fun keepBack(series: Series, chapter: LoadedChapter, at: WayBack, reads: Boolean) {
-        if (!reads && (!chapter.isArriving || at.place.page < chapter.pages.size)) return
+        if (!reads && !chapter.isComing(at.place.page)) return
         keep.launch { library.keepPlace(series, chapter.chapter, at.place.page, at.place.inPage, at.part.toDouble(), finished = false, chapter.notes()) }
     }
 
@@ -951,7 +990,7 @@ class Reader(
 
     /** The picture of the place, for the library. */
     private suspend fun keepScene(series: Series, now: Saved) = withContext(Dispatchers.IO + NonCancellable) {
-        now.page.file?.takeIf { now.page.note.size != null }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
+        now.page.file?.takeIf { now.page.note.size != null && !now.page.isPart }?.let { library.savePlace(series.id, it, Spot(now.chapter.id, now.place.page, now.place.inPage)) }
     }
 
     fun tryAgain(page: Page, pictures: Pictures) {
@@ -1029,6 +1068,10 @@ class Reader(
 
         /** How much of a chapter counts as read for whoever is still at its beginning, so that it is the one to go on with. */
         const val JUST_BEGUN = 0.001
+
+        /** So often the reader looks whether there is more of the page that somebody waits for, and so many bytes are worth to show. */
+        const val PART_EVERY = 500L
+        const val LEAST_PART = 8 shl 10
 
         /** As much memory as a small copy may take. That is a strip of 200 screens. */
         const val SOFT = 4L shl 20

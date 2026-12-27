@@ -106,7 +106,7 @@ class HostTest {
     }
 
     private fun Rig.withLedger(ledger: Ledger): Engine { val get = this; return Engine(disk, ledger, object : PagesOnly() {
-        override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply { val (s, c, i) = page.url.split("|"); get.fetched += Rig.Got(now, s, c, i.toInt(), 0); delay(1000); return Reply.Body(source.chapters[c]!![i.toInt()].bytes) }
+        override suspend fun get(page: PageRef, begun: Half, arrived: (Long) -> Unit): Reply { val (s, c, i) = page.url.split("|"); get.fetched += Rig.Got(now, s, c, i.toInt(), 0); delay(1000); return Reply.Body(source.chapters[c]!![i.toInt()].bytes) }
     }, { sources[it] }, net, settings, clock, boot, kotlinx.coroutines.test.StandardTestDispatcher(test.testScheduler)) }
 
     @Test fun `a database that cannot be written does not cost the user's mobile data`() = rig { r ->
@@ -149,7 +149,7 @@ class HostTest {
             override suspend fun pages(chapter: ChapterKey): List<PageRef> { delay(1); return (0 until pagesOf.getValue(chapter.chapter)).map { PageRef("${chapter.chapter}|$it", "p$it") } }
         }
         private val fetcher = object : PagesOnly() {
-            override suspend fun get(page: PageRef, arrived: (Long) -> Unit): Reply { most.accumulateAndGet(flying.incrementAndGet(), ::maxOf); try { fetched.incrementAndGet(); delay(pageMs); return Reply.Body(Pictures.png(page.url.hashCode(), 2000)) } finally { flying.decrementAndGet() } }
+            override suspend fun get(page: PageRef, begun: Half, arrived: (Long) -> Unit): Reply { most.accumulateAndGet(flying.incrementAndGet(), ::maxOf); try { fetched.incrementAndGet(); delay(pageMs); return Reply.Body(Pictures.png(page.url.hashCode(), 2000)) } finally { flying.decrementAndGet() } }
         }
         private val clock = object : Clock { override fun running() = System.nanoTime() / 1_000_000; override fun wall() = System.currentTimeMillis() }
         val engine = Engine(disk, ledger, fetcher, { if (it == "s") source else null }, MutableStateFlow(Net(true)), MutableStateFlow(Settings()), clock, 1, onError = { problems += it })
