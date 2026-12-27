@@ -42,7 +42,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -83,6 +82,7 @@ import io.github.abuctf.yomu.look.Look
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.PickRow
 import io.github.abuctf.yomu.look.Shapes
+import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TopBar
@@ -93,6 +93,7 @@ import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.melts
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.shade
+import io.github.abuctf.yomu.look.upTo
 import io.github.abuctf.yomu.reader.Sheet
 import io.github.abuctf.yomu.search.freeComics
 import io.github.abuctf.yomu.search.picture
@@ -158,7 +159,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         Ask.NOTHING -> {}
         Ask.BACKDROP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-                Heading("Background", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                SheetTitle("Background")
                 PickRow("Black", prefs.backdrop == Backdrop.BLACK) {
                     change { it.copy(backdrop = Backdrop.BLACK) }
                     ask = Ask.NOTHING
@@ -171,9 +172,8 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.KEEP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-                Heading("Stay ahead", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("The number that a new comic starts with when you download it. Yomu remembers what you choose for each one.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
-                Counts(Downloads.COUNTS, prefs.stayAhead, start = 16.dp) { count ->
+                SheetTitle("Stay ahead", "The number that a new comic starts with when you download it. Yomu remembers what you choose for each one.")
+                Counts(Downloads.COUNTS, prefs.stayAhead, start = 16.dp, inMiddle = true) { count ->
                     change { it.copy(stayAhead = count) }
                     ask = Ask.NOTHING
                 }
@@ -181,7 +181,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.FILES -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                Heading("Files and folders", modifier = Modifier.padding(horizontal = 16.dp))
+                SheetTitle("Files and folders")
                 for (root in roots.orEmpty()) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -212,7 +212,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.SERVERS -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                Heading("Your own server", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                SheetTitle("Your own server")
                 for (server in servers.orEmpty()) LinkRow(server.name, more = server.host) {
                     ask = Ask.NOTHING
                     // To its list, as from the search, because all that can be done about it is there. Who has to sign in first has none.
@@ -229,8 +229,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                Heading("Backup file", modifier = Modifier.padding(horizontal = 16.dp))
-                Text("It remembers how far you are in every chapter, which comics from Discover are in your library, and these settings. It has no pages in it, no servers and no sign-ins.", Type.small, light.soft, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                SheetTitle("Backup file", "It remembers how far you are in every chapter, which comics from Discover are in your library, and these settings. It has no pages in it, no servers and no sign-ins.")
                 if (prefs.kept.to != null) SwitchRow("Keep it up to date", true, more = "Yomu writes it again when you leave, once a day at most") { graph.keeper.stopSaving() }
                 LinkRow("Save a backup file") {
                     ask = Ask.NOTHING
@@ -280,14 +279,13 @@ private fun Lights(graph: Graph, chosen: Look, onChoose: (Look) -> Unit) {
     val comic = row?.series?.light ?: ComicLight.PEPPER_AND_CARROT
     val name = row?.series?.title.orEmpty()
     Name("Light", top = 8.dp)
-    Row(Modifier.padding(top = 4.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(top = 4.dp).selectableGroup(), Arrangement.spacedBy(14.dp)) {
         for ((look, label) in listOf(Look.FULL to "Full", Look.DIMMED to "Dimmed", Look.PHONE to "Like the phone")) {
             val on = look == chosen
-            val wide = if (LocalWindowInfo.current.containerDpSize.width < 360.dp) 90.dp else 104.dp
-            Column(Modifier.width(wide).selectable(on, role = Role.RadioButton) { onChoose(look) }.semantics(mergeDescendants = true) { contentDescription = label }, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f, fill = false).width(128.dp).selectable(on, role = Role.RadioButton) { onChoose(look) }.semantics(mergeDescendants = true) { contentDescription = label }, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 val white = light.text
                 Box(
-                    Modifier.size(wide, 132.dp).drawBehind {
+                    Modifier.fillMaxWidth().height(132.dp).drawBehind {
                         if (!on) return@drawBehind
                         val (out, thick) = 3.dp.toPx() to 2.5.dp.toPx()
                         val away = out + thick / 2
@@ -297,7 +295,8 @@ private fun Lights(graph: Graph, chosen: Look, onChoose: (Look) -> Unit) {
                     if (look != Look.DIMMED) SmallPage(comic, found, name, dim = false, Modifier)
                     if (look != Look.FULL) SmallPage(comic, found, name, dim = true, if (look == Look.PHONE) Modifier.clip(EndHalf) else Modifier)
                 }
-                Text(label, Type.chip, if (on) light.text else light.soft, Modifier.clearAndSetSemantics {}, align = TextAlign.Center)
+                // Three of them share the width of a phone, and no word may break.
+                Text(label, Type.chip.upTo(1.3f), if (on) light.text else light.soft, Modifier.clearAndSetSemantics {}, align = TextAlign.Center)
             }
         }
     }

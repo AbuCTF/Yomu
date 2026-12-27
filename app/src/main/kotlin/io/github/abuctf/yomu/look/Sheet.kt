@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -64,6 +65,13 @@ internal object Movement : MotionScheme by MotionScheme.standard() {
 
     /** How the screen behind it gets dark. */
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = tween(200)
+}
+
+/** What a sheet is about, in the middle at its top, and with [more] one sentence about that. */
+@Composable
+fun SheetTitle(title: String, more: String? = null) = Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Heading(title, align = TextAlign.Center)
+    if (more != null) Text(more, Type.small, light.soft, Modifier.padding(top = 4.dp, bottom = 4.dp), align = TextAlign.Center)
 }
 
 private val LocalLeaving = staticCompositionLocalOf { false }

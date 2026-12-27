@@ -44,7 +44,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** Around every card about a comic, and drawn over its picture. Two pages can have nearly the same color. */
-fun Modifier.edge(shape: Shape = Shapes.card) = border(1.dp, Color.White.copy(alpha = 0.28f), shape)
+@Composable
+fun Modifier.edge(shape: Shape = Shapes.card) = border(1.dp, Color.White.copy(alpha = edgeOf(LocalStrong.current)), shape)
+
+/** How much of the white is in that edge, and in the one of a card that grows. */
+internal fun edgeOf(isStrong: Boolean) = if (isStrong) 0.5f else 0.28f
 
 /** The picture of a comic, or null while it comes. [focus] is what stays in sight when it is cut. One that may not be changed is shown [whole]. [arriving] is how it comes in. */
 class Pictured(val picture: ImageBitmap?, val focus: LookAt = LookAt(), val whole: Boolean = false, val arriving: Modifier = Modifier)
@@ -57,10 +61,10 @@ fun cardName(size: Int): TextStyle = Type.card.copy(fontSize = size.sp, lineHeig
 
 /**
  * A card about a comic, in the light of that comic: its picture above, that melts into its page, and its [name] and one [line] below.
- * If there is no picture that can be cut ([art] is null), the name takes its place.
+ * If there is no picture that can be cut ([art] is null), the name takes its place. The name has at most so many [lines], and gets smaller if it needs more.
  */
 @Composable
-fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modifier: Modifier = Modifier, size: TextStyle = Type.card, spoken: String? = null, onClick: () -> Unit) = Lit(comic) {
+fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modifier: Modifier = Modifier, size: TextStyle = Type.card, lines: Int = 3, spoken: String? = null, onClick: () -> Unit) = Lit(comic) {
     var words by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val below = with(density) { words.toDp() } + 24.dp
@@ -78,9 +82,9 @@ fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modif
         }
         if (art == null) LoneName(name, Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = below))
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 12.dp).onSizeChanged { words = it.height }) {
-            if (art != null) Heading(name, size, lines = 3, isHeading = false)
-            // The card doesn't grow with the text, and "157 chapters" has to fit.
-            Text(line, Type.small.upTo(1.5f), light.soft, lines = 2)
+            if (art != null) CardName(name, size, lines = lines)
+            // The card doesn't grow with the text, and "1008 chapters" has to fit.
+            Text(line, Type.small.upTo(1.4f), light.soft, Modifier.padding(top = if (art != null) 2.dp else 0.dp), lines = 2)
             Spoken(spoken)
         }
     }
@@ -89,15 +93,18 @@ fun ArtCard(name: String, line: String, comic: ComicLight, art: Pictured?, modif
 /** For what was found: the picture stands beside the words and melts toward them. [lines] say who made it and how much there is, and [corner] is for a button. What a tap [does] is only read aloud. */
 @Composable
 fun SideCard(name: String, lines: List<String>, comic: ComicLight, art: Pictured?, modifier: Modifier = Modifier, corner: (@Composable () -> Unit)? = null, spoken: String? = null, does: String? = null, onClick: () -> Unit) = Lit(comic) {
+    // With large text the words need more of the room.
+    val wide = if (textRoom == TextRoom.USUAL) 124.dp else 92.dp
     Box(modifier.fillMaxWidth().heightIn(min = 168.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClickLabel = does, onClick = onClick).grows(name)) {
         val picture = art?.picture
         if (picture != null) Box(Modifier.matchParentSize()) {
-            if (art.whole) Image(picture, null, Modifier.width(124.dp).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp).growsAlong().then(art.arriving).whole(picture, Alignment.CenterStart), alignment = Alignment.CenterStart)
-            else Image(picture, null, Modifier.width(124.dp).fillMaxHeight().growsAlong().then(art.arriving).meltsToEnd().whole(picture, art.focus, ContentScale.Crop), alignment = art.focus, contentScale = ContentScale.Crop)
+            if (art.whole) Image(picture, null, Modifier.width(wide).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp).growsAlong().then(art.arriving).whole(picture, Alignment.CenterStart), alignment = Alignment.CenterStart)
+            else Image(picture, null, Modifier.width(wide).fillMaxHeight().growsAlong().then(art.arriving).meltsToEnd().whole(picture, art.focus, ContentScale.Crop), alignment = art.focus, contentScale = ContentScale.Crop)
         }
-        Column(Modifier.padding(start = if (art == null) 14.dp else 134.dp, end = 14.dp, top = if (art == null) 12.dp else 28.dp, bottom = 12.dp)) {
+        // Only a button in the corner needs the room below them.
+        Column(Modifier.align(if (corner == null) Alignment.CenterStart else Alignment.TopStart).padding(start = if (art == null) 14.dp else wide + 10.dp, end = 14.dp, top = if (art == null || corner == null) 12.dp else 20.dp, bottom = 12.dp)) {
             if (art == null) LoneName(name, Modifier.fillMaxWidth().height(88.dp))
-            else Heading(name, cardName(30), modifier = Modifier.padding(bottom = 6.dp), lines = 3, isHeading = false)
+            else CardName(name, cardName(30), Modifier.padding(bottom = 6.dp))
             // Not below the button.
             for (line in lines) Text(line, Type.small, light.soft, Modifier.padding(end = if (corner != null) 56.dp else 0.dp), lines = 4)
             Spoken(spoken)
@@ -108,7 +115,7 @@ fun SideCard(name: String, lines: List<String>, comic: ComicLight, art: Pictured
 
 /** A name in the place of a picture that isn't there, or that nothing may be cut out of. */
 @Composable
-fun LoneName(name: String, modifier: Modifier = Modifier) = FittedText(name, modifier, NAMES_ALONE, color = light.lamp)
+fun LoneName(name: String, modifier: Modifier = Modifier) = FittedText(name, modifier, NAMES_ALONE, color = light.lamp, small = light.text)
 
 /** What everybody else can see, for those who have the card read aloud. */
 @Composable

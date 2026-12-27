@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -81,7 +82,7 @@ fun Modifier.melts(veil: Float, sides: Dp, where: CacheDrawScope.() -> Pair<Floa
 @Composable
 private fun Modifier.melts(veil: Float, sides: CacheDrawScope.(solid: Float) -> Float, where: CacheDrawScope.() -> Pair<Float, Float>): Modifier {
     val light = light
-    val dark = if (LocalDim.current) 0.35f else 0f
+    val dark = if (LocalDim.current) DIMS else 0f
     return drawWithCache {
         val (solid, fade) = where()
         val (low, high) = size.height - solid to size.height - solid - fade
@@ -199,11 +200,21 @@ fun pictureHeight(usual: Dp, low: Dp, more: Float = 1.32f, lying: Dp = LocalWind
 @Composable
 fun isLying(): Boolean = LocalWindowInfo.current.containerDpSize.let { it.width > it.height && it.height < 480.dp }
 
+/** A cover or another picture that stands for itself is as dark in the dimmed look as one that melts into the page. Never for one that may not be changed. */
+@Composable
+fun Modifier.dims(): Modifier = if (!LocalDim.current) this else drawWithContent {
+    drawContent()
+    drawRect(Color.Black, alpha = DIMS)
+}
+
+/** How much darker pictures are in the dimmed look. */
+internal const val DIMS = 0.35f
+
 /** For a picture that stands beside words: the last [part] of its width goes over into the page, or the first if they are before it. */
 @Composable
 fun Modifier.meltsToEnd(part: Float = 0.4f, atStart: Boolean = false): Modifier {
     val light = light
-    val dark = if (LocalDim.current) 0.35f else 0f
+    val dark = if (LocalDim.current) DIMS else 0f
     return drawWithCache {
         val isRight = (layoutDirection == LayoutDirection.Ltr) != atStart
         val (start, end) = if (isRight) size.width * (1 - part) to size.width else size.width * part to 0f

@@ -87,6 +87,7 @@ import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.rememberTouch
+import io.github.abuctf.yomu.look.track
 import io.github.abuctf.yomu.look.upTo
 import kotlin.math.abs
 import yomu.comic.NumberOrder
@@ -353,8 +354,9 @@ private fun BlockLine(all: List<Plan.Item>, block: List<Int>, picked: Set<Int>, 
     ) {
         Text(name, Type.section.upTo(1.2f), modifier = Modifier.widthIn(min = 112.dp))
         val light = light
+        val track = track
         Canvas(Modifier.weight(1f).height(12.dp).clip(Shapes.round)) {
-            drawRect(light.button)
+            drawRect(track)
             val wide = size.width / block.size
             block.forEachIndexed { i, at -> if (at in picked) drawRect(light.lamp, Offset(i * wide, 0f), Size(wide + 0.5f, size.height)) }
         }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -255,7 +254,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         remember(rows, early, origin, license) { origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) } },
         license, known?.let { it.series.description ?: it.line } ?: live?.description, known?.mature == true,
         artist = meta?.artist,
-        publisher = meta?.publisher ?: origin?.sourceName,
+        // A free comic is credited with its author and its license, and says no more here than it did before it was downloaded.
+        publisher = meta?.publisher ?: origin?.sourceName?.takeIf { license == null || licenseName(license) == "License" },
         status = meta?.status,
         genres = known?.genres ?: live?.genres.orEmpty(),
         otherTitles = meta?.card?.otherTitles.orEmpty(),
@@ -577,7 +577,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
 private fun Elsewhere(words: String, onMark: () -> Unit, onClose: () -> Unit) {
     val isLarge = textRoom != TextRoom.USUAL
     val mark = @Composable { Box(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onMark).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) { Text("Mark them", Type.chip, lines = 1) } }
-    Column(Modifier.fillMaxWidth().border(light.outline, light.line, RoundedCornerShape(18.dp)).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+    Column(Modifier.fillMaxWidth().border(light.outline, light.line, Shapes.lowCard).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(words, Type.small, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
             if (!isLarge) mark()

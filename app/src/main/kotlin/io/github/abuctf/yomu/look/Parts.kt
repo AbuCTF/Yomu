@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+/** One that [isName] can go on in a new line after any of its words, and its last two aren't held together as in a sentence. */
 @Composable
 fun Text(
     text: String,
@@ -101,17 +103,20 @@ fun Text(
     lines: Int = Int.MAX_VALUE,
     align: TextAlign = TextAlign.Unspecified,
     least: Int = 1,
+    isName: Boolean = false,
 ) {
-    val shown = remember(text) { text.together() }
+    val shown = remember(text, isName) { if (isName) text.withUnits() else text.together() }
     if (align == TextAlign.Center && lines == Int.MAX_VALUE) return Middle(AnnotatedString(shown), style, color, modifier, AnnotatedString(text))
-    val now = style.now().forName(text).copy(color = color, textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else if (text.length > 48 && lines > 1) LineBreak.Paragraph else LineBreak.Simple)
+    val now = style.now().forName(text).let { if (isName && !text.isLatin()) it.copy(localeList = text.language()) else it }
+        .copy(color = color, textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else if (text.length > 48 && lines > 1) LineBreak.Paragraph else LineBreak.Simple)
     BasicText(shown, if (shown == text) modifier else modifier.semantics { this.text = AnnotatedString(text) }, now, maxLines = lines, minLines = least, overflow = TextOverflow.Ellipsis)
 }
 
 /** Larger text on the phone makes it a little larger, and no more: it is large already, and stands above something. */
 @Composable
 fun Heading(text: String, style: TextStyle = Type.section, color: Color = light.text, modifier: Modifier = Modifier, lines: Int = 2, align: TextAlign = TextAlign.Unspecified, isHeading: Boolean = true) {
-    val spaced = remember(text) { spaced(text.together(), 0.08f) }
+    // Its lines are about as long as each other anyway, so its last two words needn't be held together.
+    val spaced = remember(text) { spaced(text.withUnits(), 0.08f) }
     val said = modifier.semantics {
         this.text = AnnotatedString(text)
         if (isHeading) heading()
@@ -160,9 +165,17 @@ fun Button(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, color = front, size = 20.dp)
+        // Words on two lines take all the room there is, and would leave the sign alone at the edge.
+        if (icon != null && textRoom != TextRoom.HUGE) Icon(icon, color = front, size = 20.dp)
         Text(label, style, front, lines = 2, align = TextAlign.Center)
     }
+}
+
+/** Keeps [gap] free above it, and takes no room at all while there is nothing in it. */
+internal fun Modifier.below(gap: Dp) = layout { measurable, room ->
+    val content = measurable.measure(room)
+    val above = if (content.height == 0) 0 else gap.roundToPx()
+    layout(content.width, content.height + above) { content.place(0, above) }
 }
 
 /** Only the sign, for a row or a bar. Where that has to reach the margin, [sign] moves it, see [ink]. */
@@ -401,11 +414,11 @@ fun rememberProgress(key: Any?, value: Float, glides: Boolean = true): State<Flo
 /** The one line for how far a chapter is read or has arrived. Its empty part can always be seen. White [waits], and the color of the lamp moves. */
 @Composable
 fun PlaceLine(part: () -> Float, modifier: Modifier = Modifier, waits: Boolean = false) {
-    val light = light
+    val (light, track) = light to track
     val white = animateFloatAsState(if (waits) 1f else 0f, tween(150), label = "waits")
     Box(modifier.fillMaxWidth().height(4.dp).drawBehind {
         val round = CornerRadius(size.height / 2)
-        drawRoundRect(light.button, cornerRadius = round)
+        drawRoundRect(track, cornerRadius = round)
         val now = part().coerceIn(0f, 1f)
         if (now <= 0f) return@drawBehind
         val wide = maxOf(size.height, size.width * now)
@@ -545,7 +558,7 @@ fun Cover(picture: androidx.compose.ui.graphics.ImageBitmap?, title: String, mod
     Box(modifier.clip(shape).background(light.card), contentAlignment = Alignment.BottomStart) {
         if (picture != null) {
             val scale = if (whole) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop
-            androidx.compose.foundation.Image(picture, null, Modifier.matchParentSize().whole(picture, scale = scale), contentScale = scale)
+            androidx.compose.foundation.Image(picture, null, Modifier.matchParentSize().then(if (whole) Modifier else Modifier.dims()).whole(picture, scale = scale), contentScale = scale)
         } else {
             Text(title, Type.card, light.lamp, Modifier.padding(12.dp).clearAndSetSemantics {}, lines = 4)
         }
@@ -563,7 +576,8 @@ fun Toast(text: String, actions: List<Pair<String, () -> Unit>>, modifier: Modif
     // Half of its height while it is one line, and never more than that.
     val shape = RoundedCornerShape(28.dp)
     val bar = modifier.widthIn(max = 560.dp).fillMaxWidth().shadow(8.dp, shape).background(light.text, shape).heightIn(min = 56.dp)
-    if (actions.size < 2) Row(bar.padding(start = 20.dp, end = if (actions.isEmpty()) 20.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Very large words need all of the width, and the button stands below them.
+    if (actions.isEmpty() || actions.size == 1 && (textRoom != TextRoom.HUGE || text.length < 30)) Row(bar.padding(start = 20.dp, end = if (actions.isEmpty()) 20.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Type.small, light.onWhite, Modifier.weight(1f).padding(vertical = 12.dp))
         for ((label, onClick) in actions) button(label, onClick)
     } else Column(bar.padding(start = 20.dp, end = 4.dp, top = 14.dp, bottom = 4.dp)) {

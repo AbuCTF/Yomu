@@ -36,12 +36,12 @@ import io.github.abuctf.yomu.data.Added
 import io.github.abuctf.yomu.data.Root
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.look.Button
-import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.NeedsYouMark
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.light
@@ -118,7 +118,7 @@ private fun Root.words(graph: Graph): String {
 @Composable
 fun AddSheet(add: AddActions, onServer: (() -> Unit)? = null, isOpen: Boolean = true, onClose: () -> Unit) = Sheet(Unit.takeIf { isOpen }, onClose) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Heading("Add comics", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+        SheetTitle("Add comics")
         AddRows(add, onClose)
         if (onServer != null) IconRow(Icons.server, "Connect your own server", "Komga, Kavita or an OPDS address") {
             onClose()
@@ -149,7 +149,7 @@ fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ligh
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp).clip(Shapes.card).background(ground), Alignment.Center) { Icon(icon) }
+        Box(Modifier.size(48.dp).clip(Shapes.cover).background(ground), Alignment.Center) { Icon(icon) }
         Column(Modifier.weight(1f)) {
             Text(title, Type.name)
             Text(more, Type.small, if (needsYou) light.text else light.soft, Modifier.padding(top = 2.dp))

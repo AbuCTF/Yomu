@@ -436,7 +436,7 @@ private fun Step(minus: Boolean, now: Int, can: Boolean, onStep: (Int) -> Unit) 
                 }
             },
         Alignment.Center,
-    ) { Icon(if (minus) Icons.minus else Icons.add, color = if (can) light.text else light.line) }
+    ) { Icon(if (minus) Icons.minus else Icons.add, color = if (can) light.text else light.text.copy(alpha = 0.4f)) }
 }
 
 @Composable
@@ -502,10 +502,10 @@ internal fun Option(label: String, more: String?, icon: ImageVector? = null, cho
     }
 }
 
-/** How many of the next chapters stay ready. [start] is where the words above it begin. */
+/** How many of the next chapters stay ready. [start] is where the words above it begin, unless those stand [inMiddle]. */
 @Composable
-fun Counts(counts: List<Int>, chosen: Int?, modifier: Modifier = Modifier, start: Dp, onChoose: (Int) -> Unit) {
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = start, end = 12.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+fun Counts(counts: List<Int>, chosen: Int?, modifier: Modifier = Modifier, start: Dp, inMiddle: Boolean = false, onChoose: (Int) -> Unit) {
+    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = start, end = if (inMiddle) start else 12.dp).selectableGroup(), Arrangement.spacedBy(8.dp, if (inMiddle) Alignment.CenterHorizontally else Alignment.Start)) {
         for (count in counts) Chip("$count", count == chosen, Modifier.semantics { contentDescription = "The next $count" }) { onChoose(count) }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -32,7 +33,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.data.Shot
 import io.github.abuctf.yomu.data.smallPictures
+import io.github.abuctf.yomu.look.DIMS
 import io.github.abuctf.yomu.look.Light
+import io.github.abuctf.yomu.look.LocalDim
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.light
@@ -52,6 +55,7 @@ fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier 
     val shown = if (each == 1) marks else marks.chunked(each, ::most)
     val pictures = smallPictures(if (hasTiles) shots else emptyList())
     val light = light
+    val dark = if (LocalDim.current) DIMS else 0f
     val measurer = rememberTextMeasurer(64)
     val style = Type.tile.upTo(1.3f)
     val said = remember(marks, numbers) { saidRanges(marks, numbers) }
@@ -70,7 +74,7 @@ fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier 
                     val at = Offset((i % across) * (wide + space), (i / across) * (high.toPx() + space))
                     val tile = Size(wide, high.toPx())
                     val picture = shots.getOrNull(i)?.takeIf { mark == Mark.HERE || mark == Mark.STAYS }?.let(pictures::get)
-                    if (picture != null) return@forEachIndexed draw(picture, at, tile, corner)
+                    if (picture != null) return@forEachIndexed draw(picture, at, tile, corner, dark)
                     draw(mark, at, tile, corner, light)
                     if (!hasTiles && mark == Mark.CHOSEN) dot(at, tile, light)
                     val number = numbers.getOrNull(i)?.takeIf { hasTiles } ?: return@forEachIndexed
@@ -129,13 +133,16 @@ private fun Light.on(mark: Mark) = when (mark) {
 }
 
 private fun DrawScope.draw(mark: Mark, at: Offset, size: Size, corner: Float, light: Light) {
-    fun fill(color: androidx.compose.ui.graphics.Color) = drawRoundRect(color, at, size, CornerRadius(corner))
-    fun frame(color: androidx.compose.ui.graphics.Color, line: Float) =
+    fun fill(color: Color) = drawRoundRect(color, at, size, CornerRadius(corner))
+    fun frame(color: Color, line: Float) =
         drawRoundRect(color, at + Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(corner - line / 2), style = Stroke(line))
     val thin = 1.2.dp.toPx()
     when (mark) {
         Mark.CHOSEN -> fill(light.lamp)
-        Mark.HERE, Mark.STAYS -> fill(light.text.copy(alpha = 0.5f))
+        Mark.HERE, Mark.STAYS -> {
+            fill(light.text.copy(alpha = 0.5f))
+            frame(light.line, thin)
+        }
         Mark.READ -> {
             fill(light.button)
             frame(light.line, thin)
@@ -152,8 +159,8 @@ private fun DrawScope.draw(mark: Mark, at: Offset, size: Size, corner: Float, li
     }
 }
 
-/** The middle of the picture, as much of it as fits. */
-private fun DrawScope.draw(picture: ImageBitmap, at: Offset, size: Size, corner: Float) {
+/** The middle of the picture, as much of it as fits, and so much [dark] over it. */
+private fun DrawScope.draw(picture: ImageBitmap, at: Offset, size: Size, corner: Float, dark: Float) {
     val part = minOf(picture.width / size.width, picture.height / size.height)
     val (wide, high) = (size.width * part).toInt() to (size.height * part).toInt()
     clipPath(rounded(at, size, corner)) {
@@ -161,6 +168,7 @@ private fun DrawScope.draw(picture: ImageBitmap, at: Offset, size: Size, corner:
             picture, IntOffset((picture.width - wide) / 2, (picture.height - high) / 2), IntSize(wide, high),
             IntOffset(at.x.toInt(), at.y.toInt()), IntSize(size.width.toInt() + 1, size.height.toInt() + 1),
         )
+        if (dark > 0f) drawRect(Color.Black, at, size, alpha = dark)
     }
 }
 

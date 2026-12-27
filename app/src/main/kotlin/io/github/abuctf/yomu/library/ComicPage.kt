@@ -123,6 +123,7 @@ import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.look.upTo
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -324,7 +325,8 @@ fun ComicPage(
     if (twoSides) Row(room) {
         val high = LocalWindowInfo.current.containerDpSize.height
         Box(Modifier.width(if (isWide) 480.dp else 360.dp).fillMaxHeight()) {
-            Box(Modifier.verticalScroll(rememberScrollState()).padding(bottom = bottom + 16.dp)) { head(high - bottom) }
+            val scroll = rememberScrollState()
+            Box(Modifier.edges(scroll).verticalScroll(scroll).padding(bottom = bottom + 16.dp)) { head(high - bottom) }
             signs(true) { 0f }
         }
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -398,7 +400,7 @@ private fun SmallName(title: String, top: Dp, isGone: () -> Boolean, onTop: () -
     if (isThere) Box(
         Modifier.fillMaxWidth().padding(start = 72.dp, end = 72.dp, top = top + 8.dp).height(48.dp).graphicsLayer { alpha = part.value }.clickable(null, null, onClickLabel = "Go to the top", onClick = onTop).clearAndSetSemantics {},
         Alignment.Center,
-    ) { Text(title, Type.name, lines = 1, align = TextAlign.Center) }
+    ) { Text(title, Type.name.upTo(1.3f), lines = 1, align = TextAlign.Center) }
 }
 
 /** [isUnfolded] is null if there is nothing to unfold. Read aloud it is [spoken], which also says what is so now. */

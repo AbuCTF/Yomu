@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -110,6 +111,7 @@ import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.upTo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -239,7 +241,8 @@ fun SearchScreen(
             val aside = if (now == null) sides(most = 600.dp, least = edge()) else edge()
             // For the moment that the first answer takes. A list without anything would forget how far it was scrolled.
             if (typed.isEmpty() || now != null) LazyVerticalGrid(
-                GridCells.Fixed(if (isWide()) 2 else 1), Modifier.fillMaxSize().edges(list, top = true), list,
+                // Two beside each other need so much that a number of chapters fits on its line.
+                GridCells.Fixed(if (LocalWindowInfo.current.containerDpSize.width >= 700.dp) 2 else 1), Modifier.fillMaxSize().edges(list, top = true), list,
                 PaddingValues(start = aside, end = aside, bottom = listEnd()),
                 horizontalArrangement = Arrangement.spacedBy(gap()), verticalArrangement = Arrangement.spacedBy(gap()),
             ) {
@@ -251,7 +254,7 @@ fun SearchScreen(
                 ) else if (free != null && servers != null) { // Not before all is there. What comes later would push what is already shown out of sight.
                     val opened = prefs.titles.mapNotNull { id -> known.firstOrNull { it.id == id } }
                     if (prefs.searches.isNotEmpty() || opened.isNotEmpty()) {
-                        line("recent") { Section("Recent", top = 12.dp, bottom = 0.dp, side = 0.dp) }
+                        line("recent") { Section("Recent", top = 12.dp, bottom = 4.dp, side = 0.dp) }
                         items(opened, key = { "t ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { title -> OpenedRow(graph, title) { onKnown(title.id) } }
                         items(prefs.searches, key = { "s $it" }, span = { GridItemSpan(maxLineSpan) }) { old ->
                             RecentRow(onClick = {
@@ -269,13 +272,13 @@ fun SearchScreen(
                     // Said before the first search. Later it is at the end.
                     val isNew = prefs.searches.isEmpty()
                     if (isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 8.dp)) }
-                    if (servers.isNotEmpty()) line("look") { Section("Your servers", top = 24.dp, bottom = 0.dp, side = 0.dp) }
+                    if (servers.isNotEmpty()) line("look") { Section("Your servers", top = 24.dp, bottom = 4.dp, side = 0.dp) }
                     items(servers, key = { "v ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { server ->
                         // Right after the start nobody has looked yet, and then nothing is wrong with it.
                         val isOpen = open?.contains(server.id) != false
                         Box(Modifier.clip(Shapes.card).background(light.card)) { IconRow(Icons.server, server.name, if (isOpen) "${server.kind.label}, ${server.host}" else "Sign in again", ground = light.button, needsYou = !isOpen) { if (isOpen) look(server.id) else onServer(server.id) } }
                     }
-                    if (free.isNotEmpty()) line("all") { Box(Modifier.padding(top = 16.dp), Alignment.Center) { Button("See all ${free.size} comics", Modifier.widthIn(max = 400.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onComics) } }
+                    if (free.isNotEmpty()) line("all") { Box(Modifier.padding(top = 16.dp), Alignment.CenterStart) { Button("See all ${free.size} comics", Modifier.widthIn(max = 400.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onComics) } }
                     if (!isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 16.dp)) }
                 }
             }
@@ -398,7 +401,7 @@ private fun LazyGridScope.results(
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val silent = failed.silent()
                     val (none, why) = noneWords(state.words, silent, isOffline)
-                    BigText(none, Modifier.widthIn(max = 560.dp), HEADLINE, line = 0.9f)
+                    BigText(none, Modifier.widthIn(max = 560.dp), headline(), line = 0.9f)
                     Text(why, Type.body, light.soft, Modifier.padding(horizontal = 8.dp).padding(top = 12.dp), align = TextAlign.Center)
                     val button = Modifier.padding(top = 20.dp).widthIn(max = 400.dp).fillMaxWidth()
                     if (silent?.needsSignIn == true && !isOffline) Button("Sign in", button) { onServer(silent.source) }
@@ -565,9 +568,10 @@ private fun FailedRow(failed: Failed, hasLinks: Boolean, onSignIn: () -> Unit, o
 private fun OpenedRow(graph: Graph, title: KnownTitle, onClick: () -> Unit) {
     val context = LocalContext.current
     val place = title.placesFor(LocalConfiguration.current.locales[0].language).firstOrNull()
-    val (ground) = ComicLight.tileOf(title.title)
+    val (ground, front) = ComicLight.tileOf(title.title)
     RecentRow(onClick, high = 56.dp) {
-        Box(Modifier.size(40.dp).clip(Shapes.cover).background(Color(ground)))
+        // As on its poster, with only as much of the name as there is room for.
+        Box(Modifier.size(40.dp).clip(Shapes.cover).background(Color(ground)).clearAndSetSemantics {}, Alignment.Center) { Text(title.title.take(1).uppercase(), Type.number.upTo(1f), Color(front), lines = 1) }
         Column(Modifier.weight(1f)) {
             Text(title.title, Type.name, lines = 1)
             if (place != null) Text("On ${place.name}", Type.small, light.soft, lines = 1)

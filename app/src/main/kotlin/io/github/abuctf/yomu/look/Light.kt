@@ -112,6 +112,9 @@ enum class Look { FULL, DIMMED, PHONE }
 internal val LocalDim = staticCompositionLocalOf { false }
 internal val LocalStrong = staticCompositionLocalOf { false }
 
+/** The empty part of a line that fills. On a dimmed page there is nothing left to darken, so there it is lighter than the page. */
+val track: Color @Composable get() = if (LocalDim.current) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.5f)
+
 /** The color of the page behind it. */
 @Composable
 fun Modifier.page(): Modifier {

@@ -144,7 +144,9 @@ import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Touch
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.below
 import io.github.abuctf.yomu.look.counting
+import io.github.abuctf.yomu.look.dims
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
@@ -388,7 +390,7 @@ private fun Filled(
                         // Then all that Yomu has wouldn’t be enough.
                         val areOthers = one.missing != null && gone.sumOf { it.bytes } < one.missing
                         Says(one.trouble.title, if (areOthers) "Other apps fill this phone. ${one.trouble.words}" else one.trouble.words)
-                        Box(Modifier.padding(top = 20.dp).wide()) {
+                        Box(Modifier.below(20.dp).wide()) {
                             if (one.missing != null) MakeRoom(graph, one.missing, areOthers, gone, onStorage, onNotice) else PushOn(graph, one.now, paused = false, onServer = onServer, onStorage = onStorage)
                         }
                     }
@@ -630,7 +632,7 @@ private fun Section(title: String, more: String?, modifier: Modifier) = FlowRow(
 @Composable
 internal fun Says(title: String, words: String?, modifier: Modifier = Modifier, lines: Int? = null) = Column(modifier.padding(top = 17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     BigText(title, Modifier.widthIn(max = 480.dp), if (isLying()) listOf(46, 40) else if (lines == 1) listOf(60, 56, 52, 46, 40) else listOf(60, 46, 40), line = 0.915f, lines = lines)
-    if (words != null) Text(words, color = light.soft, modifier = Modifier.padding(top = 8.dp).widthIn(max = if (LocalWindowInfo.current.containerDpSize.width < 600.dp) 296.dp else 400.dp), align = TextAlign.Center)
+    if (words != null) Text(words, color = light.soft, modifier = Modifier.padding(top = 12.dp).widthIn(max = if (LocalWindowInfo.current.containerDpSize.width < 600.dp) 296.dp else 400.dp), align = TextAlign.Center)
 }
 
 /** How much the chapters are that are left, and how long all of it takes. A guess that rests on nothing is left out. */
@@ -655,7 +657,7 @@ private fun LazyListScope.nothingYet(graph: Graph, side: Dp, onDiscover: () -> U
     item(key = "free") {
         val whole = freeComics(graph).orEmpty().filter { it.series.finished == true && !it.mature }.sortedByDescending { it.mayCrop && it.scene != null }.take(5)
         if (whole.isNotEmpty()) Column {
-            Section("Finished, start to end", null, Modifier.padding(start = side, end = side, top = 16.dp))
+            Section("Finished, start to end", null, Modifier.padding(start = side, end = side, top = 8.dp))
             LazyRow(contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(whole, key = { "${it.key}" }) { FreeCard(graph, it) { onComic(it.key) } } }
         }
     }
@@ -747,7 +749,7 @@ private fun Page(number: Int, page: DownloadedPage?, mayCrop: Boolean, isNow: Bo
         // Its source has lost it.
         if (page?.isGone == true && file == null) NeedsYouMark(Modifier.align(Alignment.Center), null)
         else if (seen < 1f) Text("$number", Type.number.upTo(1.2f), modifier = Modifier.padding(bottom = if (file == null) 3.dp else 0.dp), lines = 1)
-        picture?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = seen }, alignment = Alignment.TopCenter, contentScale = ContentScale.Crop) }
+        picture?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = seen }.dims(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop) }
     }
 }
 

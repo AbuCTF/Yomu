@@ -61,14 +61,15 @@ import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Cover
-import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LinkRow
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
@@ -77,6 +78,7 @@ import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.waitWords
 import kotlinx.coroutines.launch
 import yomu.source.Problem
@@ -139,7 +141,7 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
             if (why != null && since == null) item(key = "why") {
                 val isFirst = state.items.isEmpty()
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (isFirst) 32.dp else 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (isFirst) BigText(why.about(name).removeSuffix("."), sizes = HEADLINE, line = 0.9f)
+                    if (isFirst) BigText(why.about(name).removeSuffix("."), sizes = headline(), line = 0.9f)
                     val more = if (why is SourceException) why.sourceWords().takeIf { !why.needsSignIn }?.let { "$it." } else "It may be off, or this phone isn’t on its Wi-Fi."
                     Text(if (isFirst) more.orEmpty() else why.about(name), Type.body, light.soft, Modifier.padding(top = 12.dp, bottom = 20.dp), align = TextAlign.Center)
                     val wide = Modifier.widthIn(max = 400.dp).fillMaxWidth()
@@ -153,7 +155,7 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
     Sheet(server.takeIf { menu }, onGone = { menu = false }) { server ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Heading(server.name, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            SheetTitle(server.name)
             LinkRow("Change the address or the sign-in") {
                 menu = false
                 onServer(id)
@@ -197,16 +199,20 @@ private fun OldList(name: String, why: Exception, since: Long, isAsked: Boolean,
     val isWaiting = wait != null && wait < Wait.LONG
     val day = remember(since) { dayWords(since, System.currentTimeMillis(), clock = ::clockWords) }
     val words = if (wait == null) why.about(name) else if (wait < Wait.SLOW) "Asking $name." else "$name is slow to answer."
-    Row(
-        modifier.fillMaxWidth().clickable(!isWaiting, role = Role.Button) {
-            asked = SystemClock.elapsedRealtime()
-            if (why.needsSignIn) onSignIn() else onAgain()
-        }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
-        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
-    ) {
-        Text("$words This is its list from $day.", Type.small, light.soft, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
-        // Its place stays free, or the words would run anew.
-        Text(if (why.needsSignIn) "Sign in" else "Try again", Type.chip, modifier = if (isWaiting) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {} else Modifier)
+    val row = modifier.fillMaxWidth().clickable(!isWaiting, role = Role.Button) {
+        asked = SystemClock.elapsedRealtime()
+        if (why.needsSignIn) onSignIn() else onAgain()
+    }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp)
+    val says = @Composable { place: Modifier -> Text("$words This is its list from $day.", Type.small, light.soft, place.semantics { liveRegion = LiveRegionMode.Polite }) }
+    // Its place stays free, or the words would run anew.
+    val does = @Composable { Text(if (why.needsSignIn) "Sign in" else "Try again", Type.chip, modifier = if (isWaiting) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {} else Modifier) }
+    // Large text needs the whole width.
+    if (textRoom != TextRoom.USUAL) Column(row, Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+        says(Modifier)
+        does()
+    } else Row(row, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        says(Modifier.weight(1f))
+        does()
     }
 }
 
@@ -218,10 +224,11 @@ private fun Asking(name: String, isFirst: Boolean, onAgain: () -> Unit, onAddres
     val words = when (wait) {
         Wait.QUIET -> ""
         Wait.ASKING -> "Asking $name"
-        Wait.SLOW, Wait.LONG -> if (isFirst) "$name is slow to answer. A server that sleeps can take half a minute." else "$name is slow to answer."
+        Wait.SLOW, Wait.LONG -> if (isFirst) "$name is slow to answer.\nA server that sleeps can take half a minute." else "$name is slow to answer."
     }
-    Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-        Text(words, Type.small, light.soft, Modifier.widthIn(max = 400.dp).heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
+    // Where it says later that nothing came, so that the words don't jump.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (isFirst) 32.dp else 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        Text(words, if (isFirst) Type.body else Type.small, light.soft, Modifier.widthIn(max = 400.dp).heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
         if (wait == Wait.LONG) {
             val wide = Modifier.widthIn(max = 400.dp).fillMaxWidth()
             Button("Try again", Modifier.padding(top = 12.dp).then(wide), kind = ButtonKind.QUIET) {
@@ -255,7 +262,7 @@ private fun SeriesRow(cover: ImageBitmap?, title: String, lines: List<String>, d
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = does, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(title, Type.name, lines = 2)
+            Text(title, Type.name, lines = 2, isName = true)
             for (line in lines) Text(line, Type.small, light.soft, lines = 2)
         }
         end()

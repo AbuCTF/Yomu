@@ -80,8 +80,7 @@ internal val EDGE = 16.dp
 internal val NAMES = listOf(84, 72, 64, 56, 50, 44, 40, 36, 32, 28, 25, 22, 19, 16)
 
 /** For a button: as wide as a phone, and not wider than a hand on a tablet. */
-@Composable
-internal fun Modifier.wide() = if (LocalWindowInfo.current.containerDpSize.width >= 600.dp) width(360.dp) else widthIn(max = 400.dp).fillMaxWidth()
+internal fun Modifier.wide() = widthIn(max = 400.dp).fillMaxWidth()
 
 /** What there is where a picture may stand. Null in it means that there is none, and then the name takes its place. */
 internal class Found(val picture: ImageBitmap?)
@@ -127,19 +126,19 @@ internal fun ComicRow(
     ) {
         val wide = if (small) 80.dp else if (large) 88.dp else 104.dp
         val place = Modifier.besideWords(wide)
-        val isAlone = !mayCrop && series.cover <= 0
-        if (mayCrop) {
+        val isAlone = series.cover <= 0 && (!mayCrop || series.scene <= 0)
+        if (isAlone) Unit else if (mayCrop) {
             // A row grows with its words.
             val found = covers.found(series, true, isPlace = false, box = DpSize(wide, high * (if (end != null) 2f else 1.5f)))
             Box(place) { found?.picture?.let { Image(it, null, Modifier.fillMaxSize().growsAlong().meltsToEnd(37 / 80f).whole(it, LookAt(), ContentScale.Crop), alignment = LookAt(), contentScale = ContentScale.Crop) } }
-        } else if (!isAlone) {
+        } else {
             // One that may not be changed stands whole and alone.
             covers.picture(covers.cover(series.id), series.cover).let { cover -> Box(place.padding(vertical = 6.dp), Alignment.Center) { if (cover != null) Image(cover, null, Modifier.fillMaxSize().growsAlong().whole(cover), contentScale = ContentScale.Fit) } }
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (isAlone) 16.dp else if (small) 12.dp else 14.dp, end = 14.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = if (small) 2.dp else 8.dp)) {
-                    Text(series.title, Type.name, lines = if (small) 1 else if (large) 3 else 2)
+                    Text(series.title, Type.name, lines = if (small) 1 else if (large) 3 else 2, isName = true)
                     Text(line, Type.small, light.soft, Modifier.padding(top = 1.dp), lines = if (small) 1 else if (large || end != null) Int.MAX_VALUE else 3)
                     if (below && size != null) Text(size, Type.chip, modifier = Modifier.padding(top = 2.dp))
                     if (under && end != null) Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) { end() }

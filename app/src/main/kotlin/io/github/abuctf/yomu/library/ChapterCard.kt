@@ -60,6 +60,7 @@ import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.dims
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.notHere
 import io.github.abuctf.yomu.look.press
@@ -74,7 +75,7 @@ enum class Cards(val high: Dp, val wide: Dp, corner: Dp) {
 
     /** For more than a hundred. */
     MANY(64.dp, 88.dp, 17.dp),
-    PLAIN(60.dp, 0.dp, 18.dp);
+    PLAIN(60.dp, 0.dp, 17.dp);
 
     val shape = RoundedCornerShape(corner)
 
@@ -186,7 +187,8 @@ internal fun spokenWords(row: ChapterRow, line: String, waits: Status? = null): 
 @Composable
 private fun ChapterPicture(picture: ImageBitmap, isLit: Boolean, part: Float?, modifier: Modifier) {
     val page = light.page
-    if (isLit) return Image(picture, null, modifier, contentScale = ContentScale.Crop)
-    Image(picture, null, modifier, contentScale = ContentScale.Crop, colorFilter = remember(page) { notHere(page) })
-    if (part != null) Image(picture, null, modifier.drawWithContent { clipRect(right = size.width * part) { this@drawWithContent.drawContent() } }, contentScale = ContentScale.Crop)
+    if (isLit) return Image(picture, null, modifier.dims(), contentScale = ContentScale.Crop)
+    Image(picture, null, modifier.dims(), contentScale = ContentScale.Crop, colorFilter = remember(page) { notHere(page) })
+    // The cut is around the darker look, or that would lie on the other picture as well.
+    if (part != null) Image(picture, null, modifier.drawWithContent { clipRect(right = size.width * part) { this@drawWithContent.drawContent() } }.dims(), contentScale = ContentScale.Crop)
 }

@@ -145,7 +145,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
             val list = rememberLazyListState()
             LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = side, end = side, bottom = listEnd())) {
                 item(key = "sum") {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 21.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (all.isEmpty()) {
                             Says("Nothing to clear", "Chapters you download are counted here. Your own files are never touched.")
                             free?.let { Text("${sizeWords(it)} free on this phone.", color = light.soft, modifier = Modifier.padding(top = 12.dp), align = TextAlign.Center) }
@@ -155,17 +155,17 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
                             if (read.isNotEmpty()) Button("Remove what I’ve read, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.padding(top = 16.dp).wide(), kind = ButtonKind.WHITE, side = 16.dp) { removeStored(graph, read, onNotice) }
                             Text(
                                 if (read.isEmpty()) "None of these are read yet." else "${countWords(read.size, "chapter")}. You can undo this for 10 seconds.", Type.small, light.soft,
-                                Modifier.padding(top = if (read.isEmpty()) 4.dp else 9.dp), align = TextAlign.Center,
+                                Modifier.padding(top = if (read.isEmpty()) 4.dp else 8.dp), align = TextAlign.Center,
                             )
                         }
                     }
                 }
                 if (all.isNotEmpty() || prefs.makesRoom) item(key = "room") {
-                    Column(Modifier.animateItem().padding(bottom = 21.dp)) {
+                    Column(Modifier.animateItem().padding(bottom = 24.dp)) {
                         CompositionLocalProvider(LocalSide provides 18.dp) {
                             Group { SwitchRow("Make room by itself", prefs.makesRoom, more = "When less than 500 MB is free, Yomu removes the chapters you read longest ago. The last 3 of each comic stay.") { on -> graph.settings.change { it.copy(makesRoom = on) } } }
                         }
-                        made?.firstOrNull()?.let { Text(it.words(), Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 9.dp), align = TextAlign.Center) }
+                        made?.firstOrNull()?.let { Text(it.words(), Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 8.dp), align = TextAlign.Center) }
                     }
                 }
                 items(comics, key = { it.first().series.id }) { rows ->

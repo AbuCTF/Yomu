@@ -109,7 +109,7 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
             val picture = graph.shelfPictures.picture(scene?.page ?: item.cover?.page, wide = scene != null)
             Box(Modifier.besideWords(if (textRoom == TextRoom.USUAL) 104.dp else 80.dp), Alignment.Center) {
                 // One that may not be changed stands whole and alone.
-                if (picture != null && scene == null) Image(picture, null, Modifier.fillMaxSize().padding(vertical = 6.dp), contentScale = ContentScale.Fit)
+                if (picture != null && scene == null) Image(picture, null, Modifier.fillMaxSize().padding(horizontal = if (textRoom == TextRoom.USUAL) 0.dp else 8.dp, vertical = 6.dp), contentScale = ContentScale.Fit)
                 else if (picture != null) Image(picture, null, Modifier.fillMaxSize().meltsToEnd(), alignment = focus(scene!!.focusX, scene.focusY), contentScale = ContentScale.Crop)
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, top = 16.dp)) {

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /** How much of the picture is gone, from where the words begin up to where nothing covers it. A straight line would show where it begins. */
-internal val MELT = listOf(0f to 1f, 0.18f to 0.96f, 0.42f to 0.86f, 0.55f to 0.72f, 0.7f to 0.42f, 0.87f to 0.1f, 1f to 0f)
+internal val MELT = listOf(0f to 1f, 0.18f to 0.98f, 0.42f to 0.92f, 0.55f to 0.8f, 0.7f to 0.48f, 0.87f to 0.12f, 1f to 0f)
 
 /** In black, and drawn in whatever color the page has at that moment. So a new light only needs it drawn again. */
 internal val BLACK_MELT = MELT.map { (at, part) -> at to Color.Black.copy(alpha = part) }.toTypedArray()

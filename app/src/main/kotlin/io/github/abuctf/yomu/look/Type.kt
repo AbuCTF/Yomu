@@ -165,17 +165,20 @@ internal fun TextStyle.forName(text: String): TextStyle {
 }
 
 /** Without it a phone draws Japanese with the Chinese form of its letters, and breaks Korean in the middle of a word. */
-private fun String.language(): LocaleList? = when {
+internal fun String.language(): LocaleList? = when {
     codePoints().anyMatch { Character.UnicodeScript.of(it).let { script -> script == Character.UnicodeScript.HIRAGANA || script == Character.UnicodeScript.KATAKANA } } -> LocaleList("ja")
     codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL } -> LocaleList("ko")
     else -> null
 }
 
-private val UNITS = Regex("(?<=\\d) (?=(KB|MB|GB|h|min|%|s|chapters?|pages?|files?|comics?|titles?|unread|new|seconds?|minutes?|hours?|days?)\\b)|(?<=\\d h) (?=\\d)|(?<=\\bso) (?=\\d+ stays?\\b)|(?<=\\d) (?=stays?\\b)|(?<=\\d stays?) (?=ready)|(?<=\\b[Cc]hapter|\\b[Pp]age|\\b[Vv]olume) (?=\\d)|(?<=\\d) (?=(of|to) \\d)|(?<=\\d (of|to)) (?=\\d)|(?<=\\d pages?) (?=(read|here)\\b)|(?<=\\bnext) (?=\\d)|(?<=\\b(this|the)) (?=phone\\b)")
+private val UNITS = Regex("(?<=\\d) (?=(KB|MB|GB|h|min|%|s|chapters?|pages?|files?|comics?|titles?|unread|new|seconds?|minutes?|hours?|days?)\\b)|(?<=\\d h) (?=\\d)|(?<=\\bso) (?=\\d+ stays?\\b)|(?<=\\d) (?=stays?\\b)|(?<=\\d stays?) (?=ready)|(?<=\\b[Cc]hapter|\\b[Pp]age|\\b[Vv]olume) (?=\\d)|(?<=\\d) (?=(of|to) \\d)|(?<=\\d (of|to)) (?=\\d)|(?<=\\d pages?) (?=(read|here)\\b)|(?<=\\bnext) (?=\\d)|(?<=\\b(this|the)) (?=phone\\b)|(?<=\\S) (?=[-–—] )")
 
-/** What belongs together stays on one line: "38 GB", "1 h 36 min", "chapter 13", "1 of 3", "13 to 20", "so 35 stay ready". And a short last word isn't left alone. */
+/** What belongs together stays on one line: "38 GB", "1 h 36 min", "chapter 13", "1 of 3", "13 to 20", "so 35 stay ready". A dash never begins a line. */
+internal fun String.withUnits(): String = replace(UNITS, "\u00A0").inParts()
+
+/** The same for a sentence, and there a short last word isn't left alone. In a name on a narrow card the last two words together could be wider than the card. */
 internal fun String.together(): String {
-    val joined = replace(UNITS, "\u00A0").inParts()
+    val joined = withUnits()
     val last = joined.lastIndexOf(' ')
     return if (last > 24 && joined.length - last <= 11) joined.replaceRange(last, last + 1, "\u00A0") else joined
 }
@@ -211,6 +214,12 @@ private const val MAY_BREAK = '\u200B'
 internal fun String.isLatin() = codePoints().allMatch { !Character.isLetter(it) || Character.UnicodeScript.of(it) in LATIN }
 private val LATIN = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
 
+/** Japanese, Chinese, Thai, Lao, Khmer and Burmese. A space there is only between two parts of a name, and not between its words. */
+private fun String.isUnspaced() = codePoints().anyMatch { Character.UnicodeScript.of(it) in UNSPACED }
+private val UNSPACED = setOf(
+    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI, Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR,
+)
+
 /** The steps in which the name of a comic gets smaller until it fits. */
 val NAME_SIZES = listOf(72, 56, 46, 36, 30)
 private val OTHER_SIZES = listOf(38, 34, 28)
@@ -243,15 +252,40 @@ fun BigText(
     }
 }
 
-/** As large as it fits into its place, in one of these [sizes], on as many lines as that takes. */
+/** As large as it fits into its place, in one of these [sizes], on as many lines as that takes. The lamp can only be read in large letters, so [small] ones can have another color. */
 @Composable
-fun FittedText(text: String, modifier: Modifier, sizes: List<Int>, color: Color = light.text) {
+fun FittedText(text: String, modifier: Modifier, sizes: List<Int>, color: Color = light.text, small: Color = color) {
     val measurer = rememberTextMeasurer()
     val base = Type.big.now()
     var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Layout({}, modifier.semantics { this.text = AnnotatedString(text) }.drawBehind { laid?.let { drawText(it, color) } }) { _, room ->
+    Layout({}, modifier.semantics { this.text = AnnotatedString(text) }.drawBehind { laid?.let { drawText(it, if (it.layoutInput.style.fontSize.toPx() < 22.dp.toPx()) small else color) } }) { _, room ->
         laid = fit(measurer, base, text, sizes, null, 0.92f, TextAlign.Start, room.maxWidth, room.maxHeight)
         layout(room.maxWidth, room.maxHeight) {}
+    }
+}
+
+/** What a name on a card may shrink to, and no further. */
+private val CARD_STEPS = listOf(40, 36, 32, 30, 28, 26, 24, 22, 20, 18)
+
+/**
+ * The name on a card: in the size of its [style], or in the first smaller one in which no word breaks and nothing is cut off. Only a name that
+ * is too long even then ends with "…". With large text on the phone it grows a little, as a [Heading] does.
+ */
+@Composable
+fun CardName(name: String, style: TextStyle, modifier: Modifier = Modifier, lines: Int = 3, color: Color = light.text) {
+    val measurer = rememberTextMeasurer()
+    val base = style.now().forName(name).copy(lineBreak = LineBreak.Heading)
+    val words = remember(name) { spaced(name.withUnits(), 0.08f) }
+    var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Layout({}, modifier.semantics { text = AnnotatedString(name) }.drawBehind { laid?.let { drawText(it, color) } }) { _, room ->
+        fun lay(size: Float) = measurer.measure(words, base.copy(fontSize = (size * minOf(fontScale, 1.2f)).dp.toSp()), TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = room.maxWidth))
+        // Such languages have no spaces between their words, and a line can end without one.
+        val hasWords = name.isLatin() || ' ' in name && !name.isUnspaced()
+        val first = style.fontSize.value
+        val steps = listOf(first) + CARD_STEPS.map { it.toFloat() }.filter { it < first }
+        val result = steps.asSequence().map(::lay).firstOrNull { !it.hasVisualOverflow && (it.keepsWords() || !hasWords) } ?: lay(steps.last())
+        laid = result
+        layout(room.constrainWidth(result.size.width), room.constrainHeight(result.size.height)) {}
     }
 }
 

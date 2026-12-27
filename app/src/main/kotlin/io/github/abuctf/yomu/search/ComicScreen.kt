@@ -62,7 +62,6 @@ import io.github.abuctf.yomu.library.turned
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.ComicLight
-import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LitBy
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Sheet
@@ -148,9 +147,9 @@ private class Asked(val offer: Offer?, val trouble: String?)
 
 /** In place of the chapters, for as long as they aren't known. Read aloud as it changes. */
 @Composable
-private fun InPlace(words: String, button: String?, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+private fun InPlace(words: String, button: String?, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
     Text(words, color = light.soft, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
-    if (button != null) Button(button, icon = Icons.again, kind = ButtonKind.QUIET, onClick = onClick)
+    if (button != null) Button(button, kind = ButtonKind.QUIET, side = 32.dp, onClick = onClick)
 }
 
 /** One that isn't in Yomu's own list: its page is made from what its source says about it. */

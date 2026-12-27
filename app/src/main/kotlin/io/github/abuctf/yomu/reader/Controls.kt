@@ -97,6 +97,7 @@ import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.night
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
+import io.github.abuctf.yomu.look.upTo
 import yomu.comic.Shape
 
 /** The bars get no wider than that, so that a thumb still reaches everything on a tablet. */
@@ -166,9 +167,9 @@ internal fun ReaderTopBar(title: String, more: () -> String, night: Night, modif
     Bar(night, modifier.padding(top = upperEdge())) {
         IconButton(Icons.back, "Back to the series", onClick = onBack)
         Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
-            Heading(title, Type.name, lines = 1)
+            Heading(title, Type.name.upTo(1.3f), lines = 1)
             val words by remember(more) { derivedStateOf(more) }
-            Text(words, Type.small, light.soft, lines = 1)
+            Text(words, Type.small.upTo(1.3f), light.soft, lines = 1)
         }
         IconButton(Icons.chapters, "Chapters", onClick = onChapters)
         if (onReading != null) IconButton(Icons.sliders, "Reading settings", onClick = onReading)

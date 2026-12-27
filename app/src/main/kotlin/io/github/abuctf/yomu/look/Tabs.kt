@@ -200,14 +200,14 @@ private fun TabButton(tab: Tab, on: Boolean, busy: Boolean, modifier: Modifier, 
 /** The arrow of the downloads, in a ring that fills. It is white while they wait for something. */
 @Composable
 private fun ArrivingRing() {
-    val light = light
+    val (light, track) = light to track
     val part = LocalArriving.current
     Box(
         Modifier.size(30.dp).drawBehind {
             val thick = 2.6.dp.toPx()
             val (at, box) = Offset(thick / 2, thick / 2) to Size(size.width - thick, size.height - thick)
             val now = part()
-            drawArc(light.button, 0f, 360f, false, at, box, style = Stroke(thick))
+            drawArc(track, 0f, 360f, false, at, box, style = Stroke(thick))
             drawArc(if (now?.waits == true) light.text else light.lamp, -90f, 360f * (now?.part ?: 0f), false, at, box, style = Stroke(thick))
         },
         Alignment.Center,

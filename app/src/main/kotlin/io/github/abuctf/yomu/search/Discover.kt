@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +75,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -99,6 +100,7 @@ import io.github.abuctf.yomu.library.NextStep
 import io.github.abuctf.yomu.library.found
 import io.github.abuctf.yomu.library.nextStep
 import io.github.abuctf.yomu.library.rememberAdd
+import io.github.abuctf.yomu.library.withLicenseInOnePiece
 import io.github.abuctf.yomu.look.ArtCard
 import io.github.abuctf.yomu.look.BLACK_MELT
 import io.github.abuctf.yomu.look.BigText
@@ -106,11 +108,14 @@ import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.look.GoesToTop
+import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.LinkRow
 import io.github.abuctf.yomu.look.Lit
 import io.github.abuctf.yomu.look.LitBy
+import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Melting
 import io.github.abuctf.yomu.look.NAME_SIZES
@@ -119,6 +124,7 @@ import io.github.abuctf.yomu.look.Pictured
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopEdge
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
@@ -137,6 +143,7 @@ import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.pictureHeight
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
+import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.waitWords
 import java.io.IOException
 import kotlin.math.abs
@@ -300,7 +307,7 @@ fun DiscoverScreen(
             // The marks above it need less room than a card.
             val below = if (first.size > 1) 28.dp else 32.dp
             if (reading.isNotEmpty()) item(key = "reading") {
-                Section("Continue reading", top = below, bottom = 4.dp)
+                Section("Continue reading", top = below)
                 LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     items(reading, key = { "${it.first.series.id}" }) { (row, next) ->
                         ContinueCard(graph, row, next, Modifier.size(156.dp, 212.dp)) { onRead(row.series.id, next.chapter.id) }
@@ -320,10 +327,12 @@ fun DiscoverScreen(
             rows.forEachIndexed { i, (name, some) ->
                 item(key = "row $name") {
                     Section(name, top = if (i == 0 && ready.isEmpty() && reading.isEmpty()) below else 32.dp)
+                    // All cards of a row have the same shape, so that they end on one line. Mostly that is the one that fits its comics.
+                    val isTall = some.count { it.isStrip } * 2 > some.size
                     if (i == 0 && name.startsWith("Finished")) Finished(graph, some, onPhone, onComic)
                     else LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         items(some, key = { "${it.key.source} ${it.key.series}" }) { item ->
-                            if (item.isStrip) ComicCard(graph, item, onPhone[item.key], Modifier.size(156.dp, 340.dp), tallName(item.title), tall = true, onOpen = onComic)
+                            if (isTall) ComicCard(graph, item, onPhone[item.key], Modifier.size(156.dp, 312.dp), cardName(24), tall = true, onOpen = onComic)
                             else NamedCover(graph, item, onPhone[item.key], coverWidth(), rows = true, onOpen = onComic)
                         }
                     }
@@ -341,17 +350,16 @@ fun DiscoverScreen(
             }
             if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
             item(key = "partners") {
-                Section("All titles from our partners", top = 32.dp, bottom = 8.dp)
-                Column(Modifier.padding(horizontal = edge), Arrangement.spacedBy(gap)) {
-                    for ((id, name) in PARTNERS) Wide { Button("All from $name", it, kind = ButtonKind.QUIET) { onSource(id) } }
-                }
+                Section("All titles from our partners")
+                // A list, and not three more buttons among the others.
+                Wide { CompositionLocalProvider(LocalSide provides 18.dp) { Group(it) { for ((id, name) in PARTNERS) LinkRow(name) { onSource(id) } } } }
             }
             if (shared.isNotEmpty()) item(key = "shared") {
-                Section("Free comics", top = 32.dp, bottom = 4.dp)
+                Section("Free comics", bottom = 4.dp)
                 Text("Comics whose makers let everybody download and share them.", Type.small, light.soft, Modifier.padding(horizontal = edge))
                 Wide(Modifier.padding(top = 12.dp)) { Button("See all ${shared.size} free comics", it, kind = ButtonKind.QUIET) { onFreeComics() } }
             }
-            item(key = "own") { Wide(Modifier.padding(top = if (shared.isNotEmpty()) 8.dp else 32.dp)) { Button("Add your own comics", it, kind = ButtonKind.LINE) { adding = true } } }
+            item(key = "own") { Wide(Modifier.padding(top = 32.dp)) { Button("Add your own comics", it, kind = ButtonKind.LINE) { adding = true } } }
         }
         // The clock and the signs of the phone stand on the picture. When that has gone up they need the page behind them, or nobody could read them on the cards.
         TopEdge(top) {
@@ -373,20 +381,13 @@ private fun ContinueCard(graph: Graph, row: SeriesRow, next: ChapterRow, modifie
     ArtCard(series.title, next.chapter.label() + part, series.light, art, modifier, onClick = onClick)
 }
 
-/** A tall card has less room for a name than a cover has. A long word gets a smaller size so that it isn't cut in the middle. */
-private fun tallName(title: String): TextStyle = cardName(when (title.split(' ', '\u00A0').maxOfOrNull { it.length } ?: 0) {
-    in 12..Int.MAX_VALUE -> 20
-    in 10..11 -> 24
-    else -> 30
-})
-
 /** Of a cover in a row. Its name below it needs more room when the text is large. */
 @Composable
 private fun coverWidth() = Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f))
 
-/** A button as wide as the screen, and on a tablet as wide as on a phone. */
+/** A button as wide as the screen. On a tablet it is as wide as on a phone, and begins where the title above it does. */
 @Composable
-private fun Wide(modifier: Modifier = Modifier, button: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = edge()), Alignment.Center) { button(Modifier.widthIn(max = 400.dp).fillMaxWidth()) }
+private fun Wide(modifier: Modifier = Modifier, button: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = edge()), Alignment.CenterStart) { button(Modifier.widthIn(max = 400.dp).fillMaxWidth()) }
 
 /** Where the search opens. The field there has its sign and its words at the same place. */
 @Composable
@@ -394,7 +395,7 @@ private fun SearchPill(onClick: () -> Unit, modifier: Modifier, onPicture: Boole
     val light = light
     Box(modifier.padding(horizontal = 16.dp), Alignment.Center) {
         Row(
-            Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(Shapes.round).drawBehind { drawRect(if (onPicture) light.solid.copy(alpha = 0.88f) else light.button) }
+            Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(Shapes.round).drawBehind { drawRect(if (onPicture) light.solid.copy(alpha = 0.95f) else light.button) }
                 .clickable(null, press(On.DARK), role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 18.dp),
             Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
@@ -416,8 +417,11 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
     var buttons by remember { mutableIntStateOf(with(density) { 56.dp.roundToPx() }) }
     val gap = if (isWide) 20.dp else 16.dp
     val foot = with(density) { buttons.toDp() } + gap
+    val screen = LocalWindowInfo.current.containerDpSize.height
+    // On a tablet on its side the first row below it would be out of sight.
+    val usual = pictureHeight(590.dp, low = 460.dp, more = 700 / 590f, lying = 300.dp).let { if (isWide && !isLying()) minOf(it, maxOf(460.dp, screen - 200.dp)) else it }
     // With very large letters it is as high as they need, or they would stand on the search.
-    val high = maxOf(pictureHeight(610.dp, low = 480.dp, more = 700 / 610f, lying = 300.dp), top + 76.dp + with(density) { words.toDp() } + foot)
+    val high = maxOf(usual, top + 76.dp + with(density) { words.toDp() } + foot)
     val marks = if (items.size > 1) gap + 6.dp else 0.dp
     // A swipe that begins on a button never reaches a pager beside it. So what lies over the pager takes every touch, and the pager only
     // shows the comics. If it got a touch as well, it would remember its direction and send the next slow swipe the wrong way.
@@ -455,8 +459,8 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
                 Spacer(Modifier.semantics { text = AnnotatedString(items[now].about()) })
             }
             SearchPill(onSearch, Modifier.fillMaxWidth().padding(top = top + 8.dp), onPicture = true)
-            Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(gap), Alignment.CenterHorizontally) {
-                Buttons(graph, items[now], Modifier.padding(horizontal = 24.dp).widthIn(max = 400.dp).onSizeChanged { buttons = it.height }, onRead, onOpen, onNotice)
+            Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(besidePicture()), Arrangement.spacedBy(gap), Alignment.CenterHorizontally) {
+                Buttons(graph, items[now], Modifier.padding(horizontal = 16.dp).widthIn(max = 400.dp).onSizeChanged { buttons = it.height }, onRead, onOpen, onNotice)
                 if (items.size > 1) Marks(swipe, items.size)
             }
         }
@@ -465,12 +469,25 @@ private fun First(graph: Graph, items: List<ShelfItem>, swipe: PagerState, top: 
 
 private fun ShelfItem.about() = listOfNotNull(line, if (mature) "Not for children." else null).joinToString(" ")
 
-/** Who made it, and the license it is here under. Shown with the comic, as the license asks. */
+/**
+ * Who made it, and the license it is here under. Shown with the comic, as the license asks. A credit begins with the title, and that stands right
+ * above in large letters, so here it goes on with what comes after it: "By Hana Seo, CC BY 4.0", or "By Nakdong Duck, © Thunderscans EN".
+ */
 private fun ShelfItem.byline(): String {
     val names = series.authors.filter { it.isNotBlank() }.joinToString(" & ")
     val by = names.takeIf { it.isNotEmpty() && !it.equals(series.publisher, ignoreCase = true) }?.let { "By $it" }
-    return listOfNotNull(by, series.rights.credit?.takeIf { it.isNotBlank() }).joinToString(" · ")
+    val credit = series.rights.credit?.takeIf { it.isNotBlank() } ?: return by.orEmpty()
+    val rest = credit.removePrefix(title).trimStart()
+    return when {
+        rest.startsWith("©") -> listOfNotNull(by, rest).joinToString(", ")
+        rest.startsWith("by ") -> rest.replaceFirstChar { it.uppercase() }
+        else -> listOfNotNull(by, credit).joinToString(" · ")
+    }.withLicenseInOnePiece()
 }
+
+/** How much of the width the words have. On a phone on its side the picture stands beside them, and anywhere else behind them. */
+@Composable
+private fun besidePicture() = if (isLying()) 0.6f else 1f
 
 /** The part that goes with the finger: the picture, the name and the line about it. */
 @Composable
@@ -480,17 +497,20 @@ private fun FirstComic(graph: Graph, item: ShelfItem, swipe: PagerState, high: D
     val isLow = LocalWindowInfo.current.containerDpSize.height < 700.dp
     var name by remember { mutableIntStateOf(0) }
     var line by remember { mutableIntStateOf(0) }
+    var credit by remember { mutableIntStateOf(0) }
     val art = graph.shelfPictures.pictured(item.scene, wide = true)
-    val solid = maxOf(if (isWide) 130.dp else 120.dp, with(density) { line.toDp() } + foot)
+    val solid = maxOf(if (isWide) 130.dp else 120.dp, with(density) { (line + credit).toDp() } + foot)
     Box(Modifier.fillMaxSize()) {
-        Melting(art?.picture, high, Modifier.seam(swipe), solid = solid, fade = if (isWide) 330.dp else 270.dp, sides = if (hasRail()) 80.dp else 0.dp, focus = art?.focus ?: LookAt(), under = safeArea().calculateTopPadding() + 60.dp) { name }
-        Box(Modifier.fillMaxWidth().height(high), Alignment.BottomCenter) {
-            Column(Modifier.fillMaxWidth().padding(bottom = foot).onSizeChanged { onWords(it.height) }, horizontalAlignment = Alignment.CenterHorizontally) {
+        // As on the page of the comic, so that nothing stands on a face.
+        if (isLying()) Box(Modifier.fillMaxWidth(0.45f)) { Melting(art?.picture, high, Modifier.seam(swipe), solid = 12.dp, fade = 96.dp, sides = 56.dp, focus = art?.focus ?: LookAt(), under = safeArea().calculateTopPadding() + 60.dp) }
+        else Melting(art?.picture, high, Modifier.seam(swipe), solid = solid, fade = if (isWide) 330.dp else 270.dp, sides = if (hasRail()) 80.dp else 0.dp, focus = art?.focus ?: LookAt(), under = safeArea().calculateTopPadding() + 60.dp) { name }
+        Box(Modifier.fillMaxWidth().height(high), Alignment.BottomEnd) {
+            Column(Modifier.fillMaxWidth(besidePicture()).padding(bottom = foot).onSizeChanged { onWords(it.height) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 val sizes = if (isLying()) NAME_SIZES.drop(2) else if (art == null) ALONE.drop(if (isLow) 3 else 0) else if (isWide) listOf(104, 88) + NAME_SIZES else if (isLow) listOf(60) + NAME_SIZES.drop(1) else NAME_SIZES
                 BigText(item.title, Modifier.padding(horizontal = 16.dp).onSizeChanged { name = it.height }, sizes, color = if (art == null) light.lamp else light.text)
-                Text(item.about(), Type.body, light.soft, Modifier.padding(horizontal = 24.dp).onSizeChanged { line = it.height }, align = TextAlign.Center)
+                Text(item.about(), Type.body, light.text, Modifier.padding(horizontal = 24.dp).onSizeChanged { line = it.height }.padding(top = 6.dp), align = TextAlign.Center)
                 val by = item.byline()
-                if (by.isNotBlank()) Text(by, Type.small, light.soft, Modifier.padding(horizontal = 24.dp, vertical = 4.dp).onSizeChanged { line += it.height }, align = TextAlign.Center)
+                if (by.isNotBlank()) Text(by, Type.small, light.soft, Modifier.padding(horizontal = 24.dp).onSizeChanged { credit = it.height }.padding(top = 6.dp), align = TextAlign.Center)
             }
         }
     }
@@ -574,13 +594,15 @@ private fun Buttons(graph: Graph, item: ShelfItem, modifier: Modifier, onRead: (
         // Mostly the reader is there before anybody could read anything else on it.
         val wait = opening?.takeIf { it.comic == item.key }?.let { waitWords(it.since) }
         val words = when (wait) {
-            null, Wait.QUIET -> step.words
+            null, Wait.QUIET -> if (textRoom == TextRoom.HUGE) step.short else step.words
             Wait.ASKING -> "Getting the chapter"
             Wait.SLOW -> "Still getting it"
             Wait.LONG -> "Stop"
         }
         val isStop = wait == Wait.LONG
-        Button(words, Modifier.weight(1f), Icons.play.takeIf { step.does == Does.READ && !isStop }, if (step.does == Does.WAIT || isStop) ButtonKind.QUIET else ButtonKind.MAIN) {
+        // Once it says that it waits, it no longer looks as if a tap would do something.
+        val isQuiet = step.does == Does.WAIT || wait != null && wait != Wait.QUIET
+        Button(words, Modifier.weight(1f), Icons.play.takeIf { step.does == Does.READ && !isQuiet }, if (isQuiet) ButtonKind.QUIET else ButtonKind.MAIN, side = 16.dp) {
             if (isStop) opening?.job?.cancel() else if (wait == null) { if (step.does == Does.WAIT) onOpen(item.key) else open(step.does) }
         }
         RoundButton(Icons.download, "Download ${item.title}", size = 56.dp) {
@@ -625,7 +647,7 @@ private fun Marks(swipe: PagerState, count: Int) {
         for (i in 0 until count) {
             val part = (1 - abs(at - i)).coerceAtLeast(0f)
             val wide = (6 + 16 * part).dp.toPx()
-            drawRoundRect(lerp(light.text.copy(alpha = 0.5f), light.lamp, part), Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - x - wide else x, 0f), Size(wide, size.height), CornerRadius(size.height / 2))
+            drawRoundRect(lerp(light.line, light.lamp, part), Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - x - wide else x, 0f), Size(wide, size.height), CornerRadius(size.height / 2))
             x += wide + 6.dp.toPx()
         }
     }
@@ -669,7 +691,7 @@ private val MOODS = listOf(
 @Composable
 private fun MoodCard(mood: Mood, modifier: Modifier, onClick: () -> Unit) = Lit(mood.light) {
     Box(modifier.height(96.dp).clip(Shapes.card).page().edge().clickable(null, press(On.PICTURE, Shapes.card), role = Role.Button, onClick = onClick)) {
-        Image(ImageBitmap.imageResource(mood.picture), null, Modifier.align(Alignment.CenterEnd).width(120.dp).fillMaxHeight().meltsToEnd(0.7f, atStart = true), contentScale = ContentScale.Crop)
+        Image(ImageBitmap.imageResource(mood.picture), null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.72f).wrapContentWidth(Alignment.End).width(120.dp).fillMaxHeight().meltsToEnd(0.75f, atStart = true), contentScale = ContentScale.Crop)
         Heading(mood.name, Type.card, modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp), isHeading = false)
     }
 }

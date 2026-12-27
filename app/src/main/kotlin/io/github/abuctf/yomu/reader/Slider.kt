@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.look.track
 import kotlin.math.abs
 
 /** How far the middle of the knob stays away from the ends of the line. */
@@ -68,7 +69,7 @@ internal fun Slider(
     var held by remember { mutableStateOf<Float?>(null) }
     val knob by animateDpAsState(if (held != null) 14.dp else SLIDER_EDGE, tween(100), label = "knob")
     val hand = LocalHapticFeedback.current
-    val light = light
+    val (light, track) = light to track
     Canvas(
         modifier
             .height(48.dp)
@@ -126,7 +127,7 @@ internal fun Slider(
         val at = place(held ?: now())
         val top = (size.height - thick) / 2
         val round = CornerRadius(thick / 2)
-        drawRoundRect(light.button, Offset(0f, top), Size(size.width, thick), round)
+        drawRoundRect(track, Offset(0f, top), Size(size.width, thick), round)
         drawRoundRect(light.lamp, Offset(0f, top), Size(at, thick), round)
         kept()?.let {
             val (wide, high) = 4.dp.toPx() to 12.dp.toPx()

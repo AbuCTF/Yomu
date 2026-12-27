@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -102,9 +103,9 @@ fun OpenFile(graph: Graph, file: Uri, onChapter: (Chapter) -> Unit, onStorage: (
         val copies = now as? Opens.Copies
         // Most files are there before anybody could read this.
         if (isSlow && copies != null) {
-            Text(if (copies.size > 0 && copies.got > 0) "Opening, ${megabytes(copies.got)} of ${sizeWords(copies.size)}" else "Opening", color = light.soft, modifier = Modifier.padding(top = 8.dp), align = TextAlign.Center)
+            Text(if (copies.size > 0 && copies.got > 0) "Opening, ${megabytes(copies.got)} of ${sizeWords(copies.size)}" else "Opening", color = light.soft, modifier = Modifier.padding(top = 12.dp), align = TextAlign.Center)
             val at = rememberProgress(file, if (copies.size > 0) copies.got / copies.size.toFloat() else 0f)
-            if (copies.size > 0) PlaceLine({ at.value }, Modifier.wide().padding(top = 16.dp))
+            if (copies.size > 0) PlaceLine({ at.value }, Modifier.wide().padding(top = 16.dp).height(6.dp))
         }
         Spacer(Modifier.weight(1f))
         if (isSlow && copies != null) Button("Stop", Modifier.wide(), kind = ButtonKind.QUIET, onClick = onEnd)
@@ -117,7 +118,7 @@ fun OpenFile(graph: Graph, file: Uri, onChapter: (Chapter) -> Unit, onStorage: (
                 onEnd()
                 onStorage()
             }
-            Button("Close", Modifier.fillMaxWidth(), kind = if (fails.needsSpace) ButtonKind.QUIET else ButtonKind.MAIN, onClick = onEnd)
+            Button("Close", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onEnd)
         }
     }
 }

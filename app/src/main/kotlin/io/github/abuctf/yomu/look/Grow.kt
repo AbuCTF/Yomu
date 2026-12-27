@@ -546,7 +546,7 @@ internal class PageNode(var growth: Growth, var screen: Any, var part: State<Flo
 
     private fun DrawScope.edge(at: Rect, corner: Float, part: Float) {
         val line = 1.dp.toPx()
-        drawRoundRect(Color.White, at.topLeft + Offset(line / 2, line / 2), Size(at.width - line, at.height - line), CornerRadius((corner - line / 2).coerceAtLeast(0f)), Stroke(line), alpha = 0.28f * part)
+        drawRoundRect(Color.White, at.topLeft + Offset(line / 2, line / 2), Size(at.width - line, at.height - line), CornerRadius((corner - line / 2).coerceAtLeast(0f)), Stroke(line), alpha = edgeOf(light.shade.strong) * part)
     }
 
     private fun ContentDrawScope.grow(move: Move, card: CardNode, open: Float) {

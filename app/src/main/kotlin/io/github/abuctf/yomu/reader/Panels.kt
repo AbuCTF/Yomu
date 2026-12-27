@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +89,7 @@ import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
+import io.github.abuctf.yomu.look.below
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.lineHeight
@@ -126,13 +126,6 @@ internal fun words(trouble: PageTrouble, number: Int): Pair<String, String> = wh
 
 /** Whether reading the file once more can change anything. */
 private val PageTrouble.canTryAgain get() = this == PageTrouble.DAMAGED || this == PageTrouble.NOT_A_PICTURE || this == PageTrouble.TOO_LARGE
-
-/** Keeps [gap] free above it, and takes no room at all while there is nothing in it. */
-private fun Modifier.below(gap: Dp) = layout { measurable, room ->
-    val content = measurable.measure(room)
-    val above = if (content.height == 0) 0 else gap.roundToPx()
-    layout(content.width, content.height + above) { content.place(0, above) }
-}
 
 /** In the place of a page: one sentence in large letters, what that means, and what can be done about it. The story goes on right below. */
 @Composable
@@ -323,7 +316,7 @@ internal fun NotYet(around: Around, chapter: Chapter, words: String?, modifier: 
         }
         // The first line stands on the last of the picture, where only the page is left of it.
         Column(Modifier.offset(y = (-40).dp).widthIn(max = 600.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.heightIn(min = Type.body.lineHeight())) { if (words != null) Text(words, modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 440.dp), align = TextAlign.Center) }
+            Box(Modifier.heightIn(min = Type.body.lineHeight())) { if (words != null) Text(words, color = light.soft, modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 440.dp), align = TextAlign.Center) }
             more()
         }
     }

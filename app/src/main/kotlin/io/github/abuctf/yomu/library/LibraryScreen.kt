@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,11 +119,13 @@ import io.github.abuctf.yomu.look.LitBy
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Melting
 import io.github.abuctf.yomu.look.NeedsYouMark
+import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.PickRow
 import io.github.abuctf.yomu.look.PlaceLine
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopEdge
@@ -139,13 +144,16 @@ import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.melts
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.pictureHeight
+import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.rememberProgress
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.shaded
 import io.github.abuctf.yomu.look.shorter
 import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.whole
+import io.github.abuctf.yomu.search.edge
 import io.github.abuctf.yomu.search.freeComics
+import io.github.abuctf.yomu.search.gap
 import io.github.abuctf.yomu.settings.rememberBackup
 import java.text.Normalizer
 import java.time.Instant
@@ -253,7 +261,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     remember { (if (shelf.any { filter.fits(it) }) filter else Filter.ALL).also { filter = it } }
     val shown = remember(shelf, filter, isFew, prefs.sort) { shelf.filter { isFew || filter.fits(it) }.sortedWith(prefs.sort.order()) }
     val side = LocalLayoutDirection.current
-    val (start, end) = EDGE + safe.calculateStartPadding(side) to EDGE + safe.calculateEndPadding(side)
+    val (start, end) = edge() + safe.calculateStartPadding(side) to edge() + safe.calculateEndPadding(side)
     val top = safe.calculateTopPadding()
     val hasLargeText = textRoom != TextRoom.USUAL
     val across = Across(isFew, hasLargeText)
@@ -263,7 +271,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
     // The folder that the chapter at the top is in, if Yomu can't look into it.
     val away = now?.next?.chapter?.takeIf { it.state == State.GONE }?.let { one -> lost.firstOrNull { it.holds(one.place) } }
     Box(Modifier.fillMaxSize().page().semantics { paneTitle = "Library" }.readsThat(library)) {
-        LazyVerticalGrid(across, Modifier.fillMaxSize().edges(list), list, PaddingValues(start = start, end = end, bottom = listEnd()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyVerticalGrid(across, Modifier.fillMaxSize().edges(list), list, PaddingValues(start = start, end = end, bottom = listEnd()), horizontalArrangement = Arrangement.spacedBy(gap())) {
             item(key = "top", span = { GridItemSpan(maxLineSpan) }, contentType = "top") {
                 Column(Modifier.outdent(start, end)) {
                     Box {
@@ -275,8 +283,8 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                     }
                     if (isFew) Spacer(Modifier.height(28.dp)) else {
                         if (also.isNotEmpty()) {
-                            Heading("Also reading", modifier = Modifier.padding(start = start, end = end, top = 20.dp, bottom = 10.dp))
-                            LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Heading("Also reading", modifier = Modifier.padding(start = start, end = end, top = 24.dp, bottom = 12.dp))
+                            LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(gap())) {
                                 items(also, key = { it.series.id }) { row ->
                                     val next = nexts.getValue(row.series.id)
                                     val spoken = listOfNotNull(row.series.title, next.chapter.lowLabel(), next.part?.takeIf { next.isStarted }?.let { "${Math.round(it * 100)} percent read" }).joinToString(", ")
@@ -287,7 +295,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = if (also.isEmpty()) 28.dp else 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             val chips = rememberScrollState()
                             Row(Modifier.weight(1f).edges(end = { if (chips.canScrollForward) 1f else 0f }).horizontalScroll(chips).padding(start = start, end = 8.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
                                 for (choice in Filter.entries) if (choice == Filter.ALL || choice == filter || shelf.any { choice.fits(it) }) Chip(choice.words(shelf), filter == choice) { filter = choice }
@@ -313,7 +321,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
 
     Sheet(prefs.sort.takeIf { ask == Ask.SORT }, onGone = { ask = Ask.NOTHING }) { chosen ->
         Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = 24.dp)) {
-            Heading("Sort by", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            SheetTitle("Sort by")
             for (sort in SORTS) PickRow(sort.label, chosen == sort) {
                 graph.settings.change { it.copy(sort = sort) }
                 ask = Ask.NOTHING
@@ -444,7 +452,7 @@ private fun Files(graph: Graph, shelf: List<SeriesRow>, lost: List<Root>, above:
     }
     Sheet(broken.takeIf { shows && it.isNotEmpty() }, onGone = { shows = false }) { some ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Heading("These need you", modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            SheetTitle("These need you")
             for (row in some) LinkRow(row.series.title, more = "${countWords(row.broken(), "file")} can’t be opened") {
                 shows = false
                 onSeries(row.series.id)
@@ -579,7 +587,7 @@ private fun FreeRow(graph: Graph, start: Dp, end: Dp, onComic: (SeriesKey) -> Un
     val free = freeComics(graph).orEmpty().filter { !it.mature && it.mayCrop && it.scene != null }.take(8)
     if (free.isNotEmpty()) Column(Modifier.outdent(start, end)) {
         Heading("Free to read in Yomu", modifier = Modifier.padding(start = start, end = end, top = 8.dp, bottom = 12.dp))
-        LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(free, key = { "${it.key}" }) { FreeCard(graph, it) { onComic(it.key) } } }
+        LazyRow(contentPadding = PaddingValues(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(gap())) { items(free, key = { "${it.key}" }) { FreeCard(graph, it) { onComic(it.key) } } }
     }
 }
 
@@ -676,17 +684,19 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge:
     val covers = graph.library.covers
     val picture = covers.picture(covers.cover(row.series.id), row.series.cover)
     val spoken = listOfNotNull(row.series.title, next?.chapter?.lowLabel() ?: "all read".takeIf { row.isAllRead }, row.words(isLost).ifEmpty { null }, if (row.fresh > 0) "${row.fresh} new" else null).joinToString(", ")
-    Column(modifier.clip(Shapes.cover).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = spoken }, Arrangement.spacedBy(8.dp)) {
+    val touches = remember { MutableInteractionSource() }
+    Column(modifier.clickable(touches, null, role = Role.Button, onClick = onClick).semantics { contentDescription = spoken }, Arrangement.spacedBy(8.dp)) {
         val new = @Composable { place: Modifier -> if (row.fresh > 0) Box(place.heightIn(min = 26.dp).background(light.text, Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text("${row.fresh} new", Type.chip, light.onWhite, lines = 1) } }
         Box(Modifier.fillMaxWidth().aspectRatio(2 / 3f).grows(row.series.title, if (row.mayCrop || picture == null) 12.dp else 0.dp, cover = true, comic = row.series.light)) {
             // One that may not be changed stands whole and alone.
-            if (!row.mayCrop && picture != null) Image(picture, null, Modifier.fillMaxSize().growsAlong().whole(picture), contentScale = ContentScale.Fit)
-            else Cover(picture, row.series.title, if (picture == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().growsAlong())
+            if (!row.mayCrop && picture != null) (picture.width / picture.height.toFloat()).let { shape ->
+                Image(picture, null, Modifier.align(Alignment.BottomStart).aspectRatio(shape, matchHeightConstraintsFirst = shape < 2 / 3f).indication(touches, press(On.WHOLE, RectangleShape)).growsAlong().whole(picture))
+            } else Cover(picture, row.series.title, Modifier.fillMaxSize().indication(touches, press(On.PICTURE, Shapes.cover)).then(if (picture == null) Modifier else Modifier.growsAlong()))
             if (row.mayCrop) new(Modifier.padding(6.dp))
         }
         if (!row.mayCrop) new(Modifier)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(row.series.title, if (isLarge) Type.name else Type.nameSmall, lines = 3)
+            Text(row.series.title, if (isLarge) Type.name else Type.nameSmall, lines = 3, isName = true)
             val style = if (isLarge) Type.small else Type.tiny
             (next?.chapter?.label() ?: "All read".takeIf { row.isAllRead })?.let { Text(it, style, light.soft, lines = 2) }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -722,12 +732,12 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp + safe.calculateBottomPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().heightIn(min = high), Alignment.BottomCenter) {
                 Box(Modifier.matchParentSize(), Alignment.TopCenter) {
-                    val solid = with(LocalDensity.current) { small.toDp() } + 36.dp
+                    val solid = with(LocalDensity.current) { small.toDp() } + 40.dp
                     Melting(picture, high, Modifier.widthIn(max = 840.dp).fillMaxHeight(), solid, fade = 240.dp, sides = if (screen.width >= 840.dp) 80.dp else 0.dp, focus = LookAt(0.5f, 0.4f)) { titleHeight }
                 }
                 Column(Modifier.padding(start = EDGE, end = EDGE, top = top + 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     BigText("Nothing here yet", Modifier.widthIn(max = 240.dp).onSizeChanged { titleHeight = it.height }, TITLES.filter { it <= if (isLying()) 46 else 60 }, line = 0.9f)
-                    Text(folder ?: last ?: damage?.words() ?: if (waits) "Your places are back. Add your own comics, and they go on where you stopped." else "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 8.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
+                    Text(folder ?: last ?: damage?.words() ?: if (waits) "Your places are back. Add your own comics, and they go on where you stopped." else "Whatever you read or download stays here.", color = light.soft, modifier = Modifier.padding(top = 12.dp).widthIn(max = 400.dp).onSizeChanged { small = it.height }, align = TextAlign.Center)
                 }
             }
             Column(Modifier.padding(start = EDGE, end = EDGE, top = 20.dp), Arrangement.spacedBy(8.dp)) {
@@ -736,7 +746,7 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
             }
             Box(Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(Shapes.round).clickable(role = Role.Button, onClick = backup.bringBack).padding(horizontal = 20.dp), Alignment.Center) { Text("Bring back a backup file", Type.chip) }
         }
-        RoundButton(Icons.gear, "Settings", Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = EDGE + safe.calculateEndPadding(side)), onPicture = true, onClick = onSettings)
+        RoundButton(Icons.gear, "Settings", Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = edge() + safe.calculateEndPadding(side)), onPicture = true, onClick = onSettings)
     }
 }
 
