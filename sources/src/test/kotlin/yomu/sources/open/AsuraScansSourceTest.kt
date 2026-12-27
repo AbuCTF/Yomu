@@ -109,6 +109,12 @@ class AsuraScansSourceTest {
     }
 
     @Test
+    fun `the page of a chapter is known without asking the site`() {
+        assertEquals("$base/comics/test-comic-abc123/chapter/9", source.pageOf(key.chapter("9")))
+        assertEquals(emptyList(), server.paths)
+    }
+
+    @Test
     fun `a pasted link to a series or a chapter opens that series`() = runBlocking {
         assertEquals(listOf("test-comic-abc123"), source.search("$base/comics/test-comic-abc123", null).items.map { it.key.series })
         assertEquals(listOf("test-comic-abc123"), source.search("$base/comics/test-comic-abc123/chapter/1", null).items.map { it.key.series })

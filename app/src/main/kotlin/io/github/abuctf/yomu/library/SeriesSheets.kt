@@ -236,11 +236,12 @@ internal fun UpToPage(rows: List<ChapterRow>, onRead: (List<ChapterRow>) -> Unit
 
 /** What is rarely needed, for one chapter. With [onTakeOut] its file is gone for good. The last one can only go with its comic. */
 @Composable
-internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boolean, sourceName: String?, onFirst: () -> Unit, onRepair: () -> Unit, onLook: () -> Unit, onUpTo: (List<ChapterRow>) -> Unit, onTakeOut: (() -> Unit)?) {
+internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boolean, sourceName: String?, elsewhere: Pair<String, () -> Unit>?, onFirst: () -> Unit, onRepair: () -> Unit, onLook: () -> Unit, onUpTo: (List<ChapterRow>) -> Unit, onTakeOut: (() -> Unit)?) {
     @Suppress("NAME_SHADOWING") val row = held(row)
     @Suppress("NAME_SHADOWING") val all = held(all)
     @Suppress("NAME_SHADOWING") val isComing = held(isComing)
     val canGo = held(onTakeOut)
+    val site = held(elsewhere)
     val chapter = row.chapter
     ListPage(chapter.label()) {
         val pages = chapter.pages.takeIf { it > 0 }?.let { countWords(it, "page") }
@@ -252,6 +253,7 @@ internal fun ChapterPage(row: ChapterRow, all: List<ChapterRow>, isComing: Boole
         }
         val isHere = chapter.state != State.AWAY
         if (isComing) DoRow(Icons.download, "Download it next", "Before all the others", onFirst)
+        if (site != null) DoRow(Icons.link, site.first, onClick = site.second)
         if (chapter.kind == Kind.DOWNLOAD && isHere && chapter.state != State.READY && chapter.state != State.NEW) DoRow(Icons.download, "Get the missing pages again", onClick = onRepair)
         val before = all.take(all.indexOfFirst { it.chapter.id == chapter.id } + 1).filter { !it.isRead }
         if (before.size > 1) DoRow(Icons.markRead, "Mark everything up to here as read", countWords(before.size, "chapter")) { onUpTo(before) }

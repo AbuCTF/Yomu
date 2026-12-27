@@ -34,6 +34,12 @@ interface ChapterSource : PageSource {
 
     suspend fun search(query: String, cursor: String? = null): Paged<SeriesCard>
 
+    /**
+     * Where a browser shows [chapter], for somebody who wants to read one there that this source doesn't hand out. Null where nobody can
+     * tell. It asks nobody, and never holds a password or a key.
+     */
+    fun pageOf(chapter: ChapterKey): String? = null
+
     /** Tries the address and the sign-in. Run it when the user adds the source, and show the warnings. */
     suspend fun check(): SourceCheck = SourceCheck()
 }

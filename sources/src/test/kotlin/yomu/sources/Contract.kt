@@ -53,7 +53,7 @@ suspend fun checkContract(source: ChapterSource, secrets: List<String> = emptyLi
             assertTrue(names.isEmpty() || names.size == pages.size, "names for some pages only")
             assertEquals(names.size, names.toSet().size, "two pages with one name")
             assertEquals(pages.size, pages.map { it.url }.toSet().size, "two pages with one address")
-            told.append(pages)
+            told.append(pages).append(source.pageOf(chapter.key))
         }
     }
     secrets.forEach { secret ->

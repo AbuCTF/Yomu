@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -68,7 +69,9 @@ import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.asksWhich
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.downloads.elsewhereWords
 import io.github.abuctf.yomu.downloads.needsYou
+import io.github.abuctf.yomu.downloads.pageElsewhere
 import io.github.abuctf.yomu.downloads.removeWithUndo
 import io.github.abuctf.yomu.downloads.sourceWords
 import io.github.abuctf.yomu.downloads.timeWords
@@ -94,6 +97,7 @@ import io.github.abuctf.yomu.search.aroundOf
 import io.github.abuctf.yomu.search.begin
 import io.github.abuctf.yomu.search.changeWords
 import io.github.abuctf.yomu.search.freeComics
+import io.github.abuctf.yomu.search.openOfficial
 import io.github.abuctf.yomu.search.roomNow
 import io.github.abuctf.yomu.search.shelfArt
 import io.github.abuctf.yomu.search.shelfLight
@@ -163,6 +167,7 @@ internal fun elsewhereWords(some: List<ChapterRow>, all: List<ChapterRow>): Stri
 @Composable
 fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -> Unit, onServer: (String?) -> Unit, onBack: () -> Unit, onGone: () -> Unit, onNotice: (Notice) -> Unit, sheet: OpenSheet, place: PagePlace = rememberPagePlace(id), onDownloads: () -> Unit = {}, onGenre: (String) -> Unit = {}, onComic: (SeriesKey) -> Unit = {}) {
     val library = graph.library
+    val context = LocalContext.current
     val seed = remember(id) { Seed.of(graph, id) }
     val series by remember(id) { library.series(id) }.collectAsStateWithLifecycle(seed?.row?.series)
     // Its files can be moved into another series while it is open here, or while a chapter of it is being read.
@@ -334,7 +339,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     /** The buttons of a row, and what is behind holding it, for whoever has the page read aloud. */
     fun acts(row: ChapterRow): List<Pair<String, () -> Unit>> = buildList {
         val status = statusOf(row)
-        val why = status?.why?.takeIf { it.needsYou && it != Why.NOT_ALLOWED && !status.active }
+        val why = status?.why?.takeIf { it.needsYou && !status.active }
         if (why != null) add((if (why == Why.SIGN_IN) Help.SIGN_IN else if (why == Why.SOURCE_MISSING) Help.CONNECT else Help.RETRY).words to { help(row, why) })
         if (status != null) add("Don’t download it" to { graph.scope.launch { drop(listOf(row.chapter)) }; Unit })
         else if (row.chapter.kind == Kind.DOWNLOAD && row.chapter.state == State.AWAY) add("Download this chapter" to { getSome(listOf(row)); Unit })
@@ -590,8 +595,11 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
                     picked = null
                     graph.scope.launch { what() }
                 }
+                val color = light.page
                 ChapterPage(
-                    row, rows, isComing = chapter.id in coming, origin?.sourceName, onFirst = { act { graph.downloads.first(id, listOf(chapter)) } },
+                    row, rows, isComing = chapter.id in coming, origin?.sourceName,
+                    elsewhere = statusOf(row)?.let { status -> graph.pageElsewhere(status)?.let { page -> graph.elsewhereWords(status.label.source) to { context.openOfficial(page, color) } } },
+                    onFirst = { act { graph.downloads.first(id, listOf(chapter)) } },
                     onRepair = {
                         act {
                             graph.downloads.repair(chapter)

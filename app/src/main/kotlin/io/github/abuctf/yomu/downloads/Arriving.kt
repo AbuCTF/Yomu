@@ -40,9 +40,12 @@ import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.light
+import io.github.abuctf.yomu.search.openOfficial
 import kotlinx.coroutines.launch
 import yomu.engine.Net
 import yomu.engine.Status
+import yomu.engine.Why
 
 /** Where [source] is, and how that looks from here right now. [name] is what somebody has called it. */
 fun Graph.routeTo(source: String, name: String, reach: Reach = downloads.reach.value, net: Net = downloads.connection.value): Route {
@@ -54,13 +57,20 @@ fun Graph.routeTo(source: String, name: String, reach: Reach = downloads.reach.v
 fun Graph.trouble(now: Status, sourceName: String, load: Load = Load(), reach: Reach = downloads.reach.value, net: Net = downloads.connection.value): Trouble? =
     now.why?.takeIf { !now.active }?.let { trouble(it, routeTo(now.label.source, sourceName, reach, net), now.until, load) }
 
+/** Where a browser shows a chapter that its source won't give to Yomu. Null for every other one, and where nobody knows its page. */
+internal fun Graph.pageElsewhere(now: Status?): String? = now?.takeIf { it.why == Why.NOT_ALLOWED && !it.active }?.let { downloads.sources[it.label.source]?.pageOf(it.label.key) }
+
+/** "Open it on its site", or on the server that somebody has added and named. */
+internal fun Graph.elsewhereWords(source: String): String = "Open it on ${if (downloads.sources.isOwn(source)) downloads.sources[source]?.name ?: "its server" else "its site"}"
+
 /**
- * The one thing that helps a chapter that waits, if there is one. A yes to mobile data is for everything that waits, or only for what
- * [onMobile] asks for. Where nothing leads to the servers or to the storage, there is no [onServer] and no [onStorage].
+ * The one thing that helps a chapter that waits, if there is one, and below it the way to its page if it can only be read there. A yes to mobile data is for everything that waits, or only for what
+ * [onMobile] asks for. Where nothing leads to the servers or to the storage, there is no [onServer] and no [onStorage]. A chapter that somebody has opened comes also while the others are paused, so
+ * it only counts as paused if it says so itself.
  */
 @Composable
 internal fun PushOn(
-    graph: Graph, now: Status, paused: Boolean, kind: ButtonKind = ButtonKind.QUIET, onMobile: () -> Unit = { graph.downloads.mobileOnce.value = true }, onServer: ((String?) -> Unit)? = null,
+    graph: Graph, now: Status, kind: ButtonKind = ButtonKind.QUIET, onMobile: () -> Unit = { graph.downloads.mobileOnce.value = true }, onServer: ((String?) -> Unit)? = null,
     onStorage: (() -> Unit)? = null,
 ) {
     val prefs by graph.settings.prefs.collectAsStateWithLifecycle()
@@ -68,7 +78,8 @@ internal fun PushOn(
     val reach by graph.downloads.reach.collectAsStateWithLifecycle()
     val net by graph.downloads.connection.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val help = if (paused) null else graph.trouble(now, "", reach = reach, net = net)?.help
+    val isPaused = now.why == Why.PAUSED
+    val help = if (isPaused) null else graph.trouble(now, "", reach = reach, net = net)?.help
     val retry: () -> Unit = { graph.scope.launch { graph.downloads.retry(listOf(now.label.key)) } }
     val act: (() -> Unit)? = when (help) {
         null -> null
@@ -79,8 +90,15 @@ internal fun PushOn(
         Help.SIGN_IN, Help.CONNECT -> onServer?.let { { it(now.label.source) } }
         Help.SPACE -> onStorage ?: retry
     }
-    if (paused) Button("Go on", Modifier.fillMaxWidth(), Icons.play, kind) { graph.scope.launch { graph.downloads.pause(false) } }
-    else if (help != null && act != null) Button(if (help == Help.SPACE && onStorage == null) Help.RETRY.words else help.words, Modifier.fillMaxWidth(), kind = kind, onClick = act)
+    if (isPaused) return Button("Go on", Modifier.fillMaxWidth(), Icons.play, kind) { graph.scope.launch { graph.downloads.pause(false) } }
+    if (help == null || act == null) return
+    val words = if (help == Help.SPACE && onStorage == null) Help.RETRY.words else help.words
+    val page = graph.pageElsewhere(now) ?: return Button(words, Modifier.fillMaxWidth(), kind = kind, onClick = act)
+    val color = light.page
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Button(words, Modifier.fillMaxWidth(), kind = kind, onClick = act)
+        Button(graph.elsewhereWords(now.label.source), Modifier.fillMaxWidth(), Icons.link, ButtonKind.QUIET) { context.openOfficial(page, color) }
+    }
 }
 
 /** A page of the phone's own settings. Not every phone has all of them. */

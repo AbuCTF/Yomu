@@ -194,6 +194,8 @@ class ThunderscansSource(
         }.distinctBy { it.url }
     }
 
+    override fun pageOf(chapter: ChapterKey): String? = chapter.chapter.trim().takeIf { it.isNotEmpty() }?.let { chapterUrl(it).toString() }
+
     private suspend fun page(url: HttpUrl): String = client.send(url, accept = "text/html,application/xhtml+xml").text
 
     private fun seriesUrl(slug: String): HttpUrl = base.newBuilder().addPathSegment("comics").addPathSegment(slug).addPathSegment("").build()

@@ -102,6 +102,9 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     /** The chapters whose pages have names and sizes in its list, as on a server with somebody's files. */
     val named: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The chapters that it hands out to nobody. */
+    val locked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** The chapters whose pages somebody wanted to know, each time. */
     val lookedUp = CopyOnWriteArrayList<String>()
 
@@ -217,12 +220,15 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     override suspend fun pages(chapter: ChapterKey): List<PageRef> {
         trouble?.let { throw it }
         lookedUp += chapter.chapter
+        if (chapter.chapter in locked) throw SourceException(Problem.NOT_ALLOWED, "Only for members")
         val item = series[chapter.series]?.firstOrNull { it.id == chapter.chapter } ?: throw SourceException(Problem.GONE, "No longer on the server")
         return item.pages.mapIndexed { i, page ->
             val url = server.url("/pages/${item.id}/${i + 1}").toString()
             if (item.id in named) PageRef(url, name = "${i + 1}.jpg", bytes = page.size.toLong()) else PageRef(url)
         }
     }
+
+    override fun pageOf(chapter: ChapterKey): String? = "https://comics.example/read/${chapter.chapter}"
 
     override fun close() {
         letGo()

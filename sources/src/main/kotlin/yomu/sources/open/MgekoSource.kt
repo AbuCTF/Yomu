@@ -224,6 +224,8 @@ class MgekoSource(
         }
     }
 
+    override fun pageOf(chapter: ChapterKey): String? = chapter.chapter.trim().takeIf { it.isNotEmpty() }?.let { readerUrl(it).toString() }
+
     private suspend fun page(url: HttpUrl): String = client.send(url, accept = "text/html,application/xhtml+xml", headers = BROWSER_HEADERS).text
 
     private fun seriesUrl(slug: String): HttpUrl = base.newBuilder().addPathSegment("manga").addPathSegment(slug).addPathSegment("").build()

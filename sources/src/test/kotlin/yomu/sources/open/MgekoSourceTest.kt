@@ -107,6 +107,12 @@ class MgekoSourceTest {
     }
 
     @Test
+    fun `the page of a chapter is known without asking the site`() {
+        assertEquals("$base/reader/en/test-comic-chapter-1-eng-li/", source.pageOf(key.chapter("test-comic-chapter-1-eng-li")))
+        assertEquals(emptyList(), server.paths)
+    }
+
+    @Test
     fun `a chapter without pictures is broken`() = runBlocking {
         server.on("GET /reader/en/test-comic-chapter-1-eng-li/") { FakeServer.answer("<html><body>no pages</body></html>") }
         assertProblem(Problem.BROKEN) { source.pages(key.chapter("test-comic-chapter-1-eng-li")) }

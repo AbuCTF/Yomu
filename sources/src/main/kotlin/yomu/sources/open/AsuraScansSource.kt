@@ -162,7 +162,7 @@ class AsuraScansSource(
         if (series.isEmpty() || number.isEmpty() || '/' in series || '/' in number || '\\' in series || '\\' in number) {
             throw SourceException(Problem.BROKEN, "This chapter has no address on Asura Scans")
         }
-        val html = page(base.newBuilder().addPathSegment("comics").addPathSegment(series).addPathSegment("chapter").addPathSegment(number).build())
+        val html = page(chapterUrl(series, number))
         val data = islands(html).firstOrNull { it["pages"] is JsonArray }
             ?: throw SourceException(Problem.BROKEN, "This chapter has no pages on Asura Scans")
         if ((data["isLocked"] as? JsonPrimitive)?.booleanOrNull == true || (data["isPremium"] as? JsonPrimitive)?.booleanOrNull == true) {
@@ -181,6 +181,11 @@ class AsuraScansSource(
             val name = if (counts[names[i]] == 1) names[i] else "${i + 1}-${names[i]}"
             client.image(url).copy(name = name, width = size.second, height = size.third)
         }.distinctBy { it.url }
+    }
+
+    override fun pageOf(chapter: ChapterKey): String? {
+        val (series, number) = chapter.series.trim() to chapter.chapter.trim()
+        return if (series.isEmpty() || number.isEmpty()) null else chapterUrl(series, number).toString()
     }
 
     private fun listing(html: String, currentPage: Int): Paged<SeriesCard> {
@@ -250,6 +255,8 @@ class AsuraScansSource(
     }
 
     private fun seriesUrl(slug: String): HttpUrl = base.newBuilder().addPathSegment("comics").addPathSegment(slug).build()
+
+    private fun chapterUrl(series: String, number: String): HttpUrl = seriesUrl(series).newBuilder().addPathSegment("chapter").addPathSegment(number).build()
 
     private fun sameHost(url: HttpUrl): Boolean = url.host.removePrefix("www.") == base.host.removePrefix("www.")
 

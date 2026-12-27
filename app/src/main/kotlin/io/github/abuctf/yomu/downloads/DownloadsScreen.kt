@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -158,6 +159,7 @@ import io.github.abuctf.yomu.look.rememberTouch
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.upTo
 import io.github.abuctf.yomu.search.freeComics
+import io.github.abuctf.yomu.search.openOfficial
 import io.github.abuctf.yomu.search.picture
 import java.io.File
 import kotlin.math.sign
@@ -392,7 +394,7 @@ private fun Filled(
                         val areOthers = one.missing != null && gone.sumOf { it.bytes } < one.missing
                         Says(one.trouble.title, if (areOthers) "Other apps fill this phone. ${one.trouble.words}" else one.trouble.words)
                         Box(Modifier.below(20.dp).wide()) {
-                            if (one.missing != null) MakeRoom(graph, one.missing, areOthers, gone, onStorage, onNotice) else PushOn(graph, one.now, paused = false, onServer = onServer, onStorage = onStorage)
+                            if (one.missing != null) MakeRoom(graph, one.missing, areOthers, gone, onStorage, onNotice) else PushOn(graph, one.now, onServer = onServer, onStorage = onStorage)
                         }
                     }
                     is Top.Stopped -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -793,10 +795,19 @@ private fun Next(one: Coming, waits: String?, isNextUp: Boolean, sourceName: Str
 private fun Stuck(graph: Graph, line: Waiting, row: SeriesRow, sourceName: String, modifier: Modifier, onSeries: (Long) -> Unit, onServer: (String?) -> Unit) {
     val why = line.trouble ?: return
     val one = line.first
+    val context = LocalContext.current
+    val color = light.page
     val help: (@Composable () -> Unit)? = when (trouble(why, Route(sourceName)).help) {
         Help.SIGN_IN -> { -> Button(Help.SIGN_IN.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
         Help.CONNECT -> { -> Button(Help.CONNECT.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
-        Help.RETRY -> { -> Button(Help.RETRY.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } } }
+        Help.RETRY -> { ->
+            // One below the other: the row measures its height before it knows where a line of buttons breaks.
+            Column(Modifier.width(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
+                Button(Help.RETRY.words, Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
+                // Of several that is the first one.
+                graph.pageElsewhere(one)?.let { page -> Button(graph.elsewhereWords(one.label.source), Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { context.openOfficial(page, color) } }
+            }
+        }
         else -> null
     }
     ComicRow(graph, row.series, row.mayCrop, line.stuckWords(row.total, sourceName), modifier, end = help) { onSeries(row.series.id) }
@@ -810,6 +821,7 @@ internal fun Waiting.stuckWords(total: Int, sourceName: String): String {
     return when (trouble) {
         Why.PAGE_REFUSED -> if (lost != null) "$what, ${countWords(lost, "page")} didn’t come" else "$what didn’t come"
         Why.PAGES_GONE -> "$what, $site doesn’t have ${if (lost != null) "$lost of its pages" else if (isOne) "it" else "them"} anymore"
+        Why.NOT_ALLOWED -> "$what, $site won’t open ${if (isOne) "it" else "them"}"
         Why.FILE_DAMAGED -> "$what, the ${if (isOne) "file is" else "files are"} broken at $site"
         null -> what
         else -> "$what, ${trouble.words(sourceName).low(sourceName)}"

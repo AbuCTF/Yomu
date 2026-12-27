@@ -227,6 +227,12 @@ class KomgaSourceTest {
     }
 
     @Test
+    fun `the page of a chapter is the one of its book on the server, without the key`() {
+        assertEquals(server.url().toString() + "komga/book/B1", source.pageOf(series.chapter("B1")))
+        assertEquals(emptyList(), server.paths)
+    }
+
+    @Test
     fun `a working server has nothing to warn about`() = runBlocking {
         val check = source.check()
         assertEquals("Komga", check.serverName)

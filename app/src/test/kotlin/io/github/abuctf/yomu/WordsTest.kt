@@ -176,6 +176,8 @@ class WordsTest {
         assertThat(trouble(Why.SERVER_NOT_REACHABLE, home).all().first()).isEqualTo("Home server doesn’t answer")
         assertThat(trouble(Why.SIGN_IN, home).all()).isEqualTo(listOf("Home server wants you to sign in again", "Sign in"))
         assertThat(trouble(Why.SOURCE_MISSING, home).all()).isEqualTo(listOf("Home server isn’t connected anymore", "Connect it"))
+        assertThat(trouble(Why.NOT_ALLOWED, site).all()).isEqualTo(listOf("The site won’t open this chapter", "It may be locked there, or only for members.", "Try again"))
+        assertThat(trouble(Why.NOT_ALLOWED, home).all()).isEqualTo(listOf("Home server won’t open this chapter", "Your account there may not be allowed to download it.", "Try again"))
         assertThat(trouble(Why.LINE_TOO_BAD, site, load = Load(pages = "5 of 8 pages")).words).isEqualTo("5 of 8 pages are safe. Yomu keeps trying by itself.")
         assertThat(trouble(Why.DISK_FULL, site, load = Load(10, 500_000_000, missing = 340_000_000)).all()).isEqualTo(listOf("Not enough space", "Free 340 MB and the 10 waiting chapters fit.", "Open Storage"))
         assertThat(trouble(Why.DISK_FULL, site, load = Load(1, 5_000_000, missing = 10_000_000)).words).isEqualTo("Free 10 MB and the waiting chapter fits.")
@@ -226,7 +228,8 @@ class WordsTest {
         assertThat(stuck(Why.PAGES_GONE, count = 3, name = "Home server")).isEqualTo("Chapters 21 to 23, Home server doesn’t have them anymore")
         assertThat(stuck(Why.FILE_DAMAGED)).isEqualTo("Chapter 21, the file is broken at the site")
         assertThat(stuck(Why.NOT_A_CBZ, name = "Home server")).isEqualTo("Chapter 21, the file at Home server isn’t a CBZ, or it’s locked. Convert it there, then try again")
-        assertThat(stuck(Why.NOT_ALLOWED, name = "Home server")).isEqualTo("Chapter 21, couldn’t open this chapter on Home server")
+        assertThat(stuck(Why.NOT_ALLOWED, name = "Home server")).isEqualTo("Chapter 21, Home server won’t open it")
+        assertThat(stuck(Why.NOT_ALLOWED, count = 3)).isEqualTo("Chapters 21 to 23, the site won’t open them")
         assertThat(stuck(Why.SIGN_IN, name = "Home server")).isEqualTo("Chapter 21, Home server wants you to sign in again")
     }
 

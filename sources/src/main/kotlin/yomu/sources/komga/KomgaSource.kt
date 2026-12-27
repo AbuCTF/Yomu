@@ -179,6 +179,8 @@ class KomgaSource(
         return Paged(reply.content.filterNot { it.deleted }.map { it.card() }, if (reply.last) null else (page + 1).toString())
     }
 
+    override fun pageOf(chapter: ChapterKey): String? = url("book", chapter.chapter).toString()
+
     private suspend fun account(): User = client.json(url("api", "v2", "users", "me"), User.serializer(), what = "your account")
 
     private fun operator(name: String, value: String) = buildJsonObject {

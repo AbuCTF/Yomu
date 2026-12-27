@@ -124,6 +124,12 @@ class ThunderscansSourceTest {
     }
 
     @Test
+    fun `the page of a chapter is known without asking the site`() {
+        assertEquals("$base/chaebol-chapter-locked/", source.pageOf(key.chapter("chaebol-chapter-locked")))
+        assertEquals(emptyList(), server.paths)
+    }
+
+    @Test
     fun `a chapter without a readable page list is broken`() = runBlocking {
         assertProblem(Problem.BROKEN) { source.pages(key.chapter("chaebol-chapter-broken")) }
         assertProblem(Problem.BROKEN) { source.pages(key.chapter("chaebol-chapter-bad")) }

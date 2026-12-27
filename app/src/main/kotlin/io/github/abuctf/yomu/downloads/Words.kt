@@ -107,7 +107,7 @@ fun trouble(why: Why, route: Route, until: Long? = null, load: Load = Load()): T
         )
         Why.SIGN_IN -> Trouble("$name wants you to sign in again", null, Help.SIGN_IN)
         Why.SOURCE_MISSING -> Trouble("$name isn’t connected anymore", null, Help.CONNECT)
-        Why.NOT_ALLOWED -> Trouble("$name couldn’t open this chapter", "Try again, or open it on $name’s site.", line = "Couldn’t open this chapter on $name")
+        Why.NOT_ALLOWED -> Trouble("$name won’t open this chapter", if (name == THE_SITE) "It may be locked there, or only for members." else "Your account there may not be allowed to download it.", Help.RETRY)
         Why.PAGE_REFUSED -> Trouble("Some pages didn’t come", null, Help.RETRY, "Some pages didn’t come$time")
         Why.PAGES_GONE -> Trouble("$name doesn’t have some pages anymore", null, Help.RETRY, "$name doesn’t have some pages anymore$time")
         Why.FILE_DAMAGED -> Trouble("The file is broken at $low", null, Help.RETRY, "The file is broken at $low$time")

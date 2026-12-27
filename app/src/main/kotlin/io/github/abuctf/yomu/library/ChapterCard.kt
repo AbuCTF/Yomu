@@ -112,7 +112,7 @@ fun ChapterCard(
     val hasPicture = cards != Cards.PLAIN && textRoom != TextRoom.HUGE
     val hasNumber = cards == Cards.PLAIN && textRoom != TextRoom.HUGE
     val words = line ?: lineWords(row, waits, sourceName, isNextUp, usual, isPlain = hasNumber, waitsFor, isLost)
-    val why = waits?.why?.takeIf { it.needsYou && !waits.active && it != Why.NOT_ALLOWED && picked == null && onHelp != null }
+    val why = waits?.why?.takeIf { it.needsYou && !waits.active && picked == null && onHelp != null }
     val help = @Composable { place: Modifier ->
         if (why != null) Box(place.unsaid(acts != null).clip(Shapes.round).clickable(role = Role.Button) { onHelp?.invoke(why) }.heightIn(min = 48.dp).padding(horizontal = 4.dp), Alignment.Center) {
             Box(Modifier.clip(Shapes.round).background(light.button).heightIn(min = 40.dp).padding(horizontal = 14.dp), Alignment.Center) { Text((if (why == Why.SIGN_IN) Help.SIGN_IN else if (why == Why.SOURCE_MISSING) Help.CONNECT else Help.RETRY).words, Type.chip, lines = 1) }
