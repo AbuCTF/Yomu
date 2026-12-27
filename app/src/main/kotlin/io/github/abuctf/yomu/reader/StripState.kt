@@ -765,6 +765,18 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     fun partsInView(extraScreens: Double = 0.0): IntRange =
         layout.between(offset - extraScreens * visibleHeight, offset + visibleHeight * (1 + extraScreens) + maxOf(pull, 0f) / zoom)
 
+    /**
+     * The page at the height [y] of the screen, where a finger rests, or the one in its middle, and what else of its chapter is to be seen. Null if there is something else, and as
+     * long as it moves by itself. Under a finger a key can have moved it on, and then that finger rests on something else than it came down on.
+     */
+    internal fun picked(y: Float? = null): Picked? {
+        if (isRolling || y != null && movement?.isActive == true || layout.count != parts.size || view.height == 0) return null
+        val page = (if (y == null) pageInView() else (parts.getOrNull(layout.at(offset + (y + pull) / zoom)) as? Part.OfPage)?.page)?.takeIf { it.file != null && it.note.size != null } ?: return null
+        return Picked(page, partsInView().mapNotNull { i ->
+            (parts.getOrNull(i) as? Part.OfPage)?.page?.takeIf { it.chapter === page.chapter }?.let { seenOf(it, left, top(i), left + width * zoom, bottom(i), view) }
+        })
+    }
+
     /** Changes a few times per screen, whenever other pieces of pages should be read. */
     val wantKey: List<Any>
         get() = listOf((offset / (visibleHeight / 4).coerceAtLeast(1.0)).toInt(), forward, layout, (zoom * 4).toInt())

@@ -33,9 +33,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -87,6 +89,8 @@ internal fun PagesView(
     onTap: (zone: Boolean?) -> Unit,
     onZoom: () -> Unit,
     onMoved: () -> Unit,
+    /** A finger rests on a page, and this says whether that did anything. */
+    onHold: (Picked) -> Boolean,
     voice: Voice,
     panel: @Composable (Page) -> Unit,
     end: @Composable () -> Unit,
@@ -118,7 +122,7 @@ internal fun PagesView(
     fun zoneOn(side: Int) = { at: Offset -> zoneOf(at + Offset(side * view.width / 2f, 0f), view) }
     // A finger that rests is no tap, and there is nothing to make larger.
     fun tappable(side: Int) = Modifier.fillMaxSize().pointerInput(side) { detectTapGestures(onLongPress = {}) { tap(zoneOn(side)(it)) } }
-        .semantics { hasControls(voice) }
+        .semantics { hasControls(voice, hasPage = false) }
     HorizontalPager(
         pager,
         modifier.onSizeChanged { view = it },
@@ -143,7 +147,7 @@ internal fun PagesView(
                         // Half a book lies against its middle.
                         val lean = if (halves.size == 1) 0.5f else if (side == 0) 1f else 0f
                         key(piece.size, halves.size) {
-                            ZoomPage(piece, rightToLeft, lean, isAlone = halves.size == 1, zooms[piece], pictures, night, Modifier.fillMaxSize(), zoneOn(side), waits, onTap, onZoom, onMoved, voice)
+                            ZoomPage(piece, rightToLeft, lean, isAlone = halves.size == 1, zooms[piece], pictures, night, Modifier.fillMaxSize(), zoneOn(side), waits, onTap, onZoom, onMoved, { i == pager.currentPage && !pager.isScrollInProgress && onHold(it) }, voice)
                         }
                         if (page.note.trouble != null) Box(Modifier.align(Alignment.BottomCenter)) { panel(page) }
                     }
@@ -352,16 +356,29 @@ internal class ZoomState(private val scope: CoroutineScope, private val decay: D
 
     val shownWidth: Float get() = width * zoom
     val shownHeight: Float get() = height * zoom
+
+    /** The page of [spread] that is nearest to [x], or the first one, and all of them as they are to be seen here. */
+    fun picked(spread: Spread, rightToLeft: Boolean, x: Float? = null): Picked? {
+        // A key has moved it on under the finger.
+        if (x != null && movement?.isActive == true) return null
+        val sides = spread.sides(rightToLeft)
+        val page = if (x == null) spread.pages.first() else sides.minByOrNull { (_, from, to) -> ((x - left) / shownWidth).let { abs(it - it.coerceIn(from, to)) } }?.first
+        if (page?.file == null || page.note.size == null) return null
+        return Picked(page, sides.mapNotNull { (one, from, to) -> seenOf(one, left + shownWidth * from, top, left + shownWidth * to, top + shownHeight, view) })
+    }
 }
 
 @Composable
 private fun ZoomPage(
     spread: Spread, rightToLeft: Boolean, lean: Float, isAlone: Boolean, state: ZoomState, pictures: Pictures, night: Night, modifier: Modifier,
-    zone: (Offset) -> Boolean?, waits: () -> Boolean, onTap: (Boolean?) -> Unit, onZoom: () -> Unit, onMoved: () -> Unit, voice: Voice,
+    zone: (Offset) -> Boolean?, waits: () -> Boolean, onTap: (Boolean?) -> Unit, onZoom: () -> Unit, onMoved: () -> Unit, onHold: (Picked) -> Boolean, voice: Voice,
 ) {
     val tap by rememberUpdatedState(onTap)
     val zoneOf by rememberUpdatedState(zone)
     val moved by rememberUpdatedState(onMoved)
+    val hold by rememberUpdatedState(onHold)
+    val backwards by rememberUpdatedState(rightToLeft)
+    val touch = LocalHapticFeedback.current
     val density = LocalDensity.current
     val head = WindowInsets.displayCutout.getTop(density)
     Box(
@@ -399,6 +416,7 @@ private fun ZoomPage(
                     mayZoom = { zoneOf(it) == null },
                     waits = waits,
                     mayDrag = { state.mayDrag(it, little = 8.dp.toPx()) },
+                    onHold = { at -> (state.picked(spread, backwards, at.x)?.let(hold) == true).also { if (it) touch.performHapticFeedback(HapticFeedbackType.LongPress) } },
                 )
             }
             .drawBehind {

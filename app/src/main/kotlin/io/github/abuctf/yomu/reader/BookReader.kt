@@ -225,6 +225,7 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
             override fun isWide(part: Float) = spreadAt(part).let { it != null && it.pages.size > 1 && it.size != null }
             override fun missing(part: Float) = pageAt(part).takeIf { it >= chapter.pages.size }?.let { "Page ${it + 1} is coming" }
             override val places get() = (chapter.count - 2).coerceAtLeast(0)
+            override fun picked(stops: Boolean) = spreads.getOrNull(pager.currentPage)?.pieces?.firstNotNullOfOrNull { zooms[it].picked(it, reader.series?.rightToLeft == true) }
             override fun DrawScope.small(part: Float) {
                 spreadAt(part)?.let { drawSmall(it, reader.series?.rightToLeft == true, pictures) }
             }
@@ -239,7 +240,8 @@ private fun Book(around: Around, stage: Stage, keys: Keys, prefs: Prefs, picture
         onTap = { right -> if (right != null) turn(right != rightToLeft) else stage.toggle() },
         onZoom = { stage.bars = false },
         onMoved = stage::readsOn,
-        voice = voiceOf(reader, stage),
+        onHold = stage::pick,
+        voice = voiceOf(around, stage),
         panel = { page -> PagePanel(around, stage, page, pictures) },
         end = {
             Column(Modifier.fillMaxSize().page().night(stage.night, 0.5f).verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {

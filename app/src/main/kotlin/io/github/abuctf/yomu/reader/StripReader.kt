@@ -294,6 +294,10 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
             override val roll get() = start.takeIf { !isThrough }
 
             override fun tryRoll() = state.tryRoll(ROLL_SPEEDS[now.rollSpeed])
+            override fun picked(stops: Boolean): Picked? {
+                if (stops && state.isRolling) state.stop()
+                return state.picked()
+            }
         }
     }
     SideEffect { stage.below = mine }
@@ -312,7 +316,8 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         onZoom = { stage.bars = false },
         onMoved = stage::readsOn,
         onPulledFar = { velocity -> goOnFrom(reader.open.lastOrNull(), velocity) },
-        voice = voiceOf(reader, stage),
+        onHold = stage::pick,
+        voice = voiceOf(around, stage),
     ) { part ->
         when (part) {
             is Part.OfPage -> PagePanel(around, stage, part.page, pictures)

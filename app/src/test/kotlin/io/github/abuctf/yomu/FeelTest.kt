@@ -175,7 +175,8 @@ class FeelTest {
     @Test
     fun `a resting thumb does nothing, and a tap hides the controls at once`() {
         startAt(courier, 1, 2, 0.4)
-        touch(0.5f, ms = 600)
+        // A little longer, and the page can be saved.
+        touch(0.5f, ms = 550)
         phone.settle()
         assertThat(phone.sees("Reading settings")).isFalse()
         touch(0.5f)

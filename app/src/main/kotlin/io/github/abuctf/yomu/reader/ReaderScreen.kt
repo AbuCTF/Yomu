@@ -60,6 +60,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
@@ -222,7 +223,7 @@ private fun OpenReader(
                 CantOpen(trouble.first, trouble.second, isTrying = opening?.id == trouble.first.id, onAgain = { reader.read(trouble.first.id) }, onBack = onBack)
             }
             OpeningPage(around, opening.takeIf { chapter == null && trouble == null && reader.series != null && from != null }, stage.night, onBack)
-            Controls(graph, reader, stage, prefs, chapter, trouble?.first, onBack)
+            Controls(around, stage, prefs, chapter, trouble?.first, onBack)
         }
     }
 }
@@ -245,7 +246,8 @@ private fun OpeningPage(around: Around, chapter: Chapter?, night: Night, onBack:
 
 /** Everything that lies over the pages while somebody has asked for it. */
 @Composable
-private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs: Prefs, chapter: LoadedChapter?, broken: Chapter?, onBack: () -> Unit) {
+private fun BoxScope.Controls(around: Around, stage: Stage, prefs: Prefs, chapter: LoadedChapter?, broken: Chapter?, onBack: () -> Unit) {
+    val (graph, reader) = around.graph to around.reader
     val night = stage.night
     val hasPages = stage.below != null
     // Before the first page is here, there is nothing to control.
@@ -341,7 +343,7 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
         onDispose { edge.height = 0.dp }
     }
 
-    val close = { stage.open = Open.NOTHING }
+    val close = stage::close
     Sheet(stage.open.takeIf { it == Open.CHAPTERS }, close) {
         ChapterPicker(reader.rows, held(chapter?.chapter?.id)) {
             stage.open = Open.NOTHING
@@ -349,8 +351,14 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
             reader.read(it.chapter.id)
         }
     }
-    Sheet(stage.open.takeIf { it == Open.READING }, close, scrim = 0.5f * stage.others, ground = { stage.others }) {
-        ReadingChoices(
+    val out = rememberWaysOut(graph, around.onNotice)
+    Sheet(stage.open.takeIf { it == Open.READING || it == Open.PAGE }, close, scrim = 0.5f * stage.others, page = { it }, ground = { stage.others }) { what ->
+        if (what == Open.PAGE) held(stage.picked)?.let { picked ->
+            PageChoices(around, picked) { toOthers, make ->
+                stage.close()
+                if (toOthers) out.share(make) else out.save(make)
+            }
+        } else ReadingChoices(
             held(shape), reader.series?.rightToLeft == true, prefs, stage,
             onShape = {
                 reader.stayHere()
@@ -364,6 +372,7 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
                     roll()
                 }
             },
+            onPage = held(stage.below?.picked())?.let { picked -> { stage.pick(picked) } },
         )
     }
 }
@@ -420,9 +429,12 @@ private fun SystemBars(stage: Stage, isStrip: Boolean, mayUndo: () -> Boolean) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { since = SystemClock.elapsedRealtime() }
     val areThere = WindowInsets.areStatusBarsVisible
     var wereGone by remember { mutableStateOf(false) }
+    val life = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(areThere) {
         if (areThere && wereGone && isStrip && !stage.bars) {
-            if (SystemClock.elapsedRealtime() - since > 500) stage.bars = true else controller.hide(WindowInsetsCompat.Type.systemBars())
+            // A sheet and the list of the apps that a page can go to bring them too.
+            val isAsked = stage.open == Open.NOTHING && life.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (isAsked && SystemClock.elapsedRealtime() - since > 500) stage.bars = true else controller.hide(WindowInsetsCompat.Type.systemBars())
         }
         wereGone = !areThere
     }

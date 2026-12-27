@@ -79,6 +79,8 @@ internal fun StripView(
     onMoved: () -> Unit,
     /** Let go so far down that the next chapter comes, as fast as the finger was. The answer is whether the strip runs on by itself. */
     onPulledFar: (Float) -> Boolean,
+    /** A finger rests on a page, and this says whether that did anything. */
+    onHold: (Picked) -> Boolean,
     voice: Voice,
     panel: @Composable (Part) -> Unit,
 ) {
@@ -86,6 +88,7 @@ internal fun StripView(
     val zoneOf by rememberUpdatedState(zone)
     val moved by rememberUpdatedState(onMoved)
     val pulledFar by rememberUpdatedState(onPulledFar)
+    val hold by rememberUpdatedState(onHold)
     val next by rememberUpdatedState(ahead)
     val touch = LocalHapticFeedback.current
     val head = WindowInsets.displayCutout.getTop(LocalDensity.current)
@@ -162,6 +165,7 @@ internal fun StripView(
                     mayZoom = { zoneOf(it, size) == null },
                     waits = waits,
                     keepsUpright = { state.zoom > 1f },
+                    onHold = { at -> (state.picked(at.y)?.let(hold) == true).also { if (it) touch.performHapticFeedback(HapticFeedbackType.LongPress) } },
                 )
             }
             .pointerInput(state) {

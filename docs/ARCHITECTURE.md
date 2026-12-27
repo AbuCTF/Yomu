@@ -81,6 +81,8 @@ With "One endless strip" the next chapter is put below three screens before the 
 
 Auto-scroll moves the strip by the same whole number of pixels in every picture, or thin lines would shimmer. At the end of what is open the strip asks whether it goes on, and the reader answers once there is something to read in the next chapter. That can be on its way, but not one that nobody has asked for. A finger only holds it, a tap ends it, and after 20 minutes without one it ends by itself and offers the way back.
 
+A page that somebody saves is the same file, byte for byte, plus its credit and license as XMP where it comes from a site and its kind of file has a place for that. What is on the screen is drawn anew from the pages, as sharp as they are, with a line below it that says who made it. A license that allows no changes only leaves the whole page. Android 10 and newer take it among the photos without a permission, before that somebody picks the place. Another app gets it as a file in the cache that only this one app may read, and a WebP or AVIF becomes a JPEG for it.
+
 Pages, for manga, use the same tiles in a pager. Two side by side are one place in it, a `Spread`. The cover, a page that is wide already and one that can't be shown stay alone. A chapter that still arrives has single pages, or the one that somebody looks at would change its side with every page that comes.
 
 ## The backup file

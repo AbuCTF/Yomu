@@ -83,6 +83,7 @@ import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.LinkRow
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.RoundButton
@@ -293,10 +294,10 @@ fun Sheet(onClose: () -> Unit, scrim: Float = 0.5f, content: @Composable () -> U
 @Composable
 fun Modifier.meltsBelow(scroll: ScrollableState): Modifier = edges(scroll)
 
-/** [onRoll] begins to move a strip by itself. */
+/** [onRoll] begins to move a strip by itself, and [onPage] asks what to do with the page that is on the screen. */
 @Composable
 internal fun ReadingChoices(
-    shape: Shape, rightToLeft: Boolean, prefs: Prefs, stage: Stage, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit, onPrefs: ((Prefs) -> Prefs) -> Unit, onRoll: (() -> Unit)?,
+    shape: Shape, rightToLeft: Boolean, prefs: Prefs, stage: Stage, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit, onPrefs: ((Prefs) -> Prefs) -> Unit, onRoll: (() -> Unit)?, onPage: (() -> Unit)?,
 ) {
     val night = stage.night
     val scroll = rememberScrollState()
@@ -318,7 +319,8 @@ internal fun ReadingChoices(
                 Button("Start", icon = Icons.play, kind = ButtonKind.QUIET, height = 48.dp, style = Type.strong, onClick = onRoll)
             }
             if (shape == Shape.PAGES) SwitchRow("Two pages", prefs.twoPages, Modifier.padding(top = 4.dp), more = if (fitsTwoPages()) "Side by side, like an open book" else "Shows when the screen is wide enough") { on -> onPrefs { it.copy(twoPages = on) } }
-            Part("For every comic", if (shape == Shape.PAGES) 16.dp else 24.dp)
+            if (onPage != null) LinkRow("Save or share this page", Modifier.padding(top = 4.dp), more = "Or hold a finger on it", onClick = onPage)
+            Part("For every comic", if (shape == Shape.PAGES || onPage != null) 16.dp else 24.dp)
         }
         JudgeRow(stage, Judged.BRIGHTNESS, "Brightness", night.light, stop = 1f, "As bright as the phone", { night.light = it }) { to -> onPrefs { it.copy(light = to) } }
         JudgeRow(stage, Judged.WARMTH, "Warmth", night.warmth, stop = 0f, "Warmth off", { night.warmth = it }) { to -> onPrefs { it.copy(warmth = to) } }

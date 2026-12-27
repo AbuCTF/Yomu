@@ -424,8 +424,8 @@ class ReaderTest {
         val percent = Math.round(part(courier, 1) * 100)
         compose.waitUntil(60_000) { strip.fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.StateDescription) { null } == "$percent percent" }
         fun actions() = strip.fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertThat(actions().map { it.label }).containsExactly("Next chapter", "Previous chapter", "Chapters", "Reading settings").inOrder()
-        phone.ask { actions().last().action() }
+        assertThat(actions().map { it.label }).containsExactly("Next chapter", "Previous chapter", "Chapters", "Reading settings", "Save or share this page").inOrder()
+        phone.ask { actions().first { it.label == "Reading settings" }.action() }
         phone.waitFor("For every comic")
         phone.closeSheet()
         phone.ask { actions().first().action() }

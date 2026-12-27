@@ -47,21 +47,22 @@ internal class Around(
         get() = known?.series?.authors?.firstNotNullOfOrNull { name -> free.firstOrNull { it !== known && name in it.series.authors }?.let { name to it.key } }
 }
 
-internal enum class Open { NOTHING, CHAPTERS, READING }
+internal enum class Open { NOTHING, CHAPTERS, READING, PAGE }
 
 /** What nobody can choose without looking at the page. */
 internal enum class Judged { BRIGHTNESS, WARMTH }
 
 /** For somebody who listens to the screen: which [chapter] that is, and everything that can be done without looking for the controls. */
-internal class Voice(val chapter: String, val hasControls: () -> Boolean, val onControls: () -> Unit, val actions: List<CustomAccessibilityAction>)
+internal class Voice(val chapter: String, val hasControls: () -> Boolean, val onControls: () -> Unit, val actions: List<CustomAccessibilityAction>, val pick: CustomAccessibilityAction)
 
 @Composable
-internal fun voiceOf(reader: Reader, stage: Stage): Voice {
+internal fun voiceOf(around: Around, stage: Stage): Voice {
+    val reader = around.reader
     val chapter = reader.current?.chapter
     val next = reader.next()?.chapter?.id
     val previous = reader.previous()?.chapter?.id
     val title = reader.series?.title.orEmpty()
-    return remember(reader, stage, chapter, title, next, previous) {
+    return remember(around, stage, chapter, title, next, previous) {
         fun does(what: String, block: () -> Unit) = CustomAccessibilityAction(what) { true.also { block() } }
         Voice(
             chapter?.let { if (it.title != null && !it.hasName) it.title else "${it.title ?: title}, ${it.lowLabel()}" }.orEmpty(), { stage.bars }, stage::toggle,
@@ -71,13 +72,16 @@ internal fun voiceOf(reader: Reader, stage: Stage): Voice {
                 does("Chapters") { stage.open = Open.CHAPTERS },
                 does("Reading settings") { stage.open = Open.READING },
             ),
+            // Nobody who listens can see that there is nothing.
+            does("Save or share this page") { if (!stage.pick(stage.below?.picked(stops = true))) around.onNotice(Notice("There is no page here to save")) },
         )
     }
 }
 
-internal fun SemanticsPropertyReceiver.hasControls(voice: Voice) {
+/** Where there is only a panel in the place of a page, it [hasPage] not. */
+internal fun SemanticsPropertyReceiver.hasControls(voice: Voice, hasPage: Boolean = true) {
     onClick(if (voice.hasControls()) "hide the controls" else "show the controls") { true.also { voice.onControls() } }
-    customActions = voice.actions
+    customActions = if (hasPage) voice.actions + voice.pick else voice.actions
 }
 
 /** Where somebody is in a chapter: how much of it that is, and in words, such as "43%" or "page 9 of 24". */
@@ -116,6 +120,9 @@ internal interface Below {
 
     /** For a second, as fast as it would. */
     fun tryRoll() {}
+
+    /** The page that somebody reads right now. Null if they are somewhere else, if it isn't here, or as long as it moves by itself, which this [stops] if somebody has asked for the page. */
+    fun picked(stops: Boolean = false): Picked? = null
 }
 
 /** What lies over the pages, and what it does right now. The two ways of reading talk to it, and neither knows the other. */
@@ -125,6 +132,10 @@ internal class Stage(val night: Night) {
     var bars by mutableStateOf(false)
     var open by mutableStateOf(Open.NOTHING)
     var below by mutableStateOf<Below?>(null)
+
+    /** The page that somebody wants to save or share. */
+    var picked by mutableStateOf<Picked?>(null)
+        private set
 
     /** The next chapter, as long as the button that leads to it is on the screen. That says itself how far it is. */
     var nextInSight by mutableStateOf<Long?>(null)
@@ -174,6 +185,18 @@ internal class Stage(val night: Night) {
     fun toggle() {
         bars = !bars
         if (!bars) hasRolled = false
+    }
+
+    /** Asks what to do with [what]. False if that is nothing. */
+    fun pick(what: Picked?): Boolean {
+        picked = what ?: return false
+        open = Open.PAGE
+        return true
+    }
+
+    fun close() {
+        open = Open.NOTHING
+        picked = null
     }
 
     /** Somebody reads on, so the controls go. */
