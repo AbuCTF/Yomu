@@ -1,9 +1,13 @@
 package io.github.abuctf.yomu
 
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTextExactly
@@ -18,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -38,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.shadows.ShadowDialog
 import yomu.engine.Net
 import yomu.sources.search.KnownTitle
 import yomu.sources.search.OfficialPlace
@@ -246,6 +252,35 @@ class NewScreensTest {
         phone.shoot("discover-continue")
         phone.tap("Lantern Street", first = true)
         compose.waitUntil(60_000) { !phone.sees("Continue reading") && !phone.sees("Library") }
+    }
+
+    @Test
+    fun `a comic with new chapters has a row of its own on Discover, until somebody reads in it`() = test {
+        phone.size(360, 800)
+        phone.startInLibrary()
+        for (title in listOf("Lantern Street", "The Lantern Courier")) download(title)
+        ready("Lantern Street", 6)
+        ready("The Lantern Courier", 24)
+        phone.read("Lantern Street", 1, 1, 0.4)
+        phone.growToday("Lantern Street")
+        phone.read("The Lantern Courier", 2, 1, 0.3)
+        phone.tap("Discover")
+        phone.waitFor("New chapters")
+        phone.waitFor("Chapter 3 · 30%")
+        // There is only one of each, or this would fail.
+        fun top(text: String) = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot.top
+        assertThat(listOf("New chapters", "1 new\nChapter 2", "Continue reading", "Chapter 3 · 30%").map(::top)).isInStrictOrder()
+        assertThat(phone.sees("Chapter 2 · 40%")).isFalse()
+        phone.shootAll("discover-new")
+        phone.tap("1 new", first = true)
+        compose.waitUntil(60_000) { !phone.sees("Continue reading") && !phone.sees("Library") }
+        phone.back()
+        // A look of a moment isn't reading.
+        phone.waitFor("1 new")
+        phone.read("Lantern Street", 1, 2, 0.6)
+        phone.waitFor("Chapter 2 · ")
+        assertThat(phone.sees("Continue reading")).isTrue()
+        assertThat(phone.sees("New chapters") || phone.sees("1 new")).isFalse()
     }
 
     @Test
@@ -1021,6 +1056,86 @@ class NewScreensTest {
         phone.shoot("few-mobile")
         phone.tap("Use mobile data")
         ready("Kite Season", 1)
+    }
+
+    @Test
+    fun `on mobile data both answers are in sight on every phone, also with large text`() = test {
+        phone.size(360, 800)
+        phone.startInLibrary()
+        phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" }), Keep.NEXT, newToo = false, ahead = 2)
+        ready("The Lantern Courier", 2)
+        phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
+        phone.tap("The Lantern Courier", first = true)
+        fun bounds(text: String) = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().let { node -> node.boundsInRoot.also { assertWithMessage("all of “$text”").that(it.height).isAtLeast(node.size.height - 1f) } }
+        for ((width, height) in listOf(320 to 640, 360 to 640, 360 to 800, 412 to 915, 800 to 360, 800 to 1280)) for (text in listOf(1f, 1.3f, 1.5f, 2f)) {
+            phone.size(width, height, text)
+            phone.press("Choose how many chapters to download")
+            phone.waitFor("Wait for Wi-Fi")
+            phone.shoot("answers-$width-$height-$text")
+            val (mobile, wait, button) = listOf("Use mobile data", "Wait for Wi-Fi", "Download ").map(::bounds)
+            assertThat(button.top).isAtLeast(maxOf(mobile.bottom, wait.bottom))
+            if (width > height) assertThat(mobile.right).isAtMost(wait.left) else assertThat(mobile.bottom).isAtMost(wait.top)
+            // What has no size is never read aloud.
+            assertThat(compose.onNodeWithText("Starts by itself on Wi-Fi", useUnmergedTree = true).fetchSemanticsNode().size.height).isAtLeast(1)
+            if (height >= 800) bounds("Pick exact ones")
+            // There is room left for the number, with its buttons on both sides.
+            compose.onNodeWithContentDescription("One more").performScrollTo()
+            compose.onNodeWithContentDescription("One more").fetchSemanticsNode().let { assertWithMessage("$width by $height, $text").that(it.boundsInRoot.height).isAtLeast(it.size.height - 1f) }
+            phone.press("One more")
+            phone.tap("Use mobile data")
+            assertThat(phone.graph.settings.prefs.value.useMobile).isTrue()
+            phone.tap("Wait for Wi-Fi")
+            assertThat(phone.graph.settings.prefs.value.useMobile).isFalse()
+            phone.closeSheet()
+        }
+    }
+
+    @Test
+    fun `while somebody types the number, or beside another app, the answers for mobile data make room for it`() = test {
+        phone.size(360, 640)
+        phone.startInLibrary()
+        phone.graph.downloads.take(phone.graph.downloads.look(shelf.search("The Lantern Courier").items.first { it.title == "The Lantern Courier" }), Keep.NEXT, newToo = false, ahead = 2)
+        ready("The Lantern Courier", 2)
+        phone.hardware.net.value = Net(online = true, metered = true, wifi = false)
+        phone.tap("The Lantern Courier", first = true)
+        fun isWhole(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1f }
+        val number = compose.onNodeWithContentDescription("How many new chapters")
+        fun answer() = compose.onNodeWithText("Use mobile data", substring = true)
+        phone.press("Choose how many chapters to download")
+        phone.waitFor("Wait for Wi-Fi")
+        number.performClick()
+        fun keyboard(height: Int) {
+            val type = WindowInsets.Type.ime()
+            compose.runOnUiThread { ShadowDialog.getLatestDialog().window!!.decorView.dispatchApplyWindowInsets(WindowInsets.Builder().setInsets(type, Insets.of(0, 0, 0, height * 2)).setVisible(type, height > 0).build()) }
+            compose.waitForIdle()
+        }
+        keyboard(260)
+        phone.shoot("answers-typing")
+        assertThat(isWhole(number)).isTrue()
+        assertThat(compose.onNodeWithText("Download ", substring = true).fetchSemanticsNode().boundsInRoot.bottom).isAtMost((640 - 260) * 2f)
+        assertThat(isWhole(answer())).isFalse()
+        number.performTextReplacement("7")
+        phone.waitFor("Download 7 chapters")
+        assertWithMessage("what is typed stays in sight").that(isWhole(number)).isTrue()
+        answer().performScrollTo()
+        assertThat(isWhole(answer())).isTrue()
+        keyboard(0)
+        assertThat(isWhole(answer())).isTrue()
+        phone.closeSheet()
+        for ((height, text) in listOf(395 to 1f, 395 to 2f, 300 to 1f)) {
+            phone.size(360, height, text)
+            compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasContentDescription("Choose how many chapters to download"))
+            phone.press("Choose how many chapters to download")
+            phone.waitFor("Wait for Wi-Fi")
+            phone.shoot("answers-beside-$height-$text")
+            assertWithMessage("$height, $text").that(isWhole(compose.onNodeWithContentDescription("One more"))).isTrue()
+            for ((words, isMobile) in listOf("Use mobile data" to true, "Wait for Wi-Fi" to false)) {
+                compose.onNodeWithText(words).performScrollTo()
+                phone.tap(words)
+                assertThat(phone.graph.settings.prefs.value.useMobile).isEqualTo(isMobile)
+            }
+            phone.closeSheet()
+        }
     }
 
     @Test

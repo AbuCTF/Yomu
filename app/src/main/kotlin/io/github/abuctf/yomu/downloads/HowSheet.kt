@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +89,7 @@ import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.Shapes
+import io.github.abuctf.yomu.look.Spoken
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
@@ -96,6 +100,7 @@ import io.github.abuctf.yomu.look.counting
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.onChosen
@@ -236,6 +241,9 @@ private fun HowOrWhich(
                 Type.small, light.soft, place.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center,
             )
         }
+        // Whoever is asked sees both answers, whatever has to scroll above them. While somebody types a number, or beside another app, there is only room for that.
+        val answersStay = !isKeyboardOpen() && LocalWindowInfo.current.containerDpSize.let { maxOf(it.width, it.height) >= 480.dp }
+        val answers = @Composable { if (asks && plan != null && plan.left.isNotEmpty() && most > 0) Answers(now, useMobile, onUseMobile) }
         // What can be done stands where the button to download was.
         Column(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll)) {
@@ -251,8 +259,8 @@ private fun HowOrWhich(
                         Number(now, most, if (now == most && most < plan.left.size) "$news, as many as fit" else if (plan.ready > 0) "$news, ${plan.ready} unread ${if (plan.ready == 1) "is" else "are"} here" else news) { count = it }
                         Amounts(Plan.amounts(plan.left.size).filter { it < most }, now, most, if (most == plan.left.size) "All $most" else if (most == 1) "1 fits" else "$most fit") { count = it }
                         val at = remember(plan, now) { plan.leftAt.take(now) }
-                        // On a small phone the switches count for more.
-                        if (LocalWindowInfo.current.containerDpSize.height >= 700.dp) {
+                        // On a small phone the switches count for more, and with large text the question about mobile data.
+                        if (LocalWindowInfo.current.containerDpSize.height >= if (asks && textRoom != TextRoom.USUAL) 900.dp else 700.dp) {
                             val marks = remember(plan, at) { at.toHashSet().let { some -> plan.chapters.mapIndexed { i, item -> item.mark(i in some) } } }
                             SeriesPicture(marks, remember(plan) { plan.chapters.map { it.number } }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), remember(plan) { plan.chapters.map { it.picture } })
                         }
@@ -261,18 +269,17 @@ private fun HowOrWhich(
                             state.saidMobile = asks && useMobile
                             isPicking = true
                         }
-                        if (asks) Column(Modifier.padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
-                            Option("Use mobile data", if (now == 1) "Only for this chapter" else "Only for these $now chapters", Icons.download, useMobile) { onUseMobile(true) }
-                            Option("Wait for Wi-Fi", "Starts by itself on Wi-Fi", Icons.wifi, !useMobile) { onUseMobile(false) }
-                        } else {
+                        if (!asks) {
                             val whole = most == plan.left.size
                             if (now < plan.left.size) SwitchRow("Stay this far ahead", stay ?: plan.chosen?.first ?: whole, more = "Finish one and the next one downloads, so ${plan.ahead(now).let { if (it == 1) "1 stays" else "$it stay" }} ready") { stay = it }
                             if (!plan.finished) SwitchRow("Get new chapters too", newToo ?: plan.chosen?.second ?: whole, more = "When they come out") { newToo = it }
                         }
                     }
                 }
+                if (!answersStay) answers()
                 if (!stays) cost(Modifier.padding(bottom = EDGE))
             }
+            if (answersStay) answers()
             val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             if (plan == null) said?.button?.let { Button(it, end, onClick = said.onButton) }
             else if (plan.left.isNotEmpty()) {
@@ -286,6 +293,28 @@ private fun HowOrWhich(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun isKeyboardOpen(): Boolean {
+    val (keyboard, density) = WindowInsets.ime to LocalDensity.current
+    return remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }.value
+}
+
+/** What to do on mobile data. On a phone on its side the two stand beside each other, and where the text needs the room for more important things they say only the most important. */
+@Composable
+private fun Answers(now: Int, useMobile: Boolean, onUseMobile: (Boolean) -> Unit) {
+    val isShort = textRoom == TextRoom.HUGE || textRoom == TextRoom.LARGE && LocalWindowInfo.current.containerDpSize.height < 700.dp
+    val mobile = @Composable { place: Modifier -> Option("Use mobile data", if (now == 1) "Only for this chapter" else "Only for these $now chapters", Icons.download, useMobile, place, isShort = isShort) { onUseMobile(true) } }
+    val wait = @Composable { place: Modifier -> Option("Wait for Wi-Fi", "Starts by itself on Wi-Fi", Icons.wifi, !useMobile, place, isShort = isShort) { onUseMobile(false) } }
+    val both = Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup()
+    if (isLying() && LocalWindowInfo.current.containerDpSize.width >= 480.dp) Row(both, Arrangement.spacedBy(8.dp)) {
+        mobile(Modifier.weight(1f))
+        wait(Modifier.weight(1f))
+    } else Column(both, Arrangement.spacedBy(8.dp)) {
+        mobile(Modifier)
+        wait(Modifier)
     }
 }
 
@@ -484,19 +513,19 @@ private fun Span(words: String, onPick: () -> Unit) {
     }
 }
 
-/** One of a few ways, with a frame around the one that was chosen. */
+/** One of a few ways, with a frame around the one that was chosen. If it [isShort], what there is [more] to say is only read aloud. */
 @Composable
-internal fun Option(label: String, more: String?, icon: ImageVector? = null, chosen: Boolean, value: String? = null, onClick: () -> Unit) {
+internal fun Option(label: String, more: String?, icon: ImageVector? = null, chosen: Boolean, modifier: Modifier = Modifier, value: String? = null, isShort: Boolean = false, onClick: () -> Unit) {
     val shape = Shapes.card
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (chosen) light.button else Color.Transparent).border(if (chosen) 2.dp else light.outline, if (chosen) light.text else light.line, shape)
+        modifier.fillMaxWidth().clip(shape).background(if (chosen) light.button else Color.Transparent).border(if (chosen) 2.dp else light.outline, if (chosen) light.text else light.line, shape)
             .selectable(chosen, null, press(On.LINE, shape), role = Role.RadioButton, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(if (isShort) 0.dp else 2.dp)) {
             Text(label, Type.name)
-            if (more != null) Text(more, Type.small, light.soft)
+            if (more != null && isShort) Spoken(more) else if (more != null) Text(more, Type.small, light.soft)
         }
         if (value != null) Text(value, Type.chip, light.soft)
     }

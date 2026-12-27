@@ -319,6 +319,12 @@ class Phone(private val compose: ComposeTestRule, val card: File, private vararg
     /** Its last chapter came long after the comic itself, and nobody has seen it yet. */
     fun grow(title: String) = db.openHelper.writableDatabase.execSQL("UPDATE Chapter SET addedAt = addedAt + 86400000 WHERE id = (SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId WHERE s.title = ? ORDER BY c.position DESC LIMIT 1)", arrayOf(title))
 
+    /** The same as it really happens: somebody has read in it two days ago, and its last chapter came today. */
+    fun growToday(title: String) = db.openHelper.writableDatabase.run {
+        execSQL("UPDATE Chapter SET addedAt = addedAt - 172800000 WHERE seriesId = (SELECT id FROM Series WHERE title = ?) AND id != (SELECT c.id FROM Chapter c JOIN Series s ON s.id = c.seriesId WHERE s.title = ? ORDER BY c.position DESC LIMIT 1)", arrayOf(title, title))
+        execSQL("UPDATE Series SET addedAt = addedAt - 172800000, openedAt = openedAt - 172800000 WHERE title = ?", arrayOf(title))
+    }
+
     /** Nobody gets anything out of the database during [block], as on a slow phone. What is on the screen then is what somebody sees first. */
     fun <T> holdDatabase(block: () -> T): T {
         val (isHeld, isOver) = CountDownLatch(1) to CountDownLatch(1)

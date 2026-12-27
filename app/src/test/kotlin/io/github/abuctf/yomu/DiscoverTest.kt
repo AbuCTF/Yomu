@@ -2,6 +2,9 @@ package io.github.abuctf.yomu
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import io.github.abuctf.yomu.data.Chapter
+import io.github.abuctf.yomu.data.ChapterRow
+import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Origin
 import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.SeriesRow
@@ -22,6 +25,7 @@ import io.github.abuctf.yomu.search.placesFor
 import io.github.abuctf.yomu.search.partnerRowsOf
 import io.github.abuctf.yomu.search.rowsOf
 import io.github.abuctf.yomu.search.settle
+import io.github.abuctf.yomu.search.toReadOn
 import io.github.abuctf.yomu.search.usualName
 import io.github.abuctf.yomu.search.whyNot
 import java.io.IOException
@@ -109,6 +113,22 @@ class DiscoverTest {
     }
 
     private fun row(id: Long, title: String) = SeriesRow(Series(id, title.lowercase(), title, addedAt = 0), 10, 0, 4, 0, 0, 0)
+
+    @Test
+    fun `a comic with new chapters is only among those, and none of them is missed`() {
+        fun one(id: Long, fresh: Int = 0, freshAt: Long = 0, read: Int = 0, openedAt: Long = 0) = row(id, "Comic $id").let { it.copy(series = it.series.copy(openedAt = openedAt), read = read, fresh = fresh, freshAt = freshAt) }
+        fun next(comic: Long, part: Double? = null) = comic to ChapterRow(Chapter(id = comic + 100, seriesId = comic, key = "1", position = 1, fileName = "1.cbz", kind = Kind.DOWNLOAD, place = "$comic", addedAt = 0), null, null, part, null, null)
+        val new = List(10) { one(it + 1L, fresh = 1, freshAt = 500L + it, read = 3, openedAt = 100L + it) }
+        val begun = List(10) { one(it + 11L, read = 3, openedAt = 100L + it) }
+        // The first two were never opened, one of them has nothing new, and the last one was read to its end.
+        val others = listOf(one(21, fresh = 2, freshAt = 900), one(22), one(23, openedAt = 300), one(24, fresh = 1, freshAt = 950, read = 9))
+        val nexts = mapOf(next(21), next(22), next(23, part = 0.4)) + (new + begun).map { next(it.series.id) }
+        val (first, second) = toReadOn(new + begun + others, nexts)
+        assertThat(first.map { it.row.series.id }).isEqualTo(listOf(21L) + (10L downTo 1L))
+        assertThat(second.map { it.row.series.id }).isEqualTo(listOf(23L) + (20L downTo 14L))
+        assertThat(toReadOn(emptyList(), emptyMap())).isEqualTo(emptyList<Any>() to emptyList<Any>())
+    }
+
     private fun served(vararg names: String) = names.map { name -> Found(name, name, emptyList(), listOf(Place("Home server", SeriesCard(SeriesKey("home", name), name, chapterCount = 5)))) }
     private fun said(words: String, vararg found: String) = SearchState(words, served(*found), emptyList(), emptyList(), emptyList(), null, true)
     private fun List<Hit>.names() = map { hit ->

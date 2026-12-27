@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -117,10 +118,10 @@ fun SideCard(name: String, lines: List<String>, comic: ComicLight, art: Pictured
 @Composable
 fun LoneName(name: String, modifier: Modifier = Modifier) = FittedText(name, modifier, NAMES_ALONE, color = light.lamp, small = light.text)
 
-/** What everybody else can see, for those who have the card read aloud. */
+/** What everybody else can see, for those who have the card read aloud. Something without a size is left out of that. */
 @Composable
-private fun Spoken(words: String?) {
-    if (words != null) Spacer(Modifier.semantics { text = AnnotatedString(words) })
+internal fun Spoken(words: String?) {
+    if (words != null) Spacer(Modifier.size(1.dp).semantics { text = AnnotatedString(words) })
 }
 
 /** For a popular title, whose cover nobody may show: only its name, on the color of its poster, and where to read it. */

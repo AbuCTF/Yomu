@@ -611,13 +611,31 @@ class LibraryTest {
         add(2, day + hour / 2)
         add(3, day + hour * 5)
         assertThat(new()).isEqualTo(0)
+        assertThat(library.shelf.first().single().freshAt).isEqualTo(0)
         add(4, day * 2 + 1)
         add(5, day * 3)
         assertThat(new()).isEqualTo(2)
+        assertThat(library.shelf.first().single().freshAt).isEqualTo(day * 3)
         library.setRead(db.library().series(id)!!, listOf(library.chaptersNow(id).last()), read = true)
         assertThat(new()).isEqualTo(1)
+        assertWithMessage("the one that was read doesn't count").that(library.shelf.first().single().freshAt).isEqualTo(day * 2 + 1)
         library.opened(id)
         assertThat(new()).isEqualTo(0)
+    }
+
+    @Test
+    fun `a chapter that came while the clock was ahead is new only until somebody opens the comic`() = test {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        val (id, other) = listOf("salt", "moss").map { db.library().insert(Series(key = it, title = it, addedAt = now - day * 9, openedAt = now - day * 5)) }
+        for (one in listOf(id, other)) db.library().insert(listOf(-8, -2, 10).mapIndexed { i, days ->
+            Chapter(seriesId = one, key = "$i", position = i, number = "$i", fileName = "$i.cbz", kind = Kind.ZIP, place = "file:$one-$i", state = State.READY, addedAt = now + day * days)
+        })
+        suspend fun new() = library.shelf.first().associate { it.series.title to it.fresh }
+        assertThat(new()).containsExactly("salt", 2, "moss", 2)
+        library.opened(id)
+        assertThat(new()).containsExactly("salt", 0, "moss", 2)
+        assertWithMessage("a true time stays").that(library.chaptersNow(id).map { it.addedAt }.take(2)).containsExactly(now - day * 8, now - day * 2).inOrder()
     }
 
     @Test

@@ -75,6 +75,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import yomu.engine.Label
+import yomu.engine.Net
 import yomu.engine.Status
 
 /** The page of a comic, by hand and as pictures in app/build/shots, for each kind of picture that a comic can have. */
@@ -768,6 +769,36 @@ class ComicPageTest {
         phone.shoot("page-choosing-1280")
         phone.size(320, 640, text = 1.5f)
         phone.shoot("page-choosing-large")
+    }
+
+    @Test
+    fun `without internet the page of a comic still says who drew it and what it is about`() = test {
+        shelf.about["The Lantern Courier"] = {
+            copy(card = card.copy(otherTitles = listOf("등불 배달부")), artist = "Jun Park", publisher = "Open Press", status = "Ongoing", genres = listOf("Drama", "Far away"), description = "She has one letter left, and nobody knows that street.")
+        }
+        phone.size(360, 800)
+        phone.startInLibrary()
+        download("The Lantern Courier", 3)
+        phone.hardware.net.value = Net(online = false, wifi = false)
+        shelf.trouble = java.io.IOException("off")
+        shelf.described.clear()
+        val said = listOf("Jun Park", "Open Press", "Ongoing", "Drama, Far away", "등불 배달부", "She has one letter left")
+        phone.tap("The Lantern Courier", first = true)
+        for (words in said) phone.waitFor(words)
+        assertThat(shelf.described).isEmpty()
+        phone.shootAll("page-offline")
+        phone.back()
+        // There from the first moment on, before anything else is read.
+        phone.holdDatabase {
+            phone.tap("The Lantern Courier", first = true)
+            for (words in said) assertWithMessage(words).that(phone.sees(words)).isTrue()
+        }
+        // The internet is back, and the source has more to say by now.
+        shelf.trouble = null
+        shelf.about["The Lantern Courier"] = { copy(status = "Completed") }
+        phone.hardware.net.value = Net(online = true)
+        phone.waitFor("Completed")
+        for (words in said - "Ongoing") assertWithMessage(words).that(phone.sees(words)).isTrue()
     }
 
     @Test

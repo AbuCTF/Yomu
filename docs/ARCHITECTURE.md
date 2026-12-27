@@ -26,6 +26,8 @@ Before anybody searches, the Discover tab shows the partner catalogs and the fre
 
 New chapters are looked for when someone opens the app, for each series at most every six hours. A source that suddenly has none is not believed, and nothing is removed because of it. If a saved chapter has more pages in the new list, the longer one is fetched too where new chapters come by themselves. The saved one stays until that is whole, and whoever had read all of it goes on at the first new page. That is only so if the new pages are behind the old ones, as far as their sizes tell: in any other version nobody knows where that place is, and what was read stays read. "Stop all" ends this too, and takes nothing away.
 
+What a source says about a comic, such as who drew it and its genres, is kept with the comic, so its page is the same without internet. The source is asked again when somebody opens that page online, and what it leaves out then stays as it was. A comic from the list inside the app needs none of that: its page shows what the list says, and its source isn't asked.
+
 The address of a server and its key are encrypted with a key that never leaves the phone's own key store. They are in no log and in no backup. Plain http is allowed, because most servers at home have nothing else.
 
 ## Reading what still arrives

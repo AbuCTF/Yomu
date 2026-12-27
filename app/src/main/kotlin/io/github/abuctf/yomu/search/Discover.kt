@@ -253,6 +253,18 @@ private fun sideBySide(items: List<ShelfItem>): List<ShelfItem> {
     return row
 }
 
+/** A comic from the library, and the chapter to go on with. */
+internal data class ToReadOn(val row: SeriesRow, val next: ChapterRow)
+
+/**
+ * The comics from the library for the top of Discover: those with new chapters, the last to come first, and those that somebody is in the middle
+ * of, the last one opened first. One with new chapters is only among those, and all of them are there, so that none is missed.
+ */
+internal fun toReadOn(rows: List<SeriesRow>, nexts: Map<Long, ChapterRow>): Pair<List<ToReadOn>, List<ToReadOn>> {
+    val (new, others) = rows.mapNotNull { row -> nexts[row.series.id]?.let { ToReadOn(row, it) } }.partition { it.row.fresh > 0 }
+    return new.sortedByDescending { it.row.freshAt } to others.filter { it.next.isStarted || it.row.read > 0 }.sortedByDescending { it.row.series.openedAt }.take(8)
+}
+
 /** What somebody can be in the mood for, as far as there is something for it. */
 internal fun moodsOf(items: List<ShelfItem>): List<String> = MOODS.map { it.name }.filter { name -> items.any { name in it.moods } }
 
@@ -265,13 +277,7 @@ fun DiscoverScreen(
     val all = freeComics(graph)
     val onPhone = comicsOnPhone(graph)
     val library = graph.known.library.collectAsStateWithLifecycle().value
-    val reading = remember(library) {
-        val (rows, nexts) = library ?: return@remember emptyList()
-        rows.mapNotNull { row -> nexts[row.series.id]?.let { next -> row to next } }
-            .filter { (row, next) -> next.isStarted || row.read > 0 }
-            .sortedByDescending { (row, _) -> row.series.openedAt }
-            .take(8)
-    }
+    val (new, begun) = remember(library) { library?.let { (rows, nexts) -> toReadOn(rows, nexts) } ?: (emptyList<ToReadOn>() to emptyList()) }
     val add = rememberAdd(graph, onSeries, onNotice)
     var adding by remember { mutableStateOf(false) }
     LaunchedEffect(graph) { graph.scope.launch { graph.shelf.refresh() } }
@@ -306,17 +312,20 @@ fun DiscoverScreen(
             }
             // The marks above it need less room than a card.
             val below = if (first.size > 1) 28.dp else 32.dp
-            if (reading.isNotEmpty()) item(key = "reading") {
-                Section("Continue reading", top = below)
-                LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    items(reading, key = { "${it.first.series.id}" }) { (row, next) ->
-                        ContinueCard(graph, row, next, Modifier.size(156.dp, 212.dp)) { onRead(row.series.id, next.chapter.id) }
+            val mine = listOf("New chapters" to new, "Continue reading" to begun).filter { (_, some) -> some.isNotEmpty() }
+            mine.forEachIndexed { i, (name, some) ->
+                item(key = name) {
+                    Section(name, top = if (i == 0) below else 32.dp)
+                    LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        items(some, key = { "${it.row.series.id}" }) { (row, next) ->
+                            ContinueCard(graph, row, next, Modifier.size(156.dp, 212.dp)) { onRead(row.series.id, next.chapter.id) }
+                        }
                     }
                 }
             }
             // Without internet most of the others can't be opened. Whoever is here for the first time sees at once what can.
             if (ready.isNotEmpty()) item(key = "ready") {
-                Section("Ready without internet", top = if (reading.isNotEmpty()) 32.dp else below, bottom = 4.dp)
+                Section("Ready without internet", top = if (mine.isNotEmpty()) 32.dp else below, bottom = 4.dp)
                 Text("The others come as soon as you’re online.", Type.small, light.soft, Modifier.padding(horizontal = edge))
                 LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     items(ready, key = { "${it.key.source} ${it.key.series}" }) { item ->
@@ -326,7 +335,7 @@ fun DiscoverScreen(
             }
             rows.forEachIndexed { i, (name, some) ->
                 item(key = "row $name") {
-                    Section(name, top = if (i == 0 && ready.isEmpty() && reading.isEmpty()) below else 32.dp)
+                    Section(name, top = if (i == 0 && ready.isEmpty() && mine.isEmpty()) below else 32.dp)
                     // All cards of a row have the same shape, so that they end on one line. Mostly that is the one that fits its comics.
                     val isTall = some.count { it.isStrip } * 2 > some.size
                     if (i == 0 && name.startsWith("Finished")) Finished(graph, some, onPhone, onComic)
@@ -371,14 +380,15 @@ fun DiscoverScreen(
     AddSheet(add, onServer = { onServer(null) }, isOpen = adding) { adding = false }
 }
 
-/** The next chapter of a comic that somebody has begun, in the row at the top of Discover. */
+/** The next chapter of a comic from the library, in one of the rows at the top of Discover. */
 @Composable
 private fun ContinueCard(graph: Graph, row: SeriesRow, next: ChapterRow, modifier: Modifier, onClick: () -> Unit) {
     val series = row.series
     val found = graph.library.covers.found(series, row.mayCrop, box = DpSize(156.dp, 212.dp))
     val art = if (found != null && found.picture == null) null else Pictured(found?.picture)
     val part = next.part?.takeIf { it > 0.0 && it < 1.0 }?.let { " · ${(it * 100).roundToInt()}%" }.orEmpty()
-    ArtCard(series.title, next.chapter.label() + part, series.light, art, modifier, onClick = onClick)
+    // There are only two lines. What is new has the first one to itself, or a long name of a chapter would push it out.
+    ArtCard(series.title, if (row.fresh > 0) "${row.fresh} new\n${next.chapter.label()}" else next.chapter.label() + part, series.light, art, modifier, onClick = onClick)
 }
 
 /** Of a cover in a row. Its name below it needs more room when the text is large. */

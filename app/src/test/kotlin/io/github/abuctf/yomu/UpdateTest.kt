@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Details
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Tones
@@ -98,7 +99,25 @@ class UpdateTest {
         assertThat(schema(7).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
         val db = Db.open(context, "large.db")
         try {
-            assertThat(everything(7) { db.openHelper.readableDatabase.query(it) }).isEqualTo(before)
+            assertThat(everything(7) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `the update that keeps what a source says changes nothing else, and claims nothing`() = test {
+        write(8, "details.db")
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath("details.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db -> everything(8) { db.rawQuery(it, null) } }
+        assertThat(schema(8).list("entities").map { (it as JSONObject).getString("tableName") }.filter { table -> before.keys.none { it.startsWith("$table ") } }).isEmpty()
+        val db = Db.open(context, "details.db")
+        try {
+            assertThat(everything(8) { db.openHelper.readableDatabase.query(it) }.filterKeys { it in before }).isEqualTo(before)
+            assertThat(db.downloads().origins().map { it.details }).containsExactly(null)
+            val details = Details("Jun Park", null, "Ongoing", null, "Drama\nFar away", "")
+            details.run { db.downloads().details(7, artist, publisher, status, description, genres, otherTitles) }
+            assertThat(db.downloads().origin(7)!!.details).isEqualTo(details)
+            assertThat(db.downloads().origin(8)!!.details).isNull()
         } finally {
             db.close()
         }

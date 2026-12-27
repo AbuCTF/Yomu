@@ -22,6 +22,7 @@ import io.github.abuctf.yomu.look.ComicLight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import yomu.comic.Shape
+import yomu.source.Series as SourceSeries
 import yomu.sources.ServerKind
 
 @Entity(indices = [Index("key", unique = true)])
@@ -178,9 +179,31 @@ data class Origin(
     val marker: String? = null,
     /** When its source answered the last time. */
     val lookedAt: Long = 0,
+    /** Null as long as its source wasn't asked for them, as for a comic from before v0.1.50. */
+    @Embedded val details: Details? = null,
 ) {
     /** False if the license allows no changes. Then its cover is shown whole. */
     val mayCrop: Boolean get() = licenseUrl?.contains("-nd/") != true
+}
+
+/** What its source says about a comic, for its page. It is kept, so that all of it is there without internet too. [genres] and [otherTitles] have one name in each line. */
+data class Details(val artist: String?, val publisher: String?, val status: String?, val description: String?, val genres: String, val otherTitles: String) {
+    fun allGenres(): List<String> = genres.split('\n').filter { it.isNotEmpty() }
+
+    fun allTitles(): List<String> = otherTitles.split('\n').filter { it.isNotEmpty() }
+
+    /** The same, and what isn't said any more as it was [before]. A site that was built anew may only have moved it. */
+    fun or(before: Details?): Details = if (before == null) this else Details(
+        artist ?: before.artist, publisher ?: before.publisher, status ?: before.status, description ?: before.description,
+        genres.ifEmpty { before.genres }, otherTitles.ifEmpty { before.otherTitles },
+    )
+}
+
+/** Of what the source says. Nobody reads a longer text there, and Android can't hand out a row that is far too long. */
+fun SourceSeries.details(): Details {
+    fun String?.short(most: Int = 200) = this?.trim()?.take(most)?.ifEmpty { null }
+    fun List<String>.lines() = mapNotNull { it.replace('\n', ' ').short() }.distinct().take(30).joinToString("\n")
+    return Details(artist.short(), publisher.short(), status.short(), description.short(5_000), genres.lines(), card.otherTitles.lines())
 }
 
 /** A server the user added. What is needed to sign in is in [secret], sealed with a key that never leaves this phone. */
@@ -257,6 +280,8 @@ data class SeriesRow(
     val here: Int = 0,
     /** Those of the [broken] ones whose file isn't there. */
     val gone: Int = 0,
+    /** When the last of the [fresh] ones came, or 0. */
+    val freshAt: Long = 0,
 )
 
 data class ChapterRow(
@@ -285,7 +310,8 @@ interface LibraryDao {
             IFNULL(SUM(c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0)), 0) AS fresh,
             NOT EXISTS (SELECT 1 FROM Origin o WHERE o.seriesId = s.id AND o.licenseUrl LIKE '%-nd/%') AS mayCrop,
             IFNULL(SUM(c.state NOT IN ('AWAY', 'GONE')), 0) AS here,
-            IFNULL(SUM(c.state = 'GONE' AND NOT IFNULL(p.finished, 0)), 0) AS gone
+            IFNULL(SUM(c.state = 'GONE' AND NOT IFNULL(p.finished, 0)), 0) AS gone,
+            IFNULL(MAX(CASE WHEN c.addedAt > s.openedAt AND c.addedAt > s.addedAt + 3600000 AND NOT IFNULL(p.finished, 0) THEN c.addedAt END), 0) AS freshAt
         FROM Series s
         LEFT JOIN Chapter c ON c.seriesId = s.id
         LEFT JOIN Progress p ON p.seriesKey = s.`key` AND p.chapterKey = c.`key`
@@ -444,6 +470,7 @@ interface LibraryDao {
     suspend fun opened(id: Long, at: Long) {
         openedBefore(id, at)
         openedLast(id, at)
+        noneIsNew(id)
     }
 
     /**
@@ -455,6 +482,10 @@ interface LibraryDao {
 
     @Query("UPDATE Series SET openedAt = MAX(:at, (SELECT IFNULL(MAX(openedAt), 0) + 1 FROM Series WHERE id != :id)) WHERE id = :id")
     suspend fun openedLast(id: Long, at: Long)
+
+    /** Whoever opens a comic has seen all that is in it. A chapter that came while the clock was ahead would be new until that time. */
+    @Query("UPDATE Chapter SET addedAt = (SELECT openedAt FROM Series WHERE id = :id) WHERE seriesId = :id AND addedAt > (SELECT openedAt FROM Series WHERE id = :id)")
+    suspend fun noneIsNew(id: Long)
 
     /** Those that somebody has taken out, and whose files are still there. */
     @Query("SELECT * FROM Series WHERE hidden AND EXISTS (SELECT 1 FROM Chapter c WHERE c.seriesId = Series.id AND c.kind != 'DOWNLOAD' AND c.state != 'GONE') ORDER BY title COLLATE NOCASE")
@@ -636,6 +667,9 @@ interface DownloadDao {
     @Upsert
     suspend fun save(origin: Origin)
 
+    @Query("UPDATE Origin SET artist = :artist, publisher = :publisher, status = :status, description = :description, genres = :genres, otherTitles = :otherTitles WHERE seriesId = :seriesId")
+    suspend fun details(seriesId: Long, artist: String?, publisher: String?, status: String?, description: String?, genres: String, otherTitles: String)
+
     @Query("UPDATE Origin SET keep = :keep, newToo = :newToo WHERE seriesId = :seriesId")
     suspend fun choose(seriesId: Long, keep: Keep, newToo: Boolean)
 
@@ -785,14 +819,14 @@ interface DownloadDao {
 
 private fun String?.ids(): Set<Long> = orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { it.toLongOrNull() }
 
-@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class], version = 8)
+@Database(entities = [Series::class, Chapter::class, Progress::class, Root::class, Origin::class, Server::class, Note::class, CoverLight::class, Parting::class], version = 9)
 abstract class Db : RoomDatabase() {
     abstract fun library(): LibraryDao
     abstract fun downloads(): DownloadDao
 
     companion object {
         fun open(context: Context, name: String = "yomu.db"): Db =
-            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
+            Room.databaseBuilder(context, Db::class.java, name).addMigrations(addTries, addDownloads, addAhead, addWished, addPictures, addPartings, addStateIndex, addDetails).addCallback(careful).openHelperFactory(Copies(context, name).Opener()).build()
 
         fun inMemory(context: Context): Db = Room.inMemoryDatabaseBuilder(context, Db::class.java).build()
 
@@ -855,6 +889,12 @@ abstract class Db : RoomDatabase() {
         /** For the look at a large folder, which asks for the next chapter after each one. */
         private val addStateIndex = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("CREATE INDEX IF NOT EXISTS index_Chapter_seriesId_state ON Chapter (seriesId, state)")
+        }
+
+        private val addDetails = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (name in listOf("artist", "publisher", "status", "description", "genres", "otherTitles")) db.execSQL("ALTER TABLE Origin ADD COLUMN $name TEXT")
+            }
         }
 
         private val addWished = object : Migration(4, 5) {

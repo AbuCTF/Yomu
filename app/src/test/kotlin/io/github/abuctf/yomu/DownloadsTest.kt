@@ -12,6 +12,7 @@ import com.google.common.truth.Truth.assertWithMessage
 import io.github.abuctf.yomu.data.Chapter
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.Db
+import io.github.abuctf.yomu.data.Details
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.data.Kind
 import io.github.abuctf.yomu.data.Note
@@ -342,6 +343,59 @@ class DownloadsTest {
         assertThat(rows(id).map { it.chapter.state }).containsExactly(State.AWAY, State.AWAY, State.READY, State.READY).inOrder()
         downloads.get(id, listOf(rows(id)[1].chapter))
         until(id) { it[1].chapter.state == State.READY }
+    }
+
+    @Test
+    fun `what a source says about a comic stays on the phone, also when it says less later`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        source.about["Salt Tower"] = { copy(card = card.copy(otherTitles = listOf("소금 탑", "Tour de sel")), artist = "Jun Park", publisher = "Open Press", status = "Ongoing", genres = listOf("Drama", "Far away"), description = "A tower.\nOf salt.") }
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        allReady(id)
+        val said = Details("Jun Park", "Open Press", "Ongoing", "A tower.\nOf salt.", "Drama\nFar away", "소금 탑\nTour de sel")
+        assertThat(library.origin(id).first()!!.details).isEqualTo(said)
+        assertThat(said.allGenres() to said.allTitles()).isEqualTo(listOf("Drama", "Far away") to listOf("소금 탑", "Tour de sel"))
+        downloads.choose(id, Keep.NEXT, newToo = false)
+        source.put("Salt Tower", *chapters(3))
+        downloads.lookForNew(rightNow = true)
+        assertThat(library.origin(id).first()!!.details).isEqualTo(said)
+        // Its page is another one now, without most of it.
+        source.about["Salt Tower"] = { copy(status = "Completed", genres = listOf("Drama")) }
+        downloads.learn(id)
+        val now = library.origin(id).first()!!
+        assertThat(now.details).isEqualTo(said.copy(status = "Completed", genres = "Drama"))
+        assertWithMessage("what was chosen").that(now.keep to now.newToo).isEqualTo(Keep.NEXT to false)
+        for (trouble in listOf(IOException("off"), IllegalStateException("another page"))) {
+            source.trouble = trouble
+            downloads.learn(id)
+            assertThat(library.origin(id).first()).isEqualTo(now)
+        }
+    }
+
+    @Test
+    fun `a comic from an older Yomu gets what its source says with the next look, and only once`() = test {
+        start()
+        source.put("Salt Tower", *chapters(2))
+        val id = downloads.take(offer("salt"), Keep.ALL, newToo = true)
+        allReady(id)
+        suspend fun forget() = db.downloads().save(library.origin(id).first()!!.copy(details = null))
+        forget()
+        source.described.clear()
+        // Something is wrong with that page, and the look at the chapters is as good as ever.
+        source.about["Salt Tower"] = { error("another page") }
+        source.put("Salt Tower", *chapters(3))
+        assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(1)
+        assertThat(library.origin(id).first()!!.details).isNull()
+        source.about["Salt Tower"] = { copy(artist = "Jun Park") }
+        repeat(3) { assertThat(downloads.lookForNew(rightNow = true)).isEqualTo(0) }
+        assertThat(library.origin(id).first()!!.details!!.artist).isEqualTo("Jun Park")
+        assertThat(source.described).hasSize(2)
+        // One that says nothing isn't asked again either.
+        source.about.clear()
+        forget()
+        repeat(3) { downloads.lookForNew(rightNow = true) }
+        assertThat(library.origin(id).first()!!.details).isEqualTo(Details(null, null, null, null, "", ""))
+        assertThat(source.described).hasSize(3)
     }
 
     @Test

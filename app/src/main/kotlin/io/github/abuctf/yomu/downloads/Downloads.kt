@@ -20,6 +20,7 @@ import io.github.abuctf.yomu.data.Series
 import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.Waiting
 import io.github.abuctf.yomu.data.canDecode
+import io.github.abuctf.yomu.data.details
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.place
 import io.github.abuctf.yomu.data.unread
@@ -588,7 +589,7 @@ class Downloads(
                 id, key.source, key.series, offer.sourceName, series.authors.joinToString(", "), series.finished, series.rights.credit, series.rights.licenseUrl,
                 follows?.keep ?: Keep.PICKED, before?.ahead ?: AHEAD, follows?.newToo == true, follows?.wished,
                 // One that is here may have more pages in this list, and only a look asks for those.
-                offer.list.marker.takeIf { before == null }, now(),
+                offer.list.marker.takeIf { before == null }, now(), series.details().or(before?.details),
             ),
         )
         series.layout?.let { rows.guessShape(id, if (it == Layout.VERTICAL) Shape.STRIP else Shape.PAGES, it == Layout.RIGHT_TO_LEFT) }
@@ -908,7 +909,7 @@ class Downloads(
             if (!rightNow && now() - origin.lookedAt in 0 until LOOK_EVERY) continue
             if (rows.series(origin.seriesId)?.hidden != false || origin.source in silent) continue
             count += try {
-                lookForNew(origin)
+                lookForNew(origin).also { if (origin.details == null) learn(origin.seriesId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -918,6 +919,30 @@ class Downloads(
             }
         }
         return count
+    }
+
+    /**
+     * Asks the source of a comic what it says about it, and keeps that for a time without internet. One from the list inside the app has all of that there.
+     * If nothing comes, it stays as it was, and nobody has to hear of that.
+     */
+    suspend fun learn(seriesId: Long) {
+        ready()
+        val origin = dao.origin(seriesId)?.takeIf { library.listed(it) == null } ?: return
+        val source = sources[origin.source] ?: return
+        val said = try {
+            withTimeoutOrNull(LIST_MS) { withContext(Dispatchers.IO) { source.series(SeriesKey(origin.source, origin.series)).details() } } ?: return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        quietly {
+            db.withTransaction {
+                // It may be out of the library by now, or have another source.
+                val latest = dao.origin(seriesId)?.takeIf { it.source == origin.source && it.series == origin.series } ?: return@withTransaction
+                said.or(latest.details).takeIf { it != latest.details }?.run { dao.details(seriesId, artist, publisher, status, description, genres, otherTitles) }
+            }
+        }
     }
 
     private suspend fun lookForNew(origin: Origin): Int {

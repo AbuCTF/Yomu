@@ -71,6 +71,12 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     val otherTitles = HashMap<String, List<String>>()
     val authors = HashMap<String, List<String>>()
 
+    /** What else it says about a comic, such as who drew it. */
+    val about = ConcurrentHashMap<String, Series.() -> Series>()
+
+    /** The comics that somebody wanted to know more about, each time. */
+    val described = CopyOnWriteArrayList<String>()
+
     /** Pages that come with an error, or only the first half of them, by "chapter/number". */
     val refused = ConcurrentHashMap<String, Int>()
     val cut: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -165,10 +171,12 @@ class TestSource(override val id: String = "open-shelf", override val name: Stri
     private fun card(title: String) = SeriesCard(SeriesKey(id, title), title, otherTitles[title].orEmpty(), PageRef(server.url("/covers/cover/$title").toString()), series[title]?.size)
 
     override suspend fun series(key: SeriesKey): Series {
+        described += key.series
         answer?.await()
         trouble?.let { throw it }
         if (key.series !in series.keys) throw SourceException(Problem.GONE, "No longer on the server")
         return Series(card(key.series), Rights(Permission.OPEN_LICENSE, licenseUrl = licenseUrl, credit = "${key.series} by ${authors[key.series]?.joinToString(" and ") ?: "Hana Seo"}, CC BY 4.0"), authors[key.series] ?: listOf("Hana Seo"), finished = key.series in finished)
+            .let { about[key.series]?.invoke(it) ?: it }
     }
 
     override suspend fun chapters(key: SeriesKey, marker: String?): ChapterList? {

@@ -104,7 +104,6 @@ import kotlinx.coroutines.withContext
 import yomu.engine.Status
 import yomu.engine.Why
 import yomu.source.ChapterKey
-import yomu.source.SeriesKey
 import yomu.source.SourceException
 import yomu.sources.shelf.ShelfItem
 
@@ -188,14 +187,10 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val now = series
     // Only the comics that Yomu knows from the start have a few words about them, and a picture that somebody has chosen.
     val known = freeComics(graph)?.firstOrNull { it.key.source == from?.origin?.source && it.key.series == from?.origin?.series }
-    // One from a source keeps its author, artist, publisher, status and genres on its page, also after it joins the library.
+    // For one from anywhere else its source is asked, and what it said the last time is there at once, without internet too.
+    val told = origin?.details.takeIf { known == null }
     val isOnline = graph.downloads.connection.collectAsStateWithLifecycle().value.online
-    val live by produceState<yomu.source.Series?>(null, origin?.source, origin?.series, isOnline) {
-        val from = origin ?: return@produceState
-        if (known != null || !isOnline) return@produceState
-        val source = graph.downloads.sources[from.source] ?: return@produceState
-        value = withContext(Dispatchers.IO) { runCatching { source.series(SeriesKey(from.source, from.series)) }.getOrNull() }
-    }
+    LaunchedEffect(origin?.source, origin?.series, isOnline) { if (origin != null && isOnline) graph.downloads.learn(id) }
     LitBy(known?.let { shelfLight(graph, it) } ?: now?.light)
     if (now == null || from == null || loaded == null && (seed == null || !wasAtTop)) return Box(Modifier.fillMaxSize().page())
     val early = seed?.takeIf { loaded == null }
@@ -248,17 +243,16 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         else -> chosenArt ?: Art(Art.Kind.NONE)
     }
     val license = origin?.licenseUrl ?: known?.series?.rights?.licenseUrl
-    val meta = known?.series ?: live
     val about = About(
         now.title, origin?.authors?.takeIf { it.isNotEmpty() } ?: known?.series?.authors?.joinToString(", ").orEmpty(),
         remember(rows, early, origin, license) { origin?.sourceName?.takeIf { license == null }.let { from -> early?.facts(from) ?: factWords(rows, origin?.finished, from) } },
-        license, known?.let { it.series.description ?: it.line } ?: live?.description, known?.mature == true,
-        artist = meta?.artist,
+        license, known?.let { it.series.description ?: it.line } ?: told?.description, known?.mature == true,
+        artist = if (known != null) known.series.artist else told?.artist,
         // A free comic is credited with its author and its license, and says no more here than it did before it was downloaded.
-        publisher = meta?.publisher ?: origin?.sourceName?.takeIf { license == null || licenseName(license) == "License" },
-        status = meta?.status,
-        genres = known?.genres ?: live?.genres.orEmpty(),
-        otherTitles = meta?.card?.otherTitles.orEmpty(),
+        publisher = (if (known != null) known.series.publisher else told?.publisher) ?: origin?.sourceName?.takeIf { license == null || licenseName(license) == "License" },
+        status = if (known != null) known.series.status else told?.status,
+        genres = known?.genres ?: told?.allGenres().orEmpty(),
+        otherTitles = known?.series?.card?.otherTitles ?: told?.allTitles().orEmpty(),
     )
     val open = { row: ChapterRow -> onRead(row.chapter.id) }
     val cards = remember(rows) { Cards.of(rows) }

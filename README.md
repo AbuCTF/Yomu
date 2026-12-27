@@ -51,7 +51,8 @@ EFF and The Nib. The free-comic screens are CC BY-SA 4.0; partner covers remain 
 | Feature | Description |
 |---------|-------------|
 | **Partner catalogs** | Live manga and manhwa from Thunderscans EN, Mgeko and Asura Scans, with browse, search and a row for each partner on Discover |
-| **Continue reading** | What you already started is at the top of Discover, with the next chapter and your progress |
+| **New chapters** | A comic in your library that got new ones is at the top of Discover, until you read in it |
+| **Continue reading** | What else you already started comes right after, with the next chapter and your progress |
 | **Every title has a page** | Author, artist, publisher, status, genres, alternative titles, license, credit, description and chapters — for curated and source-only titles alike |
 | **Free comics** | Twenty openly licensed comics with their own page, separate from the partner catalog |
 | **Ready means ready** | Every page of a chapter is opened before it says Ready. A missing or broken one is found before you sit down to read, and named |
