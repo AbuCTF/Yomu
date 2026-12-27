@@ -308,14 +308,21 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
     val hasBack = hasBar && !isSeeking && back != null
     // Its words can need two lines, and what comes above it makes room for that.
     var backHigh by remember { mutableStateOf(48.dp) }
-    AnimatedVisibility(hasBack, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, onHigh = { backHigh = it }, onClick = reader::goBack) }
-    val hasRoll = hasBar && !isSeeking && back == null && stage.hasRolled && stage.below?.roll != null
+    val mayRoll = hasBar && !isSeeking && stage.below?.roll != null
+    var isBeside by remember { mutableStateOf(false) }
+    if (hasBack) isBeside = mayRoll
+    AnimatedVisibility(hasBack, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { BackButton(words, night, isBeside, onHigh = { backHigh = it }, onClick = reader::goBack) }
+    val hasRoll = mayRoll && back == null && stage.hasRolled
     AnimatedVisibility(hasRoll, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) {
         RollBar(prefs.rollSpeed, night, onSpeed = { to ->
             graph.settings.change { it.copy(rollSpeed = to) }
             stage.below?.tryRoll()
         }) { stage.below?.roll?.invoke() }
     }
+    val hasStart = mayRoll && !hasRoll
+    var isSmall by remember { mutableStateOf(false) }
+    if (hasStart) isSmall = hasBack
+    AnimatedVisibility(hasStart, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { RollButton(isSmall, night) { stage.below?.roll?.invoke() } }
     val opening = reader.nowOpening?.chapter?.takeIf { (chapter != null || broken != null) && it.id != broken?.id && (hasBar || it.id != stage.nextInSight) }
     val word = openingWord(reader)
     var openingWords by remember { mutableStateOf("") }
@@ -323,7 +330,7 @@ private fun BoxScope.Controls(graph: Graph, reader: Reader, stage: Stage, prefs:
     val hasOpening = opening != null && word != null && !isSeeking
     // Where it was, it also fades away.
     var over by remember { mutableStateOf(0.dp) }
-    val inBetween = if (hasBack) backHigh + 16.dp else if (hasRoll) 64.dp else 0.dp
+    val inBetween = if (hasBack) backHigh + 16.dp else if (hasRoll || hasStart) 64.dp else 0.dp
     if (hasOpening) over = (if (hasBar) BAR_ROOM else 0.dp) + inBetween
     AnimatedVisibility(hasOpening, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { OpeningBar(openingWords, night, over) }
     // A message comes above the bar, and not over it.

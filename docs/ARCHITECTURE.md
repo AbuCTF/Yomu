@@ -79,6 +79,8 @@ Whoever scrolls fast comes to pages that aren't decoded yet. They show a soft co
 
 With "One endless strip" the next chapter is put below three screens before the open ones end, and the one before above as long as somebody is less than three screens below their start. What is above the screen changes the height of the strip and its place by the same number of pixels, in the same picture, so nothing on the screen moves, also in the middle of a stroke. A chapter whose beginning is more than six screens above the screen lets go of what is before it, and more than one chapter ahead isn't kept beyond seven screens. The next chapter can still be on its way: it comes in with its first page. The one before has to be all here, and a file that a storage app may have to fetch first is only opened for it once somebody goes up. Between two chapters is a line with the name of the next one. If somebody is looking at the end of a chapter when the next one comes in, that end stays what it is until it is out of sight.
 
+Auto-scroll moves the strip by the same whole number of pixels in every picture, or thin lines would shimmer. At the end of what is open the strip asks whether it goes on, and the reader answers once there is something to read in the next chapter. That can be on its way, but not one that nobody has asked for. A finger only holds it, a tap ends it, and after 20 minutes without one it ends by itself and offers the way back.
+
 Pages, for manga, use the same tiles in a pager. Two side by side are one place in it, a `Spread`. The cover, a page that is wide already and one that can't be shown stay alone. A chapter that still arrives has single pages, or the one that somebody looks at would change its side with every page that comes.
 
 ## The backup file

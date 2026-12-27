@@ -450,7 +450,7 @@ internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, nigh
         // The next one can come in below this panel while somebody looks at it, and then nothing is pulled up any more. The room of the line stays, or the panel would get smaller under their eyes.
         var hadPull by remember { mutableStateOf(false) }
         if (pull != null) SideEffect { hadPull = true }
-        if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, next, pull, onNext)
+        if (next.chapter.state == State.AWAY) return@Box NextAway(around, series, next, pull, stage.goesOnIn.takeIf { !isAlone }, onNext)
         val name = next.chapter.lowLabel()
         Rising(
             chapterPicture(around, next.chapter), series.title.takeIf { !around.mayCrop || next.chapter.picture <= 0 },
@@ -460,7 +460,8 @@ internal fun EndPanel(around: Around, stage: Stage, chapter: LoadedChapter, nigh
             val id = next.chapter.id
             val word = openingWord(reader).takeIf { reader.nowOpening?.chapter?.id == id }
             val sight = Modifier.onVisibilityChanged { if (it) stage.nextInSight = id else if (stage.nextInSight == id) stage.nextInSight = null }
-            Button("${word ?: "Read"} $name", Modifier.padding(top = 12.dp).then(sight).fillMaxWidth(), Icons.play.takeIf { word == null }, if (word == null) ButtonKind.MAIN else ButtonKind.QUIET, onClick = onNext)
+            val count = stage.goesOnIn?.takeIf { it > 0 && !isAlone }
+            Button(if (count != null) next.chapter.inWords(count) else "${word ?: "Read"} $name", Modifier.padding(top = 12.dp).then(sight).fillMaxWidth(), Icons.play.takeIf { word == null }, if (word == null) ButtonKind.MAIN else ButtonKind.QUIET, onClick = onNext)
             if (!isAlone) EndlessOffer(around, stage, chapter, onNext)
             around.origin?.let { GetNext(around, it) }
             // The same goes for one that has been asked for.
@@ -541,9 +542,15 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
     }
 }
 
-/** The next chapter isn't here. It says how far it is, and if that takes long, what else there is to read. [pull] says whether it is pulled far enough, or null if it can't be. */
+/** "Chapter 2 in 5", on the button that leads there at once. */
+private fun Chapter.inWords(seconds: Int) = "${if (number != null || volume != null) label() else "The next one"} in $seconds"
+
+/**
+ * The next chapter isn't here. It says how far it is, and if that takes long, what else there is to read. [pull] says whether it is pulled far enough, or null if it can't be, and
+ * [goesOnIn] when a strip that moves by itself goes on, see [Stage.goesOnIn].
+ */
 @Composable
-private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boolean?, onNext: () -> Unit) {
+private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boolean?, goesOnIn: Int?, onNext: () -> Unit) {
     val graph = around.graph
     val chapter = next.chapter
     val (status, left) = coming(graph, chapter)
@@ -559,17 +566,21 @@ private fun NextAway(around: Around, series: Series, next: ChapterRow, pull: Boo
         ) {
             val first = Modifier.padding(top = 12.dp).fillMaxWidth()
             val pages = now?.done?.takeIf { !now.inMegabytes } ?: 0
-            when {
-                now == null -> Button("Download and read it", first, Icons.download, onClick = onNext)
-                isThere -> Button("Read ${chapter.lowLabel()}", first, Icons.play, onClick = onNext)
-                pages > 0 -> Button("Read the ${countWords(pages, "page").removePrefix("1 ")} now", first, Icons.play, onClick = onNext)
-                else -> Button("Go to ${chapter.lowLabel()}", first, onClick = onNext)
+            // The count ends as a finger comes down. So it is one button with other words, or the finger would lift from one that it never touched.
+            val (words, sign) = when {
+                goesOnIn != null && goesOnIn > 0 -> chapter.inWords(goesOnIn) to Icons.play
+                now == null -> "Download and read it" to Icons.download
+                isThere -> "Read ${chapter.lowLabel()}" to Icons.play
+                pages > 0 -> "Read the ${countWords(pages, "page").removePrefix("1 ")} now" to Icons.play
+                else -> "Go to ${chapter.lowLabel()}" to null
             }
+            Button(words, first, sign, onClick = onNext)
             if (now == null) around.origin?.let { GetNext(around, it) } else if (!isThere) {
                 Box(Modifier.below(8.dp)) { PushOn(graph, now, onMobile = graph.mobileFor(chapter)) }
                 if (!isSoon || chapter.id in waited) Box(Modifier.padding(top = 8.dp)) { TellMe(graph, chapter.id in waited) { on -> graph.background.tellOf(chapter.id, on) } }
             }
-            val line = if (now == null) "It isn’t on this phone yet" else if (isThere) null else restWords(now, left, graph.stopping(now, around.sourceName))
+            val rest = if (now == null) "It isn’t on this phone yet" else if (isThere) null else restWords(now, left, graph.stopping(now, around.sourceName))
+            val line = if (goesOnIn == 0) listOfNotNull(rest, "It goes on by itself once there is something to read").joinToString(". ") else rest
             if (pull == true) PullLine("", "Let go to open ${chapter.lowLabel()}", true) else if (line != null) Text(line, Type.small, light.soft, Modifier.padding(top = 12.dp), align = TextAlign.Center)
         }
         if (!isSoon) ReadyElsewhere(graph, series.id, around.onRead)

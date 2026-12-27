@@ -111,7 +111,7 @@ internal interface Below {
     /** Draws what is there, as large as there is room. */
     fun DrawScope.small(part: Float)
 
-    /** Moves by itself from now on, if it can. */
+    /** Moves by itself from now on. Null if it can't, or if there is nothing left. */
     val roll: (() -> Unit)? get() = null
 
     /** For a second, as fast as it would. */
@@ -140,6 +140,9 @@ internal class Stage(val night: Night) {
 
     /** It moves by itself right now. */
     var isRolling by mutableStateOf(false)
+
+    /** In how many seconds it goes on into the next chapter by itself. 0 if it only waits for something to read there, and null if it does neither. */
+    var goesOnIn by mutableStateOf<Int?>(null)
 
     /** What somebody tries out, or did just now, and whether a finger still holds it. */
     var judged by mutableStateOf<Judged?>(null)

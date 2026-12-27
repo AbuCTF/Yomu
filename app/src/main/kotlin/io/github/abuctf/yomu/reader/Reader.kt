@@ -26,6 +26,7 @@ import io.github.abuctf.yomu.data.measure
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.downloads.Downloads
 import io.github.abuctf.yomu.downloads.download
+import io.github.abuctf.yomu.downloads.needsYou
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -44,6 +45,7 @@ import yomu.comic.Place
 import yomu.comic.Shape
 import yomu.comic.shapeOf
 import yomu.engine.Status
+import yomu.engine.Why
 
 /**
  * Where somebody was before they jumped or were carried away: how far into the chapter, and in words. [unread] are chapters that ran through since then without anybody looking,
@@ -54,6 +56,11 @@ data class WayBack(
 ) {
     val ranAlone get() = unread.isNotEmpty() || slept.isNotEmpty()
 }
+
+/** It comes by itself, and nobody has to do anything for that or wait for another day. */
+private val Status.isSoonHere get() = (state == yomu.engine.State.WANTED || state == yomu.engine.State.READY) && (why.let { it == null || it !in NOT_SOON && !it.needsYou })
+
+private val NOT_SOON = setOf(Why.PAUSED, Why.NEEDS_WIFI, Why.DISK_FULL, Why.DAILY_LIMIT)
 
 /** There are pages of it to read. A chapter that comes as one file has none before it is whole. */
 internal val Status.isWorthALook get() = (state == yomu.engine.State.WANTED || state == yomu.engine.State.READY) && done > 0 && !inMegabytes
@@ -477,6 +484,23 @@ class Reader(
         State.AWAY -> mayArrive && chapter.kind == Kind.DOWNLOAD && downloads().status.value[chapter.download]?.isWorthALook == true
         // Somebody has just removed it, and can still take that back.
         State.NEW, State.READY, State.FLAWED -> chapter.kind != Kind.DOWNLOAD || chapter.id !in downloads().leaving.value
+    }
+
+    /**
+     * Whether a strip that moves by itself can go on from the end of [chapter]: true once there is something to read of the next one, and null as long as that is only a
+     * matter of time. False if there is none, if it can't be opened, or if nobody has asked for it.
+     */
+    fun comesAfter(chapter: LoadedChapter): Boolean? {
+        if (chapter.isArriving) return null
+        if (open.indexOf(chapter) in 0..<open.lastIndex) return true
+        val next = next(chapter)?.chapter ?: return false
+        if (ahead?.let { it.chapter.id == next.id && (!it.isArriving || it.pages.isNotEmpty()) && !isRemoved(it) } == true) return true
+        if (failed.containsKey(next.id)) return false
+        return when (next.state) {
+            State.GONE, State.BROKEN -> false
+            State.AWAY -> if (next.kind == Kind.DOWNLOAD && downloads().status.value[next.download]?.isSoonHere == true) null else false
+            State.NEW, State.READY, State.FLAWED -> if (next.kind == Kind.DOWNLOAD && next.id in downloads().leaving.value) false else null
+        }
     }
 
     /** Opens the next chapter quietly, if it is on the phone, or with [mayArrive] on its way. */

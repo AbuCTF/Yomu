@@ -27,7 +27,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import yomu.comic.Place
@@ -602,6 +606,13 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
     /** Nothing is left but a page that is still on its way. */
     private val rollWaits: Boolean get() = rollEnds == 0 && isAtEnd && parts.lastOrNull() is Part.Arriving
 
+    /** It has moved by itself to the end of everything, and [onRollEnd] says whether it goes on. */
+    var isAtRollEnd by mutableStateOf(false)
+        private set
+
+    /** Asked at the end of everything. It can take its time, and says whether there is more below by now. */
+    var onRollEnd: suspend () -> Boolean = { false }
+
     /** Moves down by itself, [speed] dp in a second, until a tap ends it or nothing is left. A finger only holds it, and so does a page that is still on its way. */
     fun roll(speed: Float) {
         stop()
@@ -638,10 +649,20 @@ class StripState(private val scope: CoroutineScope, private val decay: DecayAnim
         do {
             snapshotFlow { rollWaits }.first { !it }
             cruise(faster = 400, slower = { rollEnds }) { if (rollEnds == 0) rollSpeed * dp else 0f }
-        } while (rollWaits)
+        } while (rollWaits || rollEnds == 0 && isAtEnd && goesFurther())
         isRolling = false
         onRest?.invoke()
         onRest = null
+    }
+
+    /** What [onRollEnd] says, or that it ends here once nobody has touched the phone for too long. */
+    private suspend fun goesFurther(): Boolean {
+        isAtRollEnd = true
+        try {
+            return merge(flow { emit(onRollEnd()) }, snapshotFlow { rollEnds != 0 }.filter { it }.map { false }).first()
+        } finally {
+            isAtRollEnd = false
+        }
     }
 
     /**

@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,8 +28,11 @@ import kotlin.math.abs
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,6 +45,9 @@ internal val ROLL_SPEEDS = listOf(30f, 60f, 90f, 120f, 150f)
 /** So long it goes on by itself while nobody touches the phone. */
 private const val ROLLS_ALONE = 20 * 60_000L
 
+/** So many seconds after the end of a chapter it goes on into the next one by itself. Long enough to see what comes, and to stop it. */
+private const val COUNTS = 5
+
 /** So many screens before somebody gets to the end of what is open, the next chapter is opened, and above them the one before. */
 private const val NEAR = 3.0
 
@@ -48,9 +55,9 @@ private const val NEAR = 3.0
 private const val FAR_ABOVE = 6.0
 private const val FAR_BELOW = 7.0
 
-/** What is open, and what has to be done about it. The first five only say that it is time to look again. */
+/** What is open, and what has to be done about it. The first five only say that it is time to look again. With [mayArrive] a chapter that is on its way comes too. */
 private data class Seams(
-    val open: List<LoadedChapter>, val rows: List<ChapterRow>, val ahead: LoadedChapter?, val opened: Int, val hasCome: Boolean,
+    val open: List<LoadedChapter>, val rows: List<ChapterRow>, val ahead: LoadedChapter?, val opened: Int, val hasCome: Boolean, val mayArrive: Boolean,
     val stay: List<LoadedChapter>, val isNearEnd: Boolean, val isNearStart: Boolean, val goesUp: Boolean, val isOld: Boolean,
 )
 
@@ -121,7 +128,8 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
     }
 
     // The downloader says when there is something to read of the next chapter. Whoever only has files needs none.
-    val coming = if (prefs.flow) reader.open.lastOrNull()?.let(reader::next)?.chapter?.takeIf { it.state == State.AWAY && it.download != null } else null
+    val mayArrive = prefs.flow || state.isAtRollEnd
+    val coming = if (mayArrive) reader.open.lastOrNull()?.let(reader::next)?.chapter?.takeIf { it.state == State.AWAY && it.download != null } else null
     val hasCome by remember(coming?.id) { if (coming == null) flowOf(false) else around.graph.downloads.progress(coming).map { it?.isWorthALook == true }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
 
     /** The open chapters that somebody can still come to soon. One whose files were removed goes as soon as it is out of sight, and with it whatever is beyond it. */
@@ -142,7 +150,7 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
             val (last, isLast) = open.last() to (at == open.lastIndex)
             val inView = state.endsInView()
             Seams(
-                open, reader.rows, reader.ahead, reader.opened, hasCome, staying(open, at),
+                open, reader.rows, reader.ahead, reader.opened, hasCome, now.flow || state.isAtRollEnd, staying(open, at),
                 isNearEnd = isLast && state.progress(last) >= 0.8 || (now.flow || isLast) && state.screensLeft(last) <= NEAR,
                 isNearStart = now.flow && state.screensTo(open.first())!! >= -NEAR,
                 goesUp = !state.forward,
@@ -152,7 +160,7 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         }.collect { seams ->
             if (seams == null) return@collect
             reader.keep(seams.stay)
-            if (seams.isNearEnd) reader.prepareNext(mayArrive = now.flow)
+            if (seams.isNearEnd) reader.prepareNext(seams.mayArrive)
             if (seams.isNearStart) reader.prepareBefore(seams.goesUp)
             if (seams.isOld) show()
         }
@@ -175,6 +183,28 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
         state.goOnInto(below, velocity)
         return true
     }
+
+    /** It has moved by itself to the end. Once there is something to read in the next chapter, it counts and goes on, and in one endless strip there is nothing to count. False if it ends here. */
+    suspend fun goesOn(): Boolean {
+        val last = reader.open.lastOrNull()?.takeIf { !it.isArriving } ?: return false
+        val news = if (reader.next(last)?.chapter?.state == State.AWAY) around.graph.downloads.status.map {} else flowOf(Unit)
+        try {
+            stage.goesOnIn = 0
+            if (!combine(snapshotFlow { reader.opened to reader.comesAfter(last) }, news) { _, _ -> reader.comesAfter(last) }.filterNotNull().first()) return false
+            if (now.flow) {
+                snapshotFlow { state.isAtEnd }.first { !it }
+                return true
+            }
+            for (left in COUNTS downTo 1) {
+                stage.goesOnIn = left
+                delay(1000)
+            }
+        } finally {
+            stage.goesOnIn = null
+        }
+        return goOnFrom(last)
+    }
+    SideEffect { state.onRollEnd = { goesOn() } }
 
     fun step(screens: Float) {
         stage.readsOn()
@@ -255,11 +285,13 @@ internal fun StripReader(around: Around, stage: Stage, keys: Keys, prefs: Prefs,
                 chapter()?.let { drawSmall(state, it, part / it.here, pictures) }
             }
 
-            override val roll = {
+            private val start = {
                 stage.bars = false
                 stage.hasRolled = false
                 state.roll(ROLL_SPEEDS[now.rollSpeed])
             }
+            private val isThrough by derivedStateOf { state.isAtEnd && reader.open.lastOrNull()?.let(reader::comesAfter) == false }
+            override val roll get() = start.takeIf { !isThrough }
 
             override fun tryRoll() = state.tryRoll(ROLL_SPEEDS[now.rollSpeed])
         }

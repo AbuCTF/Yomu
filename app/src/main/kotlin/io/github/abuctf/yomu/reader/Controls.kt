@@ -85,6 +85,7 @@ import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.On
+import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.Slider
@@ -202,13 +203,22 @@ private fun Beside(icon: ImageVector, description: String, onClick: (() -> Unit)
 @Composable
 private fun Modifier.aboveBar(): Modifier = padding(bottom = lowerEdge() + BAR_ROOM)
 
-/** Leads to the place from before a jump, as long as nobody has begun to read where they landed. */
+/** Leads to the place from before a jump, as long as nobody has begun to read where they landed. With [hasRoll] it leaves room for [RollButton]. */
 @Composable
-internal fun BackButton(words: String, night: Night, modifier: Modifier = Modifier, onHigh: (Dp) -> Unit = {}, onClick: () -> Unit) {
+internal fun BackButton(words: String, night: Night, hasRoll: Boolean, modifier: Modifier = Modifier, onHigh: (Dp) -> Unit = {}, onClick: () -> Unit) {
     val density = LocalDensity.current
-    Box(modifier.aboveBar().besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth()) {
+    Box(modifier.aboveBar().besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth().padding(end = if (hasRoll) 56.dp else 0.dp)) {
         // The page is behind it, and a quiet button lets it through.
         Button("Back to $words", Modifier.onSizeChanged { onHigh(with(density) { it.height.toDp() }) }.clip(Shapes.round).night(night, SOME).background(light.page), kind = ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
+    }
+}
+
+/** Lets a strip move by itself. It stands at the right, level with [BackButton], and beside that one it has only its sign. */
+@Composable
+internal fun RollButton(isSmall: Boolean, night: Night, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.aboveBar().besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth(), Alignment.CenterEnd) {
+        val solid = Modifier.clip(Shapes.round).night(night, SOME).background(light.page)
+        if (isSmall) RoundButton(Icons.play, "Auto-scroll", solid, onClick = onClick) else Button("Auto-scroll", solid, Icons.play, ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
     }
 }
 
