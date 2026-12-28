@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,7 @@ import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.data.shot
 import io.github.abuctf.yomu.data.unread
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Heading
@@ -30,7 +32,6 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.light
-import io.github.abuctf.yomu.reader.Sheet
 
 enum class Going { READ, LATER, EVERYTHING }
 
@@ -61,9 +62,9 @@ class Removal(val going: Going, val rows: List<ChapterRow>, val coming: List<Cha
     }
 }
 
-/** "Remove from this phone": what goes, how much room that makes, and what stays. [staysAhead] says that chapters come by themselves, which ends with all of them. */
+/** "Remove from this phone": what goes, how much room that makes, and what stays. [staysAhead] says that chapters come by themselves, which ends with all of them. [name] is for where the screen behind it shows more than one comic. */
 @Composable
-fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, at: Going?, onChoose: (Going) -> Unit, onRemove: (Removal) -> Unit, onClose: () -> Unit) {
+fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, at: Going?, onChoose: (Going) -> Unit, onRemove: (Removal) -> Unit, onClose: () -> Unit, name: String? = null) {
     @Suppress("NAME_SHADOWING") val rows = held(rows)
     @Suppress("NAME_SHADOWING") val coming = held(coming)
     @Suppress("NAME_SHADOWING") val staysAhead = held(staysAhead)
@@ -76,7 +77,10 @@ fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, a
     run {
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll).padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
-                Heading("Remove from this phone", modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+                    Heading("Remove from this phone", modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+                    if (name != null) Text(name, Type.small, light.soft, Modifier.fillMaxWidth(), lines = 2, align = TextAlign.Center)
+                }
                 Column(Modifier.selectableGroup(), Arrangement.spacedBy(8.dp)) {
                     for (one in ways) {
                         val ids = one.rows.mapTo(HashSet()) { it.chapter.id }
@@ -104,7 +108,7 @@ fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, a
                 )
             }
             Text("You can undo this for 10 seconds. Your place is kept.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), align = TextAlign.Center)
-            Button("Remove ${countWords(way.rows.size, "chapter")}", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), kind = ButtonKind.WHITE) { onRemove(way) }
+            Button("Remove ${countWords(way.rows.size, "chapter")}", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp).wrapContentWidth().wide(), kind = ButtonKind.WHITE) { onRemove(way) }
         }
     }
 }

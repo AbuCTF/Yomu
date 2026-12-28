@@ -55,16 +55,16 @@ import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.SeriesRow
 import io.github.abuctf.yomu.data.Server
 import io.github.abuctf.yomu.data.picture
+import io.github.abuctf.yomu.downloads.Says
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.sourceWords
+import io.github.abuctf.yomu.library.DoRow
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Cover
 import io.github.abuctf.yomu.look.Icon
-import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
-import io.github.abuctf.yomu.look.LinkRow
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.SheetTitle
@@ -122,7 +122,7 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
-        TopBar(name, onBack) { if (server != null) IconButton(Icons.more, "More") { menu = true } }
+        TopBar(name, onBack) { if (server != null) RoundButton(Icons.more, "More") { menu = true } }
         val aside = sides(most = 720.dp)
         LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = aside, end = aside, bottom = listEnd())) {
             val (why, since) = state.why to state.since
@@ -149,14 +149,14 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
                     if (isFirst && server != null && !why.needsSignIn) Button("Change the address", Modifier.padding(top = 8.dp).then(wide), kind = ButtonKind.QUIET) { onServer(id) }
                 }
             } else if (state.loading && since == null) item(key = "asking") { Asking(name, isFirst = state.items.isEmpty(), onAgain = browse::again, onAddress = if (server == null) null else ({ onServer(id) })) }
-            else if (state.items.isEmpty() && state.isWhole) item(key = "none") { Text("There is nothing on it yet", color = light.soft, modifier = Modifier.padding(16.dp)) }
+            else if (state.items.isEmpty() && state.isWhole) item(key = "none") { Says("Nothing here yet", "Comics that you put on this server show up here.", Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
         }
     }
     ChosenSheet(graph, onSeries, onServer, onStorage, onNotice)
     Sheet(server.takeIf { menu }, onGone = { menu = false }) { server ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             SheetTitle(server.name)
-            LinkRow("Change the address or the sign-in") {
+            DoRow(Icons.pen, "Change the address or the sign-in") {
                 menu = false
                 onServer(id)
             }
@@ -173,8 +173,8 @@ fun SourceScreen(graph: Graph, id: String, onSeries: (Long) -> Unit, onServer: (
 internal fun DisconnectRow(graph: Graph, server: Server, onNotice: (Notice) -> Unit, onGone: () -> Unit) {
     // A second tap can come before the screen has gone, and would lead back once more.
     var isGone by remember { mutableStateOf(false) }
-    LinkRow("Disconnect", more = "What you downloaded from it stays on this phone") {
-        if (isGone) return@LinkRow
+    DoRow(Icons.close, "Disconnect", "What you downloaded from it stays on this phone") {
+        if (isGone) return@DoRow
         isGone = true
         onGone()
         graph.scope.launch {
@@ -260,7 +260,10 @@ private fun OwnRow(graph: Graph, row: SeriesRow, finished: Boolean?, onClick: ()
 @Composable
 private fun SeriesRow(cover: ImageBitmap?, title: String, lines: List<String>, does: String, onClick: () -> Unit, end: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = does, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
+        Box(contentAlignment = Alignment.Center) {
+            Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
+            if (cover == null) Icon(Icons.book, color = light.soft)
+        }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(title, Type.name, lines = 2, isName = true)
             for (line in lines) Text(line, Type.small, light.soft, lines = 2)

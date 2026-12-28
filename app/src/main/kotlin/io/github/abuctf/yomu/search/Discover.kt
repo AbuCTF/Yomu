@@ -57,7 +57,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -86,9 +85,7 @@ import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.R
 import io.github.abuctf.yomu.data.ChapterRow
 import io.github.abuctf.yomu.data.SeriesRow
-import io.github.abuctf.yomu.data.State
 import io.github.abuctf.yomu.data.label
-import io.github.abuctf.yomu.data.lowLabel
 import io.github.abuctf.yomu.data.next
 import io.github.abuctf.yomu.downloads.Wish
 import io.github.abuctf.yomu.downloads.countWords
@@ -132,6 +129,7 @@ import io.github.abuctf.yomu.look.cardName
 import io.github.abuctf.yomu.look.comesIn
 import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.gap
 import io.github.abuctf.yomu.look.grows
 import io.github.abuctf.yomu.look.hasRail
 import io.github.abuctf.yomu.look.isLying
@@ -363,15 +361,15 @@ fun DiscoverScreen(
             }
             if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
             item(key = "partners") {
-                Section("All titles from our partners")
+                Section("Partner comics")
                 val showsMature = graph.settings.prefs.collectAsStateWithLifecycle().value.showsMature
                 // As many as somebody finds there.
-                val sites = graph.lists.state.collectAsStateWithLifecycle().value?.sites.orEmpty().filter { it.isWhole }.associate { it.id to countWords(if (showsMature) it.count else it.count - it.mature, "comic") }
+                val sites = graph.lists.state.collectAsStateWithLifecycle().value?.sites.orEmpty().filter { it.isWhole }.associate { it.id to amount(if (showsMature) it.count else it.count - it.mature) }
                 // A list, and not four more buttons among the others.
-                Wide { CompositionLocalProvider(LocalSide provides 18.dp) { Group(it) {
-                    // Not every partner has a list that can be kept here.
-                    val listed = remember(graph) { graph.shelf.sources.filter { it is Listed }.map { it.name } }
-                    if (listed.isNotEmpty()) LinkRow("Filter and sort", more = "For ${listed.inWords()}, also without internet") { onPartner(null) }
+                Wide(at = Alignment.CenterStart) { CompositionLocalProvider(LocalSide provides 18.dp) { Group(it) {
+                    // Not every partner has a list that can be kept here. They are named in the order of the rows below.
+                    val listed = remember(graph) { graph.shelf.sources.filter { it is Listed }.sortedBy { PARTNERS.keys.indexOf(it.id) }.map { it.name } }
+                    if (listed.isNotEmpty()) LinkRow("Filter and sort", more = "${listed.inWords()} in one list") { onPartner(null) }
                     for ((id, name) in PARTNERS) LinkRow(name, value = sites[id]) { onPartner(id) }
                 } } }
             }
@@ -398,7 +396,7 @@ private fun ContinueCard(graph: Graph, row: SeriesRow, next: ChapterRow, modifie
     val series = row.series
     val found = graph.library.covers.found(series, row.mayCrop, box = DpSize(156.dp, 212.dp))
     val art = if (found != null && found.picture == null) null else Pictured(found?.picture)
-    val part = next.part?.takeIf { it > 0.0 && it < 1.0 }?.let { " · ${(it * 100).roundToInt()}%" }.orEmpty()
+    val part = next.part?.takeIf { it > 0.0 && it < 1.0 }?.let { ", ${(it * 100).roundToInt()}%" }.orEmpty()
     // There are only two lines. What is new has the first one to itself, or a long name of a chapter would push it out.
     ArtCard(series.title, if (row.fresh > 0) "${row.fresh} new\n${next.chapter.label()}" else next.chapter.label() + part, series.light, art, modifier, onClick = onClick)
 }
@@ -407,9 +405,9 @@ private fun ContinueCard(graph: Graph, row: SeriesRow, next: ChapterRow, modifie
 @Composable
 internal fun coverWidth() = Modifier.width(132.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.3f))
 
-/** A button as wide as the screen. On a tablet it is as wide as on a phone, and begins where the title above it does. */
+/** A button as wide as the screen. On a tablet it is as wide as on a phone and in the middle, and a card begins [at] the same place as the title above it. */
 @Composable
-private fun Wide(modifier: Modifier = Modifier, button: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = edge()), Alignment.CenterStart) { button(Modifier.widthIn(max = 400.dp).fillMaxWidth()) }
+private fun Wide(modifier: Modifier = Modifier, at: Alignment = Alignment.Center, button: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = edge()), at) { button(Modifier.widthIn(max = 400.dp).fillMaxWidth()) }
 
 /** Where the search opens. The field there has its sign and its words at the same place. */
 @Composable
@@ -419,7 +417,7 @@ private fun SearchPill(onClick: () -> Unit, modifier: Modifier, onPicture: Boole
         Row(
             Modifier.widthIn(max = 400.dp).fillMaxWidth().clip(Shapes.round).drawBehind { drawRect(if (onPicture) light.solid.copy(alpha = 0.95f) else light.button) }
                 .clickable(null, press(On.DARK), role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 18.dp),
-            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+            Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
         ) {
             Icon(Icons.search)
             Text("Search for a title", lines = 1)
@@ -503,7 +501,7 @@ private fun ShelfItem.byline(): String {
     return when {
         rest.startsWith("©") -> listOfNotNull(by, rest).joinToString(", ")
         rest.startsWith("by ") -> rest.replaceFirstChar { it.uppercase() }
-        else -> listOfNotNull(by, credit).joinToString(" · ")
+        else -> listOfNotNull(by, credit).joinToString(", ")
     }.withLicenseInOnePiece()
 }
 

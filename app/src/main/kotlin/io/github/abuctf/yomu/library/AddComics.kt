@@ -44,6 +44,7 @@ import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.light
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,7 +61,7 @@ fun rememberAdd(graph: Graph, onSeries: ((Long) -> Unit)?, onNotice: (Notice) ->
         when (added) {
             Added.Forgotten -> return
             is Added.Done -> Notice(added.words(), "Open".takeIf { added.series.size == 1 && onSeries != null }) { onSeries?.invoke(added.firstSeries) }
-            is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of images.")
+            is Added.Nothing -> Notice(if (!added.whole) "That folder is still loading. Yomu looks again the next time you open it." else if (added.other > 0) "Those are CBR or other files that Yomu can’t read. Save them as CBZ first." else "No comics there. Yomu reads CBZ, ZIP and folders of pictures.")
             Added.TooMany -> Notice("Too many files for Android to keep open for one app. Pick the folder they are in instead.")
             Added.NoAccess -> Notice("Android didn’t give Yomu access to that. Try picking it again.")
         },
@@ -79,7 +80,7 @@ fun rememberAdd(graph: Graph, onSeries: ((Long) -> Unit)?, onNotice: (Notice) ->
 
 internal fun Added.Done.words(): String {
     val chapters = if (newChapters == 1) "1 new chapter" else "$newChapters new chapters"
-    val name = if (series.size == 1) series.first() else "${series.size} series"
+    val name = if (series.size == 1) series.first() else countWords(series.size, "comic")
     val left = when (other) {
         0 -> ""
         1 -> ". Yomu can’t read 1 other, a CBR or the like. Save it as CBZ first."
@@ -158,6 +159,6 @@ fun IconRow(icon: ImageVector, title: String, more: String, ground: Color = ligh
             Text(title, Type.name)
             Text(more, Type.small, if (needsYou) light.text else light.soft, Modifier.padding(top = 2.dp))
         }
-        if (needsYou) NeedsYouMark(description = null) else Icon(Icons.right, color = light.soft)
+        if (needsYou) NeedsYouMark(description = null) else Icon(Icons.right, modifier = Modifier.ink(end = 7.5.dp))
     }
 }

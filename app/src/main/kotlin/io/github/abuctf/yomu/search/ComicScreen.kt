@@ -270,9 +270,12 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onLists: (
     }
 
     val count = if (rows.isNotEmpty()) rows.size else series.card.chapterCount
+    val newest = around.newest(offer?.list?.chapters?.mapNotNull { it.published }?.maxOrNull(), series.finished)
     val facts = when {
         count == null -> when (series.finished) { true -> "Finished."; false -> "New chapters now and then."; null -> "" }
         series.finished == true -> "${countWords(count, "chapter")}, finished."
+        // The table below says that it may have stopped.
+        newest.size > 1 -> "${countWords(count, "chapter")}."
         else -> "${countWords(count, "chapter")}. New ones now and then."
     }
     val usual = remember(rows) { Usual(item.chapterBytes ?: 0, 0) }
@@ -288,7 +291,7 @@ private fun NewComic(graph: Graph, item: ShelfItem, place: PagePlace, onLists: (
     BackHandler(some != null) { picked = null }
     fun get(some: List<ChapterRow>, tells: Boolean = false) = offer?.let { from -> begin(graph, Wish(some.mapNotNullTo(HashSet()) { it.chapter.download }, null, onMobile = false), isLocal, onNotice, tells = tells) { graph.downloads.begin(from, it.picked, null) } }
     ComicPage(
-        shelfArt(graph, item, pictures), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, around.isMature, artist = series.artist, publisher = series.publisher, status = series.status, genres = around.genres, otherTitles = series.card.otherTitles, open = around.open, newest = around.newest(offer?.list?.chapters?.mapNotNull { it.published }?.maxOrNull(), series.finished)), rows, place, read = at, prefs.newestFirst,
+        shelfArt(graph, item, pictures), About(series.card.title, series.authors.joinToString(", "), facts, series.rights.licenseUrl, series.description ?: item.line, around.isMature, artist = series.artist, publisher = series.publisher, status = series.status, genres = around.genres, otherTitles = series.card.otherTitles, open = around.open, newest = newest), rows, place, read = at, prefs.newestFirst,
         onSort = { graph.settings.change { it.copy(newestFirst = !it.newestFirst) } }.takeIf { rows.size > 1 }, near = next, onBack,
         onMore = {
             callOff()

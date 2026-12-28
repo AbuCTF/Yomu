@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -59,11 +60,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.downloads.clockWords
 import io.github.abuctf.yomu.downloads.countWords
+import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
@@ -84,6 +87,8 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.chosen
 import io.github.abuctf.yomu.look.dims
 import io.github.abuctf.yomu.look.edge
+import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.gap
 import io.github.abuctf.yomu.look.grows
 import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.light
@@ -96,7 +101,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import yomu.source.SeriesKey
@@ -110,6 +114,7 @@ import yomu.sources.catalog.Stand
 import yomu.sources.catalog.Wanted
 import yomu.sources.catalog.fitting
 import yomu.sources.catalog.genres
+import yomu.sources.open.PARTNERS
 import yomu.sources.shelf.Picture
 
 /** What the screen shows for [wanted]: these [rows] of [count] comics, and the [genres] that somebody can choose from. So many that belong between them are [waiting] until somebody is back at the top. */
@@ -200,13 +205,14 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
     }
     val title = wanted.with.singleOrNull()?.takeIf { it == genre } ?: state?.sites?.singleOrNull { it.id in wanted.partners }?.name ?: "Partner comics"
     val held = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) isHeld = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed } } }
-    Box(held) { WallScreen(title, if (now == null || now.count == 0) "" else "${amount(now.count)}, ${orderWords(wanted.order)}", list, onBack, onSearch, chips = {
-        Button(if (wanted.count == 0) "Filter" else "Filter, ${wanted.count} on", icon = Icons.sliders, kind = if (wanted.count == 0) ButtonKind.QUIET else ButtonKind.WHITE, height = 48.dp, side = 18.dp) { isChoosing = true }
+    Box(held) { WallScreen(title, if (now == null) "" else if (now.count == 0) null else "${amount(now.count)}, ${orderWords(wanted.order)}", list, onBack, onSearch, chips = {
+        Button(if (wanted.count == 0) "Filter" else "Filter, ${wanted.count} on", icon = Icons.sliders, kind = ButtonKind.QUIET, height = 48.dp, side = 18.dp) { isChoosing = true }
         Chip("All", wanted.partners.isEmpty()) { change(wanted.copy(partners = emptySet())) }
-        for (site in state?.sites.orEmpty()) Chip(site.name, site.id in wanted.partners) { change(wanted.copy(partners = setOf(site.id))) }
+        for (site in state?.sites.orEmpty().sortedBy { PARTNERS.keys.indexOf(it.id) }) Chip(site.name, site.id in wanted.partners) { change(wanted.copy(partners = setOf(site.id))) }
     }, below = {
         val on = filtersOf(wanted)
-        if (on.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = edge()).padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        // They begin where the chips above them do: at the edge of a phone, and in the middle of a tablet.
+        if (on.isNotEmpty()) Row((if (isWide()) Modifier else Modifier.fillMaxWidth()).horizontalScroll(rememberScrollState()).padding(horizontal = edge()).padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
             for ((words, without) in on) TakeOff(words) { change(without) }
         }
         val status = if (state == null) null else listStatus(sites, trouble.keys, isOffline, isSparing = connection.metered && !wantsAll, needsGenres = wanted.with.isNotEmpty() || wanted.without.isNotEmpty())
@@ -224,12 +230,12 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
         if (isFar) RoundButton(Icons.sliders, "Filter") { isChoosing = true }
     }, over = {
         val waiting = now?.waiting ?: 0
-        if (isFar && waiting > 0) Button(if (waiting == 1) "1 more comic" else "${String.format(Locale.ENGLISH, "%,d", waiting)} more comics", icon = Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 18.dp) { list.requestScrollToItem(0) }
+        if (isFar && waiting > 0) WaitingPill(if (waiting == 1) "1 more comic" else "${String.format(Locale.ENGLISH, "%,d", waiting)} more comics", Modifier.offset(y = (-4).dp)) { list.requestScrollToItem(0) }
     }) {
         items(now?.rows.orEmpty().chunked(across), key = { row -> row.first().entry.key.let { "${it.source} ${it.series}" } }) { row ->
             Row(Modifier.fillMaxWidth().padding(start = edge(), end = edge(), bottom = 8.dp), Arrangement.spacedBy(gap())) {
                 for (found in row) key(found.entry.key) {
-                    EntryCard(graph, found.entry, isOwn = own != null && found.all.any { it in own }, lineOf(found.entry, wanted.order), Modifier.weight(1f), if (across == 3) Type.nameSmall else Type.name, found.all.firstNotNullOfOrNull { onPhone[it.key] }) {
+                    EntryCard(graph, found.entry, isOwn = own != null && found.all.any { it in own }, lineOf(found.entry, wanted.order), Modifier.weight(1f), if (across == 3) Type.nameSmall else Type.name, found.all.firstNotNullOfOrNull { onPhone[it.key] }, rows = false) {
                         // One that is here already opens as it is here, whoever else has more of it.
                         onOpen((found.all.firstOrNull { it.key in onPhone } ?: found.entry).key)
                     }
@@ -243,7 +249,7 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
             if (!isNone || isOffline) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 BigText(if (isNone) "Nothing here yet" else "Nothing fits", sizes = headline(), line = 0.9f)
                 Text(if (isNone) "The lists of our partners come as soon as you’re online. After that they are on this phone." else "None of these comics is all of that at once.", color = light.soft, modifier = Modifier.padding(horizontal = 8.dp).padding(top = 12.dp), align = TextAlign.Center)
-                if (!isNone) Button("Take all filters off", Modifier.padding(top = 20.dp).widthIn(max = 400.dp).fillMaxWidth()) { change(wanted.withoutFilters()) }
+                if (!isNone) Button("Clear all filters", Modifier.padding(top = 20.dp).widthIn(max = 400.dp).fillMaxWidth()) { change(wanted.withoutFilters()) }
             }
         }
     } }
@@ -252,7 +258,7 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
 
 private fun Wanted.withoutFilters() = Wanted(partners, order = order)
 
-private fun amount(count: Int): String = if (count == 1) "1 comic" else "${String.format(Locale.ENGLISH, "%,d", count)} comics"
+internal fun amount(count: Int): String = if (count == 1) "1 comic" else "${String.format(Locale.ENGLISH, "%,d", count)} comics"
 
 private fun orderWords(order: Order) = when (order) {
     Order.NEWEST -> "newest chapter first"
@@ -367,10 +373,10 @@ private fun TakeOff(words: String, onClick: () -> Unit) = Row(
     Icon(Icons.close, size = 16.dp)
 }
 
-/** One of the partners' comics, with a [line] about it. [isReady] says whether one from the library can be read at once, and is null if only its name is the same. */
+/** One of the partners' comics, with a [line] about it. [isReady] says whether one from the library can be read at once, and is null if only its name is the same. For [rows] see [NamedCover]. */
 @Composable
-internal fun EntryCard(graph: Graph, entry: Entry, isOwn: Boolean, line: String, modifier: Modifier, name: TextStyle = Type.name, isReady: Boolean? = null, onOpen: () -> Unit) =
-    NamedCover(entry.title, if (isOwn) "In your library" else line, isReady, modifier, name, rows = true, saysWhere = !isOwn || isReady != null, onOpen = onOpen) { EntryCover(graph, entry, Modifier.fillMaxWidth(), it) }
+internal fun EntryCard(graph: Graph, entry: Entry, isOwn: Boolean, line: String, modifier: Modifier, name: TextStyle = Type.name, isReady: Boolean? = null, rows: Boolean = true, onOpen: () -> Unit) =
+    NamedCover(entry.title, if (isOwn) "In your library" else line, isReady, modifier, name, rows, saysWhere = !isOwn || isReady != null, onOpen = onOpen) { EntryCover(graph, entry, Modifier.fillMaxWidth(), it) }
 
 /** Its cover, or its name on a color of its own while there is none. */
 @Composable
@@ -407,11 +413,12 @@ private fun FilterPage(wanted: Wanted, wall: Wall?, onChange: (Wanted) -> Unit, 
         choices++
         onChange(to)
     }
+    val scroll = rememberScrollState()
     Column {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).edges(scroll).verticalScroll(scroll)) {
             SheetTitle("Filter and sort")
-            Part("Order") { for (order in Order.entries) Chip(order.label, order == wanted.order) { change(wanted.copy(order = order)) } }
-            if (shown.isNotEmpty()) Part("Genres", "Tap once for comics with it, and twice for comics without it.", isOne = false) {
+            Part("Order", above = 12.dp) { for (order in Order.entries) Chip(order.label, order == wanted.order) { change(wanted.copy(order = order)) } }
+            if (shown.isNotEmpty()) Part("Genres", "Tap once to include it, twice to leave it out.", isOne = false) {
                 for (genre in if (isLong) shown + (wanted.with + wanted.without).filter { it !in shown } else short) GenreChip(genre, if (genre in wanted.with) true else if (genre in wanted.without) false else null) { change(wanted.turned(genre)) }
                 if (shown.size > FEW) Button(if (isLong) "Fewer genres" else "All ${shown.size} genres", kind = ButtonKind.LINE, height = 48.dp, side = 18.dp) { isLong = !isLong }
             }
@@ -425,9 +432,11 @@ private fun FilterPage(wanted: Wanted, wall: Wall?, onChange: (Wanted) -> Unit, 
             SwitchRow("Hide what’s in my library", wanted.hidesOwn) { change(wanted.copy(hidesOwn = it)) }
             SwitchRow("Show comics for adults", wanted.showsMature, more = "Those with sex, gore or other hard subjects") { change(wanted.copy(showsMature = it)) }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            if (wanted.count > 0) Button("Take off", kind = ButtonKind.QUIET, side = 18.dp) { change(wanted.withoutFilters()) }
-            Button(if (count == null) "Show them" else countLeft(count), Modifier.weight(1f), side = 16.dp, onClick = onDone)
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp), Alignment.Center) {
+            Row(Modifier.wide(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                if (wanted.count > 0) Button("Clear all", kind = ButtonKind.QUIET, side = 18.dp) { change(wanted.withoutFilters()) }
+                Button(if (count == null) "Show them" else countLeft(count), Modifier.weight(1f), kind = if (count == 0) ButtonKind.QUIET else ButtonKind.MAIN, side = 16.dp, onClick = onDone)
+            }
         }
         Box(Modifier.size(1.dp).semantics {
             liveRegion = LiveRegionMode.Polite
@@ -438,11 +447,11 @@ private fun FilterPage(wanted: Wanted, wall: Wall?, onChange: (Wanted) -> Unit, 
 
 private fun countLeft(count: Int) = if (count == 0) "Nothing fits" else "Show ${amount(count)}"
 
-/** One thing to choose by, with its choices below its name. Only one of them counts if it [isOne]. */
+/** One thing to choose by, with its choices below its name. Only one of them counts if it [isOne]. The first one has less room [above] it, because the title brings some of its own. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Part(name: String, more: String? = null, isOne: Boolean = true, chips: @Composable () -> Unit) {
-    Text(name, Type.name, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 20.dp))
+private fun Part(name: String, more: String? = null, isOne: Boolean = true, above: Dp = 20.dp, chips: @Composable () -> Unit) {
+    Text(name, Type.name, modifier = Modifier.padding(horizontal = 16.dp).padding(top = above))
     if (more != null) Text(more, Type.small, light.soft, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp))
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp).then(if (isOne) Modifier.selectableGroup() else Modifier), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { chips() }
 }

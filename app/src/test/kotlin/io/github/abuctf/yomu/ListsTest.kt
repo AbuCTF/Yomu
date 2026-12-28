@@ -171,14 +171,14 @@ class ListsTest {
         phone.shootAll("library-list")
         // Its comics leave the library, and nobody says that they were never on it.
         for (title in listOf("Glass Harbor", "Moss Kingdom")) library.remove(phone.series(title).id)
-        phone.waitFor("2 comics of it aren’t in your library right now. When they come back, they’re on this list again.")
+        phone.waitFor("2 of its comics aren’t in your library right now. When they come back, they’re on this list again.")
         phone.shoot("library-list-away")
         phone.tap("Change the list")
-        phone.waitFor("2 comics of it aren’t in your library right now")
+        phone.waitFor("2 of its comics aren’t in your library right now")
         phone.closeSheet()
         library.remove(phone.series("Salt Tower").id)
         phone.filter("For the train")
-        phone.waitFor("1 comic of it isn’t in your library right now. When it comes back, it’s on this list again.")
+        phone.waitFor("1 of its comics isn’t in your library right now. When it comes back, it’s on this list again.")
     }
 
     @Test
@@ -225,7 +225,7 @@ class ListsTest {
         phone.tap("Library")
         compose.onNodeWithText("New list").performScrollTo().performClick()
         phone.settle()
-        phone.type("For the train", into = "Its name")
+        phone.type("For the train", into = "Name of the list")
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithText("Make the list").performClick()
@@ -249,10 +249,10 @@ class ListsTest {
         phone.tap("Library")
         compose.onNodeWithText("New list").performScrollTo().performClick()
         phone.settle()
-        phone.waitFor("Its name")
-        phone.type("weekend", into = "Its name")
+        phone.waitFor("Name of the list")
+        phone.type("weekend", into = "Name of the list")
         phone.waitFor("You have a list with this name")
-        phone.type("For the train", into = "Its name")
+        phone.type("For the train", into = "Name of the list")
         phone.shoot("list-new")
         phone.tap("Make the list")
         phone.waitFor("Comics on “For the train”")
@@ -270,7 +270,7 @@ class ListsTest {
         compose.onNode(hasText("For the train") and isSelectable()).assertIsDisplayed()
         phone.tap("Change the list")
         phone.tap("Rename the list")
-        phone.type("On the bus", into = "Its name")
+        phone.type("On the bus", into = "Name of the list")
         phone.tap("Rename it")
         lists { it.first().name == "On the bus" }
         phone.waitFor("On the bus")
@@ -296,7 +296,7 @@ class ListsTest {
         phone.waitFor("Read chapter 1")
         phone.press("More")
         phone.tap("Put it on a list")
-        phone.waitFor("A list never downloads or removes anything")
+        phone.waitFor("A list never downloads or removes anything.")
         phone.tap("Weekend")
         lists { it.single().keys.size == 1 }
         val row = library.shelf.first().single()

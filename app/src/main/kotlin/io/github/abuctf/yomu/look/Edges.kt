@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -97,3 +98,10 @@ fun Modifier.band(part: () -> Float = { 1f }): Modifier {
 
 /** How far the page has come in behind the signs of the phone, while the name of a comic gets near to it. Nothing of it can be seen before somebody has [scrolled]. All in pixels. */
 fun Density.comesIn(bandEnds: Float, nameBegins: Float, scrolled: Float): Float = (minOf(bandEnds + 56.dp.toPx() - nameBegins, scrolled) / 56.dp.toPx()).coerceIn(0f, 1f)
+
+/** How far the content stays away from the edges, and how far its cards from each other. A large tablet has more room for both. */
+@Composable
+internal fun edge(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 800.dp) 24.dp else 16.dp
+
+@Composable
+internal fun gap(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 800.dp) 12.dp else 8.dp

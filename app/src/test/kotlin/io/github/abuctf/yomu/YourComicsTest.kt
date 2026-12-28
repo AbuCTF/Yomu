@@ -68,7 +68,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
@@ -1649,7 +1648,7 @@ class YourComicsTest {
         phone.waitFor("Yomu can’t read 3 others")
         phone.settle(12)
         compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithText("2 series, 2 new chapters. Yomu can’t read 3 others, CBR or the like. Save them as CBZ first.").assertIsDisplayed()
+        compose.onNodeWithText("2 comics, 2 new chapters. Yomu can’t read 3 others, CBR or the like. Save them as CBZ first.").assertIsDisplayed()
         shootBoth("folders-left-out")
     }
 

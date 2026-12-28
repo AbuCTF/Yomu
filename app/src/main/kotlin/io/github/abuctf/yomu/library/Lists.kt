@@ -90,7 +90,7 @@ internal fun ListsPage(series: Series, lists: List<ReadingList>, onPut: (Reading
         isTyping = false
         onNew(it)
     } else DoRow(Icons.add, "New list") { isTyping = true }
-    Text("A list never downloads or removes anything", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), align = TextAlign.Center)
+    Text("A list never downloads or removes anything.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), align = TextAlign.Center)
 }
 
 /** A row that is on or off, with a ring in front of it or something else that [stands] there. */
@@ -163,10 +163,10 @@ internal fun NewListButton(onClick: () -> Unit) = Row(
     Text("New list", Type.chip, lines = 1)
 }
 
-/** Above the covers of one list: how many there are, and the way to change it. */
+/** Above the covers of one list: how many there are, and the way to change it. If there are none, the words below say so. */
 @Composable
 internal fun ListLine(count: Int, modifier: Modifier, onChange: () -> Unit) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text(countWords(count, "comic"), Type.small, light.soft, Modifier.weight(1f))
+    if (count > 0) Text(countWords(count, "comic"), Type.small, light.soft, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
     Box(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onChange).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) { Text("Change the list", Type.chip) }
 }
 
@@ -183,7 +183,7 @@ internal fun ListsSheet(graph: Graph, own: OwnLists, lists: List<ReadingList>, s
         when (ask) {
             OwnLists.Ask.NOTHING -> {}
             OwnLists.Ask.NEW -> ListPage("New list") {
-                NameFields("Its name", "Make the list", hasFocus = true, taken = held(lists).map { it.name }) { name ->
+                NameFields("Name of the list", "Make the list", hasFocus = true, taken = held(lists).map { it.name }) { name ->
                     scope.launch {
                         val id = library.newList(name) ?: return@launch
                         // Its page needs it.
@@ -212,7 +212,7 @@ internal fun ListsSheet(graph: Graph, own: OwnLists, lists: List<ReadingList>, s
                 }
             }
             OwnLists.Ask.NAME -> if (now != null) ListPage("Rename the list") {
-                NameFields("Its name", "Rename it", hasFocus = true, taken = others.map { it.name }, before = now.name) { name ->
+                NameFields("Name of the list", "Rename it", hasFocus = true, taken = others.map { it.name }, before = now.name) { name ->
                     close()
                     graph.scope.launch { library.renameList(now.id, name) }
                 }
@@ -234,13 +234,20 @@ private fun ComicsPage(graph: Graph, list: ReadingList, shelf: List<SeriesRow>, 
     val focus = LocalFocusManager.current
     // Between the keyboard and the top of a phone on its side is only room for the list.
     val doneStays = !isKeyboardOpen() || !isLying()
-    val done = @Composable { Button("Done", Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), onClick = onDone) }
+    val done = @Composable { Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), Alignment.Center) { Button("Done", Modifier.wide(), onClick = onDone) } }
     LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().edges(scroll, top = true), scroll, PaddingValues(bottom = 8.dp)) {
         // They go with the list. On a phone that lies on its side nothing would be left of it otherwise.
         item(key = "title") { Heading("Comics on “${list.name}”", modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp), align = TextAlign.Center) }
         if (all.size > MANY) item(key = "field") { Field(typed, { typed = it }, "Find a comic", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), keys = KeyboardOptions(imeAction = ImeAction.Done), onDone = { focus.clearFocus() }) }
         items(shown, key = { it.series.id }) { row ->
-            TickRow(row.series.title, row.series.key in list.keys, stands = { Cover(covers.picture(covers.cover(row.series.id), row.series.cover), "", Modifier.size(44.dp, 60.dp), SMALL, whole = !row.mayCrop) }) { on ->
+            TickRow(row.series.title, row.series.key in list.keys, stands = {
+                val picture = covers.picture(covers.cover(row.series.id), row.series.cover)
+                Box(contentAlignment = Alignment.Center) {
+                    Cover(picture, "", Modifier.size(44.dp, 60.dp), SMALL, whole = !row.mayCrop)
+                    // Its name has no room there, and nothing at all would look like a picture that didn't come.
+                    if (picture == null) Icon(Icons.book, color = light.soft)
+                }
+            }) { on ->
                 graph.scope.launch { if (on) graph.library.putOn(list.id, listOf(row.series.key)) else graph.library.takeOff(list.id, row.series.key) }
             }
         }
@@ -251,7 +258,7 @@ private fun ComicsPage(graph: Graph, list: ReadingList, shelf: List<SeriesRow>, 
 }
 
 /** Of a list, and somebody has taken them out of the library, or they came with a backup file. */
-internal fun notHere(count: Int): String = "${countWords(count, "comic")} of it ${if (count == 1) "isn’t" else "aren’t"} in your library right now"
+internal fun notHere(count: Int): String = "$count of its comics ${if (count == 1) "isn’t" else "aren’t"} in your library right now"
 
 /** The same if there is nothing else on it. */
 internal fun awayWords(count: Int): String = "${notHere(count)}. ${if (count == 1) "When it comes back, it’s" else "When they come back, they’re"} on this list again."

@@ -72,6 +72,7 @@ import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.ink
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.meltsToEnd
@@ -186,7 +187,7 @@ private fun Sum(graph: Graph, moving: Moving, onServer: (String) -> Unit, onLibr
     if (putting != null) Box(Modifier.padding(top = 20.dp).heightIn(min = 56.dp), Alignment.Center) { Text("Moving in, ${putting.first} of ${putting.second}", color = light.soft) }
     else if (wanted > 0 || further > 0) {
         Button(if (wanted > 0) "Put $wanted in your library" else if (moving.isPlaces) "Take over your place in ${countWords(further, "comic")}" else "Bring ${countWords(further, "comic")} up to date", wide) { graph.scope.launch { graph.movingIn.putIn() } }
-        val small = if (moving.isFull) "The phone is full. Make some room, then try again." else moving.alongWords()
+        val small = if (moving.isFull) "Your phone is full. Make some room, then try again." else moving.alongWords()
         if (small != null) Text(small, Type.small, light.soft, Modifier.padding(top = 8.dp).widthIn(max = 400.dp), align = TextAlign.Center)
     } else if (moving.new.isNotEmpty()) Next(graph, moving, wide, onLibrary)
     val note = Modifier.padding(top = 16.dp).widthIn(max = 480.dp)
@@ -253,7 +254,7 @@ private fun FoundRow(graph: Graph, mover: Mover, end: End.Found, aim: Aim?, modi
                 Text(card.title, Type.name, lines = if (isLarge) 3 else 2, isName = true)
                 Text(if (mover.isWanted) "${aim.with(end.next)}\nOn ${end.offer.sourceName}" else "Stays out", Type.small, light.soft, Modifier.padding(top = 1.dp))
             }
-            Box(Modifier.padding(horizontal = 16.dp).size(24.dp).then(if (mover.isWanted) Modifier.background(light.text, Shapes.round) else Modifier.border(2.dp, light.line, Shapes.round)), Alignment.Center) {
+            Box(Modifier.padding(start = 8.dp, end = 16.dp).size(24.dp).then(if (mover.isWanted) Modifier.background(light.text, Shapes.round) else Modifier.border(2.dp, light.line, Shapes.round)), Alignment.Center) {
                 if (mover.isWanted) Icon(Icons.check, color = light.onWhite, size = 18.dp)
             }
         }
@@ -279,14 +280,14 @@ private fun MissingRow(mover: Mover, silent: Set<String>, modifier: Modifier, on
         Text(mover.comic.title, Type.name, isName = true)
         if (silent.isNotEmpty()) Text("${silent.toList().inWords("and")} didn’t answer", Type.small, light.soft)
     }
-    Icon(Icons.search, color = light.soft)
+    Icon(Icons.search, modifier = Modifier.ink(end = 2.5.dp), color = light.soft)
 }
 
 internal fun List<String>.inWords(last: String): String = if (size < 2) joinToString() else "${dropLast(1).joinToString(", ")} $last ${last()}"
 
 internal fun NoFile.words(isWhole: Boolean): String = when (this) {
     NoFile.UNREADABLE -> "That file can’t be read. Try picking it again."
-    NoFile.OTHER -> "That isn’t a backup file of Mihon or Tachiyomi. The name of one ends in .tachibk or .proto.gz."
+    NoFile.OTHER -> "That isn’t a backup file of Mihon or Tachiyomi. Look for a name that ends in .tachibk or .proto.gz."
     NoFile.EMPTY -> if (isWhole) "There is no comic in the library of that file." else "That file is damaged, and no comic in it can be read."
 }
 
@@ -337,7 +338,7 @@ internal fun Moving.words(isOffline: Boolean): Pair<String, String?> {
     // Not before it is known who was asked, and not if one of them hasn't answered.
     val nobody = (asked - unsearchable).takeIf { it.isNotEmpty() && silent.isEmpty() }?.inWords("or")
     return when {
-        isLooking && isOffline -> "Waiting for internet" to "$there of ${countWords(all, "comic")} found so far. It goes on as soon as you are back online."
+        isLooking && isOffline -> "Waiting for internet" to "$there of ${countWords(all, "comic")} found so far. It carries on as soon as you’re online again."
         isLooking -> "Looking for your comics" to "$there found, $left of $all still to go. You can leave this page meanwhile."
         new.isNotEmpty() && wanted.isEmpty() -> "${countWords(new.size, "comic")} moved in" to (if (new.size == 1) "It is in your library." else "They are in your library.").takeIf { putting == null }
         there == all -> (if (all == 1) "Found it" else "All $all found") to null

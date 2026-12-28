@@ -26,6 +26,7 @@ import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.look.Sheet
 import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.gap
 import io.github.abuctf.yomu.look.hasTwoSides
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -101,10 +102,10 @@ internal fun SimilarRow(graph: Graph, similar: List<Entry>, onOpen: (SeriesKey) 
 @Composable
 internal fun SimilarSheet(graph: Graph, similar: List<Entry>, isOpen: Boolean, onOpen: (SeriesKey) -> Unit, onGone: () -> Unit) = Sheet(similar.takeIf { isOpen && it.isNotEmpty() }, onGone) { some ->
     val across = if (isWide()) 5 else if (LocalDensity.current.fontScale >= 1.3f) 2 else 3
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
         SheetTitle("More like this", "By their genres, from the lists of our partners.")
-        for (row in some.chunked(across)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            for (one in row) EntryCard(graph, one, isOwn = false, one.amount(), Modifier.weight(1f), if (across == 3) Type.nameSmall else Type.name) { onOpen(one.key) }
+        for (row in some.chunked(across)) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+            for (one in row) EntryCard(graph, one, isOwn = false, one.amount(), Modifier.weight(1f), if (across == 3) Type.nameSmall else Type.name, rows = false) { onOpen(one.key) }
             repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }

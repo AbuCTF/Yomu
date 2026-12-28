@@ -220,7 +220,7 @@ private fun OpenReader(
                     FirstPage(around, chapter, reader.askedAt, onTouch = { touchedAt = SystemClock.elapsedRealtime() }, onRead = if (isHeld) { { isWaiting = false } } else null)
                 } else if (reader.shape == Shape.STRIP) StripReader(around, stage, keys, prefs, pictures)
                 else BookReader(around, stage, keys, prefs, pictures, chapter)
-                if (isWaiting) RoundButton(Icons.back, "Back to the series", Modifier.padding(start = 16.dp, top = upperEdge() + 4.dp), onPicture = true, onClick = onBack)
+                if (isWaiting) RoundButton(Icons.back, "Back to the comic", Modifier.padding(start = 16.dp, top = upperEdge() + 4.dp), onPicture = true, onClick = onBack)
             }
             if (trouble != null) Box(Modifier.fillMaxSize().night(stage.night, SOME).page().verticalScroll(rememberScrollState()).padding(top = 88.dp, bottom = 32.dp), Alignment.Center) {
                 CantOpen(trouble.first, trouble.second, isTrying = opening?.id == trouble.first.id, onAgain = { reader.read(trouble.first.id) }, onBack = onBack)
@@ -242,7 +242,7 @@ private fun OpeningPage(around: Around, chapter: Chapter?, night: Night, onBack:
         val (what, words) = last ?: return@AnimatedVisibility
         Box(Modifier.fillMaxSize().night(night, SOME)) {
             NotYet(around, what, words)
-            RoundButton(Icons.back, "Back to the series", Modifier.padding(start = 16.dp, top = upperEdge() + 4.dp), onPicture = true, onClick = onBack)
+            RoundButton(Icons.back, "Back to the comic", Modifier.padding(start = 16.dp, top = upperEdge() + 4.dp), onPicture = true, onClick = onBack)
         }
     }
 }
@@ -335,7 +335,7 @@ private fun BoxScope.Controls(around: Around, stage: Stage, prefs: Prefs, chapte
     val hasOpening = opening != null && word != null && !isSeeking
     // Where it was, it also fades away.
     var over by remember { mutableStateOf(0.dp) }
-    val inBetween = if (hasBack) backHigh + 16.dp else if (hasRoll || hasStart) 64.dp else 0.dp
+    val inBetween = if (hasBack) backHigh + 16.dp else if (hasRoll) 68.dp else if (hasStart) 64.dp else 0.dp
     if (hasOpening) over = (if (hasBar) BAR_ROOM else 0.dp) + inBetween
     AnimatedVisibility(hasOpening, leaves.align(Alignment.BottomCenter), enter = fadeIn(COMES), exit = fadeOut(GOES)) { OpeningBar(openingWords, night, over) }
     // A message comes above the bar, and not over it.

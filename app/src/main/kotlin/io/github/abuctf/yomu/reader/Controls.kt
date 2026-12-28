@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -89,11 +90,13 @@ import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Shapes
 import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.SheetTitle
 import io.github.abuctf.yomu.look.Slider
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Toast
 import io.github.abuctf.yomu.look.Type
+import io.github.abuctf.yomu.look.counting
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.night
@@ -133,9 +136,9 @@ private fun Modifier.besideNotch() = windowInsetsPadding(WindowInsets.displayCut
 
 /** Fully round, in the color of the comic, and at night as dark as [night] says. A tap beside its buttons is not a tap on the page. */
 @Composable
-private fun Bar(night: Night, modifier: Modifier, high: Dp = HIGH, side: Dp = 6.dp, spread: Arrangement.Horizontal = Arrangement.Start, content: @Composable RowScope.() -> Unit) {
+private fun Bar(night: Night, modifier: Modifier, spread: Arrangement.Horizontal = Arrangement.Start, content: @Composable RowScope.() -> Unit) {
     Row(
-        modifier.besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth().clip(Shapes.round).night(night, SOME).page().pointerInput(Unit) { detectTapGestures {} }.heightIn(min = high).padding(horizontal = side),
+        modifier.besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth().clip(Shapes.round).night(night, SOME).page().pointerInput(Unit) { detectTapGestures {} }.heightIn(min = HIGH).padding(horizontal = 6.dp),
         spread, Alignment.CenterVertically,
     ) { content() }
 }
@@ -167,11 +170,11 @@ fun EdgeShade(modifier: Modifier = Modifier) {
 @Composable
 internal fun ReaderTopBar(title: String, more: () -> String, night: Night, modifier: Modifier = Modifier, onBack: () -> Unit, onChapters: () -> Unit, onReading: (() -> Unit)?) {
     Bar(night, modifier.padding(top = upperEdge())) {
-        IconButton(Icons.back, "Back to the series", onClick = onBack)
+        IconButton(Icons.back, "Back to the comic", onClick = onBack)
         Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
             Heading(title, Type.name.upTo(1.3f), lines = 1)
             val words by remember(more) { derivedStateOf(more) }
-            Text(words, Type.small.upTo(1.3f), light.soft, lines = 1)
+            Text(words, Type.small.upTo(1.3f).counting(), light.soft, lines = 1)
         }
         IconButton(Icons.chapters, "Chapters", onClick = onChapters)
         if (onReading != null) IconButton(Icons.sliders, "Reading settings", onClick = onReading)
@@ -204,13 +207,16 @@ private fun Beside(icon: ImageVector, description: String, onClick: (() -> Unit)
 @Composable
 private fun Modifier.aboveBar(): Modifier = padding(bottom = lowerEdge() + BAR_ROOM)
 
+/** For a button right on the pages. They are behind it, and a quiet button lets them through. The line and the shadow keep it apart from the buttons of a panel, which have the same color. */
+@Composable
+private fun Modifier.floats(night: Night): Modifier = shadow(8.dp, Shapes.round).night(night, SOME).background(light.page).border(light.outline, light.line, Shapes.round)
+
 /** Leads to the place from before a jump, as long as nobody has begun to read where they landed. With [hasRoll] it leaves room for [RollButton]. */
 @Composable
 internal fun BackButton(words: String, night: Night, hasRoll: Boolean, modifier: Modifier = Modifier, onHigh: (Dp) -> Unit = {}, onClick: () -> Unit) {
     val density = LocalDensity.current
     Box(modifier.aboveBar().besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth().padding(end = if (hasRoll) 56.dp else 0.dp)) {
-        // The page is behind it, and a quiet button lets it through.
-        Button("Back to $words", Modifier.onSizeChanged { onHigh(with(density) { it.height.toDp() }) }.clip(Shapes.round).night(night, SOME).background(light.page), kind = ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
+        Button("Back to $words", Modifier.onSizeChanged { onHigh(with(density) { it.height.toDp() }) }.floats(night), kind = ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
     }
 }
 
@@ -218,8 +224,8 @@ internal fun BackButton(words: String, night: Night, hasRoll: Boolean, modifier:
 @Composable
 internal fun RollButton(isSmall: Boolean, night: Night, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(modifier.aboveBar().besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).fillMaxWidth(), Alignment.CenterEnd) {
-        val solid = Modifier.clip(Shapes.round).night(night, SOME).background(light.page)
-        if (isSmall) RoundButton(Icons.play, "Auto-scroll", solid, onClick = onClick) else Button("Auto-scroll", solid, Icons.play, ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
+        val floats = Modifier.floats(night)
+        if (isSmall) RoundButton(Icons.play, "Auto-scroll", floats, onClick = onClick) else Button("Auto-scroll", floats, Icons.play, ButtonKind.QUIET, height = 48.dp, side = 20.dp, onClick = onClick)
     }
 }
 
@@ -236,13 +242,13 @@ internal fun OpeningBar(words: String, night: Night, over: Dp, modifier: Modifie
     }
     val above by animateDpAsState(over, spring(0.9f, 700f), label = "above")
     // As room below it, because what lies outside of its own place is cut off while it fades.
-    Toast(words, emptyList(), modifier.padding(bottom = (lowerEdge() + above).coerceAtLeast(0.dp)).besideNotch().padding(horizontal = 16.dp).then(dark).semantics { liveRegion = LiveRegionMode.Polite })
+    Toast(words, emptyList(), modifier.padding(bottom = (lowerEdge() + above).coerceAtLeast(0.dp)).besideNotch().padding(horizontal = 12.dp).widthIn(max = WIDEST).then(dark).semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 /** For a strip that has just moved by itself: it goes on, and slower or faster if somebody wants that. [speed] is one of [ROLL_SPEEDS]. */
 @Composable
 internal fun RollBar(speed: Int, night: Night, modifier: Modifier = Modifier, onSpeed: (Int) -> Unit, onGoOn: () -> Unit) {
-    Bar(night, modifier.aboveBar(), high = 56.dp, side = 4.dp, spread = Arrangement.SpaceBetween) {
+    Bar(night, modifier.aboveBar(), Arrangement.SpaceBetween) {
         Pace(Icons.minus, "Slower", speed > 0) { onSpeed(speed - 1) }
         Button("Go on", Modifier.widthIn(min = 138.dp), Icons.play, height = 48.dp, side = 20.dp, style = Type.strong, onClick = onGoOn)
         Pace(Icons.add, "Faster", speed < ROLL_SPEEDS.lastIndex) { onSpeed(speed + 1) }
@@ -309,10 +315,10 @@ internal fun ReadingChoices(
     val leaves = Modifier.graphicsLayer { alpha = stage.others }
     Column(Modifier.edges(bottom = { if (scroll.canScrollForward) stage.others else 0f }).verticalScroll(scroll).padding(bottom = 20.dp)) {
         Column(leaves) {
-            Heading("Reading settings", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), align = TextAlign.Center)
-            if (stays != null) SwitchRow("Keep this chapter", stays, more = if (stays) "It stays on this phone" else "It goes again a few minutes after you close it", onChange = onStay)
-            Part("For this comic", if (stays == null) 6.dp else 16.dp)
-            Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+            SheetTitle("Reading settings")
+            if (stays != null) SwitchRow("Keep this chapter", stays, more = if (stays) "It stays on this phone" else "It’s removed a few minutes after you close it", onChange = onStay)
+            Part("For this comic", if (stays == null) 8.dp else 16.dp)
+            Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp)) {
                 Choice(listOf(Triple(Shape.STRIP, "Long strip", null), Triple(Shape.PAGES, "Page by page", null)), shape, even = true, onChoose = onShape)
                 if (shape == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), rightToLeft, even = true, onChoose = onDirection)
             }
@@ -323,16 +329,16 @@ internal fun ReadingChoices(
                 }
                 Button("Start", icon = Icons.play, kind = ButtonKind.QUIET, height = 48.dp, style = Type.strong, onClick = onRoll)
             }
-            if (shape == Shape.PAGES) SwitchRow("Two pages", prefs.twoPages, Modifier.padding(top = 4.dp), more = if (fitsTwoPages()) "Side by side, like an open book" else "Shows when the screen is wide enough") { on -> onPrefs { it.copy(twoPages = on) } }
             if (onPage != null) LinkRow("Save or share this page", Modifier.padding(top = 4.dp), more = "Or hold a finger on it", onClick = onPage)
-            Part("For every comic", if (shape == Shape.PAGES || onPage != null) 16.dp else 24.dp)
+            Part("For every comic", if (onPage != null) 16.dp else 24.dp)
         }
         JudgeRow(stage, Judged.BRIGHTNESS, "Brightness", night.light, stop = 1f, "As bright as the phone", { night.light = it }) { to -> onPrefs { it.copy(light = to) } }
         JudgeRow(stage, Judged.WARMTH, "Warmth", night.warmth, stop = 0f, "Warmth off", { night.warmth = it }) { to -> onPrefs { it.copy(warmth = to) } }
         Column(leaves) {
+            if (shape == Shape.PAGES) SwitchRow("Two pages", prefs.twoPages, more = if (fitsTwoPages()) "Side by side, like an open book" else "Shows when the screen is wide enough") { on -> onPrefs { it.copy(twoPages = on) } }
             SwitchRow(if (shape == Shape.STRIP) "Tap to move down" else "Tap the sides to turn the page", prefs.tapToMove, more = if (prefs.tapToMove) "A tap in the middle shows the controls" else "Off: a tap only shows the controls") { on -> onPrefs { it.copy(tapToMove = on) } }
             // Pages have a place of their own between two chapters, and nothing goes past it by itself.
-            if (shape == Shape.STRIP) SwitchRow("One endless strip", prefs.flow, more = "Chapters follow each other, down and up") { on -> onPrefs { it.copy(flow = on) } }
+            if (shape == Shape.STRIP) SwitchRow("One endless strip", prefs.flow, more = "One chapter runs into the next") { on -> onPrefs { it.copy(flow = on) } }
             SwitchRow("Keep the screen on", prefs.keepScreenOn, more = "For 5 minutes after your last touch") { on -> onPrefs { it.copy(keepScreenOn = on) } }
             SwitchRow("Don’t rotate the screen", prefs.stayUpright) { on -> onPrefs { it.copy(stayUpright = on) } }
         }
@@ -354,7 +360,7 @@ private fun JudgeRow(stage: Stage, what: Judged, label: String, value: Float, st
         Modifier.graphicsLayer { alpha = if (isChosen) 1f else stage.others }.fillMaxWidth().padding(horizontal = 6.dp).clip(Shapes.round)
             // What makes the sheet darker at night leaves with it, and this row stays as dark as it was.
             .night(stage.night, SOME) { if (isChosen) 1 - stage.others else 0f }
-            .drawBehind { if (isChosen) drawRect(light.page) }.heightIn(min = 60.dp).padding(horizontal = 10.dp),
+            .drawBehind { if (isChosen) drawRect(light.page) }.heightIn(min = 52.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.widthIn(min = 136.dp).clearAndSetSemantics {}, Alignment.CenterStart) {

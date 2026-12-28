@@ -5,7 +5,6 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -60,13 +59,13 @@ class ServerLists(private val folder: File, private val now: () -> Long = System
     }
 }
 
-/** When that was: "14:20", "yesterday", "Tuesday", "Dec 12, 2026". */
+/** When that was: "14:20", "yesterday", "Tuesday", "12 December 2026". */
 internal fun dayWords(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), clock: (Long) -> String): String {
     val (day, today) = listOf(at, now).map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
     return when (ChronoUnit.DAYS.between(day, today)) {
         0L -> clock(at)
         1L -> "yesterday"
         in 2L..6L -> day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(day)
+        else -> DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH).format(day)
     }
 }

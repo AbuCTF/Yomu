@@ -25,14 +25,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -80,6 +84,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.data.Keep
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.Chip
@@ -274,7 +279,7 @@ private fun HowOrWhich(
                         }
                         if (!asks) {
                             val whole = most == plan.left.size
-                            if (now < plan.left.size) SwitchRow("Stay this far ahead", stay ?: plan.chosen?.first ?: whole, more = "Finish one and the next one downloads, so ${plan.ahead(now).let { if (it == 1) "1 stays" else "$it stay" }} ready") { stay = it }
+                            if (now < plan.left.size) SwitchRow("Stay this far ahead", stay ?: plan.chosen?.first ?: whole, more = "Keeps ${plan.ahead(now)} ready as you read") { stay = it }
                             if (!plan.finished) SwitchRow("Get new chapters too", newToo ?: plan.chosen?.second ?: whole, more = "When they come out") { newToo = it }
                         }
                     }
@@ -283,7 +288,7 @@ private fun HowOrWhich(
                 if (!stays) cost(Modifier.padding(bottom = EDGE))
             }
             if (answersStay) answers()
-            val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+            val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp).wrapContentWidth().wide()
             if (plan == null) said?.button?.let { Button(it, end, onClick = said.onButton) }
             else if (plan.left.isNotEmpty()) {
                 val whole = most == plan.left.size
@@ -354,11 +359,13 @@ private fun Number(now: Int, most: Int, below: String, onChange: (Int) -> Unit) 
     var typing by remember { mutableStateOf(false) }
     LaunchedEffect(now, typing) { if (!typing) field.show("$now") }
     LaunchedEffect(typing) { if (typing) field.settle() }
-    val line = light.line
+    // The line shows that somebody types. A ground behind digits as large as these would lie over the words around them.
+    val line = if (typing) light.text else light.line
+    val marks = TextSelectionColors(light.lamp, Color.Transparent)
     Layout(
         {
             // As wide as its digits, so that the line below is too.
-            Box(Modifier.width(IntrinsicSize.Min).widthIn(min = 64.dp)) { BasicTextField(
+            Box(Modifier.width(IntrinsicSize.Min).widthIn(min = 64.dp)) { CompositionLocalProvider(LocalTextSelectionColors provides marks) { BasicTextField(
                     field.value,
                     { new ->
                         val isOther = field.take(new.copy(new.text.filter(Char::isDigit).trimStart('0').take(5)))
@@ -378,7 +385,7 @@ private fun Number(now: Int, most: Int, below: String, onChange: (Int) -> Unit) 
                     },
                     textStyle = style.copy(color = light.lamp, textAlign = TextAlign.Center), singleLine = true, cursorBrush = SolidColor(light.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { focus.clearFocus() },
-            ) }
+            ) } }
             Box(Modifier.background(line))
             Text(below, Type.small, light.soft, align = TextAlign.Center)
             Step(minus = true, now, now > 1) { by ->

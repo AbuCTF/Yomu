@@ -71,7 +71,7 @@ class WordsTest {
         assertThat(factWords(some(39), true, null)).isEqualTo("39 chapters, finished.")
         assertThat(factWords(some(39, 13..20), false, null)).isEqualTo("39 chapters. 13 to 20 are ready to read.")
         assertThat(factWords(some(39, 13..13), true, null)).isEqualTo("39 chapters, finished.")
-        assertThat(factWords(some(39, 1..3, 8..9), null, null)).isEqualTo("39 chapters. 5 are ready to read.")
+        assertThat(factWords(some(39, 1..3, 8..9), null, null)).isEqualTo("39 chapters. 5 of them are ready to read.")
         assertThat(factWords(some(8, 1..8), null, "Home")).isEqualTo("8 chapters, from Home. All are ready to read.")
         assertThat(factWords(some(1, 1..1), true, null)).isEqualTo("1 chapter, finished.")
         // One that misses a page or is still looked at says something else in its own line.
@@ -169,7 +169,7 @@ class WordsTest {
         val site = Route(THE_SITE, reach = Reach.PROVEN)
         val home = Route("Home server", isHome = true, reach = Reach.PROVEN)
         val none = Reach.NONE
-        assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = none)).all()).isEqualTo(listOf("No internet right now", "It carries on by itself when you’re back."))
+        assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = none)).all()).isEqualTo(listOf("No internet right now", "It carries on by itself when you’re online again."))
         assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = Reach.SILENT)).all().first()).isEqualTo("This Wi-Fi has no internet")
         assertThat(trouble(Why.NO_CONNECTION, Route(THE_SITE, reach = Reach.SIGN_IN)).all().last()).isEqualTo("Open Wi-Fi settings")
         assertWithMessage("the internet works, so it is the site").that(trouble(Why.NO_CONNECTION, site).all()).isEqualTo(listOf("The site doesn’t answer", "Your internet works. Yomu keeps trying by itself.", "Try again"))

@@ -65,7 +65,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import yomu.comic.ImageSize
 import yomu.comic.Shape
@@ -1318,7 +1317,7 @@ class Downloads(
     }
 
     private suspend fun lookForNew(origin: Origin): Int {
-        val source = sources[origin.source] ?: throw SourceException(Problem.SIGN_IN, "${origin.sourceName} isn’t connected any more")
+        val source = sources[origin.source] ?: throw SourceException(Problem.SIGN_IN, "${origin.sourceName} isn’t connected anymore")
         val line = hardware.net.value
         if (if (source.limits.local && !line.leadsHome) !line.wifi else !line.online) throw IOException("offline")
         // With the marker the source says nothing if its list is the same. But a file that is gone could come from it again, and for

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -66,6 +69,8 @@ import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.downloads.countWords
 import io.github.abuctf.yomu.look.ArtCard
 import io.github.abuctf.yomu.look.BigText
+import io.github.abuctf.yomu.look.Button
+import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Chip
 import io.github.abuctf.yomu.look.ComicLight
 import io.github.abuctf.yomu.look.Icons
@@ -82,6 +87,7 @@ import io.github.abuctf.yomu.look.dims
 import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.even
+import io.github.abuctf.yomu.look.gap
 import io.github.abuctf.yomu.look.grows
 import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.isLying
@@ -91,8 +97,6 @@ import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.whole
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import yomu.source.Layout
 import yomu.source.Permission
 import yomu.source.SeriesKey
@@ -205,16 +209,9 @@ internal fun sides(most: Dp, least: Dp = 0.dp): Dp {
 @Composable
 internal fun isWide(): Boolean = LocalWindowInfo.current.containerDpSize.width >= 600.dp
 
-/** How far the content stays away from the edges, and how far its cards from each other. A large tablet has more room for both. */
+/** A page of many things, with its [title] and what it is about in the middle, and room for more [below] the chips. The way back and the search stay while it is scrolled, and so does what is [beside] the search. What is [over] the list comes at its top. If [about] is null there is no line for it, and an empty one keeps its room. */
 @Composable
-internal fun edge(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 800.dp) 24.dp else 16.dp
-
-@Composable
-internal fun gap(): Dp = if (LocalWindowInfo.current.containerDpSize.width >= 800.dp) 12.dp else 8.dp
-
-/** A page of many things, with its [title] and what it is about in the middle, and room for more [below] the chips. The way back and the search stay while it is scrolled, and so does what is [beside] the search. What is [over] the list comes at its top. */
-@Composable
-internal fun WallScreen(title: String, about: String, list: LazyListState, onBack: () -> Unit, onSearch: () -> Unit, chips: @Composable () -> Unit, below: @Composable () -> Unit = {}, beside: @Composable () -> Unit = {}, over: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit) {
+internal fun WallScreen(title: String, about: String?, list: LazyListState, onBack: () -> Unit, onSearch: () -> Unit, chips: @Composable () -> Unit, below: @Composable () -> Unit = {}, beside: @Composable () -> Unit = {}, over: @Composable () -> Unit = {}, content: LazyListScope.() -> Unit) {
     val safe = safeArea()
     val side = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().semantics { paneTitle = title }.padding(start = safe.calculateStartPadding(side), end = safe.calculateEndPadding(side), top = safe.calculateTopPadding())) {
@@ -233,7 +230,7 @@ internal fun WallScreen(title: String, about: String, list: LazyListState, onBac
                 item(key = "head") {
                     Column(Modifier.fillMaxWidth().padding(top = if (isLying) 0.dp else 4.dp, bottom = 16.dp - gap()), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (!isLying) BigText(title, Modifier.padding(horizontal = 16.dp), listOf(60, 52) + HEADLINE.drop(1), line = 0.9f, lines = 1)
-                        Text(about, color = light.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = if (isLying) 0.dp else 4.dp).widthIn(max = if (isWide()) 560.dp else 300.dp), align = TextAlign.Center)
+                        if (about != null) Text(about, color = light.soft, modifier = Modifier.padding(horizontal = 24.dp).padding(top = if (isLying) 0.dp else 4.dp).widthIn(max = if (isWide()) 560.dp else 300.dp), align = TextAlign.Center)
                         Row(Modifier.padding(top = if (isLying) 12.dp else 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = edge()).selectableGroup(), Arrangement.spacedBy(8.dp)) { chips() }
                         below()
                     }
@@ -243,6 +240,13 @@ internal fun WallScreen(title: String, about: String, list: LazyListState, onBac
             over()
         }
     }
+}
+
+/** Over a list, for what waits further up in it. It is 40 high, and takes the taps right above and below it as well, or a near miss would open the comic there. */
+@Composable
+internal fun WaitingPill(words: String, modifier: Modifier, onClick: () -> Unit) {
+    val go by rememberUpdatedState(onClick)
+    Box(modifier.pointerInput(Unit) { detectTapGestures { go() } }.padding(vertical = 4.dp)) { Button(words, icon = Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 18.dp, onClick = onClick) }
 }
 
 /** One sentence at the top of a screen without a picture. */

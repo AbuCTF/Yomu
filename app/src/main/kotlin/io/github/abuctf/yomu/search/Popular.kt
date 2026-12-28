@@ -1,8 +1,9 @@
 package io.github.abuctf.yomu.search
 
+import io.github.abuctf.yomu.look.gap
+import io.github.abuctf.yomu.look.edge
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Column
@@ -79,7 +80,7 @@ fun TitleScreen(graph: Graph, id: String, onComic: (SeriesKey) -> Unit, onBack: 
                     context.openOfficial(place.url, color)
                 } }
             }
-            if (!connection.online) Text("You’re offline, so the page won’t open right now.", Type.small, light.soft, Modifier.padding(horizontal = 24.dp).padding(top = 8.dp), align = TextAlign.Center)
+            if (!connection.online) Text("No internet right now, so the page won’t open.", Type.small, light.soft, Modifier.padding(horizontal = 24.dp).padding(top = 8.dp), align = TextAlign.Center)
             Text(whyNot(places.map { it.name }), Type.small, light.soft, Modifier.padding(horizontal = 24.dp).padding(top = 12.dp).widthIn(max = 340.dp), align = TextAlign.Center)
             val like = remember(items, title) { likeIt(title, items.orEmpty()) }
             // Below what stands in the middle, they do so too where the screen is wider than they are.

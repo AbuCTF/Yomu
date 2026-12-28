@@ -150,7 +150,7 @@ fun HistoryScreen(graph: Graph, onSeries: (Long) -> Unit, onComic: (SeriesKey) -
         ListPage(comic.title) {
             Text(dayTitle(comic.day, today), Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 24.dp), align = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
-            for (chapter in comic.chapters) Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 24.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            for (chapter in comic.chapters) Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Text(chapter.chapter, Type.name, modifier = Modifier.weight(1f))
                 if (chapter.time > 0) Text(timeWords(chapter.time), Type.small, light.soft)
             }
@@ -248,7 +248,7 @@ private fun Figure(time: Long) {
 private fun DayHead(day: ReadDay, today: Long, modifier: Modifier) = Row(modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
     Heading(dayTitle(day.day, today), modifier = Modifier.weight(1f).alignByBaseline())
     // With one comic it is said there.
-    if (day.time > 0 && day.comics.size > 1) Text(timeWords(day.time), Type.chip, light.soft, Modifier.alignByBaseline())
+    if (day.time > 0 && day.comics.size > 1) Text(timeWords(day.time), Type.small, light.soft, Modifier.alignByBaseline())
 }
 
 /** Nothing of it is in the library any more, not even its cover. */

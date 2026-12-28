@@ -108,9 +108,11 @@ fun ChapterCard(
     }
     val isMoving = waits == null || waits.active || waits.why == null
     val large = textRoom != TextRoom.USUAL
+    // Large words on a small phone have no room between a picture and the ring to choose it with, so its number takes the place of the picture.
+    val isTight = cards != Cards.PLAIN && picked != null && textRoom == TextRoom.LARGE && LocalWindowInfo.current.containerDpSize.width < 360.dp
     // With the largest text the words need all of the row.
-    val hasPicture = cards != Cards.PLAIN && textRoom != TextRoom.HUGE
-    val hasNumber = cards == Cards.PLAIN && textRoom != TextRoom.HUGE
+    val hasPicture = cards != Cards.PLAIN && textRoom != TextRoom.HUGE && !isTight
+    val hasNumber = (cards == Cards.PLAIN || isTight) && textRoom != TextRoom.HUGE
     val words = line ?: lineWords(row, waits, sourceName, isNextUp, usual, isPlain = hasNumber, waitsFor, isLost, passes)
     val why = waits?.why?.takeIf { it.needsYou && !waits.active && picked == null && onHelp != null }
     val help = @Composable { place: Modifier ->
@@ -124,7 +126,7 @@ fun ChapterCard(
     // What arrives glides on, and what was read stands where it is.
     val progress = rememberProgress(chapter.id, part ?: 0f, glides = waits != null)
     Row(
-        modifier.fillMaxWidth().heightIn(min = if (large && hasPicture) 116.dp else if (textRoom == TextRoom.HUGE) 96.dp else cards.high).height(IntrinsicSize.Min).clip(cards.shape)
+        modifier.fillMaxWidth().heightIn(min = if (large && hasPicture || isTight) 116.dp else if (textRoom == TextRoom.HUGE) 96.dp else cards.high).height(IntrinsicSize.Min).clip(cards.shape)
             .then(if (isHere) Modifier.background(light.card) else Modifier)
             .then(
                 if (picked != null) Modifier.toggleable(picked, null, touch, role = Role.Checkbox) { onClick() }.semantics { stateDescription = if (picked) "Chosen" else "Not chosen" }

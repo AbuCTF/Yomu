@@ -147,7 +147,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
                 item(key = "sum") {
                     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (all.isEmpty()) {
-                            Says("Nothing to clear", "Chapters you download are counted here. Your own files are never touched.")
+                            Says(if (files.isEmpty()) "Nothing to clear" else "No downloads", "Chapters you download are counted here. Your own files are never touched.")
                             free?.let { Text("${sizeWords(it)} free on this phone.", color = light.soft, modifier = Modifier.padding(top = 12.dp), align = TextAlign.Center) }
                         } else {
                             Sum(all.sumOf { it.bytes }, Modifier.padding(top = 10.dp))
@@ -186,14 +186,16 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
     val about = chosen?.let { id -> key(id) {
         val rows by remember { graph.library.chapters(id) }.collectAsStateWithLifecycle(null)
         val from by remember { graph.library.origin(id).map(::listOfNotNull) }.collectAsStateWithLifecycle(null)
+        // The sheet covers the row that was tapped, so it says itself which comic it is about.
+        val name = stored?.firstOrNull { it.series.id == id }?.series?.title
         // What was removed a moment ago is gone here too.
-        rows?.let { all -> from?.let { Holds(id, all.map { row -> if (row.chapter.id in leaving) row.copy(chapter = row.chapter.copy(state = State.AWAY)) else row }, it.firstOrNull()) } }
+        rows?.takeIf { stored != null }?.let { all -> from?.let { Holds(id, name, all.map { row -> if (row.chapter.id in leaving) row.copy(chapter = row.chapter.copy(state = State.AWAY)) else row }, it.firstOrNull()) } }
     } }
-    Sheet(about, onGone = { chosen = null }) { (id, all, origin) ->
+    Sheet(about, onGone = { chosen = null }) { (id, name, all, origin) ->
         val calm by graph.downloads.calmStatus.collectAsStateWithLifecycle()
         val close = { chosen = null }
         val coming = all.filter { row -> row.chapter.download?.let { calm?.all?.get(it) }?.state == yomu.engine.State.WANTED }.mapTo(HashSet()) { it.chapter.id }
-        RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, going, onChoose = { going = it }, onClose = close, onRemove = { way ->
+        RemovePage(all, coming, staysAhead = origin?.let { it.keep != Keep.PICKED || it.newToo } == true, at = going, name = name, onChoose = { going = it }, onClose = close, onRemove = { way ->
             // A second tap can come before the sheet has heard of the first one.
             if (chosen != null) {
                 close()
@@ -209,7 +211,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
 }
 
 /** What Yomu has of a comic on this phone, for the sheet that removes some of it. */
-private data class Holds(val series: Long, val rows: List<ChapterRow>, val origin: Origin?)
+private data class Holds(val series: Long, val name: String?, val rows: List<ChapterRow>, val origin: Origin?)
 
 /** "Yomu removed 12 chapters you’d read, 140 MB, on 3 December." */
 internal fun MadeRoom.words(now: Long = System.currentTimeMillis()): String = "Yomu removed ${countWords(count, "chapter")} you’d read, ${sizeWords(bytes)}, on ${dayWords(at, now)}."
@@ -282,6 +284,6 @@ private fun OpenedSheet(now: List<Opened>?, onClose: () -> Unit, onRemove: (List
             }
         }
         Text("You can undo this for 10 seconds.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 12.dp), align = TextAlign.Center)
-        Button("Remove ${countWords(opened.size, "file")}, frees ${sizeWords(opened.sumOf { it.bytes })}", Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 8.dp, bottom = 16.dp), kind = ButtonKind.WHITE) { onRemove(opened) }
+        Button("Remove ${countWords(opened.size, "file")}, frees ${sizeWords(opened.sumOf { it.bytes })}", Modifier.align(Alignment.CenterHorizontally).padding(start = EDGE, end = EDGE, top = 8.dp, bottom = 16.dp).wide(), kind = ButtonKind.WHITE) { onRemove(opened) }
     }
 }

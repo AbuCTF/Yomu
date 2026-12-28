@@ -818,7 +818,7 @@ class ComicPageTest {
         phone.press("More")
         phone.tap("Reading settings")
         phone.shoot("page-reading")
-        phone.tap("Pages")
+        phone.tap("Page by page")
         phone.press("More")
         phone.tap("Mark as read up to a chapter")
         phone.type("45", into = "Chapter")

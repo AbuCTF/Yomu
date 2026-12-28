@@ -109,7 +109,9 @@ fun Text(
     if (align == TextAlign.Center && lines == Int.MAX_VALUE) return Middle(AnnotatedString(shown), style, color, modifier, AnnotatedString(text))
     val now = style.now().forName(text).let { if (isName && !text.isLatin()) it.copy(localeList = text.language()) else it }
         .copy(color = color, textAlign = align, lineBreak = if (align == TextAlign.Center) LineBreak.Heading else if (text.length > 48 && lines > 1) LineBreak.Paragraph else LineBreak.Simple)
-    BasicText(shown, if (shown == text) modifier else modifier.semantics { this.text = AnnotatedString(text) }, now, maxLines = lines, minLines = least, overflow = TextOverflow.Ellipsis)
+    // The narrow letters of a name need wider spaces, as in a heading.
+    val words = remember(shown, style) { if (style == Type.name || style == Type.nameSmall) spaced(shown, 0.08f) else AnnotatedString(shown) }
+    BasicText(words, if (words.text == text) modifier else modifier.semantics { this.text = AnnotatedString(text) }, now, maxLines = lines, minLines = least, overflow = TextOverflow.Ellipsis)
 }
 
 /** Larger text on the phone makes it a little larger, and no more: it is large already, and stands above something. */
@@ -319,7 +321,8 @@ private fun Switch(on: Boolean) {
 fun LinkRow(label: String, modifier: Modifier = Modifier, value: String? = null, more: String? = null, onClick: () -> Unit) {
     Row(
         modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).row(more),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // What is set there belongs to the arrow.
+        horizontalArrangement = Arrangement.spacedBy(if (value == null) 12.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Below the name if the two don't fit side by side.
@@ -340,7 +343,8 @@ fun PickRow(label: String, chosen: Boolean, modifier: Modifier = Modifier, more:
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(20.dp).border(if (chosen) 6.dp else 2.dp, if (chosen) light.lamp else light.line, Shapes.round))
+        // As wide as the sign of any other row in a sheet, so that all words begin at the same line.
+        Box(Modifier.padding(horizontal = 2.dp).size(20.dp).border(if (chosen) 6.dp else 2.dp, if (chosen) light.lamp else light.line, Shapes.round))
         RowWords(label, more, Modifier.weight(1f))
     }
 }
@@ -534,7 +538,7 @@ fun TopBar(title: String?, onBack: (() -> Unit)?, modifier: Modifier = Modifier,
         Box { if (onBack != null) RoundButton(Icons.back, "Back", onClick = onBack) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
         Box { if (title != null) Heading(title, lines = 1) }
-    }, modifier.semantics { if (!title.isNullOrEmpty()) paneTitle = title }.fillMaxWidth().heightIn(min = titleHeight()).padding(horizontal = 16.dp)) { (back, more, name), room ->
+    }, modifier.semantics { if (!title.isNullOrEmpty()) paneTitle = title }.fillMaxWidth().heightIn(min = titleHeight()).padding(horizontal = edge())) { (back, more, name), room ->
         val loose = room.copy(minWidth = 0, minHeight = 0)
         val (start, end) = back.measure(loose) to more.measure(loose)
         // In the middle of the screen if there is room for it, and otherwise in the middle of what is left.

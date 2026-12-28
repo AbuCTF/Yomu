@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.BuildConfig
 import io.github.abuctf.yomu.Graph
+import io.github.abuctf.yomu.library.asOneName
 import io.github.abuctf.yomu.library.besideWords
 import io.github.abuctf.yomu.library.higher
 import io.github.abuctf.yomu.library.licenseName
@@ -61,12 +63,15 @@ import io.github.abuctf.yomu.search.freeComics
 import io.github.abuctf.yomu.search.picture
 import io.github.abuctf.yomu.search.shelfLight
 import io.github.abuctf.yomu.search.show
+import yomu.source.Permission
+import yomu.sources.open.PARTNERS
 import yomu.sources.shelf.ShelfItem
 
 /** Whose work is in this app. The licenses of the comics ask for most of it, and all of these people have earned it. */
 @Composable
 fun CreditsScreen(graph: Graph, onBack: () -> Unit) {
     val comics = freeComics(graph)
+    val (partners, free) = remember(comics) { comics.orEmpty().partition { it.series.rights.permission == Permission.CREATOR_SAYS_YES } }
     val safe = safeArea()
     val direction = LocalLayoutDirection.current
     Column(Modifier.fillMaxSize().page().padding(start = safe.calculateStartPadding(direction), end = safe.calculateEndPadding(direction), top = safe.calculateTopPadding())) {
@@ -76,7 +81,9 @@ fun CreditsScreen(graph: Graph, onBack: () -> Unit) {
             val list = rememberLazyListState()
             LazyColumn(Modifier.fillMaxSize().edges(list, top = true), list, PaddingValues(start = side, end = side, top = 8.dp, bottom = listEnd())) {
                 item(key = "comics") { Text("These people made the free comics in Yomu. A tap opens their own site.", color = light.soft, modifier = Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 296.dp).padding(bottom = 16.dp), align = TextAlign.Center) }
-                items(comics.orEmpty(), key = { "${it.key}" }) { ComicCredit(graph, it, Modifier.padding(bottom = 8.dp)) }
+                items(free, key = { "${it.key}" }) { ComicCredit(graph, it, Modifier.padding(bottom = 8.dp)) }
+                if (partners.isNotEmpty()) item(key = "partners") { Heading("From our partners", Type.chip, light.soft, Modifier.padding(start = 18.dp, top = 20.dp, bottom = 8.dp)) }
+                items(partners, key = { "${it.key}" }) { ComicCredit(graph, it, Modifier.padding(bottom = 8.dp)) }
                 item(key = "art") { Text("The pictures for the moods and the empty library are by David Revoy, CC BY 4.0.", Type.small, light.soft, Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 296.dp).padding(top = 12.dp), align = TextAlign.Center) }
                 item(key = "with") {
                     Column {
@@ -115,10 +122,11 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
             Column(Modifier.weight(1f).padding(start = 14.dp, top = 16.dp)) {
                 Text(series.card.title, Type.name)
                 // Where nobody knows who made it, its credit says whose site it is from.
-                val makers = series.authors.joinToString(", ").ifEmpty { series.rights.credit.orEmpty().removePrefix(series.card.title).trim() }
+                val makers = series.authors.joinToString(", ") { it.asOneName() }.ifEmpty { series.rights.credit.orEmpty().removePrefix(series.card.title).trim() }
                 if (makers.isNotEmpty()) Text(makers, Type.small, light.soft, Modifier.padding(top = 1.dp))
                 val url = series.rights.licenseUrl
-                if (url == null) Spacer(Modifier.height(16.dp)) else License(url)
+                val partner = PARTNERS[item.key.source].takeIf { series.rights.permission == Permission.CREATOR_SAYS_YES }
+                if (url == null) Spacer(Modifier.height(16.dp)) else if (partner != null) Underlined(partner, "Open their site", url) else License(url)
             }
             if (series.webUrl != null) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.link) }
         }
@@ -126,10 +134,13 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
 }
 
 @Composable
-private fun License(url: String) {
+private fun License(url: String) = Underlined(licenseName(url), "Read the license", url)
+
+@Composable
+private fun Underlined(words: String, does: String, url: String) {
     val browser = LocalUriHandler.current
-    Box(Modifier.higher(12.dp).clickable(role = Role.Button, onClickLabel = "Read the license") { browser.show(url) }.padding(top = 12.dp, bottom = 16.dp)) {
-        Text(licenseName(url), Type.small.copy(textDecoration = TextDecoration.Underline), light.soft)
+    Box(Modifier.higher(12.dp).clickable(role = Role.Button, onClickLabel = does) { browser.show(url) }.padding(top = 12.dp, bottom = 16.dp)) {
+        Text(words, Type.small.copy(textDecoration = TextDecoration.Underline), light.soft)
     }
 }
 

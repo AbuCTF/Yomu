@@ -97,12 +97,12 @@ class TabsTest {
         assertThat(isAtTop()).isFalse()
         phone.tap("Discover")
         repeat(2) { swipe() }
-        val rows = listOf("Mystery", "Fantasy", "Comedy", "Add your own comics", "Open files on this phone").filter { phone.sees(it) }
+        val rows = listOf("Mystery", "Fantasy", "Comedy", "Add your own comics").filter { phone.sees(it) }
         phone.tap("Downloads")
         phone.tap("Library")
         assertThat(seen()).isEqualTo(seen)
         phone.tap("Discover")
-        assertThat(listOf("Mystery", "Fantasy", "Comedy", "Add your own comics", "Open files on this phone").filter { phone.sees(it) }).isEqualTo(rows)
+        assertThat(listOf("Mystery", "Fantasy", "Comedy", "Add your own comics").filter { phone.sees(it) }).isEqualTo(rows)
     }
 
     @Test

@@ -139,7 +139,7 @@ internal class Seed(val row: SeriesRow, val next: ChapterRow?, val origin: Origi
             origin == null -> "$count."
             row.ready < 2 -> if (origin.finished == true || from != null) "$count." else "$count. New ones now and then."
             row.ready == row.total -> "$count. All are ready to read."
-            else -> "$count. ${row.ready} are ready to read."
+            else -> "$count. ${row.ready} of them are ready to read."
         }
     }
 
@@ -445,7 +445,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         } },
         note = when {
             lost != null && !isLost -> { { LostFolder(graph, lost, onNotice) } }
-            still != null -> { { TellingRow(still, Modifier, "Go on with it", onAction = { setAim(graph, now, origin, aim, Aim.READING, onNotice) }, onClose = null) } }
+            still != null -> { { TellingRow(still, Modifier, "Go on", onAction = { setAim(graph, now, origin, aim, Aim.READING, onNotice) }, onClose = null) } }
             earlier != null -> { { Elsewhere(elsewhereWords(earlier, rows), onMark = { answer(earlier) }, onClose = { answer(null) }) } }
             else -> null
         },
@@ -477,7 +477,7 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
         },
     ) { row, modifier ->
         ChapterCard(
-            row, cards, modifier, statusOf(row), isNextUp = row.chapter.id == nextUp, origin?.sourceName.orEmpty(), usual, picked?.contains(row.chapter.id), waitsFor = statusOf(row)?.let { graph.trouble(it, origin?.sourceName.orEmpty(), reach = reach) }?.line,
+            row, cards, modifier, statusOf(row), isNextUp = row.chapter.id == nextUp, origin?.sourceName.orEmpty(), usual, picked?.contains(row.chapter.id), waitsFor = statusOf(row)?.let { graph.trouble(it, origin?.sourceName.orEmpty(), reach = reach) }?.line?.replace("won’t open this chapter", "won’t open it"),
             onGet = { getSome(listOf(row)) }, onHelp = { help(row, it) }, onHold = { hold(row) }, does = "Read", acts = { acts(row) },
             isLost = row.chapter.state == State.GONE && folders?.any { it.holds(row.chapter.place) } != false, passes = row.chapter.id in passing,
         ) {

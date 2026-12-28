@@ -142,9 +142,11 @@ import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopEdge
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.comesIn
+import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.fadeOf
 import io.github.abuctf.yomu.look.focus
+import io.github.abuctf.yomu.look.gap
 import io.github.abuctf.yomu.look.grows
 import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.isLow
@@ -162,9 +164,7 @@ import io.github.abuctf.yomu.look.shaded
 import io.github.abuctf.yomu.look.shorter
 import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.whole
-import io.github.abuctf.yomu.search.edge
 import io.github.abuctf.yomu.search.freeComics
-import io.github.abuctf.yomu.search.gap
 import io.github.abuctf.yomu.settings.rememberBackup
 import java.text.Normalizer
 import java.time.Instant
@@ -319,7 +319,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                             // The chosen list stays in sight, also when it is new or stands somewhere else now. This is from where to where, counted from the side on which the row begins.
                             var stands by remember { mutableStateOf(0 to 0) }
                             val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                            val sizes by rememberUpdatedState(with(LocalDensity.current) { start.roundToPx() to MELTING.roundToPx() })
+                            val sizes by rememberUpdatedState(with(LocalDensity.current) { Triple(start.roundToPx(), MELTING.roundToPx(), 64.dp.roundToPx()) })
                             val order = listOf(lists.map { it.id }, mine?.id, LocalWindowInfo.current.containerDpSize.width, LocalDensity.current.fontScale)
                             // Whoever comes back to the library finds the row as they have left it.
                             val before = remember { arrayOf(order) }
@@ -331,9 +331,9 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                                 // A phone that is turned gets its new sizes one after the other.
                                 withTimeoutOrNull(1_000) {
                                     snapshotFlow { Triple(stands, sizes, chips.viewportSize) }.collectLatest { (stands, sizes, wide) ->
-                                        val (first, room) = sizes
-                                        // Only the row moves, and never the page. It isn't under the edge either, where it would melt away.
-                                        val (from, to) = first + stands.first - room to first + stands.second + room
+                                        val (first, near, far) = sizes
+                                        // Only the row moves, and never the page. It isn't under the edge either, where it would melt away. Behind it is room for the sign of "New list", or only a sliver of that would show.
+                                        val (from, to) = first + stands.first - near to first + stands.second + far
                                         if (from < chips.value) chips.animateScrollTo(from) else if (to > chips.value + wide) chips.animateScrollTo(minOf(from, to - wide))
                                     }
                                 }
@@ -370,10 +370,10 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                 SeriesCell(graph, row, nexts[row.series.id], isLarge, lost.isNotEmpty(), Modifier.animateItem().padding(bottom = 20.dp)) { onSeries(row.series.id) }
             }
             if (shown.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
-                if (mine == null) Text(filter.none, color = light.soft, modifier = Modifier.padding(vertical = 16.dp))
-                else Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
-                    Text(if (mine.keys.isEmpty()) "Nothing is on this list yet" else awayWords(mine.keys.size), color = light.soft)
-                    Button("Choose its comics", kind = ButtonKind.QUIET, side = 32.dp) { own.ask = OwnLists.Ask.COMICS }
+                if (mine == null) Text(filter.none, color = light.soft, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), align = TextAlign.Center)
+                else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                    Text(if (mine.keys.isEmpty()) "Nothing is on this list yet" else awayWords(mine.keys.size), color = light.soft, align = TextAlign.Center)
+                    Button("Choose its comics", Modifier.wide(), kind = ButtonKind.QUIET) { own.ask = OwnLists.Ask.COMICS }
                 }
             }
             if (shelf.size == 1) item(key = "free", span = { GridItemSpan(maxLineSpan) }) { FreeRow(graph, start, end, onComic) }
@@ -443,7 +443,7 @@ private val SORTS = listOf(Sort.ADDED, Sort.LAST_READ, Sort.TITLE, Sort.MOST_REA
 private val Sort.label get() = when (this) {
     Sort.LAST_READ -> "Last read"
     Sort.TITLE -> "Title"
-    Sort.MOST_READY -> "Most ready"
+    Sort.MOST_READY -> "Most ready to read"
     Sort.ADDED -> "Last added"
 }
 
@@ -564,9 +564,9 @@ internal fun Damage.words(now: Long = System.currentTimeMillis()): String {
 @Composable
 internal fun TellingRow(words: String, modifier: Modifier, action: String? = null, onAction: () -> Unit = {}, onClose: (() -> Unit)?) {
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).border(light.outline, light.line, Shapes.lowCard).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
-        Column(Modifier.weight(1f).align(Alignment.CenterVertically).padding(top = if (action == null) 0.dp else 13.dp)) {
+        Column(Modifier.weight(1f).align(Alignment.CenterVertically).padding(top = if (action == null) 8.dp else 13.dp, bottom = if (action == null) 8.dp else 0.dp)) {
             Text(words, Type.small)
-            if (action != null) Box(Modifier.heightIn(min = 48.dp).clip(Shapes.lowCard).clickable(role = Role.Button, onClick = onAction), Alignment.CenterStart) { Text(action, Type.chip, light.lamp) }
+            if (action != null) Box(Modifier.heightIn(min = 48.dp).clip(Shapes.lowCard).clickable(role = Role.Button, onClick = onAction), Alignment.CenterStart) { Text(action, Type.chip) }
         }
         if (onClose != null) IconButton(Icons.close, "Don’t show this again", onClick = onClose)
     }
@@ -767,7 +767,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge:
         // Only what is new is as bright as that.
         val new = @Composable { place: Modifier ->
             val isNew = row.fresh > 0
-            row.sign()?.let { Box(place.heightIn(min = 26.dp).background(if (isNew) light.text else light.solid.copy(alpha = 0.8f), Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(it, Type.chip, if (isNew) light.onWhite else light.text, lines = 1) } }
+            row.sign()?.let { Box(place.heightIn(min = 26.dp).background(if (isNew) light.text else light.solid.copy(alpha = 0.94f), Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(it, Type.chip, if (isNew) light.onWhite else light.text, lines = 1) } }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(2 / 3f).grows(row.series.title, if (row.mayCrop || picture == null) 12.dp else 0.dp, cover = true, comic = row.series.light)) {
             // One that may not be changed stands whole and alone.
@@ -823,8 +823,11 @@ private fun EmptyLibrary(graph: Graph, safe: PaddingValues, onDiscover: () -> Un
                 }
             }
             Column(Modifier.padding(start = EDGE, end = EDGE, top = 20.dp), Arrangement.spacedBy(8.dp)) {
-                Button("Find something to read", Modifier.wide(), onClick = onDiscover)
-                Button("Add your own comics", Modifier.wide(), kind = ButtonKind.QUIET, onClick = onAdd)
+                val find = @Composable { kind: ButtonKind -> Button("Find something to read", Modifier.wide(), kind = kind, onClick = onDiscover) }
+                // The words ask for it if somebody's places wait for their files.
+                if (!waits) find(ButtonKind.MAIN)
+                Button("Add your own comics", Modifier.wide(), kind = if (waits) ButtonKind.MAIN else ButtonKind.QUIET, onClick = onAdd)
+                if (waits) find(ButtonKind.QUIET)
             }
             Box(Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(Shapes.round).clickable(role = Role.Button, onClick = backup.bringBack).padding(horizontal = 20.dp), Alignment.Center) { Text("Bring back a backup file", Type.chip) }
         }

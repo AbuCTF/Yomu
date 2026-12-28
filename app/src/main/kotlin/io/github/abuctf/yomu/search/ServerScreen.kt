@@ -46,11 +46,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
 import io.github.abuctf.yomu.Notice
 import io.github.abuctf.yomu.data.Server
+import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Choice
@@ -209,7 +211,7 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onGone: ()
 
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().page().windowInsetsPadding(WindowInsets.safeDrawing).edges(scroll).verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-        TopBar(if (before == null) "Your server" else "Sign in again", onBack)
+        TopBar(if (before == null) "Your own server" else "Sign in again", onBack)
         Column(Modifier.widthIn(max = 600.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
             if (before == null) Choice(ServerKind.entries.map { Triple(it, if (it == ServerKind.OPDS) "OPDS" else it.label, null) }, kind) {
                 // What is chosen already changes nothing, here and below.
@@ -231,7 +233,7 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onGone: ()
                 Text("$OPEN the sign-in.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Button("Use https://", kind = ButtonKind.QUIET, height = 48.dp) { changeAddress("https://" + address.trim().substringAfter("://")) }
             }
-            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way) {
+            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way, even = true) {
                 if (it == way) return@Choice
                 way = it
                 stop()
@@ -244,12 +246,12 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onGone: ()
             }
             Field(name, { name = it }, "What to call it", hint = usualName(address, names), keys = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), onDone = ::connect)
             val since = asking
-            Button(if (since != null) "Stop" else "Connect", Modifier.fillMaxWidth(), kind = if (since != null) ButtonKind.QUIET else ButtonKind.MAIN) { if (since != null) stop() else connect() }
+            Button(if (since != null) "Stop" else if (before == null) "Connect" else "Sign in", Modifier.align(Alignment.CenterHorizontally).wide(), kind = if (since != null) ButtonKind.QUIET else ButtonKind.MAIN) { if (since != null) stop() else connect() }
             if (since != null) {
                 val words = if (isFound) "Signing in" else if (waitWords(since) >= Wait.SLOW) "Still looking. A server that sleeps can take half a minute." else "Looking for ${hostOf(address) ?: address.trim()}"
-                Text(words, Type.small, light.soft, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(words, Type.small, light.soft, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
             }
-            Text("The address and the sign-in are kept encrypted on this phone" + if (!isOpen) ", and only this server gets them." else if (isWarned) "." else ". $OPEN them.", Type.small, light.soft)
+            Text("The address and the sign-in are kept encrypted on this phone" + if (!isOpen) ", and only this server gets them." else if (isWarned) "." else ". $OPEN them.", Type.small, light.soft, Modifier.fillMaxWidth(), align = TextAlign.Center)
             before?.takeIf { isLost }?.let { server -> CompositionLocalProvider(LocalSide provides 18.dp) { Group(Modifier.padding(top = 12.dp)) { DisconnectRow(graph, server, onNotice, onGone) } } }
         }
     }
@@ -350,7 +352,7 @@ private val ServerKind.example get() = when (this) {
 }
 
 private val ServerKind.about get() = when (this) {
-    ServerKind.KOMGA -> "Komga makes API keys in your account settings there. You can take one back later without changing your password."
+    ServerKind.KOMGA -> "Make an API key in Komga, in your account settings. You can delete it later and keep your password."
     ServerKind.KAVITA -> "Kavita shows your API key in your user settings there."
     ServerKind.OPDS -> "A catalog of comics as CBZ files. Many book and comic servers have one."
 }

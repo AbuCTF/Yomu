@@ -50,6 +50,7 @@ import io.github.abuctf.yomu.look.Field
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.PickRow
 import io.github.abuctf.yomu.look.SwitchRow
 import io.github.abuctf.yomu.look.Text
@@ -81,7 +82,7 @@ internal fun ListPage(title: String, content: @Composable ColumnScope.() -> Unit
 /** Something to do, with its sign before it and what it means below it. */
 @Composable
 internal fun DoRow(icon: ImageVector, label: String, more: String? = null, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = if (more == null) 56.dp else 64.dp).padding(horizontal = 16.dp, vertical = 11.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = if (more == null) 56.dp else 64.dp).padding(horizontal = LocalSide.current, vertical = 11.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
 ) {
     Icon(icon)
     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
@@ -112,7 +113,7 @@ internal fun MorePage(series: Series, aim: Aim, lists: List<ReadingList>, origin
         // The answer comes in its place, so the sheet stays.
         if (origin != null) DoRow(Icons.again, "Look for new chapters", looking?.words(origin.sourceName) ?: lookedWords(origin.lookedAt), onLook)
         Spacer(Modifier.height(16.dp))
-        DoRow(Icons.mark, "Status", aim.label) { onAsk(More.AIM) }
+        DoRow(Icons.mark, "Your status", aim.label) { onAsk(More.AIM) }
         DoRow(Icons.lists, "Lists", held(lists).wordsOf(series)) { onAsk(More.LISTS) }
         if (origin != null) DoRow(Icons.ahead, "Stay ahead", if (aim.isStill && origin.keep != Keep.PICKED) "Nothing comes by itself right now" else origin.keep.words(origin.ahead)) { onAsk(More.KEEP) }
         DoRow(Icons.sliders, "Reading settings", series.lookWords()) { onAsk(More.READING) }
@@ -130,8 +131,8 @@ internal fun MorePage(series: Series, aim: Aim, lists: List<ReadingList>, origin
 @Composable
 internal fun NewMorePage(title: String, isThere: Boolean, onChoose: () -> Unit, onLater: (() -> Unit)?, onList: (() -> Unit)?, onSite: (() -> Unit)?, onLicense: (() -> Unit)?) = ListPage(title) {
     DoRow(Icons.choose, "Choose chapters", "Or hold one in the list", onChoose)
-    if (onLater != null) DoRow(Icons.mark, "Keep it for later", "It’s in your library, and nothing is downloaded", onLater)
-    if (onList != null) DoRow(Icons.lists, "Put it on a list", if (isThere) "It’s in your library already, and nothing is downloaded" else "It’s in your library for later then", onList)
+    if (onLater != null) DoRow(Icons.mark, "Keep it for later", if (isThere) "Downloads nothing" else "Puts it in your library and downloads nothing", onLater)
+    if (onList != null) DoRow(Icons.lists, "Put it on a list", if (isThere) "Downloads nothing" else "Also puts it in your library, for later", onList)
     if (onSite != null) DoRow(Icons.link, "Its own site", "Opens in your browser", onSite)
     if (onLicense != null) DoRow(Icons.file, "Its license", "What everybody may do with it", onLicense)
 }
@@ -139,8 +140,8 @@ internal fun NewMorePage(title: String, isThere: Boolean, onChoose: () -> Unit, 
 private fun Series.look() = chosenShape ?: shape
 
 private fun Series.lookWords() = when (look()) {
-    Shape.STRIP -> "Long strips"
-    Shape.PAGES -> if (rightToLeft) "Pages, from right to left" else "Pages, from left to right"
+    Shape.STRIP -> "Long strip"
+    Shape.PAGES -> if (rightToLeft) "Page by page, right to left" else "Page by page, left to right"
     null -> "Yomu decides when it sees the first page"
 }
 
@@ -187,7 +188,7 @@ internal fun KeepPage(from: Origin, chapters: Int, onKeep: (Keep, ahead: Int?) -
         for (keep in Keep.entries) {
             PickRow(keep.label(ahead), now == keep, more = keep.about) { tap(keep, null) }
             val counts = Downloads.COUNTS.filter { it < chapters || it == from.ahead }
-            if (keep == Keep.NEXT && counts.size > 1) Counts(counts, ahead.takeIf { now == Keep.NEXT }, start = 52.dp) { tap(Keep.NEXT, it) }
+            if (keep == Keep.NEXT && counts.size > 1) Counts(counts, ahead.takeIf { now == Keep.NEXT }, start = 56.dp) { tap(Keep.NEXT, it) }
         }
     }
     if (from.finished == true) return@ListPage
@@ -199,7 +200,7 @@ internal fun KeepPage(from: Origin, chapters: Int, onKeep: (Keep, ahead: Int?) -
 @Composable
 internal fun ShapePage(series: Series, onShape: (Shape) -> Unit, onDirection: (Boolean) -> Unit) = ListPage("Reading settings") {
     Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        Choice(listOf(Triple(Shape.STRIP, "Long strips", Icons.strip), Triple(Shape.PAGES, "Pages", Icons.book)), series.look(), even = true, onChoose = { if (it != null) onShape(it) })
+        Choice(listOf(Triple(Shape.STRIP, "Long strip", Icons.strip), Triple(Shape.PAGES, "Page by page", Icons.book)), series.look(), even = true, onChoose = { if (it != null) onShape(it) })
         if (series.look() == Shape.PAGES) Choice(listOf(Triple(false, "Left to right", null), Triple(true, "Right to left", null)), series.rightToLeft, even = true, onChoose = onDirection)
         Text("Only for ${series.title}", Type.small, light.soft, Modifier.fillMaxWidth().padding(top = 8.dp), align = TextAlign.Center)
     }
@@ -258,10 +259,11 @@ internal fun ChapterPage(
             for (trouble in chapter.troubles()) Text(trouble, Type.small, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), align = TextAlign.Center)
         }
         val isHere = chapter.state != State.AWAY
-        if (isComing && !passes) DoRow(Icons.download, "Download it next", "Before all the others", onFirst)
+        // Only for one that its source won't give away, and then nothing else helps.
         if (site != null) DoRow(Icons.link, site.first, onClick = site.second)
-        if (passes) DoRow(Icons.download, "Keep it on this phone", "Otherwise it goes again after you read it", onKeep)
-        if (!isComing && !isHere && chapter.kind == Kind.DOWNLOAD && onOpen != null) DoRow(Icons.play, "Read it without keeping it", "It goes again a few minutes after you close it", onOpen)
+        if (isComing && !passes) DoRow(Icons.download, "Download it next", "Before all the others", onFirst)
+        if (passes) DoRow(Icons.download, "Keep it on this phone", "Otherwise it’s removed a few minutes after you close it", onKeep)
+        if (!isComing && !isHere && chapter.kind == Kind.DOWNLOAD && onOpen != null) DoRow(Icons.play, "Read it without keeping it", "It’s removed a few minutes after you close it", onOpen)
         if (chapter.kind == Kind.DOWNLOAD && isHere && chapter.state != State.READY && chapter.state != State.NEW) DoRow(Icons.download, "Get the missing pages again", onClick = onRepair)
         val before = all.take(all.indexOfFirst { it.chapter.id == chapter.id } + 1).filter { !it.isRead }
         if (before.size > 1) DoRow(Icons.markRead, "Mark everything up to here as read", countWords(before.size, "chapter")) { onUpTo(before) }

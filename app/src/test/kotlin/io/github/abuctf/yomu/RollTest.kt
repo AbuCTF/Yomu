@@ -248,7 +248,7 @@ class RollTest {
         phone.shoot("roll-start")
         rolls()
         until(::counts)
-        compose.onNodeWithText("Chapter 2 in 5").assertIsDisplayed()
+        compose.onNodeWithText("Chapter 2 in 5 seconds").assertIsDisplayed()
         assertThat(phone.sees("Reading settings")).isFalse()
         phone.shoot("roll-counts")
         until { !counts() }
@@ -275,7 +275,7 @@ class RollTest {
         compose.onNodeWithText("Read chapter 2").assertIsDisplayed()
         phone.tap("Go on")
         until(::counts)
-        phone.tap("Chapter 2 in 5")
+        phone.tap("Chapter 2 in 5 seconds")
         phone.settle(12)
         touch()
         assertThat(phone.sees(", chapter 2")).isTrue()

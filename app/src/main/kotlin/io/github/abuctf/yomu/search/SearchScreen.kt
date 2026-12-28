@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -93,10 +94,13 @@ import io.github.abuctf.yomu.look.BigText
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.ComicLight
+import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icon
 import io.github.abuctf.yomu.look.IconButton
 import io.github.abuctf.yomu.look.Icons
+import io.github.abuctf.yomu.look.LinkRow
+import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Pictured
 import io.github.abuctf.yomu.look.Poster
@@ -106,7 +110,9 @@ import io.github.abuctf.yomu.look.SideCard
 import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
+import io.github.abuctf.yomu.look.edge
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.gap
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.listEnd
 import io.github.abuctf.yomu.look.now
@@ -302,14 +308,16 @@ fun SearchScreen(
                         val isOpen = open?.contains(server.id) != false
                         Box(Modifier.clip(Shapes.card).background(light.card)) { IconRow(Icons.server, server.name, if (isOpen) "${server.kind.label}, ${server.host}" else "Sign in again", ground = light.button, needsYou = !isOpen) { if (isOpen) look(server.id) else onServer(server.id) } }
                     }
-                    if (free.isNotEmpty()) line("all") { Box(Modifier.padding(top = 16.dp), Alignment.CenterStart) { Button("See all ${free.size} comics", Modifier.widthIn(max = 400.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onComics) } }
-                    line("partners") { Box(Modifier, Alignment.CenterStart) { Button("Filter and sort partner comics", Modifier.widthIn(max = 400.dp).fillMaxWidth(), kind = ButtonKind.QUIET, onClick = onCatalog) } }
+                    line("all") { CompositionLocalProvider(LocalSide provides 18.dp) { Group(Modifier.padding(top = 16.dp - gap())) {
+                        if (free.isNotEmpty()) LinkRow("See all ${free.size} comics", onClick = onComics)
+                        LinkRow("Filter and sort partner comics", onClick = onCatalog)
+                    } } }
                     if (!isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 16.dp)) }
                 }
             }
             val waiting = now?.takeIf { it.words == typed }?.waiting ?: 0
             // In the room of the line, between the field and the first card, so that nothing moves for it.
-            if (waiting > 0) Button(closerWords(waiting), Modifier.offset(y = (-4).dp), Icons.up, kind = ButtonKind.WHITE, height = 40.dp, side = 18.dp) {
+            if (waiting > 0) WaitingPill(closerWords(waiting), Modifier.offset(y = (-8).dp)) {
                 isFrozen = false
                 list.requestScrollToItem(0)
             }
@@ -355,8 +363,8 @@ private fun SearchField(words: TextFieldValue, onWords: (TextFieldValue) -> Unit
         ) { field ->
             // All of it can be hit, not only the letters.
             Box(Modifier.heightIn(min = 52.dp), Alignment.CenterStart) {
-                // Beside the cursor, and not below it.
-                if (words.text.isEmpty()) Text("Search for a title", color = light.soft, modifier = Modifier.padding(start = 2.dp).clearAndSetSemantics {}, lines = 1)
+                // Beside the cursor, and not below it or against it.
+                if (words.text.isEmpty()) Text("Search for a title", color = light.soft, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {}, lines = 1)
                 field()
             }
         }
@@ -439,7 +447,7 @@ private fun LazyGridScope.results(
                     val button = Modifier.padding(top = 20.dp).widthIn(max = 400.dp).fillMaxWidth()
                     if (silent?.needsSignIn == true && !isOffline) Button("Sign in", button) { onServer(silent.source) }
                     else if (silent != null && !isOffline) Button("Try again", button, onClick = graph.finder::again)
-                    else Button("Open files on this phone", button, onClick = onAdd)
+                    else Button("Add your own comics", button, onClick = onAdd)
                 }
             }
             val partners = free.filter { it.series.rights.permission == Permission.CREATOR_SAYS_YES }
@@ -531,9 +539,9 @@ private fun List<Failed>.silent() = firstOrNull { it.source != null } ?: firstOr
 
 /** What stands there if nothing was found, and why. Somebody who didn't answer may have it. */
 private fun noneWords(words: String, silent: Failed?, isOffline: Boolean) = when {
-    isOffline -> "Nothing so far" to "Yomu asks everybody else as soon as there is internet."
+    isOffline -> "Nothing so far" to "Yomu looks everywhere else as soon as you’re online."
     silent != null -> "Nothing so far" to silent.sentence()
-    else -> "No match for “$words”" to "Try fewer words, or open files you already have."
+    else -> "No match for “$words”" to "Try fewer words, or add comics you already have."
 }
 
 internal fun List<String>.inWords() = if (size < 2) joinToString() else "${dropLast(1).joinToString(", ")} and ${last()}"

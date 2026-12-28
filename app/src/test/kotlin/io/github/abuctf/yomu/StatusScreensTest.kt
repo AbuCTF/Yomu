@@ -51,7 +51,7 @@ class StatusScreensTest {
 
     private fun status(name: String) {
         phone.press("More")
-        phone.tap("Status")
+        phone.tap("Your status")
         phone.waitFor("What’s on this phone stays")
         phone.tap(name)
     }
@@ -63,7 +63,7 @@ class StatusScreensTest {
         phone.tap("Library")
         phone.tap("Salt Tower", first = true)
         phone.press("More")
-        phone.tap("Status")
+        phone.tap("Your status")
         phone.waitFor("What’s on this phone stays")
         phone.shootAll("status", wide = false)
         phone.tap("Paused")
@@ -73,7 +73,7 @@ class StatusScreensTest {
         graph.downloads.lookForNew(rightNow = true)
         phone.waitFor("Paused. New chapters wait until you go on.")
         phone.shootAll("series-paused")
-        phone.tap("Go on with it")
+        phone.tap("Go on")
         phone.wasSaid("Salt Tower goes on, with 2 chapters on the way")
         row(id) { it.aim == Aim.READING && it.ready == 6 }
         phone.waitFor("Chapter 1")
@@ -121,14 +121,14 @@ class StatusScreensTest {
         phone.startInLibrary()
         phone.tap("Kite Season", first = true)
         phone.press("More")
-        phone.tap("Status")
+        phone.tap("Your status")
         phone.waitFor("Until you go on with it")
         assertThat(phone.sees("Wait for 10")).isFalse()
         phone.tap("Paused")
         phone.wasSaid("Kite Season is paused")
         row(phone.series("Kite Season").id) { it.aim == Aim.PAUSED }
-        phone.waitFor("Go on with it")
-        phone.tap("Go on with it")
+        phone.waitFor("Go on")
+        phone.tap("Go on")
         row(phone.series("Kite Season").id) { it.aim == Aim.READING }
     }
 

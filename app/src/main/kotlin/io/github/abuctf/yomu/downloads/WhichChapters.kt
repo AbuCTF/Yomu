@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -67,7 +68,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.abuctf.yomu.data.smallPictures
+import io.github.abuctf.yomu.library.higher
 import io.github.abuctf.yomu.library.sizeWords
+import io.github.abuctf.yomu.library.wide
 import io.github.abuctf.yomu.look.Button
 import io.github.abuctf.yomu.look.ButtonKind
 import io.github.abuctf.yomu.look.Choice as Tabs
@@ -211,8 +214,9 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
 
     val head = @Composable {
         if (onBack == null && title != null) Text(title, Type.small, light.soft, Modifier.fillMaxWidth().padding(horizontal = 16.dp), lines = 2, align = TextAlign.Center)
-        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 48.dp), Alignment.Center) {
-            if (onBack != null) IconButton(Icons.back, "Back", Modifier.align(Alignment.CenterStart), sign = Modifier.ink(start = 3.5.dp), onClick = onBack)
+        // As high as "How many chapters?", because one comes in place of the other. The way back is higher than a line of words, and goes up by what it has more.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 39.dp), Alignment.TopCenter) {
+            if (onBack != null) IconButton(Icons.back, "Back", Modifier.align(Alignment.TopStart).higher(9.dp), sign = Modifier.ink(start = 3.5.dp), onClick = onBack)
             Heading("Which chapters?", modifier = Modifier.padding(horizontal = 52.dp), align = TextAlign.Center)
         }
         if (onBack == null) more()
@@ -293,7 +297,7 @@ internal fun WhichChapters(plan: Plan, picking: Picking, from: Pair<Int, Int>, r
             val fits = room.left - Plan.SPARE
             Text("${sizeWords(bytes)} don’t fit. ${if (fits > 0) "${sizeWords(fits)} are free for this." else "There is no room left for more."}", Type.small, light.text, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), align = TextAlign.Center)
         }
-        val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+        val end = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp).wrapContentWidth().wide()
         when {
             chosen.isEmpty() -> Button("Pick a chapter first", end, kind = ButtonKind.QUIET) {}
             isTooMuch -> Button("Open Storage", end, onClick = onStorage)

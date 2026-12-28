@@ -133,17 +133,17 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                 Lights(graph, prefs.look) { look -> change { it.copy(look = look) } }
 
                 Section("Downloads") {
-                    SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers, search and the look for new chapters still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
+                    SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers, search and the check for new chapters still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
                     LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
-                    SwitchRow("Keep chapters you open", prefs.keepsOpened, more = "Without this, one that you haven’t downloaded goes again after you read it.") { on -> change { it.copy(keepsOpened = on) } }
+                    SwitchRow("Keep chapters you open", prefs.keepsOpened, more = "Without this, one that you haven’t downloaded is removed a few minutes after you close it") { on -> change { it.copy(keepsOpened = on) } }
                     LinkRow("When Yomu is closed", value = goingWords(stoppedAt), onClick = onKeepGoing)
                     LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
                 }
                 Section("Reading") {
-                    SwitchRow("One endless strip", prefs.flow, more = "Chapters follow each other, down and up") { on -> change { it.copy(flow = on) } }
+                    SwitchRow("One endless strip", prefs.flow, more = "One chapter runs into the next") { on -> change { it.copy(flow = on) } }
                     SwitchRow("Volume keys move the page", prefs.volumeKeys) { on -> change { it.copy(volumeKeys = on) } }
                     SwitchRow("Keep the screen on", prefs.keepScreenOn) { on -> change { it.copy(keepScreenOn = on) } }
-                    LinkRow("Background", value = if (prefs.backdrop == Backdrop.BLACK) "Black" else "Dark grey") { ask = Ask.BACKDROP }
+                    LinkRow("Background", value = if (prefs.backdrop == Backdrop.BLACK) "Black" else "Dark gray") { ask = Ask.BACKDROP }
                 }
                 Section("Search") {
                     SwitchRow("Ask ${graph.finder.lookupName} when you search", prefs.lookup, more = "It gets the words you type, and knows other names and official links") { on -> change { it.copy(lookup = on) } }
@@ -173,7 +173,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                     change { it.copy(backdrop = Backdrop.BLACK) }
                     ask = Ask.NOTHING
                 }
-                PickRow("Dark grey", prefs.backdrop == Backdrop.DARK_GREY, more = "Moves without smearing on some screens") {
+                PickRow("Dark gray", prefs.backdrop == Backdrop.DARK_GREY, more = "Moves without smearing on some screens") {
                     change { it.copy(backdrop = Backdrop.DARK_GREY) }
                     ask = Ask.NOTHING
                 }
@@ -192,10 +192,12 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 SheetTitle("Files and folders")
                 for (root in roots.orEmpty()) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                    // In line with the rows below, which have such a sign as well.
+                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(Shapes.cover).background(light.card), Alignment.Center) { Icon(Icons.folder) }
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
                             Text(root.name, Type.name)
-                            Text("New chapters in this folder show up by themselves", Type.small, light.soft)
+                            Text("New chapters show up by themselves", Type.small, light.soft, Modifier.padding(top = 2.dp))
                         }
                         IconButton(Icons.close, "Stop looking into ${root.name}") {
                             // The line with "Undo" stands below the sheet, and a second tap would take it away.
@@ -238,13 +240,13 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         }
         Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                SheetTitle("Backup file", "It remembers how far you are in every chapter, which comics from Discover are in your library, what you’ve paused or kept for later, what you read on which day, your own lists, and these settings. It has no pages in it, no servers and no sign-ins.")
+                SheetTitle("Backup file", "Your library, your place in every chapter, your lists, your history and these settings. No pages, no servers and no sign-ins.")
                 if (prefs.kept.to != null) SwitchRow("Keep it up to date", true, more = "Yomu writes it again when you leave, once a day at most") { graph.keeper.stopSaving() }
-                LinkRow("Save a backup file") {
+                DoRow(Icons.download, "Save a backup file") {
                     ask = Ask.NOTHING
                     backup.save()
                 }
-                LinkRow("Bring one back", more = "What you’ve read on this phone since then stays") {
+                DoRow(Icons.again, "Bring one back", "What you’ve read since it was saved stays") {
                     ask = Ask.NOTHING
                     backup.bringBack()
                 }
@@ -309,7 +311,12 @@ private fun Lights(graph: Graph, chosen: Look, onChoose: (Look) -> Unit) {
             }
         }
     }
-    Text(if (chosen == Look.DIMMED) "Darker pages and the strongest contrast. Good at night and in bright sun." else "Colors come from the comic you’re reading.", Type.small, light.soft, Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp))
+    val about = when (chosen) {
+        Look.FULL -> "Colors come from the comic you’re reading."
+        Look.DIMMED -> "Darker pages and the strongest contrast. Good at night and in bright sun."
+        Look.PHONE -> "Dimmed whenever your phone is in dark mode."
+    }
+    Text(about, Type.small, light.soft, Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp))
 }
 
 /** A page as this app draws it, small: its picture, that melts into the color, and the one thing to press. */

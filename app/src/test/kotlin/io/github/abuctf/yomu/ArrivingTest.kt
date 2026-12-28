@@ -47,7 +47,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
@@ -1389,13 +1388,13 @@ class ArrivingTest {
         touchMiddle()
         phone.press("Reading settings")
         phone.waitFor("Keep this chapter")
-        phone.waitFor("It goes again a few minutes after you close it")
+        phone.waitFor("It’s removed a few minutes after you close it")
         phone.shoot("passing-settings")
         phone.tap("Keep this chapter")
         phone.waitFor("It stays on this phone")
         until { chapter(courier, 1).id !in graph.downloads.passing.value }
         phone.tap("Keep this chapter")
-        phone.waitFor("It goes again a few minutes after you close it")
+        phone.waitFor("It’s removed a few minutes after you close it")
         until { chapter(courier, 1).id in graph.downloads.passing.value }
         phone.closeSheet()
 

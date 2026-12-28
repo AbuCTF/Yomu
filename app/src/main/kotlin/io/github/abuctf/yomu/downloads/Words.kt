@@ -16,7 +16,7 @@ import yomu.engine.Why
 fun timeWords(ms: Long): String {
     val minutes = (ms + 30_000) / 60_000
     return when {
-        minutes < 1 -> "less than a minute"
+        minutes < 1 -> "under a minute"
         minutes < 60 -> "$minutes min"
         // Nobody can know the minutes of a day.
         minutes >= 10 * 60 -> "${Math.round(minutes / 60.0)} h"
@@ -25,7 +25,7 @@ fun timeWords(ms: Long): String {
     }
 }
 
-fun countWords(count: Int, one: String, many: String = "${one}s"): String = if (count == 1) "1 $one" else "$count $many"
+fun countWords(count: Int, one: String, many: String = "${one}s"): String = if (count == 1) "1 $one" else "${String.format(Locale.ENGLISH, "%,d", count)} $many"
 
 /** "Read", "5 of 12 pages read", or nothing before the first page was turned. Only pages that were read to their end count, so it says the same as the line under it. Who has only jumped to the end has read none of them. */
 fun ChapterRow.readWords(): String? = when {
@@ -89,7 +89,7 @@ fun trouble(why: Why, route: Route, until: Long? = null, load: Load = Load()): T
     val date = route.wrongDate?.let { Trouble("Your phone’s date is wrong", "It says ${DateFormat.getDateInstance(DateFormat.LONG).format(Date(it))}. Safe connections don’t work until it’s right.", Help.DATE) }
     return when (why) {
         Why.NO_CONNECTION -> when (route.reach) {
-            Reach.NONE -> Trouble("No internet right now", "It carries on by itself when you’re back.", line = "Waiting for internet")
+            Reach.NONE -> Trouble("No internet right now", "It carries on by itself when you’re online again.", line = "Waiting for internet")
             Reach.SIGN_IN -> Trouble("This Wi-Fi wants you to sign in", "Tap the phone’s own notification, or pick another network.", Help.WIFI)
             Reach.SILENT -> date ?: Trouble("This Wi-Fi has no internet", "The phone is connected, but nothing comes through. Yomu carries on by itself.", Help.WIFI)
             Reach.PROVEN -> date ?: Trouble("$name doesn’t answer", "Your internet works. Yomu keeps trying by itself.", Help.RETRY, "$name doesn’t answer$time")
@@ -113,7 +113,7 @@ fun trouble(why: Why, route: Route, until: Long? = null, load: Load = Load()): T
         Why.FILE_DAMAGED -> Trouble("The file is broken at $low", null, Help.RETRY, "The file is broken at $low$time")
         Why.NOT_A_CBZ -> Trouble("Yomu can’t open this file", "The file at $low isn’t a CBZ, or it’s locked. Convert it there, then try again.", Help.RETRY, "The file at $low isn’t a CBZ, or it’s locked. Convert it there, then try again")
         Why.PAUSED -> Trouble("Paused", null)
-        Why.DAILY_LIMIT -> Trouble("Enough mobile data for today", "It carries on tomorrow, or on Wi-Fi.", line = "Goes on tomorrow, or on Wi-Fi")
+        Why.DAILY_LIMIT -> Trouble("Enough mobile data for today", "It carries on tomorrow, or on Wi-Fi.", line = "Carries on tomorrow, or on Wi-Fi")
     }
 }
 

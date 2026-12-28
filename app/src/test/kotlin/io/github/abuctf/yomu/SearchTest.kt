@@ -201,7 +201,7 @@ class SearchTest {
         hears("3 comics found")
         phone.type("qqqq")
         assertThat(said()).isEmpty()
-        hears("No match for “qqqq”. Try fewer words, or open files you already have.")
+        hears("No match for “qqqq”. Try fewer words, or add comics you already have.")
         home.trouble = IOException("off")
         phone.type("zzzz")
         hears("Nothing so far. Home server didn’t answer.")

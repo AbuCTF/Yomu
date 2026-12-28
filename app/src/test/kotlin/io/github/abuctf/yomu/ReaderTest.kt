@@ -575,7 +575,7 @@ class ReaderTest {
         // It says that it is still at it.
         compose.mainClock.advanceTimeBy(8000)
         phone.waitFor("Still opening")
-        phone.press("Back to the series")
+        phone.press("Back to the comic")
         phone.waitFor("on this phone")
 
         phone.tap("The bridge is out", first = true)
@@ -584,7 +584,7 @@ class ReaderTest {
         phone.waitFor(" percent")
         phone.settle()
         assertThat(phone.sees("Opening")).isFalse()
-        assertThat(phone.sees("Back to the series")).isFalse()
+        assertThat(phone.sees("Back to the comic")).isFalse()
     }
 
     @Test

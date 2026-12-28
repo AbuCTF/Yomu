@@ -131,7 +131,7 @@ class RefusedTest {
         until { status(2)?.why == Why.NOT_ALLOWED && status(2)?.active == false }
         phone.tap("Library")
         phone.tap("The Lantern Courier", first = true)
-        phone.waitFor("Chapter 2, the site won’t open this chapter")
+        phone.waitFor("Chapter 2, the site won’t open it")
         phone.shoot("refused-row")
         assertThat(acts()).contains("Try again")
         val more = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNodes().firstNotNullOf { node ->

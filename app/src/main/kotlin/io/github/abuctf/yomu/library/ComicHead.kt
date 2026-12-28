@@ -148,9 +148,10 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
                 Box(Modifier.padding(top = 12.dp)) { buttons() }
                 if (about.words != null && !isStarted) Text(about.words, modifier = Modifier.padding(top = 16.dp))
                 if (about.isMature) MatureNote(Modifier.padding(top = 12.dp))
-                val hasPills = leads.onSimilar != null || leads.onGenre != null && about.genres.any { it in about.open }
-                if (hasPills) Pills(about, leads, Modifier.padding(top = 16.dp))
-                Details(about, hasPills, Modifier.padding(top = 12.dp))
+                // What looks like a button leads somewhere, and a genre that is only a fact stands with the others.
+                val (open, others) = about.genres.partition { leads.onGenre != null && it in about.open }
+                if (leads.onSimilar != null || open.isNotEmpty()) Pills(open, leads, Modifier.padding(top = 16.dp))
+                Details(about, others, Modifier.padding(top = 12.dp))
             }
         }
     }
@@ -299,11 +300,13 @@ private fun Facts(about: About, modifier: Modifier) {
             append("art by $artist")
         }
         if (license.isNotEmpty()) {
-            if (length > 0) append(", ")
-            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(license) }
+            val isFirst = length == 0
+            if (!isFirst) append(", ")
+            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(if (isFirst) license.replaceFirstChar { it.uppercase() } else license) }
         }
     }
-    val license = url?.let(::licenseName).orEmpty()
+    // One without a name would read like somebody else who has made it.
+    val license = url?.let(::licenseName)?.let { if (it == "License") "see its license" else it }.orEmpty()
     // Whoever has it read aloud gets the words without what holds them together.
     val said = words(about.authors, about.artist, license, about.publisher)
     Column(modifier.padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -316,21 +319,22 @@ private fun Facts(about: About, modifier: Modifier) {
     }
 }
 
-/** What else is known about it, each on a line of its own with its name before it, so that somebody finds it at a glance. With large text the name stands above it. */
+/** What else is known about it, each on a line of its own with its name before it, so that somebody finds it at a glance. With large text the name stands above it. Its [genres] are those that lead nowhere. */
 @Composable
-private fun Details(about: About, hasPills: Boolean, modifier: Modifier) {
+private fun Details(about: About, genres: List<String>, modifier: Modifier) {
     // "24 chapters, from Open Shelf" has said it already.
     val from = about.publisher?.takeIf { it.isNotBlank() && !about.isFromThere && "from $it" !in about.facts }
     val all = listOfNotNull(
-        from?.let { "From" to listOf(it) },
+        // Where it says already what it is from, that is the source.
+        from?.let { (if (", from " in about.facts) "Publisher" else "From") to listOf(it) },
         about.status?.takeIf { it.isNotBlank() }?.let { "Status" to listOf(it) },
         about.newest.takeIf { it.isNotEmpty() }?.let { "Newest" to it },
-        about.genres.takeIf { it.isNotEmpty() && !hasPills }?.let { "Genres" to listOf(it.take(6).joinToString(", ")) },
+        genres.takeIf { it.isNotEmpty() }?.let { "Genres" to listOf(it.take(6).joinToString(", ")) },
         about.otherTitles.takeIf { it.isNotEmpty() }?.let { "Also known as" to it.take(2) },
     )
     if (all.isEmpty()) return
     val isLarge = textRoom != TextRoom.USUAL
-    val wide = (if (about.otherTitles.isEmpty()) 64.dp else 104.dp) * LocalDensity.current.fontScale
+    val wide = (if (about.otherTitles.isEmpty()) 76.dp else 104.dp) * LocalDensity.current.fontScale
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(if (isLarge) 8.dp else 4.dp)) {
         for ((name, values) in all) {
             val what = @Composable { place: Modifier -> Column(place) { for (one in values) Text(one, Type.small, isName = true) } }
@@ -346,16 +350,13 @@ private fun Details(about: About, hasPills: Boolean, modifier: Modifier) {
     }
 }
 
-/** Its genres, and those of them that have more comics can be tapped. Two lines at most, because the chapters are what most people come for. */
+/** Those of its [genres] that have more comics. Two lines at most, because the chapters are what most people come for. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Pills(about: About, leads: Leads, modifier: Modifier) = FlowRow(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(8.dp), maxLines = 2) {
+private fun Pills(genres: List<String>, leads: Leads, modifier: Modifier) = FlowRow(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(8.dp), maxLines = 2) {
     val shape = Modifier.heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 6.dp)
     leads.onSimilar?.let { Box(Modifier.clip(Shapes.round).border(light.outline, light.line, Shapes.round).clickable(null, press(On.LINE), role = Role.Button, onClick = it).then(shape), Alignment.Center) { Text("More like this", Type.chip, lines = 1) } }
-    for (genre in about.genres) {
-        val open = leads.onGenre?.takeIf { genre in about.open }
-        Box(Modifier.clip(Shapes.round).background(light.button).then(if (open == null) Modifier else Modifier.clickable(null, press(On.DARK), onClickLabel = "Show more of it", role = Role.Button) { open(genre) }).then(shape), Alignment.Center) { Text(genre, Type.chip, if (open == null) light.soft else light.text, lines = 1) }
-    }
+    for (genre in genres) Box(Modifier.clip(Shapes.round).background(light.button).clickable(null, press(On.DARK), onClickLabel = "Show more of it", role = Role.Button) { leads.onGenre?.invoke(genre) }.then(shape), Alignment.Center) { Text(genre, Type.chip, lines = 1) }
 }
 
 /** The one thing to do next, and beside it the way to choose what to download. With large text the first says only what it does. It never becomes another one under a finger, unless that finger has done it: then [atOnce]. */

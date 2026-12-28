@@ -171,7 +171,7 @@ internal fun String.language(): LocaleList? = when {
     else -> null
 }
 
-private val UNITS = Regex("(?<=\\d) (?=(KB|MB|GB|h|min|%|s|chapters?|pages?|files?|comics?|titles?|unread|new|seconds?|minutes?|hours?|days?)\\b)|(?<=\\d h) (?=\\d)|(?<=\\bso) (?=\\d+ stays?\\b)|(?<=\\d) (?=stays?\\b)|(?<=\\d stays?) (?=ready)|(?<=\\b[Cc]hapter|\\b[Pp]age|\\b[Vv]olume) (?=\\d)|(?<=\\d) (?=(of|to) \\d)|(?<=\\d (of|to)) (?=\\d)|(?<=\\d pages?) (?=(read|here)\\b)|(?<=\\bnext) (?=\\d)|(?<=\\b(this|the)) (?=phone\\b)|(?<=\\S) (?=[-–—] )")
+private val UNITS = Regex("(?<=\\d) (?=(KB|MB|GB|h|min|%|s|chapters?|pages?|files?|comics?|titles?|unread|new|seconds?|minutes?|hours?|days?)\\b)|(?<=\\d h) (?=\\d)|(?<=\\bso) (?=\\d+ stays?\\b)|(?<=\\d) (?=stays?\\b)|(?<=\\d stays?) (?=ready)|(?<=\\b[Cc]hapter|\\b[Pp]age|\\b[Vv]olume) (?=\\d)|(?<=\\d) (?=(of|to) \\d)|(?<=\\d (of|to)) (?=\\d)|(?<=\\d pages?) (?=(read|here)\\b)|(?<=\\d%) (?=read\\b)|(?<=\\d is) (?=next\\b)|(?<=\\bnext) (?=\\d)|(?<=\\b(this|the)) (?=phone\\b)|(?<=\\S) (?=[-–—] )")
 
 /** What belongs together stays on one line: "38 GB", "1 h 36 min", "chapter 13", "1 of 3", "13 to 20", "so 35 stay ready". A dash never begins a line. */
 internal fun String.withUnits(): String = replace(UNITS, "\u00A0").inParts()

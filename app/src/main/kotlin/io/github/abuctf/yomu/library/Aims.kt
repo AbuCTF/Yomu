@@ -50,7 +50,7 @@ private fun Aim.about(isDownload: Boolean): String = when (this) {
 
 /** What somebody means to do with a comic. One tap, and the downloads follow. */
 @Composable
-internal fun AimPage(now: Aim, origin: Origin?, onAim: (Aim) -> Unit) = ListPage("Status") {
+internal fun AimPage(now: Aim, origin: Origin?, onAim: (Aim) -> Unit) = ListPage("Your status") {
     // What was tapped shows as chosen at once, while the sheet goes down.
     var tapped by remember { mutableStateOf<Aim?>(null) }
     val touch = rememberTouch()
@@ -63,7 +63,7 @@ internal fun AimPage(now: Aim, origin: Origin?, onAim: (Aim) -> Unit) = ListPage
             onAim(aim)
         }
     }
-    Text("What’s on this phone stays, whatever you choose", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp), align = TextAlign.Center)
+    Text("What’s on this phone stays, whatever you choose.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp), align = TextAlign.Center)
 }
 
 /** What follows the newest chapter of a comic, or null if nothing does by itself and nobody hears of it. */
@@ -119,7 +119,7 @@ internal fun setAim(graph: Graph, series: Series, origin: Origin?, before: Aim, 
 /** If new chapters come as well. A comic that stood still goes on because of it, and one that waited for ten has nothing to wait for without them. A line says so. */
 internal fun followNew(graph: Graph, series: Series, yes: Boolean, onNotice: (Notice) -> Unit): Job = graph.scope.launch {
     val aimed = graph.downloads.followNew(series.id, yes) ?: return@launch
-    onNotice(Notice(if (yes) aimed.after.changeWords(series.title, came = aimed.added.size) else "${series.title} doesn’t wait for $GATHER any more", "Undo") { graph.scope.launch { graph.downloads.takeBack(aimed) } })
+    onNotice(Notice(if (yes) aimed.after.changeWords(series.title, came = aimed.added.size) else "${series.title} doesn’t wait for $GATHER anymore", "Undo") { graph.scope.launch { graph.downloads.takeBack(aimed) } })
 }
 
 /** Somebody wants to hear of new chapters that don't come by themselves. Nobody hears of a comic that stands still, so it goes on then, and a line says so. */

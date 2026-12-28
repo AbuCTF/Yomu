@@ -26,7 +26,7 @@ internal fun factWords(rows: List<ChapterRow>, finished: Boolean?, from: String?
         isOwn -> "$count."
         ready.size < 2 -> if (finished == true || from != null) "$count." else "$count. New ones now and then."
         ready.size == rows.size -> "$count. All are ready to read."
-        else -> "$count. ${rangeWords(ready, rows)?.let { if (ready.size == 2) it.replace(" to ", " and ") else it } ?: ready.size} are ready to read."
+        else -> "$count. ${rangeWords(ready, rows)?.let { if (ready.size == 2) it.replace(" to ", " and ") else it } ?: "${ready.size} of them"} are ready to read."
     }
 }
 

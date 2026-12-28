@@ -415,7 +415,7 @@ private fun Filled(
         }
         if (queue.stuck.isNotEmpty()) {
             if (now != null) item(key = "stuck") { Section("Needs you", countWords(queue.stuck.sumOf { it.chapters.size }, "chapter"), edges) } else item(key = "space") { Box(Modifier.padding(top = 12.dp)) }
-            items(queue.stuck, key = { "x ${it.first.label.key}" }) { Stuck(graph, it, of(it.first)?.second ?: return@items, nameOf(it.first), Modifier.animateItem().then(edges).padding(bottom = 8.dp), onSeries, onServer) }
+            items(queue.stuck, key = { "x ${it.first.label.key}" }) { Stuck(graph, it, of(it.first)?.second ?: return@items, nameOf(it.first), isOnly = now == null && queue.stuck.size == 1, Modifier.animateItem().then(edges).padding(bottom = 8.dp), onSeries, onServer) }
         }
         if (!isCalm && ready.isNotEmpty()) item(key = "ready") {
             Column {
@@ -790,20 +790,21 @@ private fun Next(one: Coming, waits: String?, isNextUp: Boolean, sourceName: Str
     if (showsComic) Lit(one.comic.series.light) { card() } else card()
 }
 
-/** Something that only a person can put right, with the one button that does it. */
+/** Something that only a person can put right, with the one button that does it. If it [isOnly] that, nothing else on the screen is as bright as this button. */
 @Composable
-private fun Stuck(graph: Graph, line: Waiting, row: SeriesRow, sourceName: String, modifier: Modifier, onSeries: (Long) -> Unit, onServer: (String?) -> Unit) {
+private fun Stuck(graph: Graph, line: Waiting, row: SeriesRow, sourceName: String, isOnly: Boolean, modifier: Modifier, onSeries: (Long) -> Unit, onServer: (String?) -> Unit) {
     val why = line.trouble ?: return
     val one = line.first
     val context = LocalContext.current
     val color = light.page
+    val kind = if (isOnly) ButtonKind.MAIN else ButtonKind.QUIET
     val help: (@Composable () -> Unit)? = when (trouble(why, Route(sourceName)).help) {
-        Help.SIGN_IN -> { -> Button(Help.SIGN_IN.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
-        Help.CONNECT -> { -> Button(Help.CONNECT.words, kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
+        Help.SIGN_IN -> { -> Button(Help.SIGN_IN.words, kind = kind, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
+        Help.CONNECT -> { -> Button(Help.CONNECT.words, kind = kind, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
         Help.RETRY -> { ->
             // One below the other: the row measures its height before it knows where a line of buttons breaks.
             Column(Modifier.width(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
-                Button(Help.RETRY.words, Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
+                Button(Help.RETRY.words, Modifier.fillMaxWidth(), kind = kind, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
                 // Of several that is the first one.
                 graph.pageElsewhere(one)?.let { page -> Button(graph.elsewhereWords(one.label.source), Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { context.openOfficial(page, color) } }
             }

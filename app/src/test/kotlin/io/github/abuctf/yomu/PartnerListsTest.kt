@@ -164,7 +164,7 @@ class PartnerListsTest {
         phone.start()
         phone.tap("Discover")
         phone.scrollTo("Filter and sort")
-        assertThat(phone.sees("For Mgeko and Asura Scans, also without internet")).isTrue()
+        assertThat(phone.sees("Asura Scans and Mgeko in one list")).isTrue()
         phone.scrollTo("Thunderscans EN")
         phone.shoot("discover-partners")
         phone.tap("Thunderscans EN")
@@ -229,7 +229,7 @@ class PartnerListsTest {
         phone.waitFor("Show ${all - 1} comics")
         choose("Show comics for adults")
         phone.waitFor("Show $all comics")
-        choose("Take off")
+        choose("Clear all")
         phone.waitFor("Show $all comics")
         assertThat(phone.graph.settings.prefs.value.run { hidesOwn || showsMature }).isFalse()
         choose("Finished")
@@ -238,7 +238,7 @@ class PartnerListsTest {
         phone.waitFor("Nothing fits")
         phone.closeSheet()
         phone.shoot("catalog-none")
-        phone.tap("Take all filters off")
+        phone.tap("Clear all filters")
         phone.waitFor("$all comics, newest chapter first")
         phone.back()
         // As many as somebody finds there, so without the one for adults.
@@ -398,7 +398,8 @@ class PartnerListsTest {
         open()
         phone.waitFor("${all + 40} comics, from A to Z")
         phone.scrollTo("Zone 20")
-        fun inSight() = (10..49).filter { i -> compose.onAllNodesWithText("Zone $i").run { fetchSemanticsNodes().isNotEmpty() && onFirst().isDisplayed() } }
+        // As for the screen: one counts while more than half of it is in sight.
+        fun inSight() = (10..49).filter { i -> compose.onAllNodesWithText("Zone $i").fetchSemanticsNodes().any { it.boundsInRoot.height > it.size.height / 2f } }
         val before = inSight()
         assertThat(before).contains(20)
         phone.size(800, 360)

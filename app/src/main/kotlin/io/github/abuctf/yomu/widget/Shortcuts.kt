@@ -52,7 +52,7 @@ class Shortcuts(private val context: Context, private val graph: Graph) {
     /** One that somebody has put on the home screen stays there, and says why it leads nowhere. It wakes up again with its comic. */
     private fun forgetGone(here: Set<String>) {
         val (there, gone) = manager?.pinnedShortcuts.orEmpty().filter { it.id.startsWith(COMIC) }.partition { it.id in here }
-        gone.filter { it.isEnabled }.map { it.id }.ifEmpty { null }?.let { manager?.disableShortcuts(it, "This comic isn’t in your library any more") }
+        gone.filter { it.isEnabled }.map { it.id }.ifEmpty { null }?.let { manager?.disableShortcuts(it, "This comic isn’t in your library anymore") }
         there.filter { !it.isEnabled }.map { it.id }.ifEmpty { null }?.let { manager?.enableShortcuts(it) }
     }
 

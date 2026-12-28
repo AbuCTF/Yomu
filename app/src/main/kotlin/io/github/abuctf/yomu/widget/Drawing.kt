@@ -111,7 +111,10 @@ internal class Drawing(private val context: Context) {
     fun row(at: Places, scale: Float): List<Rect> {
         val density = density(scale)
         val room = if (at.hasWords) density.shelf(at, measurer(density)) ?: return emptyList() else Size(at.width - 28, (at.height - 28).coerceAtLeast(1f))
-        return share(room).map { it.translate(14f, 14f) }
+        // What they leave free is the same on both sides, and above and below them.
+        val all = share(room)
+        val (x, y) = (room.width - all.maxOf { it.right }) / 2 to (room.height - all.maxOf { it.bottom }) / 2
+        return all.map { it.translate(14 + x, 14 + y) }
     }
 
     fun draw(at: Places, dim: Boolean, scale: Float): Bitmap {
@@ -315,8 +318,8 @@ private const val GAP = 20 / 3f
 internal fun share(room: Size): List<Rect> {
     var best: List<Rect> = emptyList()
     for (columns in 1..ROW) for (rows in 1..(ROW + columns - 1) / columns) {
-        val high = minOf((room.height - (rows - 1) * GAP) / rows, (room.width - (columns - 1) * GAP) / columns * 2)
-        // As a cover stands. Only if there is one row and little room above it, it may be a square.
+        val high = minOf((room.height - (rows - 1) * GAP) / rows, (room.width - (columns - 1) * GAP) / columns * 1.5f)
+        // Never narrower than a real cover. Only if there is one row and little room above it, it may be a square.
         val wide = minOf((room.width - (columns - 1) * GAP) / columns, high * if (rows == 1) 1.1f else 0.85f)
         if (columns * rows > 1 && (wide < 44 || high < 44)) continue
         val all = List(minOf(columns * rows, ROW)) { i -> Rect(Offset(i % columns * (wide + GAP), i / columns * (high + GAP)), Size(wide, high)) }

@@ -89,7 +89,7 @@ internal fun PageChoices(around: Around, picked: Picked, onOut: (toOthers: Boole
                 Button("Share", one, Icons.share, side = 12.dp) { onOut(true) { if (isWhole) pages.whole(toOthers = true) else pages.screen() } }
             }
             if (density.fontScale > 1.3f) Column(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
-            else Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
+            else Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp)) { buttons(Modifier.weight(1f)) }
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 20.dp)) {

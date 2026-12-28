@@ -7,7 +7,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -15,7 +14,6 @@ import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -271,11 +269,11 @@ class NewScreensTest {
         phone.read("The Lantern Courier", 2, 1, 0.3)
         phone.tap("Discover")
         phone.waitFor("New chapters")
-        phone.waitFor("Chapter 3 · 30%")
+        phone.waitFor("Chapter 3, 30%")
         // There is only one of each, or this would fail.
         fun top(text: String) = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot.top
-        assertThat(listOf("New chapters", "1 new\nChapter 2", "Continue reading", "Chapter 3 · 30%").map(::top)).isInStrictOrder()
-        assertThat(phone.sees("Chapter 2 · 40%")).isFalse()
+        assertThat(listOf("New chapters", "1 new\nChapter 2", "Continue reading", "Chapter 3, 30%").map(::top)).isInStrictOrder()
+        assertThat(phone.sees("Chapter 2, 40%")).isFalse()
         phone.shootAll("discover-new")
         phone.tap("1 new", first = true)
         compose.waitUntil(60_000) { !phone.sees("Continue reading") && !phone.sees("Library") }
@@ -283,7 +281,7 @@ class NewScreensTest {
         // A look of a moment isn't reading.
         phone.waitFor("1 new")
         phone.read("Lantern Street", 1, 2, 0.6)
-        phone.waitFor("Chapter 2 · ")
+        phone.waitFor("Chapter 2, ")
         assertThat(phone.sees("Continue reading")).isTrue()
         assertThat(phone.sees("New chapters") || phone.sees("1 new")).isFalse()
     }
@@ -1258,7 +1256,7 @@ class NewScreensTest {
             phone.waitFor("Sign in")
             phone.tap("Sign in")
             phone.type(komga.key, into = "API key")
-            phone.tap("Connect")
+            phone.tap("Sign in")
             phone.wasSaid("Connected to Attic")
             phone.waitFor("The Night Porter")
             assertThat(phone.graph.downloads.sources.servers.first().single().id).isEqualTo(id)
@@ -1427,8 +1425,8 @@ class NewScreensTest {
         phone.press("Settings")
         compose.onNodeWithText("Background").performScrollTo()
         phone.tap("Background")
-        reaches("Dark grey")
-        phone.tap("Dark grey")
+        reaches("Dark gray")
+        phone.tap("Dark gray")
         compose.onNodeWithText("Storage").performScrollTo()
         phone.tap("Storage")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lantern Street"))
