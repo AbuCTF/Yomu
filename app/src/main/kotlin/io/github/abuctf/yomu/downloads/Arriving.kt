@@ -65,9 +65,9 @@ internal fun Graph.pageElsewhere(now: Status?): String? = now?.takeIf { it.why =
 internal fun Graph.elsewhereWords(source: String): String = "Open it on ${if (downloads.sources.isOwn(source)) downloads.sources[source]?.name ?: "its server" else "its site"}"
 
 /**
- * The one thing that helps a chapter that waits, if there is one, and below it the way to its page if it can only be read there. A yes to mobile data is for everything that waits, or only for what
- * [onMobile] asks for. Where nothing leads to the servers or to the storage, there is no [onServer] and no [onStorage]. A chapter that somebody has opened comes also while the others are paused, so
- * it only counts as paused if it says so itself.
+ * The one thing that helps a chapter that waits, if there is one. If it can only be read on its site, the way there comes first, and asking again stands below it. A yes to mobile data is for
+ * everything that waits, or only for what [onMobile] asks for. Where nothing leads to the servers or to the storage, there is no [onServer] and no [onStorage]. A chapter that somebody has opened comes
+ * also while the others are paused, so it only counts as paused if it says so itself.
  */
 @Composable
 internal fun PushOn(
@@ -97,8 +97,8 @@ internal fun PushOn(
     val page = graph.pageElsewhere(now) ?: return Button(words, Modifier.fillMaxWidth(), kind = kind, onClick = act)
     val color = light.page
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        Button(words, Modifier.fillMaxWidth(), kind = kind, onClick = act)
-        Button(graph.elsewhereWords(now.label.source), Modifier.fillMaxWidth(), Icons.link, ButtonKind.QUIET) { context.openOfficial(page, color) }
+        Button(graph.elsewhereWords(now.label.source), Modifier.fillMaxWidth(), Icons.link, kind) { context.openOfficial(page, color) }
+        Button(words, Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, onClick = act)
     }
 }
 

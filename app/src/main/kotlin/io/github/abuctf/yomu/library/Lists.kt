@@ -163,10 +163,10 @@ internal fun NewListButton(onClick: () -> Unit) = Row(
     Text("New list", Type.chip, lines = 1)
 }
 
-/** Above the covers of one list: how many there are, and the way to change it. If there are none, the words below say so. */
+/** Above the covers of one list: how many there are, and the way to change it. */
 @Composable
 internal fun ListLine(count: Int, modifier: Modifier, onChange: () -> Unit) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    if (count > 0) Text(countWords(count, "comic"), Type.small, light.soft, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+    Text(countWords(count, "comic"), Type.small, light.soft, Modifier.weight(1f))
     Box(Modifier.clip(Shapes.round).clickable(role = Role.Button, onClick = onChange).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) { Text("Change the list", Type.chip) }
 }
 

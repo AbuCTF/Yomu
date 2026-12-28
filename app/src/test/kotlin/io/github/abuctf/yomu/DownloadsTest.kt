@@ -36,6 +36,7 @@ import io.github.abuctf.yomu.reader.Reader
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -129,9 +130,9 @@ class DownloadsTest {
             return BitmapFactory.decodeFile(library.covers.cover(id).path)
         }
         val whole = cover("Winter Line", "by-nc-nd")
-        val side = (480 - 720 * drawn.width / drawn.height) / 2
-        assertThat(whole.width to whole.height).isEqualTo(480 to 720)
-        assertThat(listOf(2, side - 4, side + 4, 240, 475 - side, 477).map { Color.alpha(whole.getPixel(it, 360)) > 128 }).isEqualTo(listOf(false, false, true, true, true, false))
+        val wide = (720f * drawn.width / drawn.height).roundToInt()
+        assertThat(whole.width to whole.height).isEqualTo(wide to 720)
+        assertThat(listOf(2, wide / 2, wide - 3).map { Color.alpha(whole.getPixel(it, 360)) > 128 }).isEqualTo(listOf(true, true, true))
         val cut = cover("Moss Kingdom", "by-sa")
         assertThat(Color.alpha(cut.getPixel(2, 360))).isEqualTo(255)
     }

@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.view.View
 import android.widget.TextView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -32,6 +34,7 @@ import io.github.abuctf.yomu.widget.arrivingFace
 import io.github.abuctf.yomu.widget.goOnFace
 import io.github.abuctf.yomu.widget.iconOf
 import io.github.abuctf.yomu.widget.lastFace
+import io.github.abuctf.yomu.widget.squareOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -92,7 +95,7 @@ class WidgetsTest {
     }
 
     private fun place(kind: Class<out Widget>): Int = home.createWidget(kind, R.layout.widget_start)
-    private fun line(id: Int): String? = home.getViewFor(id).findViewById<TextView>(R.id.widget_line)?.text?.toString()
+    private fun line(id: Int): String? = home.getViewFor(id).findViewById<TextView>(R.id.widget_line)?.text?.toString()?.replace('\u00A0', ' ')
     private fun name(id: Int): String? = home.getViewFor(id).findViewById<View>(R.id.widget_picture)?.contentDescription?.toString()
 
     /** What a tap opens. */
@@ -377,6 +380,30 @@ class WidgetsTest {
         assertThat(graph.goOnFace().art).isEqualTo(Art.Name("Salt Tower"))
         assertThat((graph.arrivingFace().art as Art.Tiles).all).isEmpty()
         assertThat(graph.goOnFace().goes).isInstanceOf(Goes.Read::class.java)
+    }
+
+    @Test
+    fun `where a widget has one line for its words, they end at a comma and not in the middle`() = test {
+        val face = graph.goOnFace().copy(line = "Chapter 13, 42% read")
+        fun line(width: Float, height: Float, words: String = face.line) = Drawing(context).places(face.copy(line = words), width, height, 2f).line.replace('\u00A0', ' ')
+        assertThat(listOf(line(110f, 80f), line(336f, 100f), line(150f, 150f))).containsExactly("Chapter 13", "Chapter 13, 42% read", "Chapter 13, 42% read").inOrder()
+        assertWithMessage("a comma in a number or in a name is not one of those").that(listOf("1,024 chapters on this phone", "Wind, sand and stars and the sea, 42% read").map { line(110f, 80f, it) }).containsExactly("1,024 chapters on this phone", "Wind, sand and stars and the sea, 42% read").inOrder()
+        val long = Drawing(context).places(face.copy(line = "Chapter 21, 5 of 8 pages at 10:54 AM"), 150f, 170f, 2f)
+        assertWithMessage("nothing of it is cut off only to keep some words together").that(long.line).isEqualTo("Chapter 21, 5 of 8 pages at 10:54 AM")
+    }
+
+    @Test
+    fun `what is said outside of Yomu shows a cover that nobody may cut with all four corners`() = test {
+        source.licenseUrl = "https://creativecommons.org/licenses/by-nc-nd/4.0/"
+        val id = takeAll()
+        for ((width, height) in listOf(480 to 480, 480 to 644, 480 to 720, 720 to 480, 200 to 900)) {
+            graph.library.covers.saveCover(id, Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }.jpeg(), whole = true)
+            val seen = graph.squareOf(graph.library.seriesNow(id)!!, null, 120)!!
+            val red = (0 until 120 * 120).filter { at -> seen.getPixel(at % 120, at / 120).let { Color.red(it) > 200 && Color.green(it) < 60 && Color.alpha(it) > 200 } }
+            val (across, down) = red.map { it % 120 }.let { it.max() - it.min() + 1 } to red.map { it / 120 }.let { it.max() - it.min() + 1 }
+            assertWithMessage("$width by $height").that(red.size).isEqualTo(across * down)
+            assertWithMessage("$width by $height").that(across / down.toFloat()).isWithin(0.04f).of(width / height.toFloat())
+        }
     }
 
     @Test

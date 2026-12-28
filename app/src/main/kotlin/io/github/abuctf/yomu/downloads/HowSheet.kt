@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -101,10 +103,12 @@ import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.chosen
 import io.github.abuctf.yomu.look.costStays
+import io.github.abuctf.yomu.look.aboveSheet
 import io.github.abuctf.yomu.look.counting
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.ink
+import io.github.abuctf.yomu.look.isLow
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.now
@@ -201,24 +205,24 @@ class Said(val words: String, val button: String? = null, val onButton: () -> Un
 
 /**
  * "How many chapters?", for every series, or with [which] "Which chapters?". The number means new chapters, and nothing goes because of it.
- * [plan] is null as long as the source hasn't answered, and then there is [said]. [title] is for where the screen behind it doesn't say it.
+ * [plan] is null as long as the source hasn't answered, and then there is [said]. [title] is for where the screen behind it doesn't say it. [moreHigh] is how high [more] is, at least about.
  */
 @Composable
 fun HowPage(
     which: Boolean, plan: Plan?, room: Room, useMobile: Boolean, onUseMobile: (Boolean) -> Unit, onTake: (Wish) -> Unit, onStorage: () -> Unit, state: HowState,
-    title: String? = null, said: Said? = null, more: @Composable () -> Unit = {},
+    title: String? = null, said: Said? = null, moreHigh: Dp = 0.dp, more: @Composable () -> Unit = {},
 ) {
     // While another source is asked it stays as high as it was. Otherwise it would go down and come up again.
     val least = if (plan == null) with(LocalDensity.current) { state.high.toDp() } else 0.dp
     Box(Modifier.fillMaxWidth().onSizeChanged { if (plan != null) state.high = it.height }.heightIn(min = least), propagateMinConstraints = true) {
-        HowOrWhich(which, plan, room, useMobile, onUseMobile, onTake, onStorage, state, title, said, more)
+        HowOrWhich(which, plan, room, useMobile, onUseMobile, onTake, onStorage, state, title, said, moreHigh, more)
     }
 }
 
 @Composable
 private fun HowOrWhich(
     which: Boolean, plan: Plan?, room: Room, useMobile: Boolean, onUseMobile: (Boolean) -> Unit, onTake: (Wish) -> Unit, onStorage: () -> Unit, state: HowState,
-    title: String?, said: Said?, more: @Composable () -> Unit,
+    title: String?, said: Said?, moreHigh: Dp, more: @Composable () -> Unit,
 ) {
     @Suppress("NAME_SHADOWING") val plan = held(plan)
     @Suppress("NAME_SHADOWING") val room = held(room)
@@ -265,12 +269,17 @@ private fun HowOrWhich(
                     else -> {
                         val news = if (plan.ready > 0) "more" else if (now == 1) "new chapter" else "new chapters"
                         Number(now, most, if (now == most && most < plan.left.size) "$news, as many as fit" else if (plan.ready > 0) "$news, ${plan.ready} unread ${if (plan.ready == 1) "is" else "are"} here" else news) { count = it }
-                        Amounts(Plan.amounts(plan.left.size).filter { it < most }, now, most, if (most == plan.left.size) "All $most" else if (most == 1) "1 fits" else "$most fit") { count = it }
+                        // On a small phone the keyboard leaves only a strip of them, without a word on it.
+                        if (!isKeyboardOpen() || !isLow()) Amounts(Plan.amounts(plan.left.size).filter { it < most }, now, most, if (most == plan.left.size) "All $most" else if (most == 1) "1 fits" else "$most fit") { count = it }
                         val at = remember(plan, now) { plan.leftAt.take(now) }
                         // On a small phone the switches count for more, and with large text the question about mobile data.
-                        if (LocalWindowInfo.current.containerDpSize.height >= if (asks && textRoom != TextRoom.USUAL) 900.dp else 700.dp) {
+                        val high = LocalWindowInfo.current.containerDpSize.height
+                        // Where both switches would still be cut off, the tiles get lower, and those of a long series stand aside.
+                        val left = high - aboveSheet() - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - WITHOUT - (if (title != null) 20.dp else 0.dp) - moreHigh + if (plan.finished) 64.dp else 0.dp
+                        val tile = tileFor(plan.chapters.size, if (asks || textRoom != TextRoom.USUAL) Dp.Infinity else left, minOf(LocalWindowInfo.current.containerDpSize.width, 640.dp) - 32.dp)
+                        if (tile != null && high >= if (asks && textRoom != TextRoom.USUAL) 900.dp else 700.dp) {
                             val marks = remember(plan, at) { at.toHashSet().let { some -> plan.chapters.mapIndexed { i, item -> item.mark(i in some) } } }
-                            SeriesPicture(marks, remember(plan) { plan.chapters.map { it.number } }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), remember(plan) { plan.chapters.map { it.picture } })
+                            SeriesPicture(marks, remember(plan) { plan.chapters.map { it.number } }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), remember(plan) { plan.chapters.map { it.picture } }, tile)
                         }
                         Span(remember(plan, at) { spanWords(plan.chapters, at) { it.here } }) {
                             state.picking.anew(chosen.first().id to chosen.last().id)
@@ -303,6 +312,9 @@ private fun HowOrWhich(
         }
     }
 }
+
+/** How high this sheet is with both switches and without the picture of its series. */
+private val WITHOUT = 588.dp
 
 @Composable
 internal fun isKeyboardOpen(): Boolean {

@@ -82,6 +82,7 @@ import io.github.abuctf.yomu.look.Text
 import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.isLow
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.rememberTouch
@@ -229,7 +230,8 @@ private fun Step(number: Int, title: String, more: String, done: Boolean, label:
     val large = textRoom != TextRoom.USUAL
     val button = @Composable { Button(label, kind = ButtonKind.QUIET, height = 48.dp, side = 18.dp, onClick = onClick) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 88.dp).clip(Shapes.card).then(if (done) Modifier.border(light.outline, light.line, Shapes.card) else Modifier.background(light.card)).padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+        // On a small phone all three leave room for the button at the end.
+        Modifier.fillMaxWidth().heightIn(min = if (isLow()) 72.dp else 88.dp).clip(Shapes.card).then(if (done) Modifier.border(light.outline, light.line, Shapes.card) else Modifier.background(light.card)).padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("$number", Type.big.copy(fontSize = 46.sp, lineHeight = 1.em).upTo(1.08f), if (done) light.soft else light.lamp, Modifier.width(54.dp).padding(start = 18.dp), lines = 1)

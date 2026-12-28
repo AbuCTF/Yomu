@@ -166,7 +166,7 @@ fun HistoryScreen(graph: Graph, onSeries: (Long) -> Unit, onComic: (SeriesKey) -
     }
     Sheet(Unit.takeIf { asksMore }, onGone = { asksMore = false }) {
         ListPage("History") {
-            SwitchRow("Keep a history", prefs.history, more = "Which chapters you read on which day, and for how long. Nobody else can see it.") { on -> graph.settings.change { it.copy(history = on) } }
+            SwitchRow("Keep a history", prefs.history, more = "Which chapters you read on which day, and for how long. Nobody else can see it.", sign = Icons.history) { on -> graph.settings.change { it.copy(history = on) } }
             if (days?.isNotEmpty() == true) DoRow(Icons.bin, "Delete the history", "Your place in every comic stays") {
                 asksMore = false
                 graph.scope.launch {

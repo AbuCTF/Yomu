@@ -351,7 +351,7 @@ class RollTest {
         phone.waitFor(" percent")
         touch()
         rolls()
-        until { phone.sees("It goes on by itself once there is something to read") }
+        until { phone.sees("It goes on by itself once a page is here") }
     }
 
     @Test

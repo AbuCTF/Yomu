@@ -2,6 +2,8 @@ package io.github.abuctf.yomu
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -26,6 +28,7 @@ import io.github.abuctf.yomu.downloads.nearestOf
 import io.github.abuctf.yomu.downloads.placeOf
 import io.github.abuctf.yomu.downloads.saidRanges
 import io.github.abuctf.yomu.downloads.spanWords
+import io.github.abuctf.yomu.downloads.tileFor
 import io.github.abuctf.yomu.library.Handful
 import io.github.abuctf.yomu.library.More
 import io.github.abuctf.yomu.library.OpenSheets
@@ -397,6 +400,16 @@ class HowManyTest {
         assertThat(saidRanges(marks, numbers)).isEqualTo("186 chapters. Read, 1 to 31. On this phone, 32 to 56. Not here, 57 to 186.")
         assertThat(saidRanges(listOf(Mark.HERE, Mark.AWAY, Mark.HERE), listOf("1", "2", "3"))).isEqualTo("3 chapters. On this phone, 1 and 3. Not here, 2.")
         assertThat(saidRanges(List(9) { if (it % 2 == 0) Mark.HERE else Mark.AWAY }, List(9) { null })).isEqualTo("9 chapters. On this phone, 5 chapters between 1 and 9. Not here, 4 chapters between 2 and 8.")
+    }
+
+    @Test
+    fun `where there is little room the tiles get lower, and a long series goes without them`() {
+        val phone = 328.dp
+        assertThat(listOf(1, 24, 60).map { tileFor(it, 300.dp, phone) }).containsExactly(32.dp, 32.dp, 32.dp)
+        assertThat(listOf(104, 103, 91, 80, 79).map { tileFor(24, it.dp, phone) }).containsExactly(32.dp, 28.dp, 24.dp, 24.dp, null).inOrder()
+        assertThat(listOf(60, 186, 400, 1000).map { tileFor(it, 130.dp, phone) }).containsExactly(null, 32.dp, null, 32.dp).inOrder()
+        assertWithMessage("on a tablet more of them stand beside each other").that(listOf(60, 186, 400).map { tileFor(it, 120.dp, 608.dp) }).containsExactly(32.dp, 32.dp, null).inOrder()
+        assertThat(tileFor(3000, Dp.Infinity, phone)).isNotNull()
     }
 
     /** What the sheet does with one of its ways to make room. */

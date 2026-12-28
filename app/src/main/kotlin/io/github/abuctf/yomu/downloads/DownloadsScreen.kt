@@ -351,7 +351,8 @@ private fun Filled(
     val free by produceState<Long?>(null, gone.size, why) { value = withContext(Dispatchers.IO) { downloads.free() } }
     val isMixed = remember(current, reach, byKey) { current.held.mapNotNullTo(HashSet()) { graph.trouble(it, nameOf(it), reach = reach)?.title }.size > 1 }
     val load = if (now == null || why == null) null else {
-        val left = lines.map { it.left() }.takeIf { all -> all.all { it > 0 } }?.sum() ?: 0
+        // One that has all its pages has nothing left, and that is known as well.
+        val left = if (lines.any { it.status.bytesLeft() == null && it.bytes == 0L }) 0L else lines.sumOf { it.left() }
         val largest = queue.coming.maxOfOrNull { if (it.inMegabytes) it.total * 1_000_000L else 0 } ?: 0
         // What somebody has just removed is still there for as long as they can take that back.
         val room = free?.let { it + stored.sumOf { one -> if (one.id in leaving) one.bytes else 0 } }
@@ -451,8 +452,9 @@ private fun Filled(
                     }
                 }
                 val sourceName = nameOf(one.status)
-                // What holds up all of them alike is said once, at the top.
-                val waits = if (one.status.label.key == now?.label?.key || isMixed && one.status.why != null) graph.trouble(one.status, sourceName, reach = reach)?.line.orEmpty() else null
+                // What holds up all of them alike is said once, at the top. While somebody reads further down, that can still be an older reason.
+                val isSaid = (top as? Top.Waits)?.trouble?.title.let { it != null && it == trouble?.title }
+                val waits = if (one.status.label.key == now?.label?.key && !isSaid || isMixed && one.status.why != null) graph.trouble(one.status, sourceName, reach = reach)?.line.orEmpty() else null
                 Next(
                     one, waits, isNextUp = one === nextUp, sourceName, showsComic = one.comic.series.id != now?.let { of(it)?.second?.series?.id },
                     // The held one follows the finger and nothing else.
@@ -463,7 +465,8 @@ private fun Filled(
             }
         }
         item(key = "stop") {
-            Column(edges.fillMaxWidth().padding(top = if (rest.isEmpty() && queue.stuck.isEmpty()) 24.dp else 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The rows of a list have room of their own below them, and the cards of what can be read have none.
+            Column(edges.fillMaxWidth().padding(top = if (rest.isEmpty() && (queue.stuck.isEmpty() || !isCalm && ready.isNotEmpty())) 24.dp else 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button("Stop all", Modifier.wide(), Icons.stop, ButtonKind.QUIET) {
                     graph.scope.launch {
                         val waiting = downloads.stopAll()
@@ -560,7 +563,7 @@ private fun MakeRoom(graph: Graph, missing: Long, others: Boolean, stored: List<
     val read = stored.filter { it.finished == true }
     val frees = read.sumOf { it.bytes }
     if (others) Button("Open the phone’s storage", Modifier.fillMaxWidth()) { if (!context.openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) onStorage() }
-    else if (missing in 1..frees) Button("Remove what I’ve read, frees ${sizeWords(frees)}", Modifier.fillMaxWidth(), kind = ButtonKind.WHITE, side = 16.dp) { removeStored(graph, read, onNotice) }
+    else if (missing in 1..frees) Button("Remove what I’ve read, frees ${sizeWords(frees)}", Modifier.fillMaxWidth(), kind = ButtonKind.WHITE, side = 8.dp) { removeStored(graph, read, onNotice) }
     else Button(Help.SPACE.words, Modifier.fillMaxWidth(), onClick = onStorage)
 }
 
@@ -777,7 +780,7 @@ private fun smallPage(file: File): ImageBitmap? = try {
 private fun Next(one: Coming, waits: String?, isNextUp: Boolean, sourceName: String, showsComic: Boolean, modifier: Modifier, grip: Modifier?, onClick: () -> Unit) {
     val chapter = one.chapter.chapter
     val size = one.bytes.takeIf { it > 0 }?.let { "${if (one.isKnown) "" else "about "}${sizeWords(it)}" } ?: if (chapter.pages > 0) countWords(chapter.pages, "page") else "in line"
-    val words = if (waits != null) lineWords(one.chapter, one.status, sourceName, waitsFor = waits.ifEmpty { null }) else listOfNotNull(chapter.label().takeIf { chapter.title != null && chapter.title != it }, "next".takeIf { isNextUp }, size).joinToString(", ").replaceFirstChar { it.uppercase() }
+    val words = if (waits != null) lineWords(one.chapter, one.status, sourceName, waitsFor = waits.ifEmpty { null }) else listOfNotNull(chapter.label().takeIf { chapter.title != null && chapter.title != it }, "next".takeIf { isNextUp }, one.status.pageWords()?.takeIf { one.status.done > 0 } ?: size).joinToString(", ").replaceFirstChar { it.uppercase() }
     val card = @Composable {
         ChapterCard(
             one.chapter, if (chapter.picture > 0) Cards.USUAL else Cards.PLAIN, modifier.then(if (showsComic) Modifier.clip(Shapes.card).page() else Modifier), waits = one.status,
@@ -802,11 +805,12 @@ private fun Stuck(graph: Graph, line: Waiting, row: SeriesRow, sourceName: Strin
         Help.SIGN_IN -> { -> Button(Help.SIGN_IN.words, kind = kind, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
         Help.CONNECT -> { -> Button(Help.CONNECT.words, kind = kind, height = 48.dp, side = 16.dp) { onServer(one.label.source) } }
         Help.RETRY -> { ->
+            val page = graph.pageElsewhere(one)
             // One below the other: the row measures its height before it knows where a line of buttons breaks.
             Column(Modifier.width(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
-                Button(Help.RETRY.words, Modifier.fillMaxWidth(), kind = kind, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
                 // Of several that is the first one.
-                graph.pageElsewhere(one)?.let { page -> Button(graph.elsewhereWords(one.label.source), Modifier.fillMaxWidth(), kind = ButtonKind.QUIET, height = 48.dp, side = 16.dp) { context.openOfficial(page, color) } }
+                if (page != null) Button(graph.elsewhereWords(one.label.source), Modifier.fillMaxWidth(), kind = kind, height = 48.dp, side = 16.dp) { context.openOfficial(page, color) }
+                Button(Help.RETRY.words, Modifier.fillMaxWidth(), kind = if (page != null) ButtonKind.QUIET else kind, height = 48.dp, side = 16.dp) { graph.scope.launch { graph.downloads.retry(line.chapters.map { it.label.key }) } }
             }
         }
         else -> null

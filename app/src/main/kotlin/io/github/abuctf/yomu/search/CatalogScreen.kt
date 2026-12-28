@@ -168,6 +168,9 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
         list.requestScrollToItem(0)
     }
     var isChoosing by remember { mutableStateOf(false) }
+    // The partner that somebody came for may be beside the screen.
+    val cameFor = rememberCameFor()
+    var wasShown by rememberSaveable { mutableStateOf(partner == null) }
     // While the lists come, better ones can belong further up. Below a finger nothing moves for them.
     var isHeld by remember { mutableStateOf(false) }
     val isFree by remember { derivedStateOf { !isHeld && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
@@ -208,7 +211,12 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
     Box(held) { WallScreen(title, if (now == null) "" else if (now.count == 0) null else "${amount(now.count)}, ${orderWords(wanted.order)}", list, onBack, onSearch, chips = {
         Button(if (wanted.count == 0) "Filter" else "Filter, ${wanted.count} on", icon = Icons.sliders, kind = ButtonKind.QUIET, height = 48.dp, side = 18.dp) { isChoosing = true }
         Chip("All", wanted.partners.isEmpty()) { change(wanted.copy(partners = emptySet())) }
-        for (site in state?.sites.orEmpty().sortedBy { PARTNERS.keys.indexOf(it.id) }) Chip(site.name, site.id in wanted.partners) { change(wanted.copy(partners = setOf(site.id))) }
+        for (site in state?.sites.orEmpty().sortedBy { PARTNERS.keys.indexOf(it.id) }) Chip(site.name, site.id in wanted.partners, if (site.id == partner) cameFor.place else Modifier) { change(wanted.copy(partners = setOf(site.id))) }
+        // The partners come with the lists. Whoever comes back finds the row as they left it.
+        if (!wasShown && state != null) LaunchedEffect(Unit) {
+            cameFor.show()
+            wasShown = true
+        }
     }, below = {
         val on = filtersOf(wanted)
         // They begin where the chips above them do: at the edge of a phone, and in the middle of a tablet.
@@ -247,7 +255,8 @@ fun CatalogScreen(graph: Graph, partner: String?, genre: String?, onOpen: (Serie
             val isNone = sites.all { it.count == 0 }
             // Without anything yet, but with internet, the line above says how far it is.
             if (!isNone || isOffline) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                BigText(if (isNone) "Nothing here yet" else "Nothing fits", sizes = headline(), line = 0.9f)
+                // The screen has its title already, so this one is smaller.
+                BigText(if (isNone) "Nothing here yet" else "Nothing fits", sizes = headline().drop(2), line = 0.9f)
                 Text(if (isNone) "The lists of our partners come as soon as you’re online. After that they are on this phone." else "None of these comics is all of that at once.", color = light.soft, modifier = Modifier.padding(horizontal = 8.dp).padding(top = 12.dp), align = TextAlign.Center)
                 if (!isNone) Button("Clear all filters", Modifier.padding(top = 20.dp).widthIn(max = 400.dp).fillMaxWidth()) { change(wanted.withoutFilters()) }
             }

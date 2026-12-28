@@ -136,7 +136,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
                     SwitchRow("Wi-Fi only", prefs.onlyWifi, more = "Chapters wait for Wi-Fi. Covers, search and the check for new chapters still use mobile data.") { on -> change { it.copy(onlyWifi = on) } }
                     LinkRow("Stay ahead", value = countWords(prefs.stayAhead, "chapter")) { ask = Ask.KEEP }
                     SwitchRow("Keep chapters you open", prefs.keepsOpened, more = "Without this, one that you haven’t downloaded is removed a few minutes after you close it") { on -> change { it.copy(keepsOpened = on) } }
-                    LinkRow("When Yomu is closed", value = goingWords(stoppedAt), onClick = onKeepGoing)
+                    LinkRow("When Yomu is closed", value = goingWords(stoppedAt), more = "Do downloads go on?", onClick = onKeepGoing)
                     LinkRow("Storage", value = stored?.sumOf { it.bytes }?.let { if (it > 0) sizeWords(it) else "Empty" }, onClick = onStorage)
                 }
                 Section("Reading") {
@@ -192,12 +192,12 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 SheetTitle("Files and folders")
                 for (root in roots.orEmpty()) {
-                    // In line with the rows below, which have such a sign as well.
-                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // In line with the rows below, which have such a sign as well. What is empty in the button of the cross is its margin.
+                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(48.dp).clip(Shapes.cover).background(light.card), Alignment.Center) { Icon(Icons.folder) }
                         Column(Modifier.weight(1f).padding(start = 16.dp)) {
                             Text(root.name, Type.name)
-                            Text("New chapters show up by themselves", Type.small, light.soft, Modifier.padding(top = 2.dp))
+                            Text("Watched for new chapters", Type.small, light.soft, Modifier.padding(top = 2.dp))
                         }
                         IconButton(Icons.close, "Stop looking into ${root.name}") {
                             // The line with "Undo" stands below the sheet, and a second tap would take it away.
@@ -241,7 +241,7 @@ fun SettingsScreen(graph: Graph, onSeries: (Long) -> Unit, onStorage: () -> Unit
         Ask.BACKUP -> Sheet({ ask = Ask.NOTHING }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 SheetTitle("Backup file", "Your library, your place in every chapter, your lists, your history and these settings. No pages, no servers and no sign-ins.")
-                if (prefs.kept.to != null) SwitchRow("Keep it up to date", true, more = "Yomu writes it again when you leave, once a day at most") { graph.keeper.stopSaving() }
+                if (prefs.kept.to != null) SwitchRow("Keep it up to date", true, more = "Yomu writes it again when you leave, once a day at most", sign = Icons.clock) { graph.keeper.stopSaving() }
                 DoRow(Icons.download, "Save a backup file") {
                     ask = Ask.NOTHING
                     backup.save()

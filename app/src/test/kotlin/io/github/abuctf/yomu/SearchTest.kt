@@ -780,6 +780,7 @@ class SearchTest {
             assertThat(typed("Address")).isEqualTo("192.168.1.77:25600")
             assertThat(typed("What to call it")).isEqualTo("Attic")
             compose.onNodeWithContentDescription("Name or email").assertExists()
+            phone.shoot("server-password")
             // This one could hold a key and isn't written down. The old one isn't what they want to reach.
             phone.type("http://192.168.1.77/opds/top-secret", into = "Address")
             phone.restart()

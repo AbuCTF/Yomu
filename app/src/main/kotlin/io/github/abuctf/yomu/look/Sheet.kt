@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.isActive
@@ -90,6 +91,13 @@ private fun Modifier.deaf() = pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
 }
 
+/** What stays free above a high sheet. Its title never stands below the clock, and somebody sees that there is a page behind it. */
+@Composable
+internal fun aboveSheet(): Dp {
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    return if (isLying()) bar + 8.dp else maxOf(48.dp, bar + 16.dp)
+}
+
 /**
  * A sheet for as long as [now] is something, and it leaves in its own time after that: it glides down with what it showed last.
  * [onGone] is for a pull or a tap beside it. If it shows another [page] of itself, the sheet stays and only its content changes.
@@ -101,9 +109,7 @@ fun <T : Any> Sheet(now: T?, onGone: () -> Unit, scrim: Float = 0.5f, page: (T) 
     var last by remember { mutableStateOf(now) }
     val shown = now ?: last ?: return
     val window = LocalWindowInfo.current.containerSize.height
-    // Its title never stands below the clock, and somebody sees that there is a page behind it.
-    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val most = LocalWindowInfo.current.containerDpSize.height - if (isLying()) bar + 8.dp else maxOf(48.dp, bar + 16.dp)
+    val most = LocalWindowInfo.current.containerDpSize.height - aboveSheet()
     var high by remember { mutableIntStateOf(0) }
     val state = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     var isGoing by remember { mutableStateOf(false) }

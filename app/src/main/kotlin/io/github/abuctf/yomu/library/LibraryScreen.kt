@@ -314,7 +314,7 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = if (mine == null) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = if (mine == null || shown.isEmpty()) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                             val chips = rememberScrollState()
                             // The chosen list stays in sight, also when it is new or stands somewhere else now. This is from where to where, counted from the side on which the row begins.
                             var stands by remember { mutableStateOf(0 to 0) }
@@ -360,7 +360,8 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                             IconButton(Icons.sort, "Sort", Modifier.padding(end = end - 12.5.dp)) { ask = Ask.SORT }
                         }
                     }
-                    if (mine != null) ListLine(shown.size, Modifier.padding(start = start, end = end - 12.dp, bottom = 4.dp)) { own.ask = OwnLists.Ask.MORE }
+                    // With nothing to show, the way to change it stands below the words that say so.
+                    if (mine != null && shown.isNotEmpty()) ListLine(shown.size, Modifier.padding(start = start, end = end - 12.dp, bottom = 4.dp)) { own.ask = OwnLists.Ask.MORE }
                     Files(graph, shelf, lost, away, Modifier.padding(start = start, end = end), onSeries, onNotice)
                     DamageRow(graph, Modifier.padding(start = start, end = end, bottom = 16.dp))
                     BackRow(graph, Modifier.padding(start = start, end = end, bottom = 16.dp))
@@ -373,7 +374,10 @@ fun LibraryScreen(graph: Graph, onSeries: (Long) -> Unit, onRead: (Long, Long) -
                 if (mine == null) Text(filter.none, color = light.soft, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), align = TextAlign.Center)
                 else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                     Text(if (mine.keys.isEmpty()) "Nothing is on this list yet" else awayWords(mine.keys.size), color = light.soft, align = TextAlign.Center)
-                    Button("Choose its comics", Modifier.wide(), kind = ButtonKind.QUIET) { own.ask = OwnLists.Ask.COMICS }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Button("Choose its comics", Modifier.wide(), kind = ButtonKind.QUIET) { own.ask = OwnLists.Ask.COMICS }
+                        Box(Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(Shapes.round).clickable(role = Role.Button) { own.ask = OwnLists.Ask.MORE }.padding(horizontal = 20.dp), Alignment.Center) { Text("Change the list", Type.chip) }
+                    }
                 }
             }
             if (shelf.size == 1) item(key = "free", span = { GridItemSpan(maxLineSpan) }) { FreeRow(graph, start, end, onComic) }
@@ -687,13 +691,17 @@ private fun Front(found: Found?, name: String, title: String, small: String?, is
     var titleHeight by remember { mutableIntStateOf(0) }
     var solid by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // What matters in it stands above the words.
+    // What matters in it stands above the words. On a small phone it is looked for a little higher up in a tall one, or a face would be behind the three buttons.
     val isWide = found?.picture?.isWide == true
     val isLow = isLow()
-    val seen = remember(beside, isWide, isLow, fade, density) {
-        if (beside) Alignment.TopCenter else LookAt().over { space ->
-            val high = if (isWide) space + solid else space
-            minOf(0.4f * high, high - solid - 0.87f * density.fadeOf(high, solid.toFloat(), fade, titleHeight, isLow))
+    val seen = remember(beside, isWide, isLow, fade, top, density) {
+        if (beside) Alignment.TopCenter else LookAt(y = if (isLow && !isWide) 0.33f else 0.38f).over { space ->
+            with(density) {
+                val high = if (isWide) space + solid else space
+                val usual = minOf(0.4f * high, high - solid - 0.87f * fadeOf(high, solid.toFloat(), fade, titleHeight, isLow))
+                // In a low picture that would be behind the three buttons at the top. Then it is in the middle between them and the title.
+                maxOf(usual, ((top + 64.dp).toPx() + high - solid - titleHeight) / 2)
+            }
         }
     }
     Layout({
@@ -767,7 +775,7 @@ private fun SeriesCell(graph: Graph, row: SeriesRow, next: ChapterRow?, isLarge:
         // Only what is new is as bright as that.
         val new = @Composable { place: Modifier ->
             val isNew = row.fresh > 0
-            row.sign()?.let { Box(place.heightIn(min = 26.dp).background(if (isNew) light.text else light.solid.copy(alpha = 0.94f), Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(it, Type.chip, if (isNew) light.onWhite else light.text, lines = 1) } }
+            row.sign()?.let { Box(place.heightIn(min = 26.dp).background(if (isNew) light.text else light.solid, Shapes.round).border(1.dp, Color.Black.copy(alpha = 0.12f), Shapes.round).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(it, Type.chip, if (isNew) light.onWhite else light.text, lines = 1) } }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(2 / 3f).grows(row.series.title, if (row.mayCrop || picture == null) 12.dp else 0.dp, cover = true, comic = row.series.light)) {
             // One that may not be changed stands whole and alone.

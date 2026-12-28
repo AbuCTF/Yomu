@@ -117,8 +117,8 @@ fun Text(
 /** Larger text on the phone makes it a little larger, and no more: it is large already, and stands above something. */
 @Composable
 fun Heading(text: String, style: TextStyle = Type.section, color: Color = light.text, modifier: Modifier = Modifier, lines: Int = 2, align: TextAlign = TextAlign.Unspecified, isHeading: Boolean = true) {
-    // Its lines are about as long as each other anyway, so its last two words needn't be held together.
-    val spaced = remember(text) { spaced(text.withUnits(), 0.08f) }
+    // Its lines are about as long as each other anyway, so its last two words needn't be held together. Only narrow letters need wider spaces, and a small label has none.
+    val spaced = remember(text, style) { if (style == Type.chip) AnnotatedString(text.withUnits()) else spaced(text.withUnits(), 0.08f) }
     val said = modifier.semantics {
         this.text = AnnotatedString(text)
         if (isHeading) heading()
@@ -229,10 +229,9 @@ fun Chip(label: String, chosen: Boolean, modifier: Modifier = Modifier, side: Dp
     ) { Text(label, Type.chip, onChosen(chosen), lines = 1) }
 }
 
-/** Two or three choices side by side. With [even] all have the same width, and larger letters. */
+/** Two or three choices side by side. With [even] all have the same width, and larger letters unless [style] says otherwise. */
 @Composable
-fun <T> Choice(options: List<Triple<T, String, ImageVector?>>, chosen: T, modifier: Modifier = Modifier, even: Boolean = false, onChoose: (T) -> Unit) {
-    val style = if (even) Type.strong else Type.chip
+fun <T> Choice(options: List<Triple<T, String, ImageVector?>>, chosen: T, modifier: Modifier = Modifier, even: Boolean = false, style: TextStyle = if (even) Type.strong else Type.chip, onChoose: (T) -> Unit) {
     Row(modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((value, label, icon) in options) {
             val on = value == chosen
@@ -277,8 +276,9 @@ private fun RowWords(label: String, more: String?, modifier: Modifier = Modifier
 @Composable
 private fun Modifier.row(more: String?): Modifier = heightIn(min = if (more == null) 56.dp else 76.dp).padding(horizontal = LocalSide.current, vertical = 14.dp)
 
+/** Among rows that have a sign it needs a [sign] too, so that all words begin at the same line. */
 @Composable
-fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier, more: String? = null, onChange: (Boolean) -> Unit) {
+fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier, more: String? = null, sign: ImageVector? = null, onChange: (Boolean) -> Unit) {
     val touch = rememberTouch()
     // It moves at once, and doesn't wait until the phone has kept it.
     var shown by remember(on) { mutableStateOf(on) }
@@ -295,6 +295,7 @@ fun SwitchRow(label: String, on: Boolean, modifier: Modifier = Modifier, more: S
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (sign != null) Icon(sign, modifier = Modifier.padding(end = 4.dp))
         RowWords(label, more, Modifier.weight(1f))
         Switch(shown)
     }
@@ -520,7 +521,8 @@ fun Field(
         Column(Modifier.clip(Shapes.card).background(light.button).then(if (isOpen) Modifier.border(2.dp, Color.White.copy(alpha = 0.9f), Shapes.card) else Modifier).heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp)) {
             Text(label, Type.tiny, light.soft, Modifier.clearAndSetSemantics {})
             Box {
-                if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = light.soft, modifier = Modifier.clearAndSetSemantics {}, lines = 1)
+                // Much paler than what is typed, or it looks like something that is there already.
+                if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = light.text.copy(alpha = 0.65f), modifier = Modifier.clearAndSetSemantics {}, lines = 1)
                 field()
             }
         }

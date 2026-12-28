@@ -301,18 +301,20 @@ fun SearchScreen(
                     }
                     // Said before the first search. Later it is at the end.
                     val isNew = prefs.searches.isEmpty()
-                    if (isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 8.dp)) }
+                    if (isNew) line("asks") { Asks(graph, prefs.lookup, servers.isNotEmpty(), Modifier.padding(top = 8.dp)) }
                     if (servers.isNotEmpty()) line("look") { Section("Your servers", top = 24.dp, bottom = 4.dp, side = 0.dp) }
                     items(servers, key = { "v ${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { server ->
                         // Right after the start nobody has looked yet, and then nothing is wrong with it.
                         val isOpen = open?.contains(server.id) != false
                         Box(Modifier.clip(Shapes.card).background(light.card)) { IconRow(Icons.server, server.name, if (isOpen) "${server.kind.label}, ${server.host}" else "Sign in again", ground = light.button, needsYou = !isOpen) { if (isOpen) look(server.id) else onServer(server.id) } }
                     }
-                    line("all") { CompositionLocalProvider(LocalSide provides 18.dp) { Group(Modifier.padding(top = 16.dp - gap())) {
+                    line("browse") { Section("Browse", top = 24.dp, bottom = 4.dp, side = 0.dp) }
+                    // As far in as the servers above it.
+                    line("all") { CompositionLocalProvider(LocalSide provides 16.dp) { Group {
                         if (free.isNotEmpty()) LinkRow("See all ${free.size} comics", onClick = onComics)
                         LinkRow("Filter and sort partner comics", onClick = onCatalog)
                     } } }
-                    if (!isNew) line("asks") { Asks(graph, prefs.lookup, Modifier.padding(top = 16.dp)) }
+                    if (!isNew) line("asks") { Asks(graph, prefs.lookup, servers.isNotEmpty(), Modifier.padding(top = 16.dp)) }
                 }
             }
             val waiting = now?.takeIf { it.words == typed }?.waiting ?: 0
@@ -333,14 +335,16 @@ private fun LazyGridScope.line(key: String, content: @Composable LazyGridItemSco
 
 /** Who gets to see what is typed here. Said before the first search, and where the search is. */
 @Composable
-private fun Asks(graph: Graph, on: Boolean, modifier: Modifier) {
-    Column(modifier.widthIn(max = 560.dp), Arrangement.spacedBy(8.dp)) {
+private fun Asks(graph: Graph, on: Boolean, hasServers: Boolean, modifier: Modifier) {
+    Column(modifier.widthIn(max = 560.dp)) {
         val name = graph.finder.lookupName
         Text(
-            if (on) "Yomu looks on your servers and in its comics. What you type also goes to $name, which knows the other names of a title and where it is published." else "Yomu looks on your servers, in its comics and in its own list of well-known titles. $name isn’t asked.",
+            if (on) "Yomu looks ${if (hasServers) "on your servers and " else ""}in its comics. What you type also goes to $name, which knows the other names of a title and where it is published."
+            else "Yomu looks ${if (hasServers) "on your servers, " else ""}in its comics and in its own list of well-known titles. $name isn’t asked.",
             Type.small, light.soft,
         )
-        Button(if (on) "Don’t ask $name" else "Ask $name too", kind = ButtonKind.QUIET, height = 48.dp) { graph.settings.change { it.copy(lookup = !on) } }
+        // Only words, and they begin where those above them do. With a ground it would be the heaviest thing on the screen before anybody has searched.
+        Box(Modifier.offset(x = (-12).dp).heightIn(min = 48.dp).clip(Shapes.round).clickable(role = Role.Button) { graph.settings.change { it.copy(lookup = !on) } }.padding(horizontal = 12.dp), Alignment.Center) { Text(if (on) "Don’t ask $name" else "Ask $name too", Type.chip) }
     }
 }
 
@@ -428,12 +432,18 @@ private fun LazyGridScope.results(
     }
     // Before what is only published elsewhere, because this can be read here.
     if (page.hidden > 0 && page.rows.isNotEmpty()) line("hidden") { hidden(page.hidden) }
-    if (official.isNotEmpty()) {
+    val (nowhere, there) = official.filterIsInstance<Hit.Official>().partition { it.isNowhere }
+    if (there.isNotEmpty()) {
         line("elsewhere") { Section("On their official sites", top = if (cards.isEmpty()) 0.dp else 24.dp, bottom = 4.dp, side = 0.dp) }
-        items(official.filterIsInstance<Hit.Official>(), key = { it.id }, span = { GridItemSpan(if (it.hasPage) 1 else maxLineSpan) }) { hit ->
+        items(there, key = { it.id }, span = { GridItemSpan(if (it.hasPage) 1 else maxLineSpan) }) { hit ->
             if (hit.hasPage) Poster(hit.title.title, hit.title.placesFor(LocalConfiguration.current.locales[0].language).firstOrNull()?.name, Modifier.fillMaxWidth().height(148.dp)) { onOpenKnown(hit.id) }
             else ElsewhereRow(hit.title)
         }
+    }
+    if (nowhere.isNotEmpty()) line("nowhere") {
+        // With nothing above it, it is the answer.
+        if (nowhere.size < page.rows.size) Text(nowhereWords(nowhere), Type.small, light.soft, Modifier.padding(top = 8.dp))
+        else Text(nowhereWords(nowhere), Type.body, light.text, Modifier.fillMaxWidth().padding(top = 16.dp), align = TextAlign.Center)
     }
     if (page.rows.isEmpty() && state?.done == true) when {
         state.isShort -> line("short") { Text(SHORT, color = light.soft) }
@@ -518,10 +528,18 @@ private fun spoken(page: Page, state: SearchState?, line: String, isAsking: Bool
     return when {
         page.waiting > 0 -> closerWords(page.waiting)
         state?.done != true -> if (isAsking) line else ""
-        page.rows.isNotEmpty() -> listOf("${countWords(page.rows.size, "comic")} found", line, silent?.sentence().orEmpty()).filter { it.isNotEmpty() }.joinToString(". ")
+        page.rows.isNotEmpty() -> listOf(page.rows.count { !it.isNowhere }.let { if (it > 0) "${countWords(it, "comic")} found" else nowhereWords(page.rows).removeSuffix(".") }, line, silent?.sentence().orEmpty()).filter { it.isNotEmpty() }.joinToString(". ")
         state.isShort -> SHORT
         else -> (noneWords(state.words, silent, isOffline).toList() + listOfNotNull(hiddenWords(page.hidden).takeIf { page.hidden > 0 })).joinToString(". ")
     }
+}
+
+/** The service can know a title, but no place that has it. */
+private val Hit.isNowhere get() = this is Hit.Official && !hasPage && title.places.isEmpty()
+
+private fun nowhereWords(some: List<Hit>): String {
+    val names = some.filterIsInstance<Hit.Official>().map { it.title.title }
+    return "No official site found for ${(if (names.size > 3) names.take(3) + "${names.size - 3} more" else names).inWords()}."
 }
 
 private fun hiddenWords(count: Int) = if (count == 1) "1 comic for adults isn’t shown." else "$count comics for adults aren’t shown."
@@ -641,10 +659,8 @@ private fun ElsewhereRow(title: KnownTitle) {
         Text(title.title, Type.name, lines = 2)
         title.original?.takeIf { it != title.title }?.let { Text(it, Type.small, light.soft, lines = 1) }
         if (title.mature) Text("Not for children", Type.small, light.soft)
-        val places = title.placesFor(LocalConfiguration.current.locales[0].language)
-        if (places.isEmpty()) Text("No official link found", Type.small, light.soft)
-        else FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            for (place in places) Button(place.name, icon = Icons.link, kind = ButtonKind.QUIET, height = 48.dp, side = 18.dp) { context.openOfficial(place.url, color) }
+        FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            for (place in title.placesFor(LocalConfiguration.current.locales[0].language)) Button(place.name, icon = Icons.link, kind = ButtonKind.QUIET, height = 48.dp, side = 18.dp) { context.openOfficial(place.url, color) }
         }
     }
 }

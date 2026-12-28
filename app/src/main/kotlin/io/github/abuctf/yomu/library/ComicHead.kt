@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -71,11 +72,13 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.dims
 import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.higherBy
+import io.github.abuctf.yomu.look.isLow
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.pictureHeight
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.look.together
 import io.github.abuctf.yomu.look.whole
 import io.github.abuctf.yomu.search.MatureNote
 import io.github.abuctf.yomu.search.show
@@ -173,8 +176,11 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
         Art.Kind.COVER -> {
             // On a tablet a part that is twice as large again would be nothing but a few letters.
             val closer = if (room != null) 2.2f else (2.2f * (360.dp / wide)).coerceIn(1f, 2.2f)
-            // On a low tablet it leaves room for the button below.
-            val wide = if (room != null) (room * 0.3f).coerceIn(152.dp, 240.dp) else 152.dp
+            // Beside the chapters it stands between the two round buttons, and where that side is narrow it would touch them.
+            val most = if (wide >= 1168.dp) 240.dp else 208.dp
+            // On a low tablet it leaves room for the button below, and large text needs more of that.
+            val isTight = textRoom != TextRoom.USUAL && isLow()
+            val wide = if (room != null) (room * (if (isTight) 0.2f else 0.3f)).coerceIn(if (isTight) 112.dp else 152.dp, most) else 152.dp
             val below = top + 40.dp + wide * 1.5f
             val behind = @Composable { words: () -> Int ->
                 Box(contentAlignment = Alignment.TopCenter) {
@@ -197,7 +203,9 @@ fun ComicHead(art: Art, about: About, isStarted: Boolean, top: Dp, modifier: Mod
             Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Layout({ CoverPicture(art.picture, Modifier.growsAlong(above = true)) }, Modifier.padding(horizontal = if (isHigh) 72.dp else 16.dp).padding(top = top + if (isHigh) 8.dp else 68.dp, bottom = 8.dp)) { (picture), limits ->
                     val width = (if (isHigh) wide else wide * 1.5f * minOf(shape, 1.4f)).roundToPx().coerceAtMost(limits.maxWidth)
-                    val placed = picture.measure(Constraints.fixed(width, (width / shape).roundToInt()))
+                    // A page of a strip can be many times as high as it is wide.
+                    val high = minOf(width / shape, wide.toPx() * 1.6f)
+                    val placed = picture.measure(Constraints.fixed((high * shape).roundToInt(), high.roundToInt()))
                     layout(placed.width, placed.height) { placed.place(0, 0) }
                 }
                 name()
@@ -315,7 +323,8 @@ private fun Facts(about: About, modifier: Modifier) {
         if (said.isNotEmpty()) Box(press.padding(horizontal = 8.dp, vertical = 2.dp), Alignment.Center) {
             Middle(words(about.authors.split(", ").joinToString(", ") { it.asOneName() }, about.artist?.asOneName(), license.inOnePiece(), about.publisher?.asOneName()), Type.small, light.soft, spoken = said)
         }
-        if (about.facts.isNotEmpty()) Text(about.facts, Type.small, light.text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), align = TextAlign.Center)
+        // With large text one of them can take more than a line. Then the end of one and the beginning of the next would read as one thing.
+        if (about.facts.isNotEmpty()) Middle(AnnotatedString(about.facts.together()), Type.small, light.text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), AnnotatedString(about.facts), apart = textRoom != TextRoom.USUAL)
     }
 }
 

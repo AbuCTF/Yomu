@@ -25,6 +25,7 @@ import androidx.core.graphics.scale
 import io.github.abuctf.yomu.look.ComicLight
 import java.io.File
 import java.io.IOException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -238,21 +239,17 @@ private fun cut(shape: Float, width: Int, across: (columns: Int) -> Int = { it /
 }
 
 private fun whole(region: BitmapRegionDecoder): Bitmap {
-    val (width, height) = 480 to 720
-    val fit = minOf(width / region.width.toFloat(), height / region.height.toFloat())
+    val fit = minOf(480f / region.width, 720f / region.height)
     val options = BitmapFactory.Options().apply {
         inSampleSize = 1
         while (fit * inSampleSize * 2 <= 1) inSampleSize *= 2
     }
     val all = region.decodeRegion(Rect(0, 0, region.width, region.height), options)
-    val (wide, high) = region.width * fit to region.height * fit
-    return createBitmap(width, height).applyCanvas {
-        val (left, top) = (width - wide) / 2 to (height - high) / 2
-        drawBitmap(all, null, RectF(left, top, left + wide, top + high), Paint(Paint.FILTER_BITMAP_FLAG))
-    }
+    val (wide, high) = (region.width * fit).roundToInt().coerceAtLeast(1) to (region.height * fit).roundToInt().coerceAtLeast(1)
+    return createBitmap(wide, high).applyCanvas { drawBitmap(all, null, RectF(0f, 0f, wide.toFloat(), high.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG)) }
 }
 
-/** The two colors of a picture on this phone, or null if it can't be shown. What is empty around a whole cover doesn't count. */
+/** The two colors of a picture on this phone, or null if it can't be shown. Whole covers from before v0.1.73 have empty room around them, and that doesn't count. */
 fun lightOf(picture: File): ComicLight? =
     // Read as a whole, so that it isn't open any more when a better one takes its place.
     runCatching { picture.readBytes() }.getOrNull()?.let(::lightOf)

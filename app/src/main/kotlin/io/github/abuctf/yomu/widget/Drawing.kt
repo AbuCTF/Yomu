@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -52,11 +53,15 @@ import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.fit
 import io.github.abuctf.yomu.look.forName
 import io.github.abuctf.yomu.look.notHere
+import io.github.abuctf.yomu.look.withUnits
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Where everything stands in a widget that is [width] by [height], all of it in dp. The second line is a real text and is only measured here. */
-internal class Places(context: Context, val face: Face, val width: Float, val height: Float, /** False if there is only room for its pictures. */ val hasWords: Boolean = true) {
+internal class Places(
+    context: Context, val face: Face, val width: Float, val height: Float, /** False if there is only room for its pictures. */ val hasWords: Boolean = true,
+    /** There is no room for its pictures, so the words and the button stand in the middle of the height. */ val isAlone: Boolean = false,
+) {
     private val density = context.resources.displayMetrics.density
     val hasTiles = face.art is Art.Tiles || face.art is Art.Filling || face.art is Art.Row
 
@@ -64,28 +69,40 @@ internal class Places(context: Context, val face: Face, val width: Float, val he
     val hasButton = face.sign != null && hasWords && width >= 230 && height >= 76
     private val button = if (hasTiles) 14 + 48 else 16 + 56
 
-    /** How far the words stay away from both sides. */
-    val left = if (width < 180) 14f else 20f
+    /** How far the words stay away from both sides. Below covers or tiles they begin where those do. */
+    val left = if (hasTiles || width < 180) 14f else 20f
     val right = if (hasButton) button + 12f else left
 
     /** The phone says how large text is. From some point on nothing else would have room. */
     val textSize = minOf(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, context.resources.displayMetrics) / density, 24f)
+
+    /** The second line as it is shown. If it can't have a second row, what stands behind its last comma is left out, as long as the rest fits. */
+    val line: String
     val lines: Int
     private val lineHeight: Float
 
     init {
         val pixels = textSize * density
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = pixels; typeface = Typeface.DEFAULT }
-        val all = StaticLayout.Builder.obtain(face.line, 0, face.line.length, paint, ((width - left - right) * density).toInt().coerceAtLeast(1)).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
-        lines = if (height < 130) 1 else minOf(all.lineCount, 2)
+        fun lay(text: String) = StaticLayout.Builder.obtain(text, 0, text.length, paint, ((width - left - right) * density).toInt().coerceAtLeast(1)).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
+        val most = if (height < 130) 1 else 2
+        // "42% read" stays together, unless some of it would be cut off because of that.
+        line = listOf(face.line.withUnits(), face.line).firstOrNull { lay(it).lineCount <= most } ?: face.line.substringBeforeLast(", ").takeIf { most == 1 && lay(it).lineCount == 1 } ?: face.line
+        val all = lay(line)
+        lines = minOf(all.lineCount, most)
         lineHeight = all.getLineBottom(lines - 1) / density
     }
 
     /** What stays free below the second line. The middle of the line is always at the same height. */
-    val below = (if (hasTiles) 24.5f else 28.5f).let { middle -> if (height < 130) minOf(middle, height / 4) else middle } - lineHeight / lines / 2
+    val below = if (isAlone) (height - lineHeight - NAME) / 2 else (if (hasTiles) 24.5f else 28.5f).let { middle -> if (height < 130) minOf(middle, height / 4) else middle } - lineHeight / lines / 2
 
     /** Where the second line begins, from the top. */
     val lineTop = height - below - lineHeight
+
+    private companion object {
+        /** The name above the second line, with the space between them. */
+        const val NAME = 20f
+    }
 }
 
 /**
@@ -104,17 +121,19 @@ internal class Drawing(private val context: Context) {
 
     /** Where everything goes. A widget that is too low for a row of comics and the words leaves out the words, because the covers say more. */
     fun places(face: Face, width: Float, height: Float, scale: Float): Places = Places(context, face, width, height).let { at ->
-        if (face.art is Art.Row && face.art.all.isNotEmpty() && density(scale).let { it.shelf(at, measurer(it)) } == null) Places(context, face, width, height, hasWords = false) else at
+        if (!at.hasTiles || face.art is Art.Row && face.art.all.isEmpty() || density(scale).let { it.shelf(at, measurer(it)) } != null) return at
+        // An older phone can't move the button up to them.
+        if (face.art is Art.Row) Places(context, face, width, height, hasWords = false) else if (at.hasButton && Build.VERSION.SDK_INT < 31) at else Places(context, face, width, height, isAlone = true)
     }
 
     /** Where each comic of a row stands, in dp. In a narrow widget there are fewer of them. */
     fun row(at: Places, scale: Float): List<Rect> {
         val density = density(scale)
         val room = if (at.hasWords) density.shelf(at, measurer(density)) ?: return emptyList() else Size(at.width - 28, (at.height - 28).coerceAtLeast(1f))
-        // What they leave free is the same on both sides, and above and below them.
+        // Each row stands in the middle, also one with fewer covers than the others. What is free above and below all of them is the same.
         val all = share(room)
-        val (x, y) = (room.width - all.maxOf { it.right }) / 2 to (room.height - all.maxOf { it.bottom }) / 2
-        return all.map { it.translate(14 + x, 14 + y) }
+        val y = (room.height - all.maxOf { it.bottom }) / 2
+        return all.map { one -> one.translate(14 + (room.width - all.filter { it.top == one.top }.maxOf { it.right }) / 2, 14 + y) }
     }
 
     fun draw(at: Places, dim: Boolean, scale: Float): Bitmap {

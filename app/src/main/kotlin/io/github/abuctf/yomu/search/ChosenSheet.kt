@@ -189,7 +189,7 @@ fun ChosenSheet(graph: Graph, onSeries: (Long) -> Unit, onServer: (String?) -> U
             finder.drop()
             onStorage()
         },
-        state, title = now.card.title.takeIf { !isNamed }, said,
+        state, title = now.card.title.takeIf { !isNamed }, said, moreHigh = (if (now.cards.size > 1) 60.dp else 0.dp) + if (isMature) 52.dp else 0.dp,
     ) {
         if (isMature) MatureNote(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), TextAlign.Center)
         // The same title at several places. They are shown as one, and the user says from where.

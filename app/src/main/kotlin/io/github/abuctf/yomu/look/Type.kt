@@ -365,10 +365,11 @@ private val SENTENCES = Regex("(?<=[.?!]) (?=[\\p{Lu}\\d“])")
 
 /**
  * A few words in the middle. In up to three lines each has whole sentences, as many as fit, and otherwise all lines are about as
- * long as each other. [spoken] is what is read aloud, if the words that are drawn hold something more.
+ * long as each other. [spoken] is what is read aloud, if the words that are drawn hold something more. With [apart] every sentence
+ * begins on a new line as soon as one of them is too long for one.
  */
 @Composable
-fun Middle(words: AnnotatedString, style: TextStyle, color: Color, modifier: Modifier = Modifier, spoken: AnnotatedString = words) {
+fun Middle(words: AnnotatedString, style: TextStyle, color: Color, modifier: Modifier = Modifier, spoken: AnnotatedString = words, apart: Boolean = false) {
     val measurer = rememberTextMeasurer()
     val now = style.now().copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Heading)
     val most = if (LocalWindowInfo.current.containerDpSize.width >= 600.dp) 400.dp else 296.dp
@@ -376,10 +377,21 @@ fun Middle(words: AnnotatedString, style: TextStyle, color: Color, modifier: Mod
     Layout({}, modifier.semantics { text = spoken }.drawBehind { laid?.let { drawText(it, color, Offset((size.width - it.size.width) / 2, 0f)) } }) { _, room ->
         val few = minOf(room.maxWidth, (most * maxOf(1f, fontScale)).roundToPx())
         fun lay(words: AnnotatedString, width: Int) = measurer.measure(words, now, constraints = Constraints(maxWidth = width))
-        val result = bySentence(words, few) { lay(it, Constraints.Infinity).size.width }?.let { lay(it, few) } ?: lay(words, few).let { if (it.lineCount <= 3) it else lay(words, room.maxWidth) }
+        val result = bySentence(words, few) { lay(it, Constraints.Infinity).size.width }?.let { lay(it, few) }
+            ?: (if (apart) words.apart() else words).let { all -> lay(all, few).let { if (it.lineCount <= 3) it else lay(all, room.maxWidth) } }
         laid = result
         layout(room.constrainWidth(if (room.hasBoundedWidth) maxOf(room.minWidth, result.size.width) else result.size.width), room.constrainHeight(result.size.height)) {}
     }
+}
+
+private fun AnnotatedString.apart() = buildAnnotatedString {
+    var from = 0
+    for (gap in SENTENCES.findAll(this@apart.text)) {
+        append(this@apart.subSequence(from, gap.range.first))
+        append('\n')
+        from = gap.range.last + 1
+    }
+    append(this@apart.subSequence(from, this@apart.length))
 }
 
 /** With a new line wherever the next sentence doesn't fit anymore. Null if one of them alone is too long for a line, or if it takes more than three. */

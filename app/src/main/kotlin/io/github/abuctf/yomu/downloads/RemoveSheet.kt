@@ -91,7 +91,7 @@ fun RemovePage(rows: List<ChapterRow>, coming: Set<Long>, staysAhead: Boolean, a
                             one.aside.size.let { if (it == 0) null else if (it == 1) "one that waits" else "$it that wait" },
                         )
                         val all = if (more.isEmpty()) here else "$here, and ${more.joinToString(" and ")}"
-                        val span = if (one.going == Going.EVERYTHING) "$all. The comic stays in your library${if (staysAhead) ", and nothing new downloads" else ""}" else all
+                        val span = if (one.going == Going.EVERYTHING) "$all. The comic stays in your library${if (staysAhead) ", and nothing comes by itself" else ""}." else all
                         Option(
                             when (one.going) {
                                 Going.READ -> "What I’ve read"

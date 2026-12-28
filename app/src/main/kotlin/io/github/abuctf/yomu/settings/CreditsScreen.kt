@@ -1,5 +1,6 @@
 package io.github.abuctf.yomu.settings
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -23,14 +24,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -59,10 +64,12 @@ import io.github.abuctf.yomu.look.meltsToEnd
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.textRoom
+import io.github.abuctf.yomu.look.upTo
 import io.github.abuctf.yomu.search.freeComics
 import io.github.abuctf.yomu.search.picture
 import io.github.abuctf.yomu.search.shelfLight
 import io.github.abuctf.yomu.search.show
+import kotlinx.coroutines.delay
 import yomu.source.Permission
 import yomu.sources.open.PARTNERS
 import yomu.sources.shelf.ShelfItem
@@ -115,6 +122,7 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
             val scene = (item.scene ?: item.cover).takeIf { item.mayCrop }
             val picture = graph.shelfPictures.picture(scene?.page ?: item.cover?.page, wide = scene != null)
             Box(Modifier.besideWords(if (textRoom == TextRoom.USUAL) 104.dp else 80.dp), Alignment.Center) {
+                if (picture == null) FirstLetter(series.card.title)
                 // One that may not be changed stands whole and alone.
                 if (picture != null && scene == null) Image(picture, null, Modifier.fillMaxSize().padding(horizontal = if (textRoom == TextRoom.USUAL) 0.dp else 8.dp, vertical = 6.dp), contentScale = ContentScale.Fit)
                 else if (picture != null) Image(picture, null, Modifier.fillMaxSize().meltsToEnd(), alignment = focus(scene!!.focusX, scene.focusY), contentScale = ContentScale.Crop)
@@ -131,6 +139,16 @@ private fun ComicCredit(graph: Graph, item: ShelfItem, modifier: Modifier) {
             if (series.webUrl != null) Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.link) }
         }
     }
+}
+
+/** For as long as there is no picture. Most come before anybody would see it. */
+@Composable
+private fun FirstLetter(title: String) {
+    val seen by produceState(0f) {
+        delay(600)
+        animate(0f, 1f) { now, _ -> value = now }
+    }
+    Text(title.removePrefix("The ").trim().take(1).uppercase(), Type.big.upTo(1f), light.lamp, Modifier.graphicsLayer { alpha = seen }.clearAndSetSemantics {})
 }
 
 @Composable

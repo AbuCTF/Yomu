@@ -1053,6 +1053,17 @@ class LibraryTest {
     }
 
     @Test
+    fun `a cover that nobody may cut is kept whole, with nothing around it`() = test {
+        card.putCbz("Salt Tower/1.cbz", *numbered(strip))
+        library.addFolder(tree)
+        val salt = checked().single().series
+        db.downloads().save(Origin(salt.id, "shelf", "salt", "Open Shelf", licenseUrl = "https://creativecommons.org/licenses/by-nd/4.0/"))
+        library.saveCover(salt.id, plain(0xFFC02020.toInt(), 900, 300), of = 0)
+        val cover = BitmapFactory.decodeFile(library.covers.cover(salt.id).path)
+        assertThat(cover.width to cover.height).isEqualTo(480 to 160)
+    }
+
+    @Test
     fun `a series whose folder is renamed after half of it was deleted keeps its place`() = test {
         for (i in 1..6) card.putCbz("Salt Tower/$i.cbz", *numbered(strip.drop(i % 5)))
         library.addFolder(tree)

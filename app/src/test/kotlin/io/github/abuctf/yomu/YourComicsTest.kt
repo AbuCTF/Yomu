@@ -505,7 +505,7 @@ class YourComicsTest {
                 compose.mainClock.advanceTimeByFrame()
             }
             assertThat(phone.sees("Remove from this phone")).isTrue()
-            assertThat(phone.sees("The comic stays in your library, and nothing new downloads")).isTrue()
+            assertThat(phone.sees("The comic stays in your library, and nothing comes by itself")).isTrue()
         } finally {
             compose.mainClock.autoAdvance = true
         }

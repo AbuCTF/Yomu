@@ -152,7 +152,7 @@ fun StorageScreen(graph: Graph, onBack: () -> Unit, onNotice: (Notice) -> Unit) 
                         } else {
                             Sum(all.sumOf { it.bytes }, Modifier.padding(top = 10.dp))
                             Text(listOfNotNull("used by ${countWords(all.size, "chapter")}", free?.let { "${sizeWords(it)} free" }).joinToString(". ", postfix = "."), color = light.soft, modifier = Modifier.padding(top = 8.dp), align = TextAlign.Center)
-                            if (read.isNotEmpty()) Button("Remove what I’ve read, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.padding(top = 16.dp).wide(), kind = ButtonKind.WHITE, side = 16.dp) { removeStored(graph, read, onNotice) }
+                            if (read.isNotEmpty()) Button("Remove what I’ve read, frees ${sizeWords(read.sumOf { it.bytes })}", Modifier.padding(top = 16.dp).wide(), kind = ButtonKind.WHITE, side = 8.dp) { removeStored(graph, read, onNotice) }
                             Text(
                                 if (read.isEmpty()) "None of these are read yet." else "${countWords(read.size, "chapter")}. You can undo this for 10 seconds.", Type.small, light.soft,
                                 Modifier.padding(top = if (read.isEmpty()) 4.dp else 8.dp), align = TextAlign.Center,
@@ -265,7 +265,8 @@ private fun OpenedSheet(now: List<Opened>?, onClose: () -> Unit, onRemove: (List
         Column(Modifier.weight(1f, fill = false).meltsBelow(scroll).verticalScroll(scroll)) {
             Heading("Opened from other apps", modifier = Modifier.fillMaxWidth().padding(horizontal = EDGE), align = TextAlign.Center)
             Text("Yomu keeps a copy, because the other app only lends a file for a moment. Removing one doesn’t touch the original.", Type.small, light.soft, Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 4.dp, bottom = 8.dp), align = TextAlign.Center)
-            for (one in opened) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = EDGE, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            // The sign at the end of each brings its own room, and so it ends about where the button below does.
+            for (one in opened) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = EDGE), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(one.name, Type.name, lines = 2)
                     Text(sizeWords(one.bytes), Type.small, light.soft)

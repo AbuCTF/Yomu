@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -46,10 +47,10 @@ enum class Mark(val words: String) { READ("Read"), HERE("On this phone"), COMING
 
 /**
  * Every chapter of a series at one glance: a tile for each of up to 60, a bar for each of up to 400, and then a square for ten.
- * [numbers] are only written on the tiles, and only there one that is here shows its picture.
+ * [numbers] are only written on the tiles, and only there one that is here shows its picture. A [tile] can be lower where there is little room, see [tileFor].
  */
 @Composable
-fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier = Modifier, shots: List<Shot?> = emptyList()) {
+fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier = Modifier, shots: List<Shot?> = emptyList(), tile: Dp = TILES.first()) {
     val each = if (marks.size > 400) 10 else 1
     val hasTiles = marks.size <= 60
     val shown = if (each == 1) marks else marks.chunked(each, ::most)
@@ -62,9 +63,8 @@ fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier 
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = said }, Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val gap = if (hasTiles) 4.dp else 2.dp
-            val usual = if (each == 1) 31 else 22
-            val across = if (hasTiles) 10 * (if (maxWidth >= 560.dp) 2 else 1) else maxOf(usual, (usual * (maxWidth / 340.dp)).toInt())
-            val high = if (hasTiles) 32.dp else 14.dp
+            val across = across(marks.size, maxWidth)
+            val high = if (hasTiles) tile else 14.dp
             val rows = (shown.size + across - 1) / across
             Canvas(Modifier.fillMaxWidth().height((high + gap) * rows - gap)) {
                 val space = gap.toPx()
@@ -91,6 +91,22 @@ fun SeriesPicture(marks: List<Mark>, numbers: List<String?>, modifier: Modifier 
             if (each > 1) Text("Each square is $each chapters", Type.small, light.soft, align = TextAlign.Center)
         }
     }
+}
+
+/** From the usual height of a tile down to where its number still has air around it. */
+private val TILES = listOf(32.dp, 28.dp, 24.dp)
+
+/** How many tiles, bars or squares stand beside each other if the picture of so many chapters is this [wide]. */
+private fun across(count: Int, wide: Dp): Int =
+    if (count <= 60) 10 * (if (wide >= 560.dp) 2 else 1) else (if (count > 400) 22 else 31).let { maxOf(it, (it * (wide / 340.dp)).toInt()) }
+
+/** How high a tile can be if the picture of so many chapters has this [room] and is this [wide], or null if it doesn't fit at all. */
+internal fun tileFor(count: Int, room: Dp, wide: Dp): Dp? {
+    val each = if (count > 400) 10 else 1
+    val across = across(count, wide)
+    val rows = ((count + each - 1) / each + across - 1) / across
+    // Below bars and squares it says what their colors mean.
+    return if (count <= 60) TILES.firstOrNull { (it + 4.dp) * rows - 4.dp <= room } else TILES.first().takeIf { 16.dp * rows + (if (each > 1) 48.dp else 28.dp) <= room }
 }
 
 /** The same for somebody who doesn't see it: "186 chapters. Read, 1 to 31. On this phone, 32 to 56. Not here, 57 to 186." What lies in many pieces is only counted. */

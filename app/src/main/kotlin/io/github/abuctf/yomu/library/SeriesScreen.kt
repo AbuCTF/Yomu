@@ -253,7 +253,8 @@ fun SeriesScreen(graph: Graph, id: Long, onRead: (Long) -> Unit, onStorage: () -
     val chosenArt = known?.let { shelfArt(graph, it) }
     val covers = library.covers
     val art = when {
-        origin?.mayCrop == false && now.cover > 0 -> Art(Art.Kind.WHOLE, covers.picture(covers.cover(id), now.cover))
+        // Until it is read, the list of comics knows its shape, so that the name below it doesn't move.
+        origin?.mayCrop == false && now.cover > 0 -> covers.picture(covers.cover(id), now.cover).let { Art(Art.Kind.WHOLE, it ?: chosenArt?.picture, chosenArt?.shape.takeIf { _ -> it == null }) }
         chosenArt?.kind == Art.Kind.SCENE && chosenArt.picture != null -> chosenArt
         // The page had its cover before the first chapter came, and it keeps that. A picture out of the pages would take its place while somebody looks.
         now.scene > 0 && (chosenArt?.kind != Art.Kind.COVER || now.cover <= 0 && chosenArt.picture == null) -> Art(Art.Kind.SCENE, covers.picture(covers.scene(id), now.scene))

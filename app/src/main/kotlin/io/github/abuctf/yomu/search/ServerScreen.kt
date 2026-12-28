@@ -60,12 +60,14 @@ import io.github.abuctf.yomu.look.Field
 import io.github.abuctf.yomu.look.Group
 import io.github.abuctf.yomu.look.LocalSide
 import io.github.abuctf.yomu.look.Text
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.TopBar
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.edges
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.look.waitWords
 import java.io.IOException
 import java.net.Inet6Address
@@ -222,23 +224,25 @@ fun ServerScreen(graph: Graph, id: String?, onDone: (String) -> Unit, onGone: ()
                 stop()
             }
             if (before == null && id != null) Text("Your waiting chapters come from a server that isn’t connected anymore. Connect it again.")
-            Text(kind.about, Type.small, light.soft)
+            // How to get a key is said where the key goes.
+            if (kind == ServerKind.OPDS) Text(kind.about, Type.small, light.soft)
             Asked(address, ::changeAddress, "Address", fields.getValue(Part.ADDRESS), Modifier.onFocusChanged { isTyping = it.isFocused }.semantics { if (address.isEmpty()) stateDescription = "For example ${kind.example}" }, trouble?.takeIf { it.at == Part.ADDRESS }, onWay = { chosen ->
                 if (chosen == Way.HTTP) {
                     changeAddress("http://" + address.trim().substringAfter("://"))
                     connect()
                 } else context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-            }, hint = kind.example, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Uri, ImeAction.Next))
+            }, hint = if (textRoom == TextRoom.USUAL) "Such as ${kind.example}" else kind.example, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Uri, ImeAction.Next))
             if (isWarned) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$OPEN the sign-in.", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Button("Use https://", kind = ButtonKind.QUIET, height = 48.dp) { changeAddress("https://" + address.trim().substringAfter("://")) }
             }
-            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way, even = true) {
+            if (kind == ServerKind.KOMGA) Choice(listOf(Triple(SignIn.API_KEY, "API key", null), Triple(SignIn.PASSWORD, "Password", null)), way, even = true, style = Type.chip) {
                 if (it == way) return@Choice
                 way = it
                 stop()
             }
             if (way == SignIn.API_KEY) {
+                Text(kind.about, Type.small, light.soft)
                 Asked(key, { key = it; stop() }, "API key", fields.getValue(Part.KEY), trouble = trouble?.takeIf { it.at == Part.KEY }, secret = true, keys = SECRET, onDone = ::connect)
             } else {
                 Asked(user, { user = it; stop() }, if (kind == ServerKind.OPDS) "Name, if it asks for one" else "Name or email", fields.getValue(Part.USER), trouble = trouble?.takeIf { it.at == Part.USER }, keys = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Email, ImeAction.Next))
@@ -344,7 +348,7 @@ internal suspend fun isAtHome(address: String): Boolean = withContext(Dispatcher
 
 private val SECRET = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Password, ImeAction.Go)
 
-/** Without http://, because Yomu adds that itself. In large letters on a small phone the number at the end would have no room, and it is what people forget. */
+/** Without http://, because Yomu adds that itself. In large letters the number at the end might have no room behind “Such as”, and it is what people forget. So there it stands alone. */
 private val ServerKind.example get() = when (this) {
     ServerKind.KOMGA -> "192.168.1.5:25600"
     ServerKind.KAVITA -> "192.168.1.5:5000"

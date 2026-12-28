@@ -61,12 +61,13 @@ internal fun Graph.iconOf(row: SeriesRow, size: Int): Bitmap {
     }
 }
 
-/** Without a [ground] it fills the square. With one it stands in the middle, as it is. */
+/** Without a [ground] it fills the square. With one it stands in the middle as it is, and small enough that the round corners take nothing off it. */
 private fun square(size: Int, picture: Bitmap, ground: Int?): Bitmap = createBitmap(size, size).applyCanvas {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     clipPath(Path().apply { addRoundRect(0f, 0f, size.toFloat(), size.toFloat(), size / 6f, size / 6f, Path.Direction.CW) })
     if (ground != null) drawColor(ground)
-    val fit = if (ground == null) maxOf(size / picture.width.toFloat(), size / picture.height.toFloat()) else minOf(size / picture.width.toFloat(), size / picture.height.toFloat())
+    val (short, long) = minOf(picture.width, picture.height) to maxOf(picture.width, picture.height).toFloat()
+    val fit = if (ground == null) size / short.toFloat() else minOf(size / long, size * 2 / 3f / short)
     val (left, top) = (size - picture.width * fit) / 2 to (size - picture.height * fit) / 2
     drawBitmap(picture, null, RectF(left, top, size - left, size - top), paint)
 }

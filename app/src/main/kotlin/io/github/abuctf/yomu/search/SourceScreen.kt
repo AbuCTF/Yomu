@@ -242,7 +242,7 @@ private fun Asking(name: String, isFirst: Boolean, onAgain: () -> Unit, onAddres
 
 @Composable
 private fun OfferRow(graph: Graph, card: SeriesCard, does: String = "Open", onClick: () -> Unit, onDownload: () -> Unit = onClick) =
-    SeriesRow(graph.pictures.picture(card.cover), card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), does, onClick) {
+    SeriesRow(graph.pictures.picture(card.cover), whole = false, card.title, listOfNotNull(card.chapterCount?.let { chapterWords(it, card.finished) }), does, onClick) {
         RoundButton(Icons.download, "${if (does == "Open") "Download" else does} ${card.title}", Modifier.sameAsAround(), onClick = if (does == "Open") onDownload else onClick)
     }
 
@@ -252,16 +252,16 @@ internal fun Modifier.sameAsAround(): Modifier = focusProperties { canFocus = fa
 @Composable
 private fun OwnRow(graph: Graph, row: SeriesRow, finished: Boolean?, onClick: () -> Unit) {
     val covers = graph.library.covers
-    SeriesRow(covers.picture(covers.cover(row.series.id), row.series.cover), row.series.title, listOf("In your library", chapterWords(row.total, finished) + if (row.ready > 0) ", ${row.ready} ready to read" else ""), "Open", onClick) {
+    SeriesRow(covers.picture(covers.cover(row.series.id), row.series.cover), whole = !row.mayCrop, row.series.title, listOf("In your library", chapterWords(row.total, finished) + if (row.ready > 0) ", ${row.ready} ready to read" else ""), "Open", onClick) {
         Box(Modifier.size(48.dp), Alignment.Center) { Icon(Icons.right, color = light.soft) }
     }
 }
 
 @Composable
-private fun SeriesRow(cover: ImageBitmap?, title: String, lines: List<String>, does: String, onClick: () -> Unit, end: @Composable () -> Unit) {
+private fun SeriesRow(cover: ImageBitmap?, whole: Boolean, title: String, lines: List<String>, does: String, onClick: () -> Unit, end: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = does, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Box(contentAlignment = Alignment.Center) {
-            Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f))
+            Cover(cover, "", Modifier.width(56.dp).aspectRatio(2 / 3f), whole = whole)
             if (cover == null) Icon(Icons.book, color = light.soft)
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {

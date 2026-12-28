@@ -359,7 +359,8 @@ fun DiscoverScreen(
                     }
                 }
             }
-            if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button("See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
+            // Not all that there are, because the partners' own lists below have many more.
+            if (free.isNotEmpty()) item(key = "all") { Wide(Modifier.padding(top = 16.dp)) { Button(if (partners.isNotEmpty()) "See our ${free.size} picks" else "See all ${free.size} comics", it, kind = ButtonKind.QUIET) { onComics(null) } } }
             item(key = "partners") {
                 Section("Partner comics")
                 val showsMature = graph.settings.prefs.collectAsStateWithLifecycle().value.showsMature

@@ -33,6 +33,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -61,8 +66,11 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.abuctf.yomu.Graph
@@ -93,10 +101,12 @@ import io.github.abuctf.yomu.look.growsAlong
 import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.listEnd
+import io.github.abuctf.yomu.look.now
 import io.github.abuctf.yomu.look.page
 import io.github.abuctf.yomu.look.press
 import io.github.abuctf.yomu.look.safeArea
 import io.github.abuctf.yomu.look.whole
+import io.github.abuctf.yomu.look.withUnits
 import yomu.source.Layout
 import yomu.source.Permission
 import yomu.source.SeriesKey
@@ -190,12 +200,40 @@ internal fun NamedCover(title: String, line: String, isReady: Boolean?, modifier
             }
             Column {
                 Text(title, name, lines = if (rows) 2 else 3, isName = true)
-                Text(line, Type.small, light.soft, lines = if (rows) 1 else 2)
+                AboutLine(line, if (rows) 1 else 2)
                 if (saysWhere) Spacer(Modifier.semantics { text = AnnotatedString(spoken(isReady)) })
             }
         }
     }
 }
+
+/** A number and its word aren't parted. Where they are too long for a narrow column on their own, they get a little smaller. */
+@Composable
+private fun AboutLine(line: String, lines: Int) {
+    val shown = remember(line) { line.withUnits() }
+    if (shown == line || ' ' in shown) Text(line, Type.small, light.soft, lines = lines)
+    else BasicText(
+        shown, Modifier.clearAndSetSemantics { text = AnnotatedString(line) }, Type.small.now().copy(color = light.soft),
+        overflow = TextOverflow.Ellipsis, maxLines = 1, autoSize = TextAutoSize.StepBased(11.sp, Type.small.fontSize, 0.5.sp),
+    )
+}
+
+/** One of some chips beside each other, for which somebody came and which can be beside the screen. */
+internal class CameFor(private val beside: Float) {
+    private val view = BringIntoViewRequester()
+    private var size = IntSize.Zero
+    val place = Modifier.bringIntoViewRequester(view).onSizeChanged { size = it }
+
+    /** Some of what is [beside] it comes along, or it would look cut off. */
+    suspend fun show() {
+        // It has its place one frame after it came.
+        withFrameNanos {}
+        view.bringIntoView(Rect(-beside, 0f, size.width + beside, size.height.toFloat()))
+    }
+}
+
+@Composable
+internal fun rememberCameFor(): CameFor = with(LocalDensity.current) { 16.dp.toPx() }.let { beside -> remember(beside) { CameFor(beside) } }
 
 /** How much is left on both sides of a column in the middle that is at [most] so wide. Then the whole screen scrolls it, and not only the column. */
 @Composable
@@ -276,16 +314,16 @@ fun ComicsScreen(graph: Graph, first: String?, onOpen: (SeriesKey) -> Unit, onSe
     val across = if (width >= 840.dp) 6 else if (width >= 600.dp) 5 else if (LocalDensity.current.fontScale >= 1.3f) 2 else 3
     val list = rememberLazyListState()
     // The mood that somebody came for may be beside the screen.
-    val inSight = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) { if (first != null) inSight.bringIntoView() }
-    val title = if (freeOnly) "All ${items.size} free comics" else "All ${items.size} comics"
+    val cameFor = rememberCameFor()
+    LaunchedEffect(Unit) { if (first != null) cameFor.show() }
+    val title = if (freeOnly) "All ${items.size} free comics" else if (partners.isNotEmpty() && !all) "Our ${items.size} picks" else "All ${items.size} comics"
     val about = when {
         freeOnly || partners.isEmpty() -> "Their makers let everybody download and share them."
         !all -> "From our partner sites, with permission."
         else -> "Comics Yomu knows, from its partners and its free list."
     }
     WallScreen(chosen ?: title, about, list, onBack, onSearch, chips = {
-        for (one in listOf(null) + moods + genres) Chip(one ?: "All", one == chosen, if (one == first) Modifier.bringIntoViewRequester(inSight) else Modifier) {
+        for (one in listOf(null) + moods + genres) Chip(one ?: "All", one == chosen, if (one == first) cameFor.place else Modifier) {
             chosen = one
             list.requestScrollToItem(0)
         }

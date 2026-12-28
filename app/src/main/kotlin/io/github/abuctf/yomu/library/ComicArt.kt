@@ -134,7 +134,7 @@ internal fun ComicRow(
             Box(place) { found?.picture?.let { Image(it, null, Modifier.fillMaxSize().growsAlong().meltsToEnd(37 / 80f).whole(it, LookAt(), ContentScale.Crop), alignment = LookAt(), contentScale = ContentScale.Crop) } }
         } else {
             // One that may not be changed stands whole and alone.
-            covers.picture(covers.cover(series.id), series.cover).let { cover -> Box(place.padding(vertical = 6.dp), Alignment.Center) { if (cover != null) Image(cover, null, Modifier.fillMaxSize().growsAlong().whole(cover), contentScale = ContentScale.Fit) } }
+            covers.picture(covers.cover(series.id), series.cover).let { cover -> Box(place.padding(horizontal = 8.dp, vertical = 6.dp), Alignment.Center) { if (cover != null) Image(cover, null, Modifier.fillMaxSize().growsAlong().whole(cover), contentScale = ContentScale.Fit) } }
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (isAlone) 16.dp else if (small) 12.dp else 14.dp, end = 14.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {

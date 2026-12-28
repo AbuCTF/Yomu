@@ -236,7 +236,9 @@ class Widgets(private val context: Context, private val graph: Graph) {
             setIcon(R.id.widget_picture, "setImageIcon", Icon.createWithBitmap(drawing.draw(at, false, scale)), Icon.createWithBitmap(drawing.draw(at, true, scale)))
         } else setImageViewBitmap(R.id.widget_picture, drawing.draw(at, dim, scale))
         setContentDescription(R.id.widget_picture, face.said)
-        setTextViewText(R.id.widget_line, if (at.hasWords) face.line else "")
+        setTextViewText(R.id.widget_line, if (at.hasWords) at.line else "")
+        // Whoever listens hears all of it.
+        setContentDescription(R.id.widget_line, if (at.hasWords) face.line else null)
         setTextViewTextSize(R.id.widget_line, TypedValue.COMPLEX_UNIT_PX, at.textSize * density)
         setInt(R.id.widget_line, "setMaxLines", at.lines)
         setViewPadding(R.id.widget_line, at.left.px(), 0, at.right.px(), at.below.px())
@@ -259,6 +261,7 @@ class Widgets(private val context: Context, private val graph: Graph) {
         val sign = face.sign.takeIf { at.hasButton }
         setViewVisibility(R.id.widget_button, if (sign == null) View.GONE else View.VISIBLE)
         if (sign == null) return@apply
+        if (Build.VERSION.SDK_INT >= 31 && layout == R.layout.widget_arriving) setViewLayoutMargin(R.id.widget_button, RemoteViews.MARGIN_BOTTOM, if (at.isAlone) (at.height - 48) / 2 else 10f, TypedValue.COMPLEX_UNIT_DIP)
         setImageViewResource(R.id.widget_sign, sign.icon)
         setContentDescription(R.id.widget_button, sign.words)
         val isMain = sign.isMain

@@ -93,6 +93,7 @@ import io.github.abuctf.yomu.look.Heading
 import io.github.abuctf.yomu.look.Icons
 import io.github.abuctf.yomu.look.LookAt
 import io.github.abuctf.yomu.look.Melting
+import io.github.abuctf.yomu.look.NAME_SIZES
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.On
 import io.github.abuctf.yomu.look.PlaceLine
@@ -103,6 +104,7 @@ import io.github.abuctf.yomu.look.Wait
 import io.github.abuctf.yomu.look.below
 import io.github.abuctf.yomu.look.counting
 import io.github.abuctf.yomu.look.edges
+import io.github.abuctf.yomu.look.isLying
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.lineHeight
 import io.github.abuctf.yomu.look.melts
@@ -430,9 +432,10 @@ private fun Rising(
     val high = pictureHeight(300.dp, 240.dp)
     val sides = if (LocalWindowInfo.current.containerDpSize.width > 600.dp) 60.dp else 0.dp
     val isNarrow = LocalWindowInfo.current.containerDpSize.width < 340.dp
-    Box(Modifier.fillMaxWidth().page().heightIn(min = high + 300.dp)) {
-        if (name != null) Box(Modifier.fillMaxWidth().height(high - SOLID).padding(horizontal = 16.dp), Alignment.Center) { BigText(name, color = light.lamp, isHeading = false) }
-        else if (picture != null) Box(Modifier.fillMaxWidth().height(high).clipToBounds().edges(top = { 1f }, high = 36.dp).melts(GONE, 120.dp, sides = sides)) {
+    Box(Modifier.fillMaxWidth().page().heightIn(min = high + 268.dp)) {
+        if (name != null) Box(Modifier.fillMaxWidth().height(high - SOLID).padding(horizontal = 16.dp), Alignment.Center) { BigText(name, sizes = if (isLying()) NAME_SIZES.drop(2) else NAME_SIZES, color = light.lamp, isHeading = false) }
+        // Where its sides melt it would have two corners at the top, so that edge is as long as they are. On a phone on its side it is too low for that.
+        else if (picture != null) Box(Modifier.fillMaxWidth().height(high).clipToBounds().edges(top = { 1f }, high = if (sides > 0.dp && !isLying()) 60.dp else 36.dp).melts(GONE, 120.dp, sides = sides)) {
             val page = light.page
             val density = LocalDensity.current
             // It stays clear of what melts at both ends.
@@ -440,7 +443,7 @@ private fun Rising(
             if (part < 1f) Image(picture, null, Modifier.matchParentSize(), alignment = seen, contentScale = ContentScale.Crop, colorFilter = remember(page) { notHere(page) })
             if (part > 0f) Image(picture, null, Modifier.matchParentSize().drawWithContent { clipRect(right = size.width * part) { this@drawWithContent.drawContent() } }, alignment = seen, contentScale = ContentScale.Crop)
         }
-        Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, top = high - SOLID, bottom = lowerEdge()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = high - SOLID, bottom = lowerEdge()), horizontalAlignment = Alignment.CenterHorizontally) {
             if (!label.isNullOrEmpty()) Text(label, color = light.soft, align = TextAlign.Center)
             BigText(title, sizes = if (isNarrow) listOf(56, 46, 36, 30) else sizes, line = 60 / 68f)
             Column(Modifier.wide(), horizontalAlignment = Alignment.CenterHorizontally) { words() }
@@ -448,8 +451,8 @@ private fun Rising(
     }
 }
 
-/** So much of a picture is only the page at its lower end, and there the words begin. */
-private val SOLID = 43.dp
+/** So much of a picture is left free for the words, which begin just below its last trace. */
+private val SOLID = 75.dp
 
 /** Nothing is left of the picture this much above its lower end. A page can end in the middle of it, and its edge would be seen. */
 private val GONE = 83.dp
@@ -564,7 +567,7 @@ private fun LastEnd(around: Around, series: Series, chapter: LoadedChapter) {
             if (found != null) Button("Go on with ${found.first.title}", Modifier.fillMaxWidth(), Icons.play) { around.onRead(found.first.id, found.second.id) }
             else if (isKnown) Button("Find something to read", Modifier.fillMaxWidth(), onClick = around.onDiscover)
             if (origin != null && origin.finished != true && !origin.newToo) {
-                Button("Get new ones when they come out", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) {
+                Button("Get every new chapter", Modifier.fillMaxWidth(), kind = ButtonKind.QUIET) {
                     followNew(graph, series, true, around.onNotice)
                     mayAskForNotes()
                 }
@@ -627,7 +630,7 @@ private fun NextAway(around: Around, series: Series, read: LoadedChapter, next: 
             }
             KeepThis(around, read)
             val rest = if (now == null) "It isn’t on this phone yet" else if (isThere || stop != null) null else restWords(now, left)
-            val line = if (goesOnIn == 0) listOfNotNull(rest, "It goes on by itself once there is something to read").joinToString(". ") else rest
+            val line = if (goesOnIn == 0) listOfNotNull(rest, "It goes on by itself once a page is here").joinToString(". ") else rest
             if (pull == true) PullLine("", "Let go to open ${chapter.lowLabel()}", true) else if (line != null) Text(line, Type.small, light.soft, Modifier.padding(top = 12.dp), align = TextAlign.Center)
         }
         if (!isSoon) ReadyElsewhere(graph, series.id, around.onRead)
@@ -674,7 +677,8 @@ private fun GetNext(around: Around, origin: Origin, read: LoadedChapter) {
     if (stillComing > 0) return Box(below.heightIn(min = 56.dp), Alignment.Center) { Text("${countWords(stillComing, "chapter")} on the way", color = light.soft, align = TextAlign.Center) }
     val some = plan.left.take(minOf(MORE, plan.fits(roomNow(graph).left)))
     if (some.isEmpty()) return
-    val size = plan.bytes(some)?.let { ", ${sizeWords(it)}" }.orEmpty()
+    // Some of it can be a guess, so it has nothing after the point. That also leaves it on one line.
+    val size = plan.bytes(some)?.let { ", about ${sizeWords(if (it < 1_000_000) it else (it + 500_000) / 1_000_000 * 1_000_000)}" }.orEmpty()
     Button(if (some.size == 1) "Get the next chapter$size" else "Get the next ${some.size} chapters$size", below, kind = ButtonKind.QUIET) {
         val keys = some.mapNotNullTo(HashSet()) { it.key }
         asked = keys
@@ -689,9 +693,9 @@ private fun GetNext(around: Around, origin: Origin, read: LoadedChapter) {
 fun CantOpen(chapter: Chapter, trouble: OpenTrouble, isTrying: Boolean, onAgain: () -> Unit, onBack: () -> Unit) {
     val (title, more) = when (trouble) {
         OpenTrouble.GONE -> "${chapter.label()} isn’t there anymore" to "Its file was moved or deleted, or its memory card is out. What you read of it is kept."
-        OpenTrouble.NOT_A_COMIC -> "${chapter.label()} can’t be opened" to "${chapter.fileName} isn’t a ZIP or CBZ, whatever its name says."
-        OpenTrouble.LOCKED -> "${chapter.label()} needs a password" to "Yomu can’t open locked files. Save ${chapter.fileName} without a password first."
-        OpenTrouble.EMPTY -> "There are no pages in ${chapter.lowLabel()}" to "Yomu looked for JPG, PNG, WebP, GIF and AVIF pictures in ${chapter.fileName}."
+        OpenTrouble.NOT_A_COMIC -> "${chapter.label()} can’t be opened" to "Its file isn’t a ZIP or CBZ, whatever its name says."
+        OpenTrouble.LOCKED -> "${chapter.label()} needs a password" to "Yomu can’t open locked files. Save the chapter without a password first."
+        OpenTrouble.EMPTY -> "There are no pages in ${chapter.lowLabel()}" to "Yomu looked for JPG, PNG, WebP, GIF and AVIF pictures, and found none."
         OpenTrouble.NOT_NOW -> "${chapter.label()} can’t be read right now" to "Its memory card or storage app didn’t answer, or this phone is full. The file may be fine."
         OpenTrouble.UNREADABLE -> "${chapter.label()} can’t be read" to "The file is damaged. Getting it again may help."
     }

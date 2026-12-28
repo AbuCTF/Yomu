@@ -316,7 +316,7 @@ internal fun ReadingChoices(
     Column(Modifier.edges(bottom = { if (scroll.canScrollForward) stage.others else 0f }).verticalScroll(scroll).padding(bottom = 20.dp)) {
         Column(leaves) {
             SheetTitle("Reading settings")
-            if (stays != null) SwitchRow("Keep this chapter", stays, more = if (stays) "It stays on this phone" else "It’s removed a few minutes after you close it", onChange = onStay)
+            if (stays != null) SwitchRow("Keep this chapter", stays, more = if (stays) "It stays on this phone" else "Removed a few minutes after you close it", onChange = onStay)
             Part("For this comic", if (stays == null) 8.dp else 16.dp)
             Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp)) {
                 Choice(listOf(Triple(Shape.STRIP, "Long strip", null), Triple(Shape.PAGES, "Page by page", null)), shape, even = true, onChoose = onShape)
@@ -332,7 +332,7 @@ internal fun ReadingChoices(
             if (onPage != null) LinkRow("Save or share this page", Modifier.padding(top = 4.dp), more = "Or hold a finger on it", onClick = onPage)
             Part("For every comic", if (onPage != null) 16.dp else 24.dp)
         }
-        JudgeRow(stage, Judged.BRIGHTNESS, "Brightness", night.light, stop = 1f, "As bright as the phone", { night.light = it }) { to -> onPrefs { it.copy(light = to) } }
+        JudgeRow(stage, Judged.BRIGHTNESS, "Brightness", night.light, stop = 1f, "Like the phone", { night.light = it }) { to -> onPrefs { it.copy(light = to) } }
         JudgeRow(stage, Judged.WARMTH, "Warmth", night.warmth, stop = 0f, "Warmth off", { night.warmth = it }) { to -> onPrefs { it.copy(warmth = to) } }
         Column(leaves) {
             if (shape == Shape.PAGES) SwitchRow("Two pages", prefs.twoPages, more = if (fitsTwoPages()) "Side by side, like an open book" else "Shows when the screen is wide enough") { on -> onPrefs { it.copy(twoPages = on) } }
@@ -366,7 +366,7 @@ private fun JudgeRow(stage: Stage, what: Judged, label: String, value: Float, st
         Box(Modifier.widthIn(min = 136.dp).clearAndSetSemantics {}, Alignment.CenterStart) {
             Text(label, Type.name, modifier = Modifier.graphicsLayer { alpha = if (isChosen) stage.others else 1f }.padding(end = 16.dp), lines = 1)
             if (isChosen) Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - stage.others }.padding(start = 10.dp, end = 4.dp), Alignment.CenterStart) {
-                Text(if (value == stop) end else "$label ${percent(value)}", if (end.length > 16 && value == stop) Type.small else Type.name, modifier = Modifier.wrapContentHeight(unbounded = true), lines = 2)
+                Text(if (value == stop) end else "$label ${percent(value)}", Type.name, modifier = Modifier.wrapContentHeight(unbounded = true), lines = 2)
             }
         }
         Slider({ value }, label, { if (it == stop) end else percent(it) }, Modifier.weight(1f), step = 0.01f, stop = stop, onMove = { to ->

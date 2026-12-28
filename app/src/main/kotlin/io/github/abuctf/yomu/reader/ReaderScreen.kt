@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
@@ -78,11 +79,13 @@ import io.github.abuctf.yomu.look.LocalNight
 import io.github.abuctf.yomu.look.Night
 import io.github.abuctf.yomu.look.RoundButton
 import io.github.abuctf.yomu.look.Sheet
+import io.github.abuctf.yomu.look.TextRoom
 import io.github.abuctf.yomu.look.Type
 import io.github.abuctf.yomu.look.held
 import io.github.abuctf.yomu.look.light
 import io.github.abuctf.yomu.look.night
 import io.github.abuctf.yomu.look.page
+import io.github.abuctf.yomu.look.textRoom
 import io.github.abuctf.yomu.search.freeComics
 import io.github.abuctf.yomu.search.shelfLight
 import kotlinx.coroutines.delay
@@ -268,8 +271,9 @@ private fun BoxScope.Controls(around: Around, stage: Stage, prefs: Prefs, chapte
         val series = reader.series
         val now = broken ?: chapter?.chapter
         val isChapter = now == null || now.hasName || now.title == null
-        // What changes comes first. The upper bar has no room for much, and cuts off the end.
-        fun more(where: String?) = if (where == null) (if (isChapter) now?.label() else series?.title).orEmpty() else listOfNotNull(where.replaceFirstChar { it.uppercase() }, if (isChapter) now?.lowLabel() else series?.title).joinToString(", ")
+        // What changes comes first. The upper bar has no room for much, and cuts off the end. On a small phone and with large text it goes without the word "page", or nobody could read which chapter it is.
+        val isRoomy = textRoom == TextRoom.USUAL && LocalWindowInfo.current.containerDpSize.width >= 340.dp
+        fun more(where: String?) = if (where == null) (if (isChapter) now?.label() else series?.title).orEmpty() else listOfNotNull((if (isRoomy) where else where.removePrefix("pages ").removePrefix("page ")).replaceFirstChar { it.uppercase() }, if (isChapter) now?.lowLabel() else series?.title).joinToString(", ")
         ReaderTopBar(
             now?.title ?: series?.title.orEmpty(), more = { more(stage.below?.let { below -> stage.seeking?.let(below::words) ?: below.where.words }.takeIf { broken == null }) }, night,
             onBack = onBack, onChapters = { stage.open = Open.CHAPTERS }, onReading = { stage.open = Open.READING }.takeIf { broken == null },

@@ -259,6 +259,8 @@ class LibraryShotsTest {
         phone.press("Settings")
         open("Credits and licenses")
         shoot("credits")
+        phone.scrollTo("From our partners")
+        phone.shoot("credits-partners")
         phone.scrollTo("Its code is free to use", part = true)
         phone.shoot("credits-end")
     }
